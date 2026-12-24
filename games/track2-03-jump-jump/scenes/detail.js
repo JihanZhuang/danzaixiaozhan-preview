@@ -263,6 +263,7 @@ export function createDetail(progress, bridge) {
   }
 
   function onKeyDown(e) {
+    if (bridge.isDetailActive && !bridge.isDetailActive()) return;
     if (e.code === 'Space' && !e.repeat) {
       audio.unlock();
       if (state === 'gameover') resetGame();
@@ -270,6 +271,7 @@ export function createDetail(progress, bridge) {
     }
   }
   function onKeyUp(e) {
+    if (bridge.isDetailActive && !bridge.isDetailActive()) return;
     if (e.code === 'Space') releaseJump();
   }
   window.addEventListener('keydown', onKeyDown);

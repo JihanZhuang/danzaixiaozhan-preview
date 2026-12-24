@@ -302,7 +302,7 @@ export function drawResultCard(ctx, w, h, cfg) {
   ctx.font = '900 20px "PingFang SC", system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(title, w / 2, cy + 1);
+  ctx.fillText(title, w / 2, cy + 1, cw - 60);
 
   if (img) {
     drawSprite(ctx, img, w / 2, cy + 120, 175, 165, { shadow: true });
@@ -311,7 +311,7 @@ export function drawResultCard(ctx, w, h, cfg) {
   if (scoreText) {
     ctx.fillStyle = '#FFFFFF';
     ctx.font = '900 42px "PingFang SC", system-ui, sans-serif';
-    ctx.fillText(scoreText, w / 2, cy + 236);
+    ctx.fillText(scoreText, w / 2, cy + 236, cw - 36);
   }
   if (badge) {
     drawBadge(ctx, w / 2, cy + 286, badge, { bg: 'rgba(255,212,59,0.2)', color: accent, border: accent, fontSize: 18, h: 36 });
@@ -319,7 +319,7 @@ export function drawResultCard(ctx, w, h, cfg) {
   if (subtitle) {
     ctx.fillStyle = '#CBD5E1';
     ctx.font = '700 15px "PingFang SC", system-ui, sans-serif';
-    ctx.fillText(subtitle, w / 2, cy + 332);
+    ctx.fillText(subtitle, w / 2, cy + 332, cw - 32);
   }
 
   const btnW = Math.min(cw - 48, 250);
@@ -370,14 +370,14 @@ export function createStandardFeed({ title, tagline, cta = '点击开玩', bgTop
           bridge.enterDetail();
           return;
         }
-        // Single-tap playful preview bounce in Feed
+        // Pure independent single-tap preview bounce in Feed (no combo/multi-tap escalation)
         taps++;
         progress.feedTaps = taps;
         bounce = 1;
-        audio?.play?.('pop', 0.75, 0.95 + (taps % 4) * 0.08);
+        audio?.play?.('pop', 0.75, 1.0);
         juice.burst(pt.x, pt.y, 14, [accent, '#FFFFFF', '#FF7EB6', '#4CC9F0']);
         juice.ring(pt.x, pt.y, 70, accent);
-        juice.floatText(pt.x, pt.y - 24, taps >= 2 ? '点下方开玩!' : 'Q弹!', accent, 24);
+        juice.floatText(pt.x, pt.y - 24, 'Q弹!', accent, 24);
       },
       draw(ctx, w, h) {
         const grad = ctx.createLinearGradient(0, 0, 0, h);
@@ -406,9 +406,9 @@ export function createStandardFeed({ title, tagline, cta = '点击开玩', bgTop
         ctx.font = '900 32px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
         ctx.lineWidth = 7;
         ctx.strokeStyle = 'rgba(15,23,42,0.75)';
-        ctx.strokeText(title, w / 2, safe.top + 38);
+        ctx.strokeText(title, w / 2, safe.top + 38, w - 32);
         ctx.fillStyle = '#FFFFFF';
-        ctx.fillText(title, w / 2, safe.top + 38);
+        ctx.fillText(title, w / 2, safe.top + 38, w - 32);
 
         drawBadge(ctx, w / 2, safe.top + 82, tagline, { bg: 'rgba(0,0,0,0.38)', color: accent, fontSize: 16, h: 32 });
 
@@ -416,17 +416,29 @@ export function createStandardFeed({ title, tagline, cta = '点击开玩', bgTop
         const squash = bounce > 0 ? Math.sin(bounce * Math.PI) * 0.22 : 0;
         const bobY = Math.sin(t * 3.2) * 10;
         const heroImg = getHeroImg?.(taps);
-        if (getSubImg) {
-          drawSprite(ctx, getSubImg(), w / 2 + 88, h * 0.44 + Math.cos(t * 2.5) * 8, 92, 92, { rot: Math.sin(t * 3) * 0.25 });
-        }
-        drawSprite(ctx, heroImg, w / 2, h * 0.48 + bobY, 240, 240, {
+        drawSprite(ctx, heroImg, w / 2, h * 0.48 + bobY, 232, 232, {
           scaleX: 1 + squash,
           scaleY: 1 - squash * 0.85,
           shadow: true,
         });
+        // Foreground prop badge cleanly offset at upper-right so it is never obscured behind Eggy!
+        if (getSubImg) {
+          const sx = Math.min(w - 58, w / 2 + 104);
+          const sy = h * 0.36 + Math.cos(t * 2.6) * 7;
+          ctx.save();
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
+          ctx.beginPath();
+          ctx.arc(sx, sy, 42, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+          ctx.restore();
+          drawSprite(ctx, getSubImg(), sx, sy, 74, 74, { rot: Math.sin(t * 3) * 0.22 });
+        }
 
         // Subtle tap cue
-        ctx.fillStyle = 'rgba(255,255,255,0.75)';
+        ctx.fillStyle = 'rgba(255,255,255,0.78)';
         ctx.font = '700 15px "PingFang SC", system-ui, sans-serif';
         ctx.fillText('点一下蛋仔试试 · 点按钮进完整版', w / 2, ctaRect.y - 22);
 

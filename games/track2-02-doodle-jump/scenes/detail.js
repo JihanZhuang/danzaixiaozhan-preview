@@ -110,6 +110,7 @@ export function createDetail(progress, bridge) {
   let resultBtns = { btnRect: null, extraRect: null };
 
   function onKeyDown(e) {
+    if (bridge.isDetailActive && !bridge.isDetailActive()) return;
     if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
     if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
     if (phase === 'ready' && (keys.left || keys.right || e.key === ' ')) startRun();
@@ -826,12 +827,27 @@ export function createDetail(progress, bridge) {
       for (const it of items) {
         const sy = it.y - camY + Math.sin(t * 5 + it.bob) * 6;
         if (sy < -60 || sy > height + 60) continue;
-        const glowColor = it.kind === 'fish' ? 'rgba(255, 212, 59, 0.38)' : 'rgba(76, 201, 240, 0.38)';
+        const rPulse = 31 + Math.sin(t * 6) * 3;
         ctx.save();
-        ctx.fillStyle = glowColor;
+        const rad = ctx.createRadialGradient(it.x, sy, 6, it.x, sy, rPulse);
+        if (it.kind === 'fish') {
+          rad.addColorStop(0, 'rgba(255, 243, 191, 0.85)');
+          rad.addColorStop(0.6, 'rgba(255, 212, 59, 0.35)');
+          rad.addColorStop(1, 'rgba(255, 212, 59, 0)');
+        } else {
+          rad.addColorStop(0, 'rgba(204, 242, 255, 0.85)');
+          rad.addColorStop(0.6, 'rgba(76, 201, 240, 0.35)');
+          rad.addColorStop(1, 'rgba(76, 201, 240, 0)');
+        }
+        ctx.fillStyle = rad;
         ctx.beginPath();
-        ctx.arc(it.x, sy, 28 + Math.sin(t * 6) * 3, 0, Math.PI * 2);
+        ctx.arc(it.x, sy, rPulse, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = it.kind === 'fish' ? 'rgba(255, 212, 59, 0.72)' : 'rgba(76, 201, 240, 0.78)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(it.x, sy, 26 + Math.sin(t * 6) * 2, 0, Math.PI * 2);
+        ctx.stroke();
         const img = it.kind === 'fish' ? assets.getProp('prop_fish') : assets.getProp('prop_headphones');
         drawSprite(ctx, img, it.x, sy, 52, 52, { rot: Math.sin(t * 4 + it.bob) * 0.18 });
         ctx.restore();
@@ -897,9 +913,15 @@ export function createDetail(progress, bridge) {
       juice.draw(ctx);
       ctx.restore();
 
-      // 6. Top HUD
+      // 6. Top HUD subtle gradient scrim so scrolling platforms never clash with altitude badge
+      const hudScrim = ctx.createLinearGradient(0, 0, 0, safe.top + 66);
+      hudScrim.addColorStop(0, 'rgba(15, 23, 42, 0.45)');
+      hudScrim.addColorStop(1, 'rgba(15, 23, 42, 0)');
+      ctx.fillStyle = hudScrim;
+      ctx.fillRect(0, 0, width, safe.top + 66);
+
       drawBadge(ctx, 76, safe.top + 28, `🚀 ${maxAltitude.toLocaleString()}m`, {
-        bg: 'rgba(15,23,42,0.68)', color: '#FFD43B', fontSize: 19, h: 40, padX: 14,
+        bg: 'rgba(15,23,42,0.76)', color: '#FFD43B', border: 'rgba(255,212,59,0.55)', fontSize: 19, h: 40, padX: 14,
       });
 
       if (player.rocketTimer > 0) {

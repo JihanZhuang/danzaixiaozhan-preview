@@ -170,7 +170,7 @@ export function createDetail(progress, bridge) {
   function startGate() {
     phase = 'choose';
     phaseTimer = 0;
-    timeLeft = CHOOSE_DURATION;
+    timeLeft = gateIdx === 0 ? CHOOSE_DURATION + 1.5 : CHOOSE_DURATION;
     pickedSide = '';
     activeChoice = null;
     audio.play('pop', 0.45, 0.95 + gateIdx * 0.06);

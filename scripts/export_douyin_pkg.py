@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """
-Export any of the 15 games into a self-contained Douyin Xiaozhan package directory
-under dist/<game-id>/ (bundles only the shared runtime, used assets, used SFX, and
-local Three.js r160 if needed, rewriting ../../shared/ imports to ./shared/).
-Ready for `douyin-interact-bridge-cli check dist/<game-id> --json`.
+Export any of the 15 games into a self-contained, lean Douyin Xiaozhan package
+directory under dist/<game-id>/:
+  - Rewrites ../../shared/ imports to ./shared/
+  - Ensures <meta name="openplay-orientation" content="portrait">
+  - Injects <script src="douyin-interact-bridge-sdk.js"></script> + local stub
+    (automatically replaced with the real platform SDK by `douyin-interact-bridge-cli check`)
+  - Prunes unused MP3 SFX and unused PNG asset categories per game so packages
+    stay ultra-lightweight (~0.7–1.8 MB) with zero `h5.unused-audio` warnings!
 """
 import pathlib
 import re
@@ -13,6 +17,44 @@ import sys
 ROOT = pathlib.Path("/home/antigravity/JihanZhuang/danzaixiaozhan")
 GAMES_DIR = ROOT / "games"
 DIST_DIR = ROOT / "dist"
+
+BRIDGE_SHIM = """// Local browser-safe shim for douyin-interact-bridge-sdk.js.
+// Replaced automatically by Douyin Xiaozhan CLI (`check` / `pack`) with the official host SDK.
+if (typeof window !== 'undefined' && typeof window.dy === 'undefined') {
+  window.dy = undefined;
+}
+"""
+
+
+def collect_used_sfx(game_dir: pathlib.Path) -> set[str]:
+    used: set[str] = set()
+    play_re = re.compile(r"audio(?:\?)?\.play(?:\?)?\(\s*['\"]([a-zA-Z0-9_-]+)['\"]")
+    for fp in game_dir.rglob("*.js"):
+        txt = fp.read_text(encoding="utf-8")
+        used.update(play_re.findall(txt))
+        if "createStandardFeed" in txt:
+            used.update({"win", "pop"})
+        # Dynamic sound references via ternaries / maps
+        for m in re.findall(r"['\"](alarm|boing|click|coin|combo|crack|fail|firework|fish_slap|giggle|heartbeat|jump|pop|rocket|slam|slice|squish|win)['\"]", txt):
+            used.add(m)
+    if not used:
+        used.add("click")
+    return used
+
+
+def collect_used_asset_categories(game_dir: pathlib.Path) -> set[str]:
+    cats: set[str] = set()
+    for fp in game_dir.rglob("*.js"):
+        txt = fp.read_text(encoding="utf-8")
+        if "getEggy" in txt or "'eggies'" in txt or '"eggies"' in txt or "EGGY_IDS" in txt:
+            cats.add("eggies")
+        if "getProp" in txt or "'props'" in txt or '"props"' in txt:
+            cats.add("props")
+        if "getHunter" in txt or "'hunters'" in txt or '"hunters"' in txt or "HUNTERS" in txt:
+            cats.add("hunters")
+        if "getSurvivor" in txt or "'survivors'" in txt or '"survivors"' in txt or "SURVIVORS" in txt:
+            cats.add("survivors")
+    return cats
 
 
 def export_game(game_id: str):
@@ -24,6 +66,9 @@ def export_game(game_id: str):
         shutil.rmtree(dst)
     shutil.copytree(src, dst)
 
+    used_sfx = collect_used_sfx(src)
+    used_cats = collect_used_asset_categories(src)
+
     # Rewrite ../../shared/ -> ./shared/ across html/js
     uses_three = False
     for fp in dst.rglob("*"):
@@ -32,10 +77,25 @@ def export_game(game_id: str):
             if "vendor/three" in txt or "dy-three-runtime" in txt:
                 uses_three = True
             new_txt = txt.replace("../../shared/", "./shared/").replace("../../../shared/", "../shared/")
-            # Fix relative paths inside scenes/*.js where ../../shared/ was actually ../../../shared/
             if fp.parent.name == "scenes":
                 new_txt = txt.replace("../../../shared/", "../shared/").replace("../../shared/", "../shared/")
             fp.write_text(new_txt, encoding="utf-8")
+
+    # Ensure index.html includes portrait orientation meta & douyin-interact-bridge-sdk.js
+    idx_path = dst / "index.html"
+    idx_html = idx_path.read_text(encoding="utf-8")
+    if 'name="openplay-orientation"' not in idx_html:
+        idx_html = idx_html.replace(
+            "</head>",
+            '  <meta name="openplay-orientation" content="portrait">\n</head>',
+        )
+    if "douyin-interact-bridge-sdk.js" not in idx_html:
+        idx_html = idx_html.replace(
+            "</head>",
+            '  <script src="douyin-interact-bridge-sdk.js"></script>\n</head>',
+        )
+    idx_path.write_text(idx_html, encoding="utf-8")
+    (dst / "douyin-interact-bridge-sdk.js").write_text(BRIDGE_SHIM, encoding="utf-8")
 
     # Copy shared core files
     sh_dst = dst / "shared"
@@ -46,20 +106,37 @@ def export_game(game_id: str):
         shutil.copy2(ROOT / "shared/dy-three-runtime.js", sh_dst / "dy-three-runtime.js")
         shutil.copytree(ROOT / "shared/vendor", sh_dst / "vendor")
 
-    # Copy SFX (only 52 KB total!)
-    shutil.copytree(ROOT / "shared/sfx", sh_dst / "sfx")
-    # Copy optimized PNG assets (3.3 MB total for all 73 official PNGs!)
-    shutil.copytree(ROOT / "shared/assets", sh_dst / "assets")
+    # Copy ONLY used MP3 SFX (prevents h5.unused-audio warnings!)
+    sfx_dst = sh_dst / "sfx"
+    sfx_dst.mkdir(exist_ok=True)
+    for name in sorted(used_sfx):
+        src_mp3 = ROOT / "shared/sfx" / f"{name}.mp3"
+        if src_mp3.is_file():
+            shutil.copy2(src_mp3, sfx_dst / f"{name}.mp3")
 
-    # Ensure relative asset/sfx basePath inside shared/audio.js and shared/assets.js defaults to ./shared/
-    for fname, old, new in [
-        ("audio.js", "../../shared/sfx/", "./shared/sfx/"),
-        ("assets.js", "../../shared/assets/", "./shared/assets/"),
-    ]:
-        p = sh_dst / fname
-        p.write_text(p.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+    # Trim audio.js SFX_LIST to only bundled SFX so preload never 404s
+    audio_js = sh_dst / "audio.js"
+    a_txt = audio_js.read_text(encoding="utf-8")
+    a_txt = a_txt.replace("../../shared/sfx/", "./shared/sfx/")
+    bundled_list = ", ".join(f"'{s}'" for s in sorted(used_sfx))
+    a_txt = re.sub(r"const SFX_LIST = \[[\s\S]*?\];", f"const SFX_LIST = [{bundled_list}];", a_txt, count=1)
+    audio_js.write_text(a_txt, encoding="utf-8")
 
-    # Fix scenes/*.js base paths passed explicitly to createAudio/createAssetBank
+    # Copy ONLY used PNG asset categories
+    assets_dst = sh_dst / "assets"
+    assets_dst.mkdir(exist_ok=True)
+    for cat in sorted(used_cats):
+        src_cat = ROOT / "shared/assets" / cat
+        if src_cat.is_dir():
+            shutil.copytree(src_cat, assets_dst / cat)
+
+    assets_js = sh_dst / "assets.js"
+    assets_js.write_text(
+        assets_js.read_text(encoding="utf-8").replace("../../shared/assets/", "./shared/assets/"),
+        encoding="utf-8",
+    )
+
+    # Fix scenes/*.js explicit basePath overrides
     for fp in dst.rglob("*.js"):
         if fp.is_relative_to(sh_dst):
             continue
@@ -69,7 +146,7 @@ def export_game(game_id: str):
         fp.write_text(t, encoding="utf-8")
 
     total = sum(f.stat().st_size for f in dst.rglob("*") if f.is_file())
-    print(f"Exported {game_id} -> {dst} ({total/1024/1024:.2f} MB)")
+    print(f"Exported {game_id:28s} -> {total/1024/1024:.2f} MB  (cats={sorted(used_cats)}, sfx={len(used_sfx)})")
 
 
 if __name__ == "__main__":

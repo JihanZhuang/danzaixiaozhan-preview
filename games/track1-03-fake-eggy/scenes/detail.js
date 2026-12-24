@@ -467,11 +467,11 @@ export function createDetail(progress, bridge) {
     // --- IMPOSTOR VISUAL TELLS (PURE VISUAL, ZERO TEXT!) ---
     if (v.isFake && !(phase === 'resolve' && lastAction === 'let_bad')) {
       if (v.tell === 'hunter_peek') {
-        // Real Hunter peeking out from behind the door crack / Eggy's shoulder!
-        const peekOffset = Math.sin(t * 3.8) * 14;
-        drawSprite(ctx, assets.getHunter(v.hunterId), vx + 78 + peekOffset, vy - 18, 155, 175, {
-          rot: 0.14,
-          alpha: 0.92,
+        // Real Hunter peeking out cleanly inside the glass window behind Eggy's shoulder!
+        const peekOffset = Math.sin(t * 3.8) * 10;
+        drawSprite(ctx, assets.getHunter(v.hunterId), vx + 54 + peekOffset, vy - 14, 138, 156, {
+          rot: 0.12,
+          alpha: 0.94,
         });
       } else if (v.tell === 'shadow_horns') {
         // Giant menacing horned shadow looming right behind the Eggy

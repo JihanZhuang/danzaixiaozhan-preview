@@ -120,11 +120,18 @@ export function createFeed(progress, bridge) {
       ctx.fillText('亲戚拷问炮!', 0, 25);
       ctx.restore();
 
+      // Smiling Hero Eggy standing proudly beside the banquet table!
+      const eggyBounce = slapAnim > 0 ? Math.sin(slapAnim * Math.PI) * 14 : Math.sin(t * 3.8) * 4;
+      drawSprite(ctx, assets.getEggy('yellow', 'pose'), w / 2 - 96, cy + 48 - eggyBounce, 118, 118, {
+        rot: slapAnim > 0 ? 0.16 : Math.sin(t * 2.5) * 0.05,
+        shadow: true,
+      });
+
       // Official Salted Fish ready to whack!
       const fishAngle = slapAnim > 0 ? -1.1 + slapAnim * 1.6 : -0.35 + Math.sin(t * 3.6) * 0.14;
-      const fishX = w / 2 + 82 - slapAnim * 56;
-      const fishY = cy - 42 + slapAnim * 36;
-      drawSprite(ctx, assets.getProp('prop_fish'), fishX, fishY, 135, 135, { rot: fishAngle });
+      const fishX = w / 2 + 86 - slapAnim * 56;
+      const fishY = cy - 40 + slapAnim * 36;
+      drawSprite(ctx, assets.getProp('prop_fish'), fishX, fishY, 130, 130, { rot: fishAngle });
 
       if (slapAnim > 0.35) {
         ctx.fillStyle = '#FFD43B';

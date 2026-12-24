@@ -1,14 +1,17 @@
 /**
  * Pre-baked 44.1 kHz MP3 sound effects player.
- * Uses AudioContext.decodeAudioData + AudioBufferSourceNode (zero runtime oscillators/effects —
- * 100% compliant with Douyin Xiaozhan common.runtime-audio) for 0ms latency, true musical
- * pitch-shifting on combo escalations, unlimited polyphony, and automatic HTMLAudio fallback.
+ * - Uses AudioContext.decodeAudioData + AudioBufferSourceNode (zero runtime oscillators/effects —
+ *   100% compliant with Douyin Xiaozhan common.runtime-audio) for 0ms latency, true musical
+ *   pitch-shifting on combo escalations, unlimited polyphony, and automatic HTMLAudio fallback.
+ * - Strictly silent until first real user gesture calls unlock() (Douyin & browser autoplay compliant).
+ * - Handles Douyin onAudioInterruptionBegin/End and browser visibilitychange cleanly.
  */
-const SFX_NAMES = new Set([
+const SFX_LIST = [
   'click', 'pop', 'squish', 'boing', 'jump', 'crack',
   'fish_slap', 'coin', 'combo', 'win', 'fail', 'alarm',
   'heartbeat', 'giggle', 'slam', 'rocket', 'slice', 'firework',
-]);
+];
+const SFX_NAMES = new Set(SFX_LIST);
 
 export function createAudio(basePath = '../../shared/sfx/') {
   const buffers = new Map();
@@ -19,6 +22,8 @@ export function createAudio(basePath = '../../shared/sfx/') {
   let ctx = null;
   let muted = false;
   let unlocked = false;
+  let interrupted = false;
+  let hooksBound = false;
 
   function ensureContext() {
     if (ctx) return ctx;
@@ -30,6 +35,35 @@ export function createAudio(basePath = '../../shared/sfx/') {
       ctx = null;
     }
     return ctx;
+  }
+
+  function bindInterruptHooks() {
+    if (hooksBound || typeof window === 'undefined') return;
+    hooksBound = true;
+    const onPause = () => {
+      interrupted = true;
+      if (ctx && ctx.state === 'running') {
+        try { ctx.suspend(); } catch (_) {}
+      }
+    };
+    const onResume = () => {
+      interrupted = false;
+      if (unlocked && !muted && ctx && ctx.state === 'suspended') {
+        try { ctx.resume(); } catch (_) {}
+      }
+    };
+    if (window.dy && typeof window.dy.onAudioInterruptionBegin === 'function') {
+      try { window.dy.onAudioInterruptionBegin(onPause); } catch (_) {}
+    }
+    if (window.dy && typeof window.dy.onAudioInterruptionEnd === 'function') {
+      try { window.dy.onAudioInterruptionEnd(onResume); } catch (_) {}
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) onPause();
+        else onResume();
+      });
+    }
   }
 
   function loadBuffer(name) {
@@ -65,21 +99,23 @@ export function createAudio(basePath = '../../shared/sfx/') {
   }
 
   function unlock() {
+    bindInterruptHooks();
     const ac = ensureContext();
     if (ac && ac.state === 'suspended') {
       try { ac.resume(); } catch (_) {}
     }
     if (unlocked) return;
     unlocked = true;
-    // Lazily pre-decode core SFX into memory for zero-latency taps
-    for (const n of ['click', 'pop', 'squish', 'jump', 'coin', 'combo', 'crack', 'fish_slap', 'boing']) {
+    interrupted = false;
+    // Pre-decode all 18 tiny MP3 buffers (~87 KB total) for 0ms zero-lag taps
+    for (const n of SFX_LIST) {
       loadBuffer(n);
     }
   }
 
   function play(name, volume = 0.72, rate = 1.0) {
-    if (muted || !SFX_NAMES.has(name)) return;
-    if (!unlocked) unlock();
+    // Strictly silent until first real user gesture calls unlock()
+    if (muted || !unlocked || interrupted || !SFX_NAMES.has(name)) return;
 
     // Prevent rapid-fire audio stacking/clipping on identical sound within 45ms
     const now = performance.now();
@@ -131,6 +167,7 @@ export function createAudio(basePath = '../../shared/sfx/') {
     unlock,
     play,
     get muted() { return muted; },
+    get unlocked() { return unlocked; },
     toggleMute() {
       muted = !muted;
       return muted;

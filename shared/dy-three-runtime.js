@@ -53,6 +53,9 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
 
   const bridge = {
     isDouyinHost: hasRealDy,
+    isDetailActive() {
+      return state.visible && state.sceneName === 'detail';
+    },
     THREE,
     renderer,
     enterDetail() {
@@ -217,16 +220,27 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
     }
   }
 
+  function unlockAudioFromGesture() {
+    progress.audio?.unlock?.();
+    progress._audio?.unlock?.();
+  }
+
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
     canvas.addEventListener(type, (ev) => {
       if (!state.visible || !state.active) return;
-      if (type === 'pointerdown' && canvas.setPointerCapture) {
-        try { canvas.setPointerCapture(ev.pointerId); } catch (_) {}
+      if (type === 'pointerdown') {
+        unlockAudioFromGesture();
+        if (canvas.setPointerCapture) {
+          try { canvas.setPointerCapture(ev.pointerId); } catch (_) {}
+        }
       }
       state.active.pointer?.(type, pointFromEvent(ev), ev);
     }, { passive: false });
   }
-  canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+  canvas.addEventListener('touchstart', (e) => {
+    unlockAudioFromGesture();
+    e.preventDefault();
+  }, { passive: false });
   canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
 
   window.addEventListener('message', (ev) => {

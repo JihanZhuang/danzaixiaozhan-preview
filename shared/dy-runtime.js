@@ -41,6 +41,9 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
 
   const bridge = {
     isDouyinHost: hasRealDy,
+    isDetailActive() {
+      return state.visible && state.sceneName === 'detail';
+    },
     enterDetail() {
       if (hasRealDy && typeof window.dy.enterDetail === 'function') {
         try { window.dy.enterDetail(); } catch (_) {}
@@ -188,19 +191,30 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
     }
   }
 
+  function unlockAudioFromGesture() {
+    progress.audio?.unlock?.();
+    progress._audio?.unlock?.();
+  }
+
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
     canvas.addEventListener(type, (ev) => {
       if (!state.visible || !state.active) return;
-      if (type === 'pointerdown' && canvas.setPointerCapture) {
-        try { canvas.setPointerCapture(ev.pointerId); } catch (_) {}
+      if (type === 'pointerdown') {
+        unlockAudioFromGesture();
+        if (canvas.setPointerCapture) {
+          try { canvas.setPointerCapture(ev.pointerId); } catch (_) {}
+        }
       }
       const pt = pointFromEvent(ev);
       state.active.pointer?.(type, pt, ev);
     }, { passive: false });
   }
 
-  // Prevent browser double-tap zoom / scroll bounce inside games
-  canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+  // Prevent browser double-tap zoom / scroll bounce inside games (and unlock iOS audio cleanly)
+  canvas.addEventListener('touchstart', (e) => {
+    unlockAudioFromGesture();
+    e.preventDefault();
+  }, { passive: false });
   canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
 
   // Allow parent preview iframe to switch scene cleanly

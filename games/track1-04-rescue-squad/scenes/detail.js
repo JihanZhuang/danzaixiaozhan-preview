@@ -161,7 +161,7 @@ export function createDetail(progress, bridge) {
   function startRound() {
     phase = 'pick';
     phaseTimer = 0;
-    timeLeft = PICK_DURATION;
+    timeLeft = roundIdx === 0 ? PICK_DURATION + 1.5 : PICK_DURATION;
     selectedIdx = -1;
     selectedSurv = null;
     duelWon = false;
@@ -587,7 +587,7 @@ export function createDetail(progress, bridge) {
     const barW = Math.min(w - 40, 332);
     const barX = (w - barW) / 2;
     const barY = topY - 38;
-    const ratio = phase === 'pick' ? Math.max(0, timeLeft / PICK_DURATION) : 0;
+    const ratio = phase === 'pick' ? Math.max(0, Math.min(1, timeLeft / (roundIdx === 0 ? PICK_DURATION + 1.5 : PICK_DURATION))) : 0;
 
     drawBadge(ctx, w / 2, barY - 22, phase === 'pick' ? `👇 派谁克制?  ${timeLeft.toFixed(1)}s` : (duelWon ? '✨ 克制成功!' : '💥 翻车啦!'), {
       bg: 'rgba(15,23,42,0.86)',

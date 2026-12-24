@@ -20,9 +20,9 @@ export function createFeed(progress, bridge) {
     playable() { return true; },
     layout(w, h) {
       stage.resize(w, h);
-      const safeW = bridge.getSymSafeWidth(h * 0.76, 20);
+      const safeW = bridge.getSymSafeWidth(h * 0.80, 20);
       const bw = Math.min(266, Math.max(176, safeW - 14));
-      ctaRect = { x: w / 2 - bw / 2, y: h * 0.73, w: bw, h: 64 };
+      ctaRect = { x: w / 2 - bw / 2, y: h * 0.78, w: bw, h: 64 };
     },
     update(dt) {
       t += dt;
@@ -47,9 +47,8 @@ export function createFeed(progress, bridge) {
         audio.play('win', 0.8);
         audio.play('firework', 0.75);
         juice.floatText(pt.x, pt.y - 36, '🎊 爆出财神蛋!', '#FFD43B', 28);
-        // After a brief beat in feed, auto re-wrap if user taps again
       } else if (res.cracked > 0) {
-        audio.play('crack', 0.78, 0.95 + (taps % 5) * 0.08);
+        audio.play('crack', 0.78, 1.0);
         audio.play('coin', 0.6, 1.05);
         juice.ring(pt.x, pt.y, 76, '#FFD43B');
         juice.floatText(pt.x, pt.y - 26, '咔嚓! 🪙', '#FFD43B', 25);
@@ -85,9 +84,13 @@ export function createFeed(progress, bridge) {
         h: 30,
       });
 
-      ctx.fillStyle = '#FFF3BF';
-      ctx.font = '800 15px "PingFang SC", system-ui, sans-serif';
-      ctx.fillText('👆 点一下金蛋试敲一块脆皮金壳!', w / 2, ctaRect.y - 20);
+      drawBadge(ctx, w / 2, ctaRect.y - 24, '👆 点一下金蛋试敲一块脆皮金壳!', {
+        bg: 'rgba(58,5,11,0.78)',
+        color: '#FFF3BF',
+        border: 'rgba(255,212,59,0.55)',
+        fontSize: 13.5,
+        h: 28,
+      });
 
       const pulse = 1 + Math.sin(t * 5.2) * 0.032;
       ctx.translate(w / 2, ctaRect.y + ctaRect.h / 2);

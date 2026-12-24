@@ -187,6 +187,7 @@ export function createDetail(progress, bridge) {
   }
 
   function onKeyDown(e) {
+    if (bridge.isDetailActive && !bridge.isDetailActive()) return;
     if (e.code === 'Space' && !e.repeat) {
       audio.unlock();
       if (phase === 'ready') phase = 'playing';
@@ -194,6 +195,7 @@ export function createDetail(progress, bridge) {
     }
   }
   function onKeyUp(e) {
+    if (bridge.isDetailActive && !bridge.isDetailActive()) return;
     if (e.code === 'Space') holding = false;
   }
   window.addEventListener('keydown', onKeyDown);

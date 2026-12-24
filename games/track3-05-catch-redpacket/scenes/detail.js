@@ -310,6 +310,7 @@ export function createDetail(progress, bridge) {
   }
 
   function onKeyDown(e) {
+    if (bridge.isDetailActive && !bridge.isDetailActive()) return;
     if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keyLeft = true;
     if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keyRight = true;
   }

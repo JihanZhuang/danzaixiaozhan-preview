@@ -168,7 +168,7 @@ export function createDetail(progress, bridge) {
   function startStage() {
     phase = 'intro';
     phaseTimer = 0;
-    chooseTimeLeft = CHOOSE_DURATION;
+    chooseTimeLeft = stageIdx === 0 ? CHOOSE_DURATION + 1.5 : CHOOSE_DURATION;
     activeChoice = null;
     impactPlayed = false;
     pressedBtnIdx = -1;
@@ -303,7 +303,7 @@ export function createDetail(progress, bridge) {
       if (phaseTimer >= INTRO_DURATION) {
         phase = 'choose';
         phaseTimer = 0;
-        chooseTimeLeft = CHOOSE_DURATION;
+        chooseTimeLeft = stageIdx === 0 ? CHOOSE_DURATION + 1.5 : CHOOSE_DURATION;
       }
     } else if (phase === 'choose') {
       phaseTimer += dt;
@@ -547,7 +547,7 @@ export function createDetail(progress, bridge) {
       hunterScaleY = 0.8 + 0.2 * ease;
     } else if (phase === 'choose') {
       // Eggy trembling with sweat drop; Hunter looming closer as timer ticks down
-      const urgency = 1 - chooseTimeLeft / CHOOSE_DURATION;
+      const urgency = Math.max(0, Math.min(1, 1 - chooseTimeLeft / CHOOSE_DURATION));
       eggyX = w * 0.26 + Math.sin(t * 28) * (2 + urgency * 4);
       eggyY = floorY - 46 + Math.sin(t * 14) * 3;
       eggyScaleX = 1 + Math.sin(t * 12) * 0.04;
@@ -780,7 +780,8 @@ export function createDetail(progress, bridge) {
     const barH = 18;
     const barX = (w - barW) / 2;
     const barY = topY - 46;
-    const ratio = phase === 'intro' ? 1 : (phase === 'choose' ? Math.max(0, chooseTimeLeft / CHOOSE_DURATION) : 0);
+    const roundMax = stageIdx === 0 ? CHOOSE_DURATION + 1.5 : CHOOSE_DURATION;
+    const ratio = phase === 'intro' ? 1 : (phase === 'choose' ? Math.max(0, Math.min(1, chooseTimeLeft / roundMax)) : 0);
 
     ctx.save();
     // Prompt pill above timer
