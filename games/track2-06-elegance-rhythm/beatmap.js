@@ -1,84 +1,626 @@
-// Auto-generated sample-accurate 116.0 BPM 3-lane beatmap for 《蛋仔节奏秀：优雅永不过时》
-export const ELEGANCE_BPM = 116.0;
-export const ELEGANCE_BEAT_SEC = 0.5172414;
-export const ELEGANCE_DURATION = 34.853;
+// Auto-generated waveform-locked beatmap from real Bilibili 【优雅永不过时】 audio (0.00s - 34.80s)
+export const ELEGANCE_BPM = 83.8;
+export const ELEGANCE_BEAT_SEC = 0.716;
+export const ELEGANCE_DURATION = 34.8;
+
+// 20Hz real audio RMS envelope (0..100) for stage spotlight & wet-floor bass reactivity
+export const ELEGANCE_ENERGY = [0,0,13,11,11,9,8,49,93,90,80,79,51,42,50,43,46,38,33,27,26,45,78,78,64,54,46,41,40,34,22,20,19,19,22,15,75,88,84,79,64,61,59,59,52,50,50,49,46,44,54,72,73,60,52,38,29,30,27,25,22,18,15,11,36,47,54,46,36,32,27,34,69,64,59,56,43,40,66,80,79,66,59,45,42,48,55,57,53,47,34,23,23,49,44,50,50,49,44,45,46,48,48,49,52,57,52,54,41,32,35,33,28,33,31,48,31,25,33,32,21,23,49,40,39,37,33,32,27,38,42,45,38,49,40,28,63,71,66,56,51,43,40,41,23,33,25,27,34,39,49,69,66,72,80,71,66,55,86,82,59,54,43,43,54,49,46,45,29,28,28,27,30,38,38,36,32,23,22,50,45,48,46,44,42,42,39,26,24,36,28,18,17,55,29,24,22,20,16,13,20,12,9,30,23,28,22,20,21,44,56,41,36,32,33,25,29,32,24,35,37,23,16,16,30,12,8,26,39,39,12,20,13,12,10,9,9,99,100,92,82,66,49,45,47,46,43,40,34,31,27,61,79,73,63,56,45,44,42,30,20,20,18,23,14,47,77,80,86,73,65,59,69,55,55,49,52,54,51,50,64,81,70,61,49,40,29,38,28,22,19,17,16,9,51,49,54,47,35,34,28,44,52,40,33,40,28,26,34,74,77,64,55,46,41,36,38,21,19,19,18,22,14,65,85,83,78,62,60,58,58,49,50,48,47,45,44,49,67,73,58,52,40,29,29,27,25,21,19,15,12,26,48,52,47,36,31,28,25,65,63,58,56,44,37,51,83,77,65,62,44,42,47,52,56,52,47,36,23,22,43,44,46,49,49,41,45,42,49,46,49,50,56,50,52,43,34,34,32,27,32,28,46,32,24,32,33,23,16,45,41,36,36,34,31,25,36,40,43,39,45,43,27,54,70,63,59,50,43,39,40,24,27,30,23,26,44,42,65,65,68,77,70,65,56,78,80,63,52,44,40,51,51,41,46,30,28,27,26,29,34,39,36,30,24,24,44,45,46,44,44,38,43,39,25,23,35,28,16,17,51,32,24,22,19,16,13,19,12,10,3,0,0,5,13,12,11,9,8,75,91,83,80,63,43,45,45,45,40,36,30,26,24,59,81,70,57,50,42,38,41,24,19,20,17,22,16,45,81,84,81,67,63,56,60,51,52,47,47,47,45,45,57,76,63,57,43,33,25,31,24,24,20,17,14,9,46,48,52,41,31,30,23,53,66,59,58,47,39,37,79,78,72,63,50,43,44,49,56,53,49,42,27,22,33,46,45,48,47,47,42,45,47,45,48,48,55,52,49,51,35,31,34,29,29,29,41,41,22,31,27,32,16,38,42,38,36,36,33,28,30,39,41,42,39,48,31,35,71,66,61,52,46,40,42,31,20,36,14,33,43,28,61,67,64,76,73,66,61,64,85,72,52,48,40,43,55,43,49,34,28,28,25,27,32,39,37,32,27,25,32,47,42,47,44,38,43,41,32,24,22,38,19,17,39,43,28,22,22,17,14,10,12,4,2,0];
+
+// 68 transient-locked notes:
+// lane 0 ('left')  = 💼 左垫步甩包
+// lane 1 ('pose' | 'hold') = 🌹 优雅转身亮相 (重拍暴击 / 长按定格)
+// lane 2 ('right') = 💐 右垫步捧花
 export const ELEGANCE_BEATMAP = [
-  { id: 0, beat: 2.0, time: 1.0345, lane: 0, type: 'tap', dur: 0.0, pitchRate: 1.3348, stage: 1, cue: '优雅起步' },
-  { id: 1, beat: 3.0, time: 1.5517, lane: 2, type: 'tap', dur: 0.0, pitchRate: 1.1892, stage: 1, cue: '' },
-  { id: 2, beat: 4.0, time: 2.069, lane: 1, type: 'tap', dur: 0.0, pitchRate: 1.0595, stage: 1, cue: '' },
-  { id: 3, beat: 5.0, time: 2.5862, lane: 0, type: 'tap', dur: 0.0, pitchRate: 1.3348, stage: 1, cue: '' },
-  { id: 4, beat: 6.0, time: 3.1034, lane: 2, type: 'tap', dur: 0.0, pitchRate: 1.0, stage: 1, cue: '' },
-  { id: 5, beat: 7.0, time: 3.6207, lane: 1, type: 'tap', dur: 0.0, pitchRate: 0.8909, stage: 1, cue: '' },
-  { id: 6, beat: 8.0, time: 4.1379, lane: 0, type: 'tap', dur: 0.0, pitchRate: 1.1892, stage: 1, cue: '' },
-  { id: 7, beat: 9.0, time: 4.6552, lane: 1, type: 'tap', dur: 0.0, pitchRate: 1.3348, stage: 1, cue: '' },
-  { id: 8, beat: 9.5, time: 4.9138, lane: 2, type: 'tap', dur: 0.0, pitchRate: 1.4983, stage: 1, cue: '轻巧垫步' },
-  { id: 9, beat: 10.0, time: 5.1724, lane: 1, type: 'tap', dur: 0.0, pitchRate: 1.1892, stage: 1, cue: '' },
-  { id: 10, beat: 11.0, time: 5.6897, lane: 0, type: 'tap', dur: 0.0, pitchRate: 0.8909, stage: 1, cue: '' },
-  { id: 11, beat: 12.0, time: 6.2069, lane: 2, type: 'tap', dur: 0.0, pitchRate: 1.0, stage: 1, cue: '' },
-  { id: 12, beat: 12.5, time: 6.4655, lane: 1, type: 'tap', dur: 0.0, pitchRate: 1.1892, stage: 1, cue: '' },
-  { id: 13, beat: 13.0, time: 6.7241, lane: 0, type: 'gold', dur: 0.0, pitchRate: 1.52, stage: 1, cue: '重拍暴击!' },
-  { id: 14, beat: 14.0, time: 7.2414, lane: 1, type: 'spin', dur: 0.7759, pitchRate: 1.4983, stage: 1, cue: '展臂360°转圈!' },
-  { id: 15, beat: 16.0, time: 8.2759, lane: 0, type: 'tap', dur: 0.0, pitchRate: 1.3348, stage: 2, cue: '小丑同台齐舞!' },
-  { id: 16, beat: 17.0, time: 8.7931, lane: 1, type: 'tap', dur: 0.0, pitchRate: 1.1892, stage: 2, cue: '' },
-  { id: 17, beat: 17.5, time: 9.0517, lane: 2, type: 'tap', dur: 0.0, pitchRate: 1.3348, stage: 2, cue: '' },
-  { id: 18, beat: 18.0, time: 9.3103, lane: 1, type: 'tap', dur: 0.0, pitchRate: 1.52, stage: 2, cue: '' },
-  { id: 19, beat: 19.0, time: 9.8276, lane: 0, type: 'tap', dur: 0.0, pitchRate: 1.4983, stage: 2, cue: '' },
-  { id: 20, beat: 20.0, time: 10.3448, lane: 2, type: 'tap', dur: 0.0, pitchRate: 1.3348, stage: 2, cue: '' },
-  { id: 21, beat: 20.5, time: 10.6034, lane: 1, type: 'tap', dur: 0.0, pitchRate: 1.0595, stage: 2, cue: '摇摆垫步!' },
-  { id: 22, beat: 21.0, time: 10.8621, lane: 0, type: 'gold', dur: 0.0, pitchRate: 1.52, stage: 2, cue: '优雅暴击!' },
-  { id: 23, beat: 22.0, time: 11.3793, lane: 2, type: 'spin', dur: 0.7759, pitchRate: 1.3348, stage: 2, cue: '右翼玫瑰旋!' },
-  { id: 24, beat: 24.0, time: 12.4138, lane: 0, type: 'tap', dur: 0.0, pitchRate: 1.1892, stage: 2, cue: '' },
-  { id: 25, beat: 24.5, time: 12.6724, lane: 1, type: 'tap', dur: 0.0, pitchRate: 1.3348, stage: 2, cue: '' },
-  { id: 26, beat: 25.0, time: 12.931, lane: 2, type: 'tap', dur: 0.0, pitchRate: 1.4983, stage: 2, cue: '' },
-  { id: 27, beat: 26.0, time: 13.4483, lane: 1, type: 'tap', dur: 0.0, pitchRate: 1.3348, stage: 2, cue: '' },
-  { id: 28, beat: 26.5, time: 13.7069, lane: 0, type: 'tap', dur: 0.0, pitchRate: 1.1892, stage: 2, cue: '' },
-  { id: 29, beat: 27.0, time: 13.9655, lane: 2, type: 'gold', dur: 0.0, pitchRate: 0.8909, stage: 2, cue: '双人闪光!' },
-  { id: 30, beat: 28.0, time: 14.4828, lane: 0, type: 'tap', dur: 0.0, pitchRate: 1.52, stage: 2, cue: '' },
-  { id: 31, beat: 28.5, time: 14.7414, lane: 1, type: 'tap', dur: 0.0, pitchRate: 1.4983, stage: 2, cue: '' },
-  { id: 32, beat: 29.0, time: 15.0, lane: 2, type: 'tap', dur: 0.0, pitchRate: 1.1892, stage: 2, cue: '' },
-  { id: 33, beat: 30.0, time: 15.5172, lane: 1, type: 'spin', dur: 0.7759, pitchRate: 1.2599, stage: 2, cue: '双人360°华尔兹!' },
-  { id: 34, beat: 32.0, time: 16.5517, lane: 1, type: 'gold', dur: 0.0, pitchRate: 1.52, stage: 3, cue: '墨镜男团登场!' },
-  { id: 35, beat: 33.0, time: 17.069, lane: 0, type: 'tap', dur: 0.0, pitchRate: 1.4983, stage: 3, cue: '' },
-  { id: 36, beat: 33.5, time: 17.3276, lane: 1, type: 'tap', dur: 0.0, pitchRate: 1.3348, stage: 3, cue: '' },
-  { id: 37, beat: 34.0, time: 17.5862, lane: 2, type: 'tap', dur: 0.0, pitchRate: 1.1892, stage: 3, cue: '' },
-  { id: 38, beat: 34.5, time: 17.8448, lane: 1, type: 'tap', dur: 0.0, pitchRate: 1.3348, stage: 3, cue: '' },
-  { id: 39, beat: 35.0, time: 18.1034, lane: 0, type: 'tap', dur: 0.0, pitchRate: 1.52, stage: 3, cue: '' },
-  { id: 40, beat: 36.0, time: 18.6207, lane: 2, type: 'tap', dur: 0.0, pitchRate: 1.3348, stage: 3, cue: '' },
-  { id: 41, beat: 36.5, time: 18.8793, lane: 1, type: 'tap', dur: 0.0, pitchRate: 1.52, stage: 3, cue: '' },
-  { id: 42, beat: 37.0, time: 19.1379, lane: 2, type: 'gold', dur: 0.0, pitchRate: 0.8909, stage: 3, cue: '红毯快门!' },
-  { id: 43, beat: 38.0, time: 19.6552, lane: 0, type: 'spin', dur: 0.7759, pitchRate: 1.3348, stage: 3, cue: '左翼潇洒旋!' },
-  { id: 44, beat: 40.0, time: 20.6897, lane: 2, type: 'tap', dur: 0.0, pitchRate: 1.4983, stage: 3, cue: '' },
-  { id: 45, beat: 40.5, time: 20.9483, lane: 1, type: 'tap', dur: 0.0, pitchRate: 1.3348, stage: 3, cue: '' },
-  { id: 46, beat: 41.0, time: 21.2069, lane: 0, type: 'tap', dur: 0.0, pitchRate: 1.1892, stage: 3, cue: '' },
-  { id: 47, beat: 41.5, time: 21.4655, lane: 1, type: 'tap', dur: 0.0, pitchRate: 1.3348, stage: 3, cue: '' },
-  { id: 48, beat: 42.0, time: 21.7241, lane: 2, type: 'gold', dur: 0.0, pitchRate: 0.8909, stage: 3, cue: '全团齐步!' },
-  { id: 49, beat: 42.5, time: 21.9828, lane: 1, type: 'tap', dur: 0.0, pitchRate: 1.4983, stage: 3, cue: '' },
-  { id: 50, beat: 43.0, time: 22.2414, lane: 0, type: 'tap', dur: 0.0, pitchRate: 1.1892, stage: 3, cue: '' },
-  { id: 51, beat: 44.0, time: 22.7586, lane: 1, type: 'tap', dur: 0.0, pitchRate: 1.52, stage: 3, cue: '' },
-  { id: 52, beat: 44.5, time: 23.0172, lane: 2, type: 'tap', dur: 0.0, pitchRate: 1.4983, stage: 3, cue: '' },
-  { id: 53, beat: 45.0, time: 23.2759, lane: 0, type: 'gold', dur: 0.0, pitchRate: 1.0, stage: 3, cue: '闪光定格!' },
-  { id: 54, beat: 46.0, time: 23.7931, lane: 1, type: 'spin', dur: 0.7759, pitchRate: 1.4983, stage: 3, cue: '全团360°旋风转!' },
-  { id: 55, beat: 48.0, time: 24.8276, lane: 1, type: 'gold', dur: 0.0, pitchRate: 0.8909, stage: 4, cue: '升调金色殿堂!' },
-  { id: 56, beat: 49.0, time: 25.3448, lane: 0, type: 'tap', dur: 0.0, pitchRate: 0.88, stage: 4, cue: '' },
-  { id: 57, beat: 49.5, time: 25.6034, lane: 1, type: 'tap', dur: 0.0, pitchRate: 1.4983, stage: 4, cue: '' },
-  { id: 58, beat: 50.0, time: 25.8621, lane: 2, type: 'tap', dur: 0.0, pitchRate: 1.3348, stage: 4, cue: '' },
-  { id: 59, beat: 50.5, time: 26.1207, lane: 1, type: 'tap', dur: 0.0, pitchRate: 1.4983, stage: 4, cue: '' },
-  { id: 60, beat: 51.0, time: 26.3793, lane: 0, type: 'gold', dur: 0.0, pitchRate: 0.8909, stage: 4, cue: '金殿重拍!' },
-  { id: 61, beat: 52.0, time: 26.8966, lane: 2, type: 'tap', dur: 0.0, pitchRate: 1.4983, stage: 4, cue: '' },
-  { id: 62, beat: 52.5, time: 27.1552, lane: 1, type: 'tap', dur: 0.0, pitchRate: 0.8909, stage: 4, cue: '' },
-  { id: 63, beat: 53.0, time: 27.4138, lane: 0, type: 'tap', dur: 0.0, pitchRate: 1.0, stage: 4, cue: '' },
-  { id: 64, beat: 53.5, time: 27.6724, lane: 1, type: 'tap', dur: 0.0, pitchRate: 0.8909, stage: 4, cue: '' },
-  { id: 65, beat: 54.0, time: 27.931, lane: 2, type: 'spin', dur: 0.7759, pitchRate: 1.4983, stage: 4, cue: '金色流光旋!' },
-  { id: 66, beat: 56.0, time: 28.9655, lane: 0, type: 'gold', dur: 0.0, pitchRate: 0.88, stage: 4, cue: '华尔兹高潮!' },
-  { id: 67, beat: 56.5, time: 29.2241, lane: 1, type: 'tap', dur: 0.0, pitchRate: 1.4983, stage: 4, cue: '' },
-  { id: 68, beat: 57.0, time: 29.4828, lane: 2, type: 'tap', dur: 0.0, pitchRate: 1.3348, stage: 4, cue: '' },
-  { id: 69, beat: 57.5, time: 29.7414, lane: 1, type: 'tap', dur: 0.0, pitchRate: 1.4983, stage: 4, cue: '' },
-  { id: 70, beat: 58.0, time: 30.0, lane: 0, type: 'gold', dur: 0.0, pitchRate: 0.88, stage: 4, cue: '优雅狂飙!' },
-  { id: 71, beat: 58.5, time: 30.2586, lane: 1, type: 'tap', dur: 0.0, pitchRate: 0.8909, stage: 4, cue: '' },
-  { id: 72, beat: 59.0, time: 30.5172, lane: 2, type: 'tap', dur: 0.0, pitchRate: 1.0, stage: 4, cue: '' },
-  { id: 73, beat: 59.5, time: 30.7759, lane: 0, type: 'tap', dur: 0.0, pitchRate: 0.88, stage: 4, cue: '' },
-  { id: 74, beat: 60.0, time: 31.0345, lane: 2, type: 'gold', dur: 0.0, pitchRate: 0.8909, stage: 4, cue: '荣耀前奏!' },
-  { id: 75, beat: 60.5, time: 31.2931, lane: 0, type: 'tap', dur: 0.0, pitchRate: 1.0, stage: 4, cue: '' },
-  { id: 76, beat: 61.0, time: 31.5517, lane: 1, type: 'spin', dur: 1.0345, pitchRate: 1.1225, stage: 4, cue: '终极玫瑰大回旋!' },
-  { id: 77, beat: 64.0, time: 33.1034, lane: 1, type: 'gold', dur: 0.0, pitchRate: 0.8909, stage: 4, cue: '优雅谢幕定格!' },
+  {
+    "id": 0,
+    "time": 1.085,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 1,
+    "cue": "雨夜登场 · 绅士垫步!"
+  },
+  {
+    "id": 1,
+    "time": 1.44,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 1,
+    "cue": ""
+  },
+  {
+    "id": 2,
+    "time": 1.8,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 1,
+    "cue": ""
+  },
+  {
+    "id": 3,
+    "time": 2.535,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 1,
+    "cue": ""
+  },
+  {
+    "id": 4,
+    "time": 3.225,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 1,
+    "cue": ""
+  },
+  {
+    "id": 5,
+    "time": 4.055,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 1,
+    "cue": ""
+  },
+  {
+    "id": 6,
+    "time": 4.655,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 1,
+    "cue": ""
+  },
+  {
+    "id": 7,
+    "time": 5.15,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 1,
+    "cue": ""
+  },
+  {
+    "id": 8,
+    "time": 5.55,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 1,
+    "cue": ""
+  },
+  {
+    "id": 9,
+    "time": 5.965,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 1,
+    "cue": ""
+  },
+  {
+    "id": 10,
+    "time": 6.58,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 1,
+    "cue": ""
+  },
+  {
+    "id": 11,
+    "time": 7.54,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 1,
+    "cue": "墨镜一戴 · 优雅摇摆!"
+  },
+  {
+    "id": 12,
+    "time": 7.92,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 1,
+    "cue": ""
+  },
+  {
+    "id": 13,
+    "time": 8.495,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 1,
+    "cue": ""
+  },
+  {
+    "id": 14,
+    "time": 8.93,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 1,
+    "cue": ""
+  },
+  {
+    "id": 15,
+    "time": 9.635,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 1,
+    "cue": ""
+  },
+  {
+    "id": 16,
+    "time": 10.46,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 1,
+    "cue": ""
+  },
+  {
+    "id": 17,
+    "time": 10.815,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 1,
+    "cue": ""
+  },
+  {
+    "id": 18,
+    "time": 11.415,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 1,
+    "cue": ""
+  },
+  {
+    "id": 19,
+    "time": 11.83,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 2,
+    "cue": "双人斗舞 · 玫瑰暴击!"
+  },
+  {
+    "id": 20,
+    "time": 12.54,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 21,
+    "time": 13.25,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 22,
+    "time": 13.61,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 23,
+    "time": 13.985,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 24,
+    "time": 14.325,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 25,
+    "time": 14.68,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 26,
+    "time": 15.045,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 27,
+    "time": 15.41,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 28,
+    "time": 15.76,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 29,
+    "time": 16.125,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 30,
+    "time": 16.585,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 31,
+    "time": 16.995,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 32,
+    "time": 17.55,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 2,
+    "cue": "公文包甩起 · 灵魂卡点!"
+  },
+  {
+    "id": 33,
+    "time": 17.905,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 34,
+    "time": 18.285,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 35,
+    "time": 18.62,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 36,
+    "time": 19.095,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 37,
+    "time": 19.475,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 38,
+    "time": 20.29,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 39,
+    "time": 21.22,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 40,
+    "time": 21.59,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 41,
+    "time": 22.245,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 42,
+    "time": 22.82,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 43,
+    "time": 23.255,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 44,
+    "time": 23.96,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 45,
+    "time": 24.33,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 2,
+    "cue": ""
+  },
+  {
+    "id": 46,
+    "time": 24.9,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 3,
+    "cue": "🔥 终章高潮 · 优雅永不过时!"
+  },
+  {
+    "id": 47,
+    "time": 25.245,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 3,
+    "cue": ""
+  },
+  {
+    "id": 48,
+    "time": 25.605,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 3,
+    "cue": ""
+  },
+  {
+    "id": 49,
+    "time": 25.965,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 3,
+    "cue": ""
+  },
+  {
+    "id": 50,
+    "time": 26.32,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 3,
+    "cue": ""
+  },
+  {
+    "id": 51,
+    "time": 26.795,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 3,
+    "cue": ""
+  },
+  {
+    "id": 52,
+    "time": 27.215,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 3,
+    "cue": ""
+  },
+  {
+    "id": 53,
+    "time": 27.75,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 3,
+    "cue": ""
+  },
+  {
+    "id": 54,
+    "time": 28.1,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 3,
+    "cue": ""
+  },
+  {
+    "id": 55,
+    "time": 28.53,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 3,
+    "cue": ""
+  },
+  {
+    "id": 56,
+    "time": 29.2,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 3,
+    "cue": ""
+  },
+  {
+    "id": 57,
+    "time": 29.55,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 3,
+    "cue": ""
+  },
+  {
+    "id": 58,
+    "time": 29.885,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 3,
+    "cue": ""
+  },
+  {
+    "id": 59,
+    "time": 30.395,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 3,
+    "cue": ""
+  },
+  {
+    "id": 60,
+    "time": 31.06,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 3,
+    "cue": ""
+  },
+  {
+    "id": 61,
+    "time": 31.38,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 3,
+    "cue": ""
+  },
+  {
+    "id": 62,
+    "time": 32.025,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 3,
+    "cue": ""
+  },
+  {
+    "id": 63,
+    "time": 32.425,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 3,
+    "cue": ""
+  },
+  {
+    "id": 64,
+    "time": 32.835,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 3,
+    "cue": ""
+  },
+  {
+    "id": 65,
+    "time": 33.45,
+    "lane": 0,
+    "type": "left",
+    "dur": 0,
+    "act": 3,
+    "cue": ""
+  },
+  {
+    "id": 66,
+    "time": 33.775,
+    "lane": 2,
+    "type": "right",
+    "dur": 0,
+    "act": 3,
+    "cue": ""
+  },
+  {
+    "id": 67,
+    "time": 34.16,
+    "lane": 1,
+    "type": "pose",
+    "dur": 0,
+    "act": 3,
+    "cue": "🎩 完美谢幕亮相!"
+  }
 ];

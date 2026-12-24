@@ -4,20 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <link rel="icon" href="./favicon.ico">
-  <title>蛋仔派对 × 抖音小站 · 16款竖屏小游戏试玩预览台</title>
+  <title>蛋仔派对 × 抖音小站容器 · 16款互动内容预览台</title>
   <style>
     :root {
-      --bg: #0b1020;
-      --panel: #131b31;
-      --card: #1a2440;
-      --card-hover: #223055;
+      --bg: #080c18;
+      --panel: #11182c;
+      --card: #18223d;
+      --card-hover: #213055;
       --border: rgba(255, 255, 255, 0.12);
       --text: #f8fafc;
       --muted: #94a3b8;
       --gold: #ffd43b;
-      --pink: #ff7eb6;
-      --cyan: #4cc9f0;
-      --red: #ff595e;
+      --pink: #fe2c55;
+      --cyan: #25f4ee;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
@@ -25,33 +24,31 @@
       width: 100%;
       height: 100%;
       height: 100dvh;
-      background: radial-gradient(circle at 20% 0%, #1c2547 0%, var(--bg) 60%);
+      background: radial-gradient(circle at 22% 0%, #1a2344 0%, var(--bg) 62%);
       color: var(--text);
       font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
       overflow: hidden;
     }
     .app {
       display: grid;
-      grid-template-columns: 368px 1fr;
+      grid-template-columns: 364px 1fr;
       width: 100%;
       height: 100%;
       height: 100dvh;
     }
 
-    /* Sidebar (Desktop fixed left; Mobile slide-over drawer) */
-    .drawer-backdrop {
-      display: none;
-    }
+    /* Sidebar */
+    .drawer-backdrop { display: none; }
     .sidebar {
       display: flex;
       flex-direction: column;
-      background: rgba(15, 22, 41, 0.96);
+      background: rgba(13, 19, 36, 0.97);
       border-right: 1px solid var(--border);
       overflow: hidden;
       min-height: 0;
     }
     .brand {
-      padding: 16px 16px 12px;
+      padding: 14px 15px 11px;
       border-bottom: 1px solid var(--border);
       display: flex;
       align-items: flex-start;
@@ -60,27 +57,37 @@
     }
     .brand h1 {
       margin: 0;
-      font-size: 17px;
+      font-size: 16.5px;
       font-weight: 900;
       display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 6px;
     }
     .brand p {
-      margin: 5px 0 0;
-      font-size: 11.5px;
+      margin: 4px 0 0;
+      font-size: 11px;
       color: var(--muted);
-      line-height: 1.45;
+      line-height: 1.42;
+    }
+    .sim-notice {
+      margin: 8px 12px 0;
+      padding: 6px 10px;
+      border-radius: 9px;
+      background: rgba(37, 244, 238, 0.09);
+      border: 1px solid rgba(37, 244, 238, 0.25);
+      color: #bae6fd;
+      font-size: 10.5px;
+      line-height: 1.38;
     }
     .drawer-close {
       display: none;
       border: 1px solid var(--border);
       background: var(--card);
       color: var(--text);
-      width: 34px;
-      height: 34px;
-      border-radius: 10px;
-      font-size: 16px;
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      font-size: 15px;
       font-weight: 900;
       cursor: pointer;
       flex-shrink: 0;
@@ -89,16 +96,16 @@
       display: grid;
       grid-template-columns: repeat(4, 1fr);
       gap: 6px;
-      padding: 10px 12px;
+      padding: 9px 12px;
       border-bottom: 1px solid var(--border);
     }
     .tab {
       border: 1px solid var(--border);
       background: var(--card);
       color: var(--muted);
-      border-radius: 10px;
-      padding: 7px 4px;
-      font-size: 12px;
+      border-radius: 9px;
+      padding: 6px 4px;
+      font-size: 11.5px;
       font-weight: 800;
       cursor: pointer;
       transition: all 0.15s ease;
@@ -112,17 +119,17 @@
       flex: 1;
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
-      padding: 10px 12px 24px;
+      padding: 9px 12px 22px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 7px;
     }
     .item {
       display: flex;
       gap: 10px;
       align-items: flex-start;
-      padding: 10px 11px;
-      border-radius: 14px;
+      padding: 9px 10px;
+      border-radius: 13px;
       background: var(--card);
       border: 1.5px solid transparent;
       cursor: pointer;
@@ -134,18 +141,18 @@
     .item:hover { background: var(--card-hover); }
     .item.active {
       border-color: var(--gold);
-      background: linear-gradient(135deg, rgba(255,212,59,0.16), rgba(76,201,240,0.08));
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+      background: linear-gradient(135deg, rgba(255,212,59,0.17), rgba(254,44,85,0.10));
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
     }
     .item-ico {
-      width: 38px;
-      height: 38px;
-      border-radius: 11px;
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
       background: rgba(255,255,255,0.08);
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 21px;
+      font-size: 20px;
       flex-shrink: 0;
     }
     .item-body { min-width: 0; flex: 1; }
@@ -153,45 +160,45 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
+      gap: 5px;
     }
     .item-title {
-      font-size: 13.5px;
+      font-size: 13px;
       font-weight: 800;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
     .pill {
-      font-size: 10px;
+      font-size: 9.5px;
       font-weight: 800;
-      padding: 2px 6px;
+      padding: 2px 5.5px;
       border-radius: 999px;
       flex-shrink: 0;
     }
     .pill.t1 { background: rgba(168,85,247,0.22); color: #d8b4fe; }
-    .pill.t2 { background: rgba(76,201,240,0.22); color: #7dd3fc; }
-    .pill.t3 { background: rgba(255,89,94,0.22); color: #fda4af; }
-    .pill.e3d { background: rgba(255,212,59,0.24); color: #fde047; margin-left: 4px; }
+    .pill.t2 { background: rgba(37,244,238,0.18); color: #67e8f9; }
+    .pill.t3 { background: rgba(254,44,85,0.22); color: #fda4af; }
+    .pill.e3d { background: rgba(255,212,59,0.24); color: #fde047; margin-left: 3px; }
     .item-desc {
-      margin-top: 4px;
-      font-size: 11.5px;
+      margin-top: 3px;
+      font-size: 11px;
       color: var(--muted);
-      line-height: 1.4;
+      line-height: 1.38;
       display: -webkit-box;
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
       overflow: hidden;
     }
 
-    /* Stage */
+    /* Stage & Toolbar */
     .stage {
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 14px 20px;
-      gap: 10px;
+      padding: 10px 16px;
+      gap: 8px;
       overflow: hidden;
       min-height: 0;
       min-width: 0;
@@ -200,24 +207,24 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      width: min(100%, 468px);
-      background: rgba(19, 27, 49, 0.92);
+      gap: 8px;
+      width: min(100%, 520px);
+      background: rgba(17, 24, 44, 0.94);
       border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 9px 12px;
+      border-radius: 14px;
+      padding: 7px 10px;
       flex-shrink: 0;
     }
     .btn-menu {
       display: none;
       align-items: center;
-      gap: 5px;
+      gap: 4px;
       border: 0;
       background: var(--gold);
       color: #111827;
-      padding: 7px 11px;
-      border-radius: 10px;
-      font-size: 12.5px;
+      padding: 6px 10px;
+      border-radius: 9px;
+      font-size: 12px;
       font-weight: 900;
       cursor: pointer;
       flex-shrink: 0;
@@ -225,14 +232,29 @@
     }
     .meta { min-width: 0; flex: 1; }
     .meta-title {
-      font-size: 14.5px;
+      font-size: 13.5px;
       font-weight: 900;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .ready-chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 1.5px 6px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 800;
+      background: rgba(16, 185, 129, 0.18);
+      color: #6ee7b7;
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      flex-shrink: 0;
     }
     .meta-sub {
-      font-size: 11px;
+      font-size: 10.5px;
       color: var(--muted);
       margin-top: 2px;
       white-space: nowrap;
@@ -242,7 +264,7 @@
     .actions {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       flex-shrink: 0;
     }
     .btn {
@@ -253,47 +275,381 @@
       border: 1px solid var(--border);
       background: var(--card);
       color: var(--text);
-      padding: 7px 10px;
-      border-radius: 10px;
-      font-size: 12px;
+      padding: 6px 9px;
+      border-radius: 9px;
+      font-size: 11.5px;
       font-weight: 800;
       cursor: pointer;
       white-space: nowrap;
+      transition: all 0.14s ease;
     }
     .btn:hover { background: var(--card-hover); }
+    .btn.active-mode {
+      background: rgba(254, 44, 85, 0.22);
+      border-color: #fe2c55;
+      color: #fecdd3;
+    }
+    .btn.safe-on {
+      background: rgba(34, 197, 94, 0.22);
+      border-color: #22c55e;
+      color: #bbf7d0;
+    }
     .btn.primary {
       background: var(--gold);
       color: #111827;
       border-color: var(--gold);
     }
 
+    /* Phone Shell + 1:1 Douyin Xiaozhan Container Simulator */
     .phone-wrap {
       position: relative;
-      height: min(calc(100dvh - 102px), 810px);
+      height: min(calc(100dvh - 88px), 824px);
       aspect-ratio: 9 / 16;
       max-width: 100%;
       border-radius: 34px;
-      padding: 10px;
-      background: linear-gradient(145deg, #273459, #0d1324);
-      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65), inset 0 0 0 1px rgba(255,255,255,0.16);
+      padding: 9px;
+      background: linear-gradient(145deg, #28355a, #0b1020);
+      box-shadow: 0 22px 68px rgba(0, 0, 0, 0.7), inset 0 0 0 1px rgba(255,255,255,0.16);
     }
     .phone-screen {
       width: 100%;
       height: 100%;
-      border-radius: 25px;
+      border-radius: 26px;
       overflow: hidden;
-      background: #0f172a;
+      background: #000;
       position: relative;
+      user-select: none;
     }
     iframe#gameFrame {
       width: 100%;
       height: 100%;
       border: 0;
       display: block;
-      background: #0f172a;
+      background: #090d1a;
     }
 
-    /* Native Full-Screen Mobile Layout (<= 860px) */
+    /* ================= 1:1 DOUYIN XIAOZHAN HOST CONTAINER OVERLAYS ================= */
+    .dy-shell {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 10;
+      transition: opacity 0.18s ease;
+    }
+    .dy-shell.hidden {
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+
+    /* --- 1. Douyin Feed Stream Overlay (scene = 'feed') --- */
+    .dy-feed-top {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 56px;
+      padding: 10px 14px 0;
+      background: linear-gradient(180deg, rgba(0,0,0,0.56) 0%, rgba(0,0,0,0.18) 68%, rgba(0,0,0,0) 100%);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: rgba(255,255,255,0.82);
+      font-size: 13.5px;
+      font-weight: 700;
+    }
+    .dy-feed-tabs {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin: 0 auto;
+    }
+    .dy-feed-tabs span { opacity: 0.72; }
+    .dy-feed-tabs span.cur {
+      opacity: 1;
+      color: #fff;
+      font-weight: 900;
+      position: relative;
+      padding-bottom: 4px;
+    }
+    .dy-feed-tabs span.cur::after {
+      content: "";
+      position: absolute;
+      left: 2px;
+      right: 2px;
+      bottom: 0;
+      height: 2.5px;
+      border-radius: 2px;
+      background: #fff;
+    }
+    .dy-feed-icon {
+      width: 24px;
+      text-align: center;
+      font-size: 15px;
+      opacity: 0.9;
+    }
+
+    /* Right Social Interaction Column (AvoidArea: right 60px, y 36%..83%) */
+    .dy-feed-right {
+      position: absolute;
+      right: 5px;
+      top: 36%;
+      width: 52px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      color: #fff;
+      text-shadow: 0 1px 4px rgba(0,0,0,0.65);
+    }
+    .dy-avatar {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #ffd43b, #f59e0b);
+      border: 2px solid #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      position: relative;
+      margin-bottom: 4px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.4);
+    }
+    .dy-avatar-plus {
+      position: absolute;
+      bottom: -7px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 17px;
+      height: 17px;
+      border-radius: 50%;
+      background: #fe2c55;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 900;
+      line-height: 17px;
+      text-align: center;
+    }
+    .dy-act {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1px;
+    }
+    .dy-act-ico {
+      font-size: 23px;
+      line-height: 1.05;
+      filter: drop-shadow(0 2px 4px rgba(0,0,0,0.45));
+    }
+    .dy-act-num {
+      font-size: 10.5px;
+      font-weight: 700;
+      opacity: 0.94;
+    }
+    .dy-vinyl {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: radial-gradient(circle, #ffd43b 0 26%, #18181b 28% 68%, #27272a 70% 100%);
+      border: 2px solid rgba(255,255,255,0.28);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      animation: dySpin 5s linear infinite;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.5);
+    }
+    @keyframes dySpin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    /* Bottom Author, Caption & Douyin Tabbar (height 114px) */
+    .dy-feed-bottom {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding-top: 12px;
+      background: linear-gradient(0deg, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.62) 56%, rgba(0,0,0,0) 100%);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .dy-meta-wrap {
+      padding: 0 64px 4px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .dy-mini-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      align-self: flex-start;
+      background: rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(4px);
+      border-radius: 5px;
+      padding: 1.5px 6px;
+      font-size: 10px;
+      font-weight: 800;
+      color: #fde047;
+    }
+    .dy-author {
+      font-size: 13.5px;
+      font-weight: 900;
+      color: #fff;
+      text-shadow: 0 1px 3px rgba(0,0,0,0.7);
+    }
+    .dy-caption {
+      font-size: 11.5px;
+      color: rgba(255,255,255,0.88);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-shadow: 0 1px 3px rgba(0,0,0,0.7);
+    }
+    .dy-tabbar {
+      height: 40px;
+      background: rgba(0, 0, 0, 0.92);
+      border-top: 1px solid rgba(255,255,255,0.09);
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      align-items: center;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 800;
+      color: rgba(255,255,255,0.62);
+    }
+    .dy-tabbar span.cur { color: #fff; }
+    .dy-plus-box {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto;
+      width: 34px;
+      height: 24px;
+      border-radius: 7px;
+      background: #fff;
+      color: #000;
+      font-size: 16px;
+      font-weight: 900;
+      box-shadow: -2.5px 0 0 #25f4ee, 2.5px 0 0 #fe2c55;
+    }
+
+    /* --- 2. Douyin Xiaozhan Detail Native Top Frame (scene = 'detail') --- */
+    .dy-detail-top {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 46px;
+      padding: 6px 10px;
+      background: linear-gradient(180deg, rgba(0,0,0,0.46) 0%, rgba(0,0,0,0) 100%);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+    .dy-back-btn {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 30px;
+      padding: 0 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.24);
+      background: rgba(15, 23, 42, 0.62);
+      backdrop-filter: blur(6px);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .dy-back-btn:hover { background: rgba(15, 23, 42, 0.85); }
+    .dy-detail-badge {
+      font-size: 11px;
+      font-weight: 800;
+      color: rgba(255,255,255,0.85);
+      background: rgba(15,23,42,0.48);
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.14);
+    }
+    .dy-capsule {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      height: 30px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.25);
+      background: rgba(15, 23, 42, 0.62);
+      backdrop-filter: blur(6px);
+      color: #fff;
+      overflow: hidden;
+    }
+    .dy-capsule button {
+      border: 0;
+      background: transparent;
+      color: #fff;
+      height: 100%;
+      padding: 0 11px;
+      font-size: 13px;
+      font-weight: 900;
+      cursor: pointer;
+    }
+    .dy-capsule button:hover { background: rgba(255,255,255,0.12); }
+    .dy-capsule-sep {
+      width: 1px;
+      height: 15px;
+      background: rgba(255,255,255,0.24);
+    }
+
+    /* --- 3. SafeArea & AvoidAreas Visual Inspector Overlay --- */
+    .dy-safe-inspector {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .dy-safe-box {
+      position: absolute;
+      border: 2px dashed #22c55e;
+      background: rgba(34, 197, 94, 0.04);
+      border-radius: 8px;
+    }
+    .dy-safe-label {
+      position: absolute;
+      top: 4px;
+      left: 6px;
+      background: rgba(21, 128, 61, 0.9);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    .dy-avoid-box {
+      position: absolute;
+      border: 1.5px dashed #ef4444;
+      background: repeating-linear-gradient(
+        -45deg,
+        rgba(239, 68, 68, 0.18),
+        rgba(239, 68, 68, 0.18) 6px,
+        rgba(239, 68, 68, 0.06) 6px,
+        rgba(239, 68, 68, 0.06) 12px
+      );
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fecaca;
+      font-size: 10px;
+      font-weight: 800;
+      text-align: center;
+    }
+
+    /* Mobile Full-Viewport Responsive Layout */
     @media (max-width: 860px) {
       .app {
         display: flex;
@@ -307,17 +663,14 @@
         display: block;
         position: fixed;
         inset: 0;
-        background: rgba(5, 8, 18, 0.68);
+        background: rgba(5, 8, 18, 0.72);
         backdrop-filter: blur(4px);
         z-index: 40;
         opacity: 0;
         pointer-events: none;
         transition: opacity 0.2s ease;
       }
-      .drawer-backdrop.open {
-        opacity: 1;
-        pointer-events: auto;
-      }
+      .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
       .sidebar {
         position: fixed;
         top: 0;
@@ -327,11 +680,9 @@
         z-index: 50;
         transform: translateX(-104%);
         transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-        box-shadow: 16px 0 40px rgba(0, 0, 0, 0.6);
+        box-shadow: 16px 0 40px rgba(0, 0, 0, 0.65);
       }
-      .sidebar.open {
-        transform: translateX(0);
-      }
+      .sidebar.open { transform: translateX(0); }
       .drawer-close {
         display: inline-flex;
         align-items: center;
@@ -352,24 +703,18 @@
         border-right: 0;
         border-top: 0;
         padding: calc(4px + env(safe-area-inset-top, 0px)) 8px 4px;
-        gap: 6px;
+        gap: 5px;
         background: rgba(11, 16, 32, 0.98);
       }
       .btn-menu {
         display: inline-flex;
-        padding: 5px 9px;
-        font-size: 12px;
+        padding: 5px 8px;
+        font-size: 11.5px;
         border-radius: 8px;
       }
-      .meta-title {
-        font-size: 13px;
-      }
-      .meta-sub {
-        display: none;
-      }
-      .actions {
-        gap: 4px;
-      }
+      .meta-title { font-size: 12.5px; }
+      .meta-sub { display: none; }
+      .actions { gap: 4px; }
       .btn {
         padding: 5px 7px;
         font-size: 11px;
@@ -383,12 +728,10 @@
         aspect-ratio: auto;
         border-radius: 0;
         padding: 0;
-        background: #0f172a;
+        background: #000;
         box-shadow: none;
       }
-      .phone-screen {
-        border-radius: 0;
-      }
+      .phone-screen { border-radius: 0; }
     }
   </style>
 </head>
@@ -399,10 +742,13 @@
     <aside class="sidebar" id="sidebar">
       <div class="brand">
         <div>
-          <h1 id="brandHeading">🥚 蛋仔小站 · 16款竖屏游戏</h1>
-          <p>纯单机 · 无持久化 · 抖音小站合规（PNG + 44.1kHz MP3 + 单Canvas + Three.js r160）</p>
+          <h1 id="brandHeading">🥚 蛋仔 × 抖音小站容器</h1>
+          <p>1:1 模拟抖音推荐流 Feed + 详情页容器（真实注入 dy 安全区、右侧避让列与无刷新切页）</p>
         </div>
-        <button class="drawer-close" id="btnCloseDrawer" aria-label="关闭游戏列表">✕</button>
+        <button class="drawer-close" id="btnCloseDrawer" aria-label="关闭列表">✕</button>
+      </div>
+      <div class="sim-notice">
+        模拟器和抖音真机的能力尚未完全对齐，预览结果仅供参考，实际效果以真机为准。
       </div>
       <div class="tabs" id="tabs">
         <button class="tab active" data-track="all">全部(16)</button>
@@ -415,21 +761,79 @@
 
     <main class="stage">
       <div class="toolbar">
-        <button class="btn-menu" id="btnOpenDrawer">☰ 选游戏</button>
+        <button class="btn-menu" id="btnOpenDrawer">☰ 16款</button>
         <div class="meta">
-          <div class="meta-title" id="curTitle">加载中...</div>
+          <div class="meta-title">
+            <span id="curTitle">加载中...</span>
+            <span class="ready-chip" id="readyChip">Feed 就绪中</span>
+          </div>
           <div class="meta-sub" id="curSub"></div>
         </div>
         <div class="actions">
-          <button class="btn" id="btnScene" title="切换抖音Feed单点首屏与详情页完整版">Feed</button>
+          <button class="btn active-mode" id="btnScene" title="在抖音推荐Feed流与详情页容器间无缝切换">📱 Feed流</button>
+          <button class="btn" id="btnSafe" title="显示/隐藏 dy.watchSafeArea 绿色安全区与红色避让区">📐 安全区</button>
+          <button class="btn" id="btnShell" title="显示/隐藏抖音小站容器UI叠层">容器:开</button>
           <button class="btn primary" id="btnRestart">重开</button>
-          <a class="btn" id="btnDirect" href="./games/track2-06-elegance-rhythm/index.html?scene=detail" target="_blank" rel="noopener" title="新标签单页全屏打开">全屏↗</a>
         </div>
       </div>
 
       <div class="phone-wrap">
-        <div class="phone-screen">
-          <iframe id="gameFrame" title="蛋仔小站竖屏游戏预览" allow="autoplay"></iframe>
+        <div class="phone-screen" id="phoneScreen">
+          <iframe id="gameFrame" title="抖音小站互动内容容器预览" allow="autoplay"></iframe>
+
+          <!-- 1. Authentic Douyin Feed Stream Container Shell -->
+          <div class="dy-shell" id="dyFeedShell">
+            <div class="dy-feed-top">
+              <div class="dy-feed-icon">☰</div>
+              <div class="dy-feed-tabs">
+                <span>同城</span>
+                <span>关注</span>
+                <span>商城</span>
+                <span class="cur">推荐</span>
+              </div>
+              <div class="dy-feed-icon">🔍</div>
+            </div>
+
+            <div class="dy-feed-right">
+              <div class="dy-avatar">🥚<span class="dy-avatar-plus">+</span></div>
+              <div class="dy-act"><span class="dy-act-ico">❤️</span><span class="dy-act-num">18.6w</span></div>
+              <div class="dy-act"><span class="dy-act-ico">💬</span><span class="dy-act-num">4,218</span></div>
+              <div class="dy-act"><span class="dy-act-ico">⭐</span><span class="dy-act-num">6.5w</span></div>
+              <div class="dy-act"><span class="dy-act-ico">↗️</span><span class="dy-act-num">分享</span></div>
+              <div class="dy-vinyl">🎵</div>
+            </div>
+
+            <div class="dy-feed-bottom">
+              <div class="dy-meta-wrap">
+                <div class="dy-mini-tag">🎮 抖音小站 · 互动内容</div>
+                <div class="dy-author">@蛋仔派对·百万筑梦计划</div>
+                <div class="dy-caption" id="dyFeedCaption"></div>
+              </div>
+              <div class="dy-tabbar">
+                <span class="cur">首页</span>
+                <span>朋友</span>
+                <span><span class="dy-plus-box">+</span></span>
+                <span>消息</span>
+                <span>我</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. Authentic Douyin Xiaozhan Detail Native Frame -->
+          <div class="dy-shell hidden" id="dyDetailShell">
+            <div class="dy-detail-top">
+              <button class="dy-back-btn" id="btnDyBackFeed">‹ 返回推荐流</button>
+              <div class="dy-detail-badge" id="dyDetailBadge">抖音小站 · 详情页</div>
+              <div class="dy-capsule">
+                <button id="btnDyShare" title="模拟原生分享面板">⋯</button>
+                <span class="dy-capsule-sep"></span>
+                <button id="btnDyClose" title="返回推荐流 Feed">✕</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. SafeArea & AvoidAreas Inspector -->
+          <div class="dy-safe-inspector" id="dySafeInspector" style="display:none;"></div>
         </div>
       </div>
     </main>
@@ -441,20 +845,29 @@
     const listEl = document.getElementById('gameList');
     const tabsEl = document.getElementById('tabs');
     const frameEl = document.getElementById('gameFrame');
+    const phoneScreen = document.getElementById('phoneScreen');
     const curTitle = document.getElementById('curTitle');
     const curSub = document.getElementById('curSub');
+    const readyChip = document.getElementById('readyChip');
     const btnScene = document.getElementById('btnScene');
+    const btnSafe = document.getElementById('btnSafe');
+    const btnShell = document.getElementById('btnShell');
     const btnRestart = document.getElementById('btnRestart');
-    const btnDirect = document.getElementById('btnDirect');
+    const dyFeedShell = document.getElementById('dyFeedShell');
+    const dyDetailShell = document.getElementById('dyDetailShell');
+    const dyFeedCaption = document.getElementById('dyFeedCaption');
+    const dyDetailBadge = document.getElementById('dyDetailBadge');
+    const dySafeInspector = document.getElementById('dySafeInspector');
+    const btnDyBackFeed = document.getElementById('btnDyBackFeed');
+    const btnDyClose = document.getElementById('btnDyClose');
+    const btnDyShare = document.getElementById('btnDyShare');
     const sidebar = document.getElementById('sidebar');
     const backdrop = document.getElementById('drawerBackdrop');
     const btnOpenDrawer = document.getElementById('btnOpenDrawer');
     const btnCloseDrawer = document.getElementById('btnCloseDrawer');
     const brandHeading = document.getElementById('brandHeading');
 
-    // Dynamically sync game counts across header, title, and track tabs
-    if (brandHeading) brandHeading.textContent = `🥚 蛋仔小站 · ${GAMES_CATALOG.length}款竖屏游戏`;
-    document.title = `蛋仔派对 × 抖音小站 · ${GAMES_CATALOG.length}款竖屏小游戏试玩预览台`;
+    if (brandHeading) brandHeading.textContent = `🥚 抖音小站容器 · ${GAMES_CATALOG.length}款互动内容`;
     for (const tabBtn of tabsEl.querySelectorAll('.tab')) {
       const tk = tabBtn.dataset.track;
       if (tk === 'all') {
@@ -466,32 +879,217 @@
       }
     }
 
-    const isMobile = () => window.matchMedia('(max-width: 860px)').matches;
     const params = new URLSearchParams(window.location.search);
     const initialId = params.get('game');
+    // Default to 'feed' so opening the workbench shows the authentic Douyin Feed first-screen -> enterDetail flow!
+    let currentScene = params.get('scene') === 'detail' ? 'detail' : 'feed';
+    let showShell = params.get('shell') !== '0';
+    let showSafeInspector = params.get('safe') === '1';
 
     let filterTrack = 'all';
     let currentGame = GAMES_CATALOG.find(g => g.id === initialId)
       || GAMES_CATALOG.find(g => g.id === 'track2-06-elegance-rhythm')
       || GAMES_CATALOG[0];
-    let currentScene = params.get('scene') === 'feed' ? 'feed' : 'detail';
+
+    // Active window.dy host state for the mounted iframe
+    let activeDyHost = null;
+    let bootStartTs = performance.now();
+
+    function computeHostSafeSnapshot(w, h, scene) {
+      if (!showShell) {
+        return {
+          scene,
+          safeArea: { left: 10, top: 10, right: w - 10, bottom: h - 12, width: w - 20, height: h - 22 },
+          avoidAreas: [],
+        };
+      }
+      if (scene === 'feed') {
+        return {
+          scene: 'feed',
+          safeArea: {
+            left: 12,
+            top: 56,
+            right: w - 12,
+            bottom: h - 114,
+            width: Math.max(120, w - 24),
+            height: Math.max(160, h - 170),
+          },
+          avoidAreas: [
+            // Right-side Douyin Avatar / Like / Comment / Favorite / Share / Vinyl column
+            {
+              name: '右侧互动列',
+              left: Math.max(0, w - 60),
+              top: Math.round(h * 0.35),
+              right: w,
+              bottom: Math.round(h * 0.83),
+              width: 60,
+              height: Math.round(h * 0.48),
+            },
+          ],
+        };
+      }
+      // Detail scene native Douyin Xiaozhan top frame + right 44pt back-swipe edge note
+      return {
+        scene: 'detail',
+        safeArea: {
+          left: 10,
+          top: 48,
+          right: w - 10,
+          bottom: h - 14,
+          width: Math.max(120, w - 20),
+          height: Math.max(160, h - 62),
+        },
+        avoidAreas: [
+          {
+            name: '原生胶囊栏',
+            left: Math.max(0, w - 92),
+            top: 6,
+            right: w - 8,
+            bottom: 40,
+            width: 84,
+            height: 34,
+          },
+        ],
+      };
+    }
+
+    // Synchronous hook called by shared/dy-runtime.js & dy-three-runtime.js before boot!
+    window.__attachDouyinContainer = function attachDouyinContainer(childWin) {
+      const lifecycleListeners = new Set();
+      const safeListeners = new Set();
+      let readyReported = false;
+
+      const getSnap = () => {
+        const w = childWin.innerWidth || phoneScreen.clientWidth || 390;
+        const h = childWin.innerHeight || phoneScreen.clientHeight || 693;
+        return computeHostSafeSnapshot(w, h, currentScene);
+      };
+
+      const host = {
+        notifySceneChange(nextScene) {
+          const snap = getSnap();
+          for (const fn of safeListeners) {
+            try { fn(snap); } catch (_) {}
+          }
+          for (const fn of lifecycleListeners) {
+            try { fn({ type: 'scene', scene: nextScene, visible: true }); } catch (_) {}
+          }
+        },
+        notifySafeArea() {
+          const snap = getSnap();
+          for (const fn of safeListeners) {
+            try { fn(snap); } catch (_) {}
+          }
+        },
+      };
+      activeDyHost = host;
+
+      return {
+        version: '3.0.0-container-sim',
+        onLifecycleChange(fn) {
+          if (typeof fn !== 'function') return () => {};
+          lifecycleListeners.add(fn);
+          try { fn({ type: 'init', scene: currentScene, visible: true }); } catch (_) {}
+          return () => lifecycleListeners.delete(fn);
+        },
+        watchSafeArea(fn) {
+          if (typeof fn !== 'function') return { unsubscribe() {} };
+          safeListeners.add(fn);
+          try { fn(getSnap()); } catch (_) {}
+          return { unsubscribe() { safeListeners.delete(fn); } };
+        },
+        refreshSafeArea() {
+          return getSnap();
+        },
+        enterDetail() {
+          setContainerScene('detail');
+        },
+        setBtnVisibility() {},
+        deferFeedReady() {
+          return () => {
+            if (readyReported) return;
+            readyReported = true;
+            const ms = Math.max(8, Math.round(performance.now() - bootStartTs));
+            readyChip.textContent = `✓ 首屏 ${ms}ms`;
+          };
+        },
+      };
+    };
+
+    function renderSafeInspector() {
+      if (!showSafeInspector) {
+        dySafeInspector.style.display = 'none';
+        return;
+      }
+      dySafeInspector.style.display = 'block';
+      const w = phoneScreen.clientWidth || 390;
+      const h = phoneScreen.clientHeight || 693;
+      const snap = computeHostSafeSnapshot(w, h, currentScene);
+      const sa = snap.safeArea;
+      let html = `
+        <div class="dy-safe-box" style="left:${sa.left}px;top:${sa.top}px;width:${sa.width}px;height:${sa.height}px;">
+          <span class="dy-safe-label">safeArea (${currentScene}) ${Math.round(sa.width)}×${Math.round(sa.height)}</span>
+        </div>
+      `;
+      for (const av of snap.avoidAreas) {
+        html += `
+          <div class="dy-avoid-box" style="left:${av.left}px;top:${av.top}px;width:${av.width}px;height:${av.height}px;">
+            avoid<br>${av.name || ''}
+          </div>
+        `;
+      }
+      dySafeInspector.innerHTML = html;
+    }
+
+    function syncContainerChrome() {
+      if (!showShell) {
+        dyFeedShell.classList.add('hidden');
+        dyDetailShell.classList.add('hidden');
+        btnShell.textContent = '容器:关';
+      } else {
+        btnShell.textContent = '容器:开';
+        dyFeedShell.classList.toggle('hidden', currentScene !== 'feed');
+        dyDetailShell.classList.toggle('hidden', currentScene !== 'detail');
+      }
+
+      if (currentScene === 'feed') {
+        btnScene.textContent = '📱 Feed流 (点进详情▶)';
+        btnScene.classList.add('active-mode');
+      } else {
+        btnScene.textContent = '🎮 详情页 (‹回Feed)';
+        btnScene.classList.remove('active-mode');
+      }
+
+      btnSafe.classList.toggle('safe-on', showSafeInspector);
+      dyFeedCaption.textContent = `【${currentGame.short}】${currentGame.hashtag}`;
+      dyDetailBadge.textContent = `${currentGame.icon} ${currentGame.short}`;
+      renderSafeInspector();
+    }
+
+    function setContainerScene(nextScene) {
+      if (nextScene !== 'feed' && nextScene !== 'detail') return;
+      currentScene = nextScene;
+      syncContainerChrome();
+      if (activeDyHost) {
+        activeDyHost.notifySceneChange(currentScene);
+      } else {
+        frameEl.contentWindow?.postMessage({ type: 'switch-scene', scene: currentScene }, '*');
+      }
+      syncUrlParams();
+    }
+
+    function syncUrlParams() {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('game', currentGame.id);
+        url.searchParams.set('scene', currentScene);
+        window.history.replaceState(null, '', url.toString());
+      } catch (_) {}
+    }
 
     function setDrawer(open) {
       sidebar.classList.toggle('open', open);
       backdrop.classList.toggle('open', open);
-    }
-
-    function syncDirectLink() {
-      btnDirect.href = `./${currentGame.path}?scene=${currentScene}`;
-    }
-
-    function syncSceneBtn() {
-      if (isMobile()) {
-        btnScene.textContent = currentScene === 'detail' ? 'Feed' : '详情';
-      } else {
-        btnScene.textContent = currentScene === 'detail' ? '看Feed首屏' : '进详情试玩';
-      }
-      syncDirectLink();
     }
 
     function renderList() {
@@ -516,26 +1114,26 @@
           </div>
         `;
         btn.addEventListener('click', () => {
-          selectGame(g, 'detail');
+          // Always preview from Douyin Feed first-screen when picking a game so Feed -> Detail flow is experienced naturally!
+          selectGame(g, 'feed');
           setDrawer(false);
         });
         listEl.appendChild(btn);
       }
     }
 
-    function selectGame(game, scene = 'detail') {
+    function selectGame(game, scene = 'feed') {
       currentGame = game;
       currentScene = scene;
+      activeDyHost = null;
+      bootStartTs = performance.now();
+      readyChip.textContent = '加载中...';
       curTitle.textContent = `${game.icon} ${game.title}`;
-      curSub.textContent = `${game.trackName} · ${game.engine} · ${game.hashtag}`;
-      syncSceneBtn();
+      curSub.textContent = `${game.trackName} · ${game.engine} · 抖音小站容器`;
+      syncContainerChrome();
       frameEl.src = `./${game.path}?scene=${currentScene}&_t=${Date.now()}`;
       renderList();
-      try {
-        const url = new URL(window.location.href);
-        url.searchParams.set('game', game.id);
-        window.history.replaceState(null, '', url.toString());
-      } catch (_) {}
+      syncUrlParams();
     }
 
     tabsEl.addEventListener('click', (e) => {
@@ -547,19 +1145,40 @@
     });
 
     btnScene.addEventListener('click', () => {
-      currentScene = currentScene === 'detail' ? 'feed' : 'detail';
-      syncSceneBtn();
-      frameEl.contentWindow?.postMessage({ type: 'switch-scene', scene: currentScene }, '*');
+      setContainerScene(currentScene === 'feed' ? 'detail' : 'feed');
+    });
+
+    btnSafe.addEventListener('click', () => {
+      showSafeInspector = !showSafeInspector;
+      syncContainerChrome();
+    });
+
+    btnShell.addEventListener('click', () => {
+      showShell = !showShell;
+      syncContainerChrome();
+      activeDyHost?.notifySafeArea();
     });
 
     btnRestart.addEventListener('click', () => {
       frameEl.contentWindow?.postMessage({ type: 'restart-game' }, '*');
     });
 
+    btnDyBackFeed.addEventListener('click', () => setContainerScene('feed'));
+    btnDyClose.addEventListener('click', () => setContainerScene('feed'));
+    btnDyShare.addEventListener('click', () => {
+      dyDetailBadge.textContent = '✓ 已唤起抖音原生分享面板';
+      setTimeout(() => {
+        dyDetailBadge.textContent = `${currentGame.icon} ${currentGame.short}`;
+      }, 1400);
+    });
+
     btnOpenDrawer.addEventListener('click', () => setDrawer(true));
     btnCloseDrawer.addEventListener('click', () => setDrawer(false));
     backdrop.addEventListener('click', () => setDrawer(false));
-    window.addEventListener('resize', syncSceneBtn);
+    window.addEventListener('resize', () => {
+      renderSafeInspector();
+      activeDyHost?.notifySafeArea();
+    });
 
     selectGame(currentGame, currentScene);
   </script>

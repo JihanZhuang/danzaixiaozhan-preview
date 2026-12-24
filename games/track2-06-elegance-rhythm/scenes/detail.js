@@ -4,6 +4,7 @@ import {
   roundRectPath,
   hitRect,
   drawSprite,
+  drawFeedFingerCue,
   drawBadge,
   drawSoundButton,
   drawResultCard,
@@ -13,580 +14,281 @@ import {
   ELEGANCE_BPM,
   ELEGANCE_BEAT_SEC,
   ELEGANCE_DURATION,
+  ELEGANCE_ENERGY,
   ELEGANCE_BEATMAP,
 } from '../beatmap.js';
 
-const BGM_URL = './assets/elegance_bgm.mp3';
+const ELEGANCE_AUDIO_FILES = {
+  tap_clap: './assets/tap_clap.mp3',
+  tap_snap: './assets/tap_snap.mp3',
+  tap_flourish: './assets/tap_flourish.mp3',
+  tap_brush: './assets/tap_brush.mp3',
+  bgm: './assets/elegance_bgm.mp3',
+};
+const ELEGANCE_AUDIO_KEYS = ['tap_clap', 'tap_snap', 'tap_flourish', 'tap_brush', 'bgm'];
 
-// 3 Lane Visual Identities (Left Cyan, Center Gold, Right Rose)
+const BGM_GAIN = 0.92;
+const LEAD_TIME = 1.45;
+const HALO_LEAD_SEC = 0.55;
+
+// Judgment windows & generous thumb forgiveness
+const PERFECT_WIN = 0.072;
+const GREAT_WIN = 0.140;
+const GOOD_WIN = 0.210;
+const HORIZ_FORGIVE_PX = 48;
+
+// 3D Perspective scaling (0.42x at horizon -> 1.0x at judgeY)
+const MIN_PERSP_SCALE = 0.42;
+const Z_FAR = 1 / MIN_PERSP_SCALE; // ~2.38095
+const Z_NEAR = 1.0;
+
 const LANES = [
   {
     id: 0,
-    label: '左踏步',
-    shortIcon: '◀',
+    icon: '💼',
+    pedalLabel: '💼 左垫步',
+    shortLabel: '左垫步',
     color: '#38BDF8',
     bright: '#E0F2FE',
     dark: '#0369A1',
-    glow: 'rgba(56, 189, 248, 0.44)',
+    glow: 'rgba(56, 189, 248, 0.42)',
   },
   {
     id: 1,
-    label: '中旋舞',
-    shortIcon: '★',
+    icon: '🌹',
+    pedalLabel: '🌹 优雅重拍',
+    shortLabel: '优雅重拍',
     color: '#FDE047',
     bright: '#FEF9C3',
     dark: '#B45309',
-    glow: 'rgba(253, 224, 71, 0.46)',
+    glow: 'rgba(253, 224, 71, 0.48)',
   },
   {
     id: 2,
-    label: '右踏步',
-    shortIcon: '▶',
+    icon: '💐',
+    pedalLabel: '💐 右垫步',
+    shortLabel: '右垫步',
     color: '#FB7185',
     bright: '#FFE4E6',
     dark: '#BE123C',
-    glow: 'rgba(251, 113, 133, 0.44)',
+    glow: 'rgba(251, 113, 133, 0.42)',
   },
 ];
 
-// 3 Hot-Swappable Gentleman Swagger Prop Styles ("小选项")
-const STYLE_OPTIONS = [
-  { id: 'classic', label: '💐玫瑰公文包', accent: '#FB7185', fx: ['#FDE047', '#FB7185', '#F9A8D4', '#FFFFFF'] },
-  { id: 'dual_fish', label: '🐟黄金双咸鱼', accent: '#38BDF8', fx: ['#38BDF8', '#FDE047', '#BAE6FD', '#FFFFFF'] },
-  { id: 'top_hat', label: '🎩爵士礼帽秀', accent: '#FDE047', fx: ['#FDE047', '#C084FC', '#FEF08A', '#FFFFFF'] },
+// 3 Selectable Gentleman Costume Props on Pre-Start (`phase === 'ready'`)
+const COSTUME_PROPS = [
+  { id: 'classic', label: '💼 经典公文包', bowtie: '#E11D48', topHat: false, fishMode: false },
+  { id: 'tophat', label: '🎩 爵士高礼帽', bowtie: '#FDE047', topHat: true, fishMode: false },
+  { id: 'goldfish', label: '🐟 黄金咸鱼包', bowtie: '#38BDF8', topHat: false, fishMode: true },
 ];
 
-const STAGE_THEMES = [
-  null,
-  {
-    name: '第一幕 · 晚风霓虹巷',
-    bgTop: '#070b1e',
-    bgMid: '#19143e',
-    bgBot: '#070b1c',
-    spot: 'rgba(56, 189, 248, 0.24)',
-    stageRim: '#38BDF8',
-    floorA: 'rgba(56, 189, 248, 0.22)',
-    floorB: 'rgba(244, 114, 182, 0.14)',
+const ACT_INFO = {
+  1: {
+    label: '第1幕·雨夜登场',
+    skyTop: '#060A1C',
+    skyMid: '#171236',
+    skyRight: '#1E162B',
+    leftSpot: [168, 85, 247],
+    rightSpot: [253, 224, 71],
   },
-  {
-    name: '第二幕 · 雨夜小丑同台',
-    bgTop: '#130726',
-    bgMid: '#2d114d',
-    bgBot: '#09091f',
-    spot: 'rgba(244, 114, 182, 0.28)',
-    stageRim: '#F472B6',
-    floorA: 'rgba(244, 114, 182, 0.25)',
-    floorB: 'rgba(168, 85, 247, 0.18)',
+  2: {
+    label: '第2幕·双人斗舞',
+    skyTop: '#0D0822',
+    skyMid: '#261242',
+    skyRight: '#2D1729',
+    leftSpot: [56, 189, 248],
+    rightSpot: [251, 191, 36],
   },
-  {
-    name: '第三幕 · 红毯墨镜男团',
-    bgTop: '#1c0719',
-    bgMid: '#3e0d2e',
-    bgBot: '#0d071a',
-    spot: 'rgba(251, 113, 133, 0.32)',
-    stageRim: '#FB7185',
-    floorA: 'rgba(251, 113, 133, 0.28)',
-    floorB: 'rgba(56, 189, 248, 0.22)',
+  3: {
+    label: '🔥终章·优雅高潮',
+    skyTop: '#180B1E',
+    skyMid: '#371533',
+    skyRight: '#422010',
+    leftSpot: [244, 114, 182],
+    rightSpot: [253, 224, 71],
   },
-  {
-    name: '终幕高潮 · 金色维也纳殿堂',
-    bgTop: '#211105',
-    bgMid: '#4a2309',
-    bgBot: '#120a19',
-    spot: 'rgba(253, 224, 71, 0.38)',
-    stageRim: '#FDE047',
-    floorA: 'rgba(253, 224, 71, 0.34)',
-    floorB: 'rgba(251, 113, 133, 0.24)',
-  },
+};
+
+const POSE_CALLOUTS = [
+  '✨ 优雅转身!',
+  '🎩 优雅永不过时!',
+  '🕶️ 灵魂重拍!',
+  '🌹 绅士亮相!',
 ];
-
-// Rhythm & Perspective Constants (116.0 BPM)
-const APPROACH_SEC = 1.05; // Note travel duration from stageHorizonY -> hitLineY
-const PERFECT_WIN = 0.118; // +-118ms golden PERFECT window
-const GREAT_WIN = 0.215;   // +-215ms responsive GREAT window
-const NEIGHBOR_FORGIVE_PX = 42; // Thumb drift forgiveness into adjacent active lane
-
-// True 3D Projective Highway Depth Constants (so brick widths match trapezoid rails 100%)
-const Z_FAR = 2.15;
-const Z_NEAR = 1.0;
-const INV_ZFAR = 1.0 / Z_FAR;
-const INV_ZSPAN = 1.0 / Z_NEAR - INV_ZFAR;
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
 
-function projectProgress(u) {
-  const z = Math.max(0.68, Z_FAR - (Z_FAR - Z_NEAR) * u);
-  return (1.0 / z - INV_ZFAR) / INV_ZSPAN;
+function projectNoteScale(u) {
+  const cu = clamp(u, -0.08, 1.18);
+  const z = Math.max(0.76, Z_FAR - (Z_FAR - Z_NEAR) * cu);
+  return 1 / z; // 0.42 -> 1.0 at u=1
 }
 
-function drawStarIcon(ctx, cx, cy, outerR, innerR, fill) {
-  ctx.save();
-  ctx.fillStyle = fill;
-  ctx.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const ang = -Math.PI * 0.5 + (i * Math.PI) / 5;
-    const r = i % 2 === 0 ? outerR : innerR;
-    const px = cx + Math.cos(ang) * r;
-    const py = cy + Math.sin(ang) * r;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
+function scaleToProgress(scale) {
+  return (scale - MIN_PERSP_SCALE) / (1 - MIN_PERSP_SCALE);
+}
+
+/**
+ * Shared 0ms Eager Audio Pre-Decoder stored on `progress._eleganceAudio`.
+ * Reuses already-decoded buffers from `feed.js` or eagerly decodes on cold-start Frame 0.
+ */
+function ensureEleganceAudio(progress, audio) {
+  if (progress._eleganceAudio) {
+    progress._eleganceAudio.preloadAll();
+    return progress._eleganceAudio;
   }
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-}
 
-function drawBriefcase(ctx, x, y, tilt = 0, scale = 1, slipFish = 0) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(tilt);
-  ctx.scale(scale, scale);
+  const rawBytes = Object.create(null);
+  const blobUrls = Object.create(null);
+  const buffers = Object.create(null);
+  const fetching = Object.create(null);
+  const decoding = Object.create(null);
+  const htmlPools = Object.create(null);
+  const lastPlayedAt = Object.create(null);
 
-  const popY = slipFish * 9;
-  ctx.fillStyle = '#38BDF8';
-  ctx.beginPath();
-  ctx.moveTo(7, -11 - popY);
-  ctx.lineTo(18, -22 - popY);
-  ctx.lineTo(13, -10 - popY);
-  ctx.lineTo(21, -13 - popY);
-  ctx.lineTo(11, -6 - popY);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.strokeStyle = '#FACC15';
-  ctx.lineWidth = 2.4;
-  ctx.beginPath();
-  ctx.arc(0, -12, 6, Math.PI, 0);
-  ctx.stroke();
-
-  ctx.fillStyle = '#1E293B';
-  roundRectPath(ctx, -15, -12, 30, 22, 5);
-  ctx.fill();
-  ctx.strokeStyle = '#FACC15';
-  ctx.lineWidth = 1.8;
-  ctx.stroke();
-
-  ctx.fillStyle = '#FDE047';
-  roundRectPath(ctx, -3.5, -3, 7, 4.5, 2);
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawRoseBouquet(ctx, x, y, tilt = 0, scale = 1) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(tilt);
-  ctx.scale(scale, scale);
-
-  ctx.fillStyle = '#F9A8D4';
-  ctx.beginPath();
-  ctx.moveTo(0, 16);
-  ctx.lineTo(-13, -5);
-  ctx.lineTo(13, -5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = '#FDF2F8';
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
-
-  ctx.fillStyle = '#FDE047';
-  ctx.beginPath();
-  ctx.arc(0, 5, 3.2, 0, Math.PI * 2);
-  ctx.fill();
-
-  const roses = [
-    [-6.5, -8.5, '#FB7185'],
-    [6.5, -8, '#F43F5E'],
-    [0, -12.5, '#E11D48'],
-  ];
-  for (let i = 0; i < roses.length; i++) {
-    const [rx, ry, col] = roses[i];
-    ctx.fillStyle = col;
-    ctx.beginPath();
-    ctx.arc(rx, ry, 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#FFE4E6';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.arc(rx, ry, 2.8, 0, Math.PI * 1.5);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function drawJazzCane(ctx, x, y, tilt = 0, scale = 1) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(tilt);
-  ctx.scale(scale, scale);
-
-  ctx.strokeStyle = '#1E293B';
-  ctx.lineWidth = 4.5;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(0, -10);
-  ctx.lineTo(0, 24);
-  ctx.stroke();
-
-  ctx.strokeStyle = '#FDE047';
-  ctx.lineWidth = 2.2;
-  ctx.stroke();
-
-  ctx.fillStyle = '#FDE047';
-  ctx.beginPath();
-  ctx.arc(0, -12, 6, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#FFFBEB';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawSingleRose(ctx, x, y, tilt = 0, scale = 1) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(tilt);
-  ctx.scale(scale, scale);
-
-  ctx.strokeStyle = '#15803D';
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.moveTo(0, -4);
-  ctx.lineTo(0, 14);
-  ctx.stroke();
-
-  ctx.fillStyle = '#E11D48';
-  ctx.beginPath();
-  ctx.arc(0, -7, 6.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#FFE4E6';
-  ctx.lineWidth = 1.3;
-  ctx.beginPath();
-  ctx.arc(0, -7, 3, 0, Math.PI * 1.5);
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawGentlemanWear(ctx, cx, cy, scale = 1, withTopHat = false, bowColor = '#E11D48') {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(scale, scale);
-
-  // Dark gentleman sunglasses
-  ctx.fillStyle = '#0F172A';
-  roundRectPath(ctx, -21, -16, 18, 10.5, 3.2);
-  ctx.fill();
-  roundRectPath(ctx, 3, -16, 18, 10.5, 3.2);
-  ctx.fill();
-  ctx.strokeStyle = '#FDE047';
-  ctx.lineWidth = 1.7;
-  ctx.beginPath();
-  ctx.moveTo(-3, -12);
-  ctx.lineTo(3, -12);
-  ctx.stroke();
-
-  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(-17, -8);
-  ctx.lineTo(-11.5, -13.5);
-  ctx.moveTo(7, -8);
-  ctx.lineTo(12.5, -13.5);
-  ctx.stroke();
-
-  // Bow-tie
-  ctx.fillStyle = bowColor;
-  ctx.beginPath();
-  ctx.moveTo(0, 18);
-  ctx.lineTo(-9.5, 12.5);
-  ctx.lineTo(-9.5, 23.5);
-  ctx.closePath();
-  ctx.moveTo(0, 18);
-  ctx.lineTo(9.5, 12.5);
-  ctx.lineTo(9.5, 23.5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#FDE047';
-  ctx.beginPath();
-  ctx.arc(0, 18, 3, 0, Math.PI * 2);
-  ctx.fill();
-
-  if (withTopHat) {
-    ctx.fillStyle = '#1E1B4B';
-    roundRectPath(ctx, -26, -34, 52, 7, 3.5);
-    ctx.fill();
-    roundRectPath(ctx, -17, -58, 34, 26, 4);
-    ctx.fill();
-    ctx.strokeStyle = '#FDE047';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.fillStyle = '#FDE047';
-    ctx.fillRect(-16, -39, 32, 5);
-  }
-  ctx.restore();
-}
-
-export function createDetail(progress, bridge) {
-  const audio = progress.audio || (progress.audio = createAudio());
-  const assets = progress.assets || (progress.assets = createAssetBank());
-  const juice = createJuice();
-
-  assets.preload([
-    ['eggies', 'yellow_pose'], ['eggies', 'yellow_sit'],
-    ['eggies', 'pink_pose'],
-    ['eggies', 'blue_pose'],
-    ['eggies', 'black_pose'],
-    ['hunters', 'clown'],
-    ['props', 'prop_fish'],
-  ]);
-
-  let W = 390;
-  let H = 720;
-  let layoutReady = false;
-  let idleT = 0;
-
-  // 0ms Eager BGM Pre-Decoding (Shares AudioContext with shared/audio.js + RAM Blob HTMLAudio backup)
-  let bgmCtx = null;
-  let bgmBuffer = null;
-  let bgmRawBytes = null;
-  let bgmBlobUrl = '';
-  let bgmFetching = false;
-  let bgmDecoding = false;
   let bgmSource = null;
   let bgmGain = null;
   let bgmStartCtxTime = 0;
-  let bgmPausedOffset = 0;
   let bgmHtml = null;
-  let usingHtmlFallback = false;
-  let isInterrupted = false;
+  let usingHtmlBgm = false;
+  let bgmTargetGain = BGM_GAIN;
 
-  function ensureBgmContext() {
-    if (bgmCtx) return bgmCtx;
-    const sharedAc = audio?.getContext?.();
-    if (sharedAc) {
-      bgmCtx = sharedAc;
-      return bgmCtx;
-    }
-    const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
-    if (!AC) return null;
-    try {
-      bgmCtx = new AC();
-    } catch (_) {
-      bgmCtx = null;
-    }
-    return bgmCtx;
+  function getAc() {
+    return audio?.getContext?.() || null;
   }
 
-  function warmHtmlAudioFromBlob() {
-    if (bgmHtml && bgmHtml._fromBlob) return;
-    if (!bgmBlobUrl && typeof Audio === 'undefined') return;
-    try {
-      const src = bgmBlobUrl || BGM_URL;
-      const el = new Audio(src);
-      el.preload = 'auto';
-      el._fromBlob = !!bgmBlobUrl;
-      bgmHtml = el;
-    } catch (_) {}
+  function warmHtmlFallback(key) {
+    const srcUrl = blobUrls[key] || ELEGANCE_AUDIO_FILES[key];
+    if (typeof Audio === 'undefined' || !srcUrl) return;
+    if (key === 'bgm') {
+      if (bgmHtml && (bgmHtml._fromBlob || !blobUrls.bgm)) return;
+      try {
+        const el = new Audio(srcUrl);
+        el.preload = 'auto';
+        el._fromBlob = !!blobUrls.bgm;
+        bgmHtml = el;
+      } catch (_) {}
+      return;
+    }
+    const existing = htmlPools[key];
+    if (existing && (existing.fromBlob || !blobUrls[key])) return;
+    const list = [];
+    for (let i = 0; i < 4; i++) {
+      try {
+        const el = new Audio(srcUrl);
+        el.preload = 'auto';
+        if ('preservesPitch' in el) el.preservesPitch = false;
+        if ('webkitPreservesPitch' in el) el.webkitPreservesPitch = false;
+        list.push(el);
+      } catch (_) {}
+    }
+    if (list.length > 0) {
+      htmlPools[key] = { list, idx: 0, fromBlob: !!blobUrls[key] };
+    }
   }
 
-  function decodeBgmBytes(arr) {
-    if (!arr || bgmBuffer || bgmDecoding) return;
-    const ac = ensureBgmContext();
+  function decodeKey(key, arr) {
+    if (!arr || buffers[key] || decoding[key]) return;
+    const ac = getAc();
     if (!ac) return;
-    bgmDecoding = true;
+    decoding[key] = true;
     ac.decodeAudioData(arr.slice(0))
       .then((buf) => {
-        if (buf) {
-          bgmBuffer = buf;
-          if (progress._bgmPrefetch) progress._bgmPrefetch.audioBuffer = buf;
-        }
+        if (buf) buffers[key] = buf;
       })
       .catch(() => {})
       .finally(() => {
-        bgmDecoding = false;
+        decoding[key] = false;
       });
   }
 
-  function preloadBgmBuffer() {
-    // 1. Adopt any pre-fetched/decoded BGM from Feed scene instantly!
-    const pref = progress._bgmPrefetch;
-    if (pref) {
-      if (pref.blobUrl && !bgmBlobUrl) {
-        bgmBlobUrl = pref.blobUrl;
-        warmHtmlAudioFromBlob();
-      }
-      if (pref.audioBuffer && !bgmBuffer) {
-        bgmBuffer = pref.audioBuffer;
-        return;
-      }
-      if (pref.rawBytes && !bgmRawBytes) {
-        bgmRawBytes = pref.rawBytes;
-        decodeBgmBytes(bgmRawBytes);
-        return;
-      }
-      if (pref.promise && !bgmFetching) {
-        bgmFetching = true;
-        pref.promise.finally(() => {
-          bgmFetching = false;
-          if (pref.blobUrl && !bgmBlobUrl) {
-            bgmBlobUrl = pref.blobUrl;
-            warmHtmlAudioFromBlob();
-          }
-          if (pref.audioBuffer) bgmBuffer = pref.audioBuffer;
-          else if (pref.rawBytes) {
-            bgmRawBytes = pref.rawBytes;
-            decodeBgmBytes(bgmRawBytes);
-          }
-        });
-        return;
-      }
-    }
-
-    if (bgmBuffer) return;
-    if (bgmRawBytes) {
-      decodeBgmBytes(bgmRawBytes);
+  function prefetchKey(key) {
+    if (buffers[key]) return;
+    if (rawBytes[key]) {
+      decodeKey(key, rawBytes[key]);
       return;
     }
-    if (bgmFetching || typeof fetch !== 'function') return;
+    if (fetching[key] || typeof fetch !== 'function') return;
+    const url = ELEGANCE_AUDIO_FILES[key];
+    if (!url) return;
 
-    bgmFetching = true;
-    fetch(BGM_URL)
+    fetching[key] = true;
+    fetch(url)
       .then((res) => (res.ok ? res.arrayBuffer() : null))
       .then((arr) => {
         if (!arr) return;
-        bgmRawBytes = arr;
-        if (!bgmBlobUrl && typeof Blob !== 'undefined' && typeof URL !== 'undefined' && URL.createObjectURL) {
+        rawBytes[key] = arr;
+        if (!blobUrls[key] && typeof Blob !== 'undefined' && typeof URL !== 'undefined' && URL.createObjectURL) {
           try {
-            bgmBlobUrl = URL.createObjectURL(new Blob([arr], { type: 'audio/mpeg' }));
+            blobUrls[key] = URL.createObjectURL(new Blob([arr], { type: 'audio/mpeg' }));
           } catch (_) {}
         }
-        warmHtmlAudioFromBlob();
-        decodeBgmBytes(arr);
+        warmHtmlFallback(key);
+        decodeKey(key, arr);
       })
       .catch(() => {})
       .finally(() => {
-        bgmFetching = false;
+        fetching[key] = false;
       });
   }
 
-  // Trigger 0ms silent RAM fetch & decode IMMEDIATELY upon createDetail() initialization!
-  preloadBgmBuffer();
-
-  // Game Phase: 'ready' | 'playing' | 'result'
-  let phase = 'ready';
-  let songTime = 0;
-  let lastHwSongTime = -1;
-  let styleIdx = 0;
-  let currentStage = 1;
-
-  // Scoring & Rhythm Stats
-  let score = 0;
-  let combo = 0;
-  let maxCombo = 0;
-  let perfectCount = 0;
-  let greatCount = 0;
-  let missCount = 0;
-
-  // 3-Lane Highway Interactive State
-  const laneFlash = [0, 0, 0];    // 0..1 towering neon laser beam alpha
-  const padSpring = [0, 0, 0];    // 0..1 receptor squash-and-stretch spring timer
-  const heldPointers = new Map(); // pointerId -> lane (full multi-thumb support!)
-
-  // Dance Choreography Animation State (synced to Lane 0 / 1 / 2!)
-  let dancerLane = 1;      // Target lane pose: 0 (Left), 1 (Center), 2 (Right)
-  let dancerXOffset = 0;   // Smooth spring offset in px (-74 .. 0 .. +74)
-  let poseLean = 0;        // Stylish lean angle in rad
-  let stepHop = 0;         // 0..1 snappy step bounce
-  let spinActive = false;
-  let spinNoteIdx = -1;
-  let spinLane = 1;
-  let spinAngle = 0;       // Continuous 360° wide-arm rose pirouette
-  let spinTickAccum = 0;
-  let bowPose = 0;         // Final gentleman bow on Beat 64.0 climax
-  let slipTimer = 0;       // Gentle slapstick puddle slip on miss
-  let stageFlash = 0;      // Camera flashbulb pop on stage transitions / gold hits
-  let comboPop = 0;        // HUD combo pulse
-  const afterimages = [];  // Golden motion-trail silhouettes on dashing PERFECT / GOLD hits
-
-  // Top-Stage Crisp Judgment Banner (never blocks the 3-lane highway!)
-  const judgeCallout = { text: '', sub: '', color: '#FDE047', timer: 0, pop: 0, size: 22 };
-  const FIRST_SPIN_IDX = ELEGANCE_BEATMAP.findIndex((n) => n.type === 'spin');
-  const FINAL_NOTE_IDX = ELEGANCE_BEATMAP.length - 1;
-  let introCountFired = false;
-
-  function showJudgeCallout(text, color = '#FDE047', size = 22, dur = 0.78, sub = '') {
-    judgeCallout.text = text;
-    judgeCallout.sub = sub;
-    judgeCallout.color = color;
-    judgeCallout.size = size;
-    judgeCallout.timer = dur;
-    judgeCallout.pop = 1.0;
-  }
-
-  // Per-note runtime status: 0 = pending, 1 = active_spin, 2 = hit, 3 = missed
-  const noteStates = new Uint8Array(ELEGANCE_BEATMAP.length);
-
-  // Zero-alloc rain drops / golden stardust & floating rose petals
-  const raindrops = Array.from({ length: 24 }, (_, i) => ({
-    x: (i * 67) % 390,
-    y: (i * 53) % 360,
-    len: 10 + (i % 4) * 3.5,
-    spd: 290 + (i % 5) * 40,
-  }));
-  const petals = [];
-
-  let soundRect = null;
-  let resultBtnRect = null;
-  const styleRects = [
-    { x: 0, y: 0, w: 108, h: 28 },
-    { x: 0, y: 0, w: 108, h: 28 },
-    { x: 0, y: 0, w: 108, h: 28 },
-  ];
-  let bgCacheKey = '';
-  let bgGrad = null;
-
-  function getHighwayMetrics() {
-    const safe = bridge.getSafeRect();
-    const hitLineY = Math.round(safe.bottom - 94);
-    const stageHorizonY = Math.round(clamp(H * 0.43, safe.top + 196, hitLineY - 236));
-    const topW = 150;
-    const botW = Math.min(354, W - 20);
-    return {
-      safe,
-      cx: W * 0.5,
-      stageHorizonY,
-      stageFloorY: stageHorizonY - 10,
-      hitLineY,
-      topW,
-      botW,
-      laneBotW: botW / 3,
-    };
-  }
-
-  function laneCenterXAt(p, lane, cx, topW, botW) {
-    const curW = topW + p * (botW - topW);
-    return cx + (lane - 1) * (curW / 3);
-  }
-
-  function updateStyleButtonsLayout() {
-    const safe = bridge.getSafeRect();
-    const gap = 8;
-    const totalW = Math.min(safe.width - 8, 352);
-    const pillW = Math.floor((totalW - gap * 2) / 3);
-    const startX = (W - (pillW * 3 + gap * 2)) * 0.5;
-    const pillH = 28;
-    const pillY = Math.round(safe.bottom - 24 - pillH * 0.5);
-    for (let i = 0; i < 3; i++) {
-      styleRects[i].x = startX + i * (pillW + gap);
-      styleRects[i].y = pillY;
-      styleRects[i].w = pillW;
-      styleRects[i].h = pillH;
+  function preloadAll() {
+    for (let i = 0; i < ELEGANCE_AUDIO_KEYS.length; i++) {
+      prefetchKey(ELEGANCE_AUDIO_KEYS[i]);
     }
   }
 
-  function stopBgmPlayback(resetOffset = false) {
+  function playSfx(key, gainValue = 0.48, rate = 1.0, minGapMs = 14) {
+    if (!audio || audio.muted || !audio.unlocked) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const prev = lastPlayedAt[key] || 0;
+    if (now - prev < minGapMs) return;
+    lastPlayedAt[key] = now;
+
+    const vol = clamp(gainValue, 0, 1.0);
+    const clampedRate = clamp(rate, 0.72, 1.45);
+    const ac = getAc();
+
+    if (ac) {
+      if (ac.state === 'suspended') {
+        try { ac.resume(); } catch (_) {}
+      }
+      const buf = buffers[key];
+      if (buf) {
+        try {
+          const src = ac.createBufferSource();
+          const gain = ac.createGain();
+          src.buffer = buf;
+          src.playbackRate.value = clampedRate;
+          gain.gain.value = vol;
+          src.connect(gain);
+          gain.connect(ac.destination);
+          src.start(0);
+          return;
+        } catch (_) {}
+      } else {
+        prefetchKey(key);
+      }
+    }
+
+    warmHtmlFallback(key);
+    const pool = htmlPools[key];
+    if (!pool || pool.list.length === 0) return;
+    const el = pool.list[pool.idx % pool.list.length];
+    pool.idx = (pool.idx + 1) % pool.list.length;
+    try {
+      el.pause();
+      el.currentTime = 0;
+      el.volume = vol;
+      if ('playbackRate' in el) el.playbackRate = clampedRate;
+      const p = el.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (_) {}
+  }
+
+  function stopBgm(resetOffset = false) {
     if (bgmSource) {
       try {
         bgmSource.onended = null;
@@ -602,14 +304,14 @@ export function createDetail(progress, bridge) {
       } catch (_) {}
     }
     if (resetOffset) {
-      bgmPausedOffset = 0;
-      usingHtmlFallback = false;
+      usingHtmlBgm = false;
     }
   }
 
-  function syncBgmMuteGain() {
-    const vol = audio.muted ? 0 : 0.80;
-    if (bgmGain && bgmCtx) {
+  function syncMute(targetGain = bgmTargetGain) {
+    bgmTargetGain = targetGain;
+    const vol = audio?.muted ? 0 : bgmTargetGain;
+    if (bgmGain) {
       try { bgmGain.gain.value = vol; } catch (_) {}
     }
     if (bgmHtml) {
@@ -617,50 +319,439 @@ export function createDetail(progress, bridge) {
     }
   }
 
-  function startBgmPlayback(fromOffset = 0) {
-    stopBgmPlayback(false);
-    const ac = ensureBgmContext();
+  function startBgm(fromOffset = 0, targetGain = BGM_GAIN) {
+    bgmTargetGain = targetGain;
+    stopBgm(false);
+    const ac = getAc();
     if (ac && ac.state === 'suspended') {
       try { ac.resume(); } catch (_) {}
     }
 
-    if (ac && bgmBuffer) {
+    if (ac && buffers.bgm) {
       try {
         const src = ac.createBufferSource();
         const gain = ac.createGain();
-        src.buffer = bgmBuffer;
-        gain.gain.value = audio.muted ? 0 : 0.80;
+        src.buffer = buffers.bgm;
+        gain.gain.value = audio?.muted ? 0 : bgmTargetGain;
         src.connect(gain);
         gain.connect(ac.destination);
-        const safeOffset = clamp(fromOffset, 0, Math.max(0, bgmBuffer.duration - 0.05));
+        const safeOffset = clamp(fromOffset, 0, Math.max(0, buffers.bgm.duration - 0.04));
         bgmStartCtxTime = ac.currentTime - safeOffset;
         src.start(0, safeOffset);
         bgmSource = src;
         bgmGain = gain;
-        usingHtmlFallback = false;
+        usingHtmlBgm = false;
         return;
       } catch (_) {}
     }
 
-    // Zero-network RAM Blob fallback if tapped within milliseconds of page load before PCM finish
-    preloadBgmBuffer();
-    warmHtmlAudioFromBlob();
-    if (!bgmHtml) {
-      bgmHtml = new Audio(bgmBlobUrl || BGM_URL);
-      bgmHtml.preload = 'auto';
+    prefetchKey('bgm');
+    warmHtmlFallback('bgm');
+    if (!bgmHtml && typeof Audio !== 'undefined') {
+      try {
+        bgmHtml = new Audio(blobUrls.bgm || ELEGANCE_AUDIO_FILES.bgm);
+        bgmHtml.preload = 'auto';
+      } catch (_) {}
     }
-    try {
-      bgmHtml.currentTime = clamp(fromOffset, 0, ELEGANCE_DURATION);
-      bgmHtml.volume = audio.muted ? 0 : 0.80;
-      usingHtmlFallback = true;
-      const p = bgmHtml.play();
-      if (p && typeof p.catch === 'function') {
-        p.catch(() => {
-          usingHtmlFallback = false;
-        });
+    if (bgmHtml) {
+      try {
+        bgmHtml.currentTime = clamp(fromOffset, 0, ELEGANCE_DURATION);
+        bgmHtml.volume = audio?.muted ? 0 : bgmTargetGain;
+        usingHtmlBgm = true;
+        const p = bgmHtml.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => { usingHtmlBgm = false; });
+        }
+      } catch (_) {
+        usingHtmlBgm = false;
       }
-    } catch (_) {
-      usingHtmlFallback = false;
+    }
+  }
+
+  function getHardwareTime() {
+    const ac = getAc();
+    if (!usingHtmlBgm && bgmSource && ac && ac.state === 'running') {
+      return ac.currentTime - bgmStartCtxTime;
+    }
+    if (usingHtmlBgm && bgmHtml && !bgmHtml.paused) {
+      return bgmHtml.currentTime;
+    }
+    return -1;
+  }
+
+  function ensureBgmActive(currentSec) {
+    if (bgmSource || (usingHtmlBgm && bgmHtml && !bgmHtml.paused)) return;
+    if (buffers.bgm && audio?.unlocked) {
+      startBgm(currentSec, bgmTargetGain);
+    }
+  }
+
+  preloadAll();
+
+  const bank = {
+    buffers,
+    blobUrls,
+    preloadAll,
+    playSfx,
+    startBgm,
+    stopBgm,
+    syncMute,
+    getHardwareTime,
+    ensureBgmActive,
+  };
+  progress._eleganceAudio = bank;
+  return bank;
+}
+
+function sampleRealEnergy(sec) {
+  if (sec <= 0) return 0.25;
+  const pos = clamp(sec, 0, ELEGANCE_DURATION) * 20;
+  const idx = clamp(Math.floor(pos), 0, ELEGANCE_ENERGY.length - 1);
+  const next = Math.min(ELEGANCE_ENERGY.length - 1, idx + 1);
+  const frac = pos - idx;
+  return (ELEGANCE_ENERGY[idx] * (1 - frac) + ELEGANCE_ENERGY[next] * frac) / 100;
+}
+
+function drawFourPointStar(ctx, x, y, rOuter, rInner, rot = 0, color = '#FFFBEB') {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const ang = (i * Math.PI) / 4;
+    const r = i % 2 === 0 ? rOuter : rInner;
+    const px = Math.cos(ang) * r;
+    const py = Math.sin(ang) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawFivePointStar(ctx, x, y, rOuter, rInner, color = '#78350F') {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const ang = -Math.PI * 0.5 + (i * Math.PI) / 5;
+    const r = i % 2 === 0 ? rOuter : rInner;
+    const px = Math.cos(ang) * r;
+    const py = Math.sin(ang) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawBriefcase(ctx, x, y, tilt = 0, scale = 1, showFishTail = false) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(tilt);
+  ctx.scale(scale, scale);
+
+  if (showFishTail) {
+    ctx.fillStyle = '#38BDF8';
+    ctx.beginPath();
+    ctx.moveTo(7, -11);
+    ctx.lineTo(18, -22);
+    ctx.lineTo(13, -10);
+    ctx.lineTo(21, -13);
+    ctx.lineTo(11, -6);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Brass handle
+  ctx.strokeStyle = '#FACC15';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(0, -12, 6.2, Math.PI, 0);
+  ctx.stroke();
+
+  // Iconic black leather briefcase body
+  ctx.fillStyle = '#0F172A';
+  roundRectPath(ctx, -16, -12, 32, 23, 4.5);
+  ctx.fill();
+  ctx.strokeStyle = '#FACC15';
+  ctx.lineWidth = 1.9;
+  ctx.stroke();
+
+  // Top leather bevel + golden clasp
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+  roundRectPath(ctx, -13, -10, 26, 5, 2.5);
+  ctx.fill();
+
+  ctx.fillStyle = '#FDE047';
+  roundRectPath(ctx, -4, -3, 8, 5, 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawRoseBouquet(ctx, x, y, tilt = 0, scale = 1, wrapColor = '#F9A8D4') {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(tilt);
+  ctx.scale(scale, scale);
+
+  // Wrapping cone
+  ctx.fillStyle = wrapColor;
+  ctx.beginPath();
+  ctx.moveTo(0, 17);
+  ctx.lineTo(-14, -5);
+  ctx.lineTo(14, -5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#FDF2F8';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // Golden ribbon bow
+  ctx.fillStyle = '#FDE047';
+  ctx.beginPath();
+  ctx.arc(0, 5.5, 3.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 3 blooming crimson/pink roses
+  const roses = [
+    [-7, -8.5, '#FB7185'],
+    [7, -8.2, '#F43F5E'],
+    [0, -13.2, '#E11D48'],
+  ];
+  for (let i = 0; i < roses.length; i++) {
+    const [rx, ry, col] = roses[i];
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(rx, ry, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#FFE4E6';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.arc(rx, ry, 3.1, 0, Math.PI * 1.5);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawGentlemanAccessories(ctx, cx, cy, scale = 1, opts = {}) {
+  const {
+    bowColor = '#E11D48',
+    topHat = false,
+    glint = 0,
+  } = opts;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+
+  // Cool dark gentleman sunglasses
+  ctx.fillStyle = '#090D16';
+  roundRectPath(ctx, -22, -16, 19, 11, 3.2);
+  ctx.fill();
+  roundRectPath(ctx, 3, -16, 19, 11, 3.2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#FDE047';
+  ctx.lineWidth = 1.7;
+  ctx.beginPath();
+  ctx.moveTo(-3, -12);
+  ctx.lineTo(3, -12);
+  ctx.stroke();
+
+  // Specular lens diagonal shine
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.58)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(-18, -8);
+  ctx.lineTo(-12, -14);
+  ctx.moveTo(7, -8);
+  ctx.lineTo(13, -14);
+  ctx.stroke();
+
+  // Gentleman Bowtie
+  ctx.fillStyle = bowColor;
+  ctx.beginPath();
+  ctx.moveTo(0, 19);
+  ctx.lineTo(-10, 13);
+  ctx.lineTo(-10, 25);
+  ctx.closePath();
+  ctx.moveTo(0, 19);
+  ctx.lineTo(10, 13);
+  ctx.lineTo(10, 25);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#FDE047';
+  ctx.beginPath();
+  ctx.arc(0, 19, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Optional Velvet Jazz Top Hat
+  if (topHat) {
+    ctx.fillStyle = '#1E1B4B';
+    roundRectPath(ctx, -26, -34, 52, 7, 3.5);
+    ctx.fill();
+    roundRectPath(ctx, -17, -58, 34, 26, 4);
+    ctx.fill();
+    ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#FDE047';
+    ctx.fillRect(-16, -39, 32, 5);
+  }
+
+  // Star lens glint on center `pose` / `hold` downbeats!
+  if (glint > 0.02) {
+    drawFourPointStar(ctx, 13, -11, 15 * glint, 4 * glint, glint * 1.1, '#FFFBEB');
+  }
+  ctx.restore();
+}
+
+export function createDetail(progress, bridge) {
+  const audio = progress.audio || (progress.audio = createAudio());
+  const assets = progress.assets || (progress.assets = createAssetBank());
+  const eleganceAudio = ensureEleganceAudio(progress, audio);
+  const juice = createJuice();
+
+  assets.preload([
+    ['eggies', 'yellow_pose'],
+    ['eggies', 'yellow_sit'],
+    ['eggies', 'pink_pose'],
+    ['eggies', 'black_pose'],
+    ['hunters', 'clown'],
+    ['props', 'prop_fish'],
+  ]);
+
+  let W = 390;
+  let H = 720;
+  let layoutReady = false;
+  let uiTime = 0;
+
+  // Game phase: 'ready' | 'playing' | 'over'
+  let phase = 'ready';
+  let songTime = 0;
+  let lastHwTime = -1;
+  let bgmPausedOffset = 0;
+  let isInterrupted = false;
+  let currentAct = 1;
+  let propIdx = 0;
+
+  // Score & judgment stats
+  let score = 0;
+  let combo = 0;
+  let maxCombo = 0;
+  let perfectCount = 0;
+  let greatCount = 0;
+  let goodCount = 0;
+  let missCount = 0;
+  let poseCalloutSeq = 0;
+
+  // Note states: 0 = pending, 1 = active_hold, 2 = hit, 3 = missed
+  const noteStates = new Uint8Array(ELEGANCE_BEATMAP.length);
+
+  // Active hold state (`type === 'hold'`)
+  let activeHoldIdx = -1;
+  let activeHoldHeldTime = 0;
+  let holdTickAccum = 0;
+  const heldPointers = new Map(); // pointerId -> lane
+
+  // Dual-spotlight dance choreography & juice state
+  let stepOffsetX = 0;
+  let targetStepX = 0;
+  let poseTilt = 0;
+  let targetTilt = 0;
+  let stepHop = 0;
+  let spinTimer = 0;         // 1.0 -> 0.0 for 360° gentleman spin
+  let briefcaseArcTimer = 0; // Golden arc trail when swinging black briefcase left
+  let roseThrustTimer = 0;   // Forward bouquet flourish when stepping right
+  let lensGlintTimer = 0;    // Sunglasses star-glint on center pose/hold
+  let spotlightFlare = 0;    // Golden pier spotlight flare
+  let missRecoverTimer = 0;  // Gentle muted brush step recovery
+  let comboPop = 0;
+  let puddleRipple = 0;
+
+  const laneBeamAlpha = [0, 0, 0];
+  const pedalSpring = [0, 0, 0];
+  const stageBanner = { text: '', sub: '', color: '#FDE047', timer: 0, pop: 0 };
+
+  // Zero-alloc rain streaks & dynamic rose petals
+  const raindrops = Array.from({ length: 28 }, (_, i) => ({
+    x: (i * 59) % 390,
+    y: (i * 43) % 480,
+    len: 12 + (i % 4) * 3.8,
+    spd: 280 + (i % 5) * 38,
+  }));
+  const petals = [];
+  const afterimages = [];
+
+  let soundRect = null;
+  let resultBtnRect = null;
+  const propPillRects = [
+    { x: 0, y: 0, w: 104, h: 26 },
+    { x: 0, y: 0, w: 104, h: 26 },
+    { x: 0, y: 0, w: 104, h: 26 },
+  ];
+
+  let bgCacheKey = '';
+  let skyGrad = null;
+
+  function showStageBanner(text, color = '#FDE047', dur = 0.82, sub = '') {
+    stageBanner.text = text;
+    stageBanner.sub = sub;
+    stageBanner.color = color;
+    stageBanner.timer = dur;
+    stageBanner.pop = 1.0;
+  }
+
+  function getStageMetrics() {
+    const safe = bridge.getSafeRect();
+    const judgeY = Math.round(Math.min(safe.bottom - 58, H * 0.83));
+    const runwayTopY = Math.round(clamp(H * 0.49, safe.top + 210, judgeY - 185));
+    const cx = W * 0.5;
+    const topW = Math.min(176, W * 0.45);
+    const botW = Math.min(354, W - 18);
+    const laneSpacing = botW / 3;
+    const pedalX = [cx - laneSpacing, cx, cx + laneSpacing];
+    const pedalR = [35, 40, 35];
+
+    // Iconic Dual-Spotlight Positions (`惊魂小丑` left alley + `蛋小黄绅士` right-center pier)
+    const clownX = Math.round(W * 0.28);
+    const clownY = Math.round(clamp(H * 0.39, safe.top + 135, runwayTopY - 30));
+    const heroX = Math.round(W * 0.65);
+    const heroY = Math.round(clamp(H * 0.41, safe.top + 146, runwayTopY - 22));
+
+    return {
+      safe,
+      cx,
+      runwayTopY,
+      judgeY,
+      topW,
+      botW,
+      laneSpacing,
+      pedalX,
+      pedalR,
+      clownX,
+      clownY,
+      heroX,
+      heroY,
+    };
+  }
+
+  function updatePropPillsLayout() {
+    const safe = bridge.getSafeRect();
+    const gap = 8;
+    const totalW = Math.min(safe.width - 12, 344);
+    const pw = Math.floor((totalW - gap * 2) / 3);
+    const startX = Math.round((W - (pw * 3 + gap * 2)) * 0.5);
+    const py = Math.round(safe.top + 54);
+    for (let i = 0; i < 3; i++) {
+      propPillRects[i].x = startX + i * (pw + gap);
+      propPillRects[i].y = py;
+      propPillRects[i].w = pw;
+      propPillRects[i].h = 26;
     }
   }
 
@@ -669,15 +760,15 @@ export function createDetail(progress, bridge) {
     heldPointers.clear();
     if (phase === 'playing') {
       bgmPausedOffset = songTime;
-      stopBgmPlayback(false);
+      eleganceAudio.stopBgm(false);
     }
   }
 
   function onInterruptEnd() {
     if (!isInterrupted) return;
     isInterrupted = false;
-    if (phase === 'playing' && bridge.isDetailActive?.()) {
-      startBgmPlayback(bgmPausedOffset);
+    if (phase === 'playing' && (!bridge.isDetailActive || bridge.isDetailActive())) {
+      eleganceAudio.startBgm(bgmPausedOffset, BGM_GAIN);
     }
   }
 
@@ -696,384 +787,378 @@ export function createDetail(progress, bridge) {
     }
   }
 
-  function spawnPetals(cx, cy, count = 10, spreadX = 36) {
-    const pal = STYLE_OPTIONS[styleIdx].fx;
+  function spawnRosePetals(cx, cy, count = 8, spread = 30) {
+    const cols = ['#E11D48', '#FB7185', '#F9A8D4', '#FDE047', '#FFF1F2'];
     for (let i = 0; i < count; i++) {
-      if (petals.length >= 64) break;
+      if (petals.length >= 72) break;
       const ang = -Math.PI * 0.12 - Math.random() * Math.PI * 0.76;
-      const sp = 85 + Math.random() * 195;
+      const sp = 95 + Math.random() * 195;
       petals.push({
-        x: cx + (Math.random() - 0.5) * spreadX,
+        x: cx + (Math.random() - 0.5) * spread,
         y: cy + (Math.random() - 0.5) * 18,
         vx: Math.cos(ang) * sp,
         vy: Math.sin(ang) * sp - 42,
         rot: Math.random() * Math.PI * 2,
         vrot: (Math.random() - 0.5) * 11,
-        col: pal[i % pal.length],
-        size: 4.5 + (i % 3) * 2,
-        life: 0.72 + Math.random() * 0.36,
+        size: 4.8 + (i % 3) * 2.1,
+        col: cols[i % cols.length],
+        life: 0.75 + Math.random() * 0.35,
       });
     }
   }
 
-  function pushAfterimage(x, y, lean, col) {
+  function pushHeroAfterimage(x, y, rot) {
     if (afterimages.length >= 4) afterimages.shift();
-    afterimages.push({ x, y, lean, col, life: 0.22 });
+    afterimages.push({ x, y, rot, life: 0.22 });
   }
 
-  function resetShow(autoStart = false, startLane = 1) {
-    stopBgmPlayback(true);
+  function getFeverMult() {
+    if (combo >= 30) return 1.5;
+    if (combo >= 15) return 1.25;
+    return 1.0;
+  }
+
+  function resetShow(startNow = false, tapLane = 1) {
+    eleganceAudio.stopBgm(true);
     noteStates.fill(0);
     petals.length = 0;
     afterimages.length = 0;
     heldPointers.clear();
     juice.clear();
-    judgeCallout.timer = 0;
-    judgeCallout.pop = 0;
 
     songTime = 0;
-    lastHwSongTime = -1;
+    lastHwTime = -1;
     bgmPausedOffset = 0;
-    currentStage = 1;
+    currentAct = 1;
     score = 0;
     combo = 0;
     maxCombo = 0;
     perfectCount = 0;
     greatCount = 0;
+    goodCount = 0;
     missCount = 0;
+    poseCalloutSeq = 0;
 
-    dancerLane = startLane;
-    dancerXOffset = 0;
-    poseLean = (startLane - 1) * 0.18;
+    activeHoldIdx = -1;
+    activeHoldHeldTime = 0;
+    holdTickAccum = 0;
+
+    stepOffsetX = 0;
+    targetStepX = 0;
+    poseTilt = 0;
+    targetTilt = 0;
     stepHop = 0;
-    spinActive = false;
-    spinNoteIdx = -1;
-    spinLane = 1;
-    spinAngle = 0;
-    spinTickAccum = 0;
-    bowPose = 0;
-    slipTimer = 0;
-    stageFlash = 0;
+    spinTimer = 0;
+    briefcaseArcTimer = 0;
+    roseThrustTimer = 0;
+    lensGlintTimer = 0;
+    spotlightFlare = 0;
+    missRecoverTimer = 0;
     comboPop = 0;
-    introCountFired = false;
+    puddleRipple = 0;
+    stageBanner.timer = 0;
+    stageBanner.pop = 0;
     bgCacheKey = '';
-    laneFlash[0] = 0;
-    laneFlash[1] = 0;
-    laneFlash[2] = 0;
-    padSpring[0] = 0;
-    padSpring[1] = 0;
-    padSpring[2] = 0;
 
-    if (autoStart) {
+    for (let i = 0; i < 3; i++) {
+      laneBeamAlpha[i] = 0;
+      pedalSpring[i] = 0;
+    }
+
+    if (startNow) {
       phase = 'playing';
-      startBgmPlayback(0);
-      stepHop = 0.9;
-      laneFlash[startLane] = 0.95;
-      padSpring[startLane] = 1.0;
-      const m = getHighwayMetrics();
-      const padX = m.cx + (startLane - 1) * m.laneBotW;
-      audio.play('combo', 0.62, 1.12, 12);
-      juice.ring(padX, m.hitLineY, 72, LANES[startLane].color);
-      juice.punch(5, (startLane - 1) * 0.5, 1, 0.014);
-      showJudgeCallout('🎩 116 BPM · 优雅开秀!', '#FDE047', 22, 0.8);
+      eleganceAudio.startBgm(0, BGM_GAIN);
+      eleganceAudio.playSfx('tap_snap', 0.36, 1.0, 10);
+      stepHop = 0.85;
+      lensGlintTimer = 0.85;
+      laneBeamAlpha[tapLane] = 0.85;
+      pedalSpring[tapLane] = 1.0;
+      const m = getStageMetrics();
+      juice.ring(m.pedalX[tapLane], m.judgeY, 68, LANES[tapLane].color);
+      showStageBanner('🎩 原曲开秀 · 缩圈重合踩踏板!', '#FDE047', 0.95);
     } else {
       phase = 'ready';
-      preloadBgmBuffer();
+      eleganceAudio.preloadAll();
     }
   }
 
-  function playNoteHitAudio(note, isPerfect, isGold) {
-    const rate = note.pitchRate || 1.0;
-    if (styleIdx === 1) {
-      // 🐟 黄金双咸鱼: crisp comical pitched fish-slap + musical chime!
-      audio.play('fish_slap', isGold ? 0.78 : 0.64, rate, 14);
-      audio.play('combo', isPerfect ? 0.52 : 0.40, rate, 14);
-    } else if (styleIdx === 2) {
-      // 🎩 爵士礼帽秀: sparkling jazz cane chime + razor slice accent!
-      audio.play('coin', isGold ? 0.72 : 0.56, rate, 14);
-      audio.play(isPerfect ? 'combo' : 'pop', 0.50, rate, 14);
+  function triggerDanceChoreography(lane, isPoseOrHold, isPerfect, m) {
+    pushHeroAfterimage(m.heroX + stepOffsetX, m.heroY, poseTilt);
+    missRecoverTimer = 0;
+    puddleRipple = 1.0;
+
+    if (lane === 0) {
+      // Hit Lane 0 (💼 左垫步): Snap-step left (-18px), tilt -0.18 rad, swing Black Briefcase high with golden arc!
+      targetStepX = -18;
+      targetTilt = -0.18;
+      stepHop = 1.0;
+      briefcaseArcTimer = 1.0;
+    } else if (lane === 2) {
+      // Hit Lane 2 (💐 右垫步): Snap-step right (+18px), tilt +0.18 rad, thrust Rose Bouquet with 6+ crimson/pink petals!
+      targetStepX = 18;
+      targetTilt = 0.18;
+      stepHop = 1.0;
+      roseThrustTimer = 1.0;
+      spawnRosePetals(m.heroX + 44, m.heroY - 12, isPerfect ? 8 : 6, 26);
+      spawnRosePetals(m.clownX + 26, m.clownY - 10, 4, 20);
     } else {
-      // 💐 玫瑰公文包: bright musical chord chime!
-      audio.play(isPerfect ? 'combo' : 'pop', isGold ? 0.78 : (isPerfect ? 0.66 : 0.54), rate, 14);
-      if (isPerfect) {
-        audio.play('click', 0.34, clamp(rate * 1.15, 0.85, 1.65), 14);
-      }
-    }
-    if (isGold) {
-      audio.play('coin', 0.66, rate, 14);
-      audio.play('slice', 0.48, clamp(rate * 1.06, 0.85, 1.65), 14);
+      // Hit Lane 1 (🌹 优雅转身 / hold): 360° gentleman spin, sunglasses lens star-glint, golden spotlight flare!
+      targetStepX = 0;
+      targetTilt = 0;
+      stepHop = 1.15;
+      spinTimer = 1.0;
+      lensGlintTimer = 1.0;
+      spotlightFlare = 1.0;
+      spawnRosePetals(m.heroX, m.heroY - 22, isPoseOrHold ? 12 : 8, 54);
+      spawnRosePetals(m.clownX, m.clownY - 18, 6, 36);
     }
   }
 
-  function triggerLanePressFeedback(lane) {
-    laneFlash[lane] = 1.0;
-    padSpring[lane] = 1.0;
-  }
-
-  function awardHit(noteIdx, absErr) {
+  function awardNoteHit(noteIdx, absErr) {
     const note = ELEGANCE_BEATMAP[noteIdx];
     const lane = note.lane;
-    const laneCfg = LANES[lane];
-    const isGold = note.type === 'gold';
-    const isSpin = note.type === 'spin';
-    const isFinaleBow = noteIdx === FINAL_NOTE_IDX;
-    const isPerfect = absErr <= PERFECT_WIN || isSpin;
+    const isHold = note.type === 'hold' && note.dur > 0;
+    const isPose = lane === 1 || note.type === 'pose' || isHold;
+    const isFinale = noteIdx === ELEGANCE_BEATMAP.length - 1;
+    const m = getStageMetrics();
+    const px = m.pedalX[lane];
+    const py = m.judgeY;
 
-    const m = getHighwayMetrics();
-    const padX = m.cx + (lane - 1) * m.laneBotW;
-    const padY = m.hitLineY;
-
-    triggerLanePressFeedback(lane);
+    let tier = 'GOOD';
+    let basePts = 65;
+    if (absErr <= PERFECT_WIN) {
+      tier = 'PERFECT';
+      basePts = 150;
+      perfectCount++;
+    } else if (absErr <= GREAT_WIN) {
+      tier = 'GREAT';
+      basePts = 105;
+      greatCount++;
+    } else {
+      goodCount++;
+    }
 
     combo++;
     comboPop = 1.0;
     if (combo > maxCombo) maxCombo = combo;
-    if (isPerfect) perfectCount++;
-    else greatCount++;
 
-    const stageMult = 1 + (currentStage - 1) * 0.25;
-    const basePts = (isPerfect ? 160 : 105) * (isGold ? 2.0 : 1.0);
-    const pts = Math.round(basePts * stageMult + Math.min(150, combo * 7));
+    const feverMult = getFeverMult();
+    const pts = Math.round(basePts * feverMult);
     score += pts;
     progress.score = score;
 
-    // Choreograph Gentleman Eggy across the Upper Stage in sync with the hit lane!
-    const prevHeroX = m.cx + dancerXOffset;
-    if (isPerfect || isGold) {
-      pushAfterimage(prevHeroX, m.stageFloorY - 38, poseLean, isGold ? '#FDE047' : laneCfg.color);
+    laneBeamAlpha[lane] = tier === 'PERFECT' ? 1.0 : 0.72;
+    pedalSpring[lane] = 1.0;
+
+    // Studio-Mastered Unpitched Acoustic Percussion SFX Locked to the Groove!
+    if (isPose) {
+      eleganceAudio.playSfx('tap_clap', 0.56, 1.0, 12);
+    } else {
+      const snapGain = tier === 'PERFECT' ? 0.48 : 0.36;
+      const snapRate = lane === 0 ? 0.98 : 1.03;
+      eleganceAudio.playSfx('tap_snap', snapGain, snapRate, 12);
     }
-    slipTimer = 0;
-    dancerLane = lane;
-    poseLean = (lane - 1) * (isGold ? 0.28 : 0.22);
-    stepHop = isGold ? 1.15 : 1.0;
 
-    if (isSpin) {
-      noteStates[noteIdx] = 1; // active_spin
-      spinActive = true;
-      spinNoteIdx = noteIdx;
-      spinLane = lane;
-      spinAngle = 0;
-      spinTickAccum = 0;
+    // Combo milestones (15 / 30 / 45 / 60) or Finale Climax flourish!
+    const isMilestone = combo === 15 || combo === 30 || combo === 45 || combo === 60;
+    if (isMilestone || isFinale) {
+      eleganceAudio.playSfx('tap_flourish', 0.54, 1.0, 14);
+      spotlightFlare = 1.0;
+      spawnRosePetals(m.cx, m.heroY - 36, 18, 120);
+    }
 
-      audio.play('combo', 0.76, note.pitchRate || 1.25, 14);
-      audio.play('coin', 0.52, note.pitchRate || 1.25, 14);
-      juice.punch(7, (lane - 1) * 0.6, 1, 0.018);
-      juice.slash(padX, padY, (lane - 1) * 0.35 + 0.4, 92, '#FB7185', 7, true);
-      juice.ring(padX, padY, 96, '#FB7185');
-      juice.burst(padX, padY - 6, 16, ['#FB7185', '#FDE047', '#F9A8D4', '#FFFFFF'], 250, 6.5);
-      spawnPetals(m.cx + (lane - 1) * 66, m.stageFloorY - 42, 12, 46);
-      showJudgeCallout(`🌹 ${note.cue || '按住连击 · 360°回旋!'}`, '#FDE047', 22, 0.95, '按住音轨别松手!');
+    triggerDanceChoreography(lane, isPose, tier === 'PERFECT', m);
+
+    if (isHold) {
+      noteStates[noteIdx] = 1; // active_hold
+      activeHoldIdx = noteIdx;
+      activeHoldHeldTime = 0;
+      holdTickAccum = 0;
+      juice.hitStop(0.022);
+      juice.punch(6, 0, -1, 0.016);
+      juice.ring(px, py, 92, '#FDE047');
+      showStageBanner(`🌹 ${note.cue || '按住定格 · 优雅旋转!'}`, '#FDE047', 0.95, '按住踏板蓄满金光!');
       return;
     }
 
     noteStates[noteIdx] = 2;
 
-    if (isFinaleBow) {
-      bowPose = 1.0;
-      stageFlash = 1.0;
-      score += 420;
+    if (isPose) {
+      juice.hitStop(0.022);
+      juice.punch(6, 0, -1, 0.016);
+      juice.slash(px, py, 0.35, tier === 'PERFECT' ? 108 : 78, '#FDE047', 7.5, true);
+      juice.ring(px, py, tier === 'PERFECT' ? 102 : 76, '#FDE047');
+      juice.burst(px, py - 6, tier === 'PERFECT' ? 20 : 12, ['#FDE047', '#FFFBEB', '#FB7185'], 285, 6.8);
+
+      const poseLabel = note.cue
+        ? `🎩 ${note.cue}`
+        : POSE_CALLOUTS[(poseCalloutSeq++) % POSE_CALLOUTS.length];
+      juice.floatText(m.heroX, m.heroY - 64, `${poseLabel} +${pts}`, '#FDE047', 23);
+      showStageBanner(
+        isMilestone ? `👑 ${combo}连击 FEVER! ×${feverMult.toFixed(2)}` : `${tier}! ${poseLabel}`,
+        '#FDE047',
+        0.82,
+      );
+    } else {
+      const col = LANES[lane].color;
+      juice.punch(tier === 'PERFECT' ? 4.8 : 3.2, (lane - 1) * 0.45, -1, tier === 'PERFECT' ? 0.012 : 0.007);
+      if (tier === 'PERFECT') {
+        juice.slash(px, py, (lane - 1) * 0.35 + 0.35, 80, col, 6, true);
+      }
+      juice.ring(px, py, tier === 'PERFECT' ? 80 : 58, tier === 'PERFECT' ? '#FDE047' : col);
+      juice.burst(px, py - 4, tier === 'PERFECT' ? 14 : 8, [col, '#FDE047', '#FFFFFF'], 235, 5.6);
+
+      const tierColor = tier === 'PERFECT' ? '#FDE047' : (tier === 'GREAT' ? '#7DD3FC' : '#E2E8F0');
+      const floatMsg = isMilestone
+        ? `🔥 ${combo}连击解锁伴舞!`
+        : `${tier} +${pts}`;
+      juice.floatText(px, py - 46, floatMsg, tierColor, tier === 'PERFECT' ? 22 : 19);
+
+      if (note.cue || isMilestone) {
+        showStageBanner(
+          isMilestone ? `🔥 ${combo}连击达成 · 墨镜男团助阵!` : `✨ ${note.cue}`,
+          '#FDE047',
+          0.82,
+        );
+      }
+    }
+  }
+
+  function completeActiveHold(noteIdx, ratioHeld) {
+    if (noteIdx < 0 || noteIdx >= ELEGANCE_BEATMAP.length) return;
+    const note = ELEGANCE_BEATMAP[noteIdx];
+    noteStates[noteIdx] = 2;
+    activeHoldIdx = -1;
+
+    const m = getStageMetrics();
+    const px = m.pedalX[note.lane];
+    const py = m.judgeY;
+    const cleanBonus = ratioHeld >= 0.5;
+
+    if (cleanBonus) {
+      const bonus = Math.round((ratioHeld >= 0.88 ? 190 : 120) * getFeverMult());
+      score += bonus;
       progress.score = score;
-      audio.play('win', 0.85, 1.08, 12);
-      audio.play('firework', 0.80, 1.04, 12);
-      juice.hitStop(0.036);
-      juice.flash('#FEF08A', 0.26, 0.12);
-      juice.punch(13, 0, 1, 0.030);
-      juice.slash(padX, padY, 0.25, 136, '#FDE047', 9, true);
-      juice.ring(padX, padY, 135, '#FDE047');
-      juice.burst(padX, padY - 8, 28, ['#FDE047', '#FB7185', '#38BDF8', '#FFFFFF'], 340, 8);
-      spawnPetals(m.cx, m.stageFloorY - 52, 28, 110);
-      showJudgeCallout(`🎩 优雅谢幕 PERFECT! +${pts + 420}`, '#FDE047', 24, 1.2, `🔥 ${combo} 连击达成!`);
-      return;
+      eleganceAudio.playSfx('tap_flourish', 0.54, 1.0, 12);
+      spotlightFlare = 0.9;
+      lensGlintTimer = 1.0;
+      pedalSpring[note.lane] = 1.0;
+      laneBeamAlpha[note.lane] = 1.0;
+      spawnRosePetals(m.heroX, m.heroY - 26, 14, 68);
+      juice.punch(6, 0, -1, 0.016);
+      juice.ring(px, py, 106, '#FDE047');
+      juice.burst(px, py - 6, 18, ['#FDE047', '#FB7185', '#FFFBEB'], 270, 6.5);
+      juice.floatText(m.heroX, m.heroY - 64, `🎩 定格满分! +${bonus}`, '#FDE047', 23);
     }
-
-    playNoteHitAudio(note, isPerfect, isGold);
-    if (combo > 0 && combo % 15 === 0) {
-      audio.play('firework', 0.50, 1.18, 20);
-      stageFlash = Math.max(stageFlash, 0.65);
-    }
-
-    // Tactile Hitstop / Camera Punch / Cross-Slash / Burst at Receptor Pad!
-    if (isGold) {
-      stageFlash = Math.max(stageFlash, 0.80);
-      juice.hitStop(0.026);
-      juice.flash('#FEF08A', 0.17, 0.08);
-    }
-    juice.punch(
-      isGold ? 11 : (isPerfect ? 6 : 3.8),
-      (lane - 1) * 0.6,
-      1,
-      isGold ? 0.022 : (isPerfect ? 0.015 : 0.008),
-    );
-    juice.slash(
-      padX,
-      padY,
-      (lane - 1) * 0.32 + 0.38,
-      isGold ? 112 : (isPerfect ? 84 : 58),
-      isGold ? '#FDE047' : laneCfg.color,
-      isGold ? 8 : (isPerfect ? 6.2 : 4.5),
-      isPerfect || isGold,
-    );
-    juice.ring(padX, padY, isGold ? 104 : (isPerfect ? 78 : 56), isGold ? '#FDE047' : laneCfg.color);
-    juice.burst(
-      padX,
-      padY - 6,
-      isGold ? 22 : (isPerfect ? 14 : 8),
-      isGold ? ['#FDE047', '#FFFBEB', '#FB7185', '#F59E0B'] : [laneCfg.color, '#FFFBEB', '#FDE047'],
-      isGold ? 305 : 235,
-      isGold ? 7.2 : 5.6,
-    );
-    spawnPetals(m.cx + (lane - 1) * 68, m.stageFloorY - 34, isGold ? 12 : (isPerfect ? 6 : 3), 40);
-
-    const headline = isGold
-      ? `★ ${note.cue || '重拍暴击'} PERFECT! +${pts}`
-      : (note.cue
-        ? `✨ ${note.cue}! +${pts}`
-        : (isPerfect
-          ? (combo >= 4 ? `👑 PERFECT ×${combo}` : `👑 PERFECT +${pts}`)
-          : (combo >= 4 ? `✨ GREAT ×${combo}` : `✨ GREAT +${pts}`)));
-    showJudgeCallout(
-      headline,
-      isGold || isPerfect ? '#FDE047' : '#7DD3FC',
-      isGold ? 23 : (isPerfect ? 21.5 : 19),
-      0.72,
-    );
   }
 
   function findBestNoteInLane(targetLane) {
+    let best = null;
     for (let i = 0; i < ELEGANCE_BEATMAP.length; i++) {
       if (noteStates[i] !== 0) continue;
-      const note = ELEGANCE_BEATMAP[i];
-      if (note.lane !== targetLane) continue;
-      const delta = songTime - note.time; // negative = early, positive = late
-      if (note.type === 'spin' && delta >= -GREAT_WIN && delta <= note.dur * 0.62) {
-        return { idx: i, absErr: Math.max(0, Math.min(Math.abs(delta), PERFECT_WIN * 0.9)) };
+      const n = ELEGANCE_BEATMAP[i];
+      if (n.lane !== targetLane) continue;
+      const absErr = Math.abs(songTime - n.time);
+      if (absErr <= GOOD_WIN) {
+        if (!best || absErr < best.absErr) {
+          best = { idx: i, absErr };
+        }
       }
-      if (Math.abs(delta) <= GREAT_WIN) {
-        return { idx: i, absErr: Math.abs(delta) };
-      }
-      if (note.time - songTime > GREAT_WIN) {
-        // Chronologically sorted: later notes in this lane are even further away
-        break;
-      }
+      if (n.time - songTime > GOOD_WIN) break;
     }
-    return null;
+    return best;
   }
 
-  function laneFromX(x) {
-    const m = getHighwayMetrics();
-    const leftSplit = m.cx - m.laneBotW * 0.5;
-    const rightSplit = m.cx + m.laneBotW * 0.5;
+  function laneFromX(x, m) {
+    const leftSplit = m.cx - m.laneSpacing * 0.5;
+    const rightSplit = m.cx + m.laneSpacing * 0.5;
     if (x < leftSplit) return 0;
     if (x > rightSplit) return 2;
     return 1;
   }
 
-  function handleHighwayTap(pt) {
-    const m = getHighwayMetrics();
-    const primaryLane = laneFromX(pt.x);
+  function handleGameplayTap(pt) {
+    const m = getStageMetrics();
+    const primaryLane = laneFromX(pt.x, m);
 
-    // 1. Direct check on tapped lane
+    // 1. Primary lane match within GOOD_WIN (<= 0.210s)
     let match = findBestNoteInLane(primaryLane);
 
-    // 2. Smart Neighbor Forgiveness (42px thumb tolerance into adjacent lane when tapped lane is empty!)
+    // 2. Generous 48px horizontal forgiveness toward nearest active note within 0.210s!
     if (!match) {
-      const leftSplit = m.cx - m.laneBotW * 0.5;
-      const rightSplit = m.cx + m.laneBotW * 0.5;
-      const candidates = [];
-      if (primaryLane === 0 && Math.abs(pt.x - leftSplit) <= NEIGHBOR_FORGIVE_PX) {
-        candidates.push(1);
-      } else if (primaryLane === 2 && Math.abs(pt.x - rightSplit) <= NEIGHBOR_FORGIVE_PX) {
-        candidates.push(1);
+      const leftSplit = m.cx - m.laneSpacing * 0.5;
+      const rightSplit = m.cx + m.laneSpacing * 0.5;
+      const neighborLanes = [];
+      if (primaryLane === 0 && Math.abs(pt.x - leftSplit) <= HORIZ_FORGIVE_PX) {
+        neighborLanes.push(1);
+      } else if (primaryLane === 2 && Math.abs(pt.x - rightSplit) <= HORIZ_FORGIVE_PX) {
+        neighborLanes.push(1);
       } else if (primaryLane === 1) {
-        if (Math.abs(pt.x - leftSplit) <= NEIGHBOR_FORGIVE_PX) candidates.push(0);
-        if (Math.abs(pt.x - rightSplit) <= NEIGHBOR_FORGIVE_PX) candidates.push(2);
+        if (Math.abs(pt.x - leftSplit) <= HORIZ_FORGIVE_PX) neighborLanes.push(0);
+        if (Math.abs(pt.x - rightSplit) <= HORIZ_FORGIVE_PX) neighborLanes.push(2);
       }
-      let bestCand = null;
-      for (let c = 0; c < candidates.length; c++) {
-        const candMatch = findBestNoteInLane(candidates[c]);
-        if (candMatch && (!bestCand || candMatch.absErr < bestCand.absErr)) {
-          bestCand = candMatch;
+
+      for (let k = 0; k < neighborLanes.length; k++) {
+        const cand = findBestNoteInLane(neighborLanes[k]);
+        if (cand && (!match || cand.absErr < match.absErr)) {
+          match = cand;
         }
       }
-      match = bestCand;
     }
 
     if (match) {
-      awardHit(match.idx, match.absErr);
+      awardNoteHit(match.idx, match.absErr);
       return true;
     }
 
-    // Tactile freestyle key-press between notes (lights up lane laser + receptor bounce, zero combo penalty!)
-    triggerLanePressFeedback(primaryLane);
-    dancerLane = primaryLane;
-    stepHop = Math.max(stepHop, 0.48);
-    poseLean = (primaryLane - 1) * 0.14;
-    const padX = m.cx + (primaryLane - 1) * m.laneBotW;
-    audio.play('click', 0.24, 1.12 + primaryLane * 0.08, 22);
-    juice.ring(padX, m.hitLineY, 44, LANES[primaryLane].glow);
+    // Freestyle tap between notes: subtle pedal bounce + muted acoustic brush (never ruins combo or song!)
+    pedalSpring[primaryLane] = 0.7;
+    laneBeamAlpha[primaryLane] = Math.max(laneBeamAlpha[primaryLane], 0.36);
+    stepHop = Math.max(stepHop, 0.38);
+    targetStepX = (primaryLane - 1) * 9;
+    eleganceAudio.playSfx('tap_brush', 0.14, 1.08, 28);
+    juice.ring(m.pedalX[primaryLane], m.judgeY, 44, LANES[primaryLane].glow);
     return false;
   }
 
-  function completeSpinHold(noteIdx, fullHold) {
-    if (noteIdx < 0 || noteIdx >= ELEGANCE_BEATMAP.length) return;
-    const sn = ELEGANCE_BEATMAP[noteIdx];
-    const lane = sn.lane;
-    noteStates[noteIdx] = 2;
-    spinActive = false;
-    spinNoteIdx = -1;
+  function computeGradeCard() {
+    const total = ELEGANCE_BEATMAP.length;
+    const hitTotal = perfectCount + greatCount + goodCount;
+    const acc = Math.round((hitTotal / Math.max(1, total)) * 100);
 
-    const m = getHighwayMetrics();
-    const padX = m.cx + (lane - 1) * m.laneBotW;
-    const bonus = fullHold ? 260 : 120;
-    score += bonus;
-    progress.score = score;
-    stageFlash = fullHold ? 0.85 : 0.45;
-    stepHop = 1.0;
-    triggerLanePressFeedback(lane);
-
-    audio.play('win', fullHold ? 0.72 : 0.52, sn.pitchRate || 1.18, 14);
-    juice.punch(fullHold ? 9.5 : 5, (lane - 1) * 0.5, 1, fullHold ? 0.020 : 0.010);
-    juice.slash(padX, m.hitLineY, 0.35, fullHold ? 106 : 72, '#FDE047', 7.5, true);
-    juice.ring(padX, m.hitLineY, fullHold ? 112 : 76, '#FDE047');
-    juice.burst(padX, m.hitLineY - 6, fullHold ? 20 : 10, ['#FDE047', '#FB7185', '#FFFBEB'], 280, 6.8);
-    spawnPetals(m.cx + (lane - 1) * 66, m.stageFloorY - 46, fullHold ? 18 : 8, 60);
-    showJudgeCallout(
-      fullHold ? `🌹 360°满分连击! +${bonus}` : `✨ 潇洒收旋 +${bonus}`,
-      '#FDE047',
-      22.5,
-      0.8,
-    );
-  }
-
-  function computeEnding() {
-    const totalNotes = ELEGANCE_BEATMAP.length;
-    const hitTotal = perfectCount + greatCount;
-    const acc = Math.round((hitTotal / Math.max(1, totalNotes)) * 100);
-
-    if (missCount <= 2 || (acc >= 92 && perfectCount >= 45)) {
+    if ((acc >= 92 && perfectCount >= 38) || (missCount <= 1 && perfectCount >= 32)) {
       return {
-        title: '👑 优雅之神 · 永不过时',
-        badge: `🎩 命中率 ${acc}% · 最高 ${maxCombo} 连击 (${perfectCount} Perfect)`,
-        subtitle: '三轨卡点行云流水，连惊魂小丑都被你的360°玫瑰回旋折服!',
+        title: 'SSS 优雅本尊',
+        badge: `🎩 最高 ${maxCombo} 连击 · PERFECT ×${perfectCount}`,
+        subtitle: `命中率 ${acc}%! 公文包甩出残影，惊魂小丑起立献花致敬!`,
         img: assets.getEggy('yellow', 'pose'),
         accent: '#FDE047',
       };
     }
-    if (acc >= 70) {
+    if (acc >= 78) {
       return {
-        title: '🌹 红毯墨镜节奏大师',
-        badge: `✨ 命中率 ${acc}% · 最高 ${maxCombo} 连击`,
-        subtitle: '瞄准重拍金星暴击与玫瑰长条按住连击，即可冲刺全连SSS!',
-        img: assets.getHunter('clown'),
+        title: 'SS 灵魂舞王',
+        badge: `🌹 最高 ${maxCombo} 连击 · PERFECT ×${perfectCount}`,
+        subtitle: `命中率 ${acc}%! 雨夜河畔墨镜一戴，全场聚光灯为你闪烁!`,
+        img: assets.getEggy('yellow', 'pose'),
         accent: '#FB7185',
       };
     }
+    if (acc >= 58) {
+      return {
+        title: 'S 雨夜绅士',
+        badge: `🕶️ 最高 ${maxCombo} 连击 · PERFECT ×${perfectCount}`,
+        subtitle: `命中率 ${acc}%! 盯准踏板外圈缩圈重合瞬间踩下，冲击SSS!`,
+        img: assets.getHunter('clown'),
+        accent: '#38BDF8',
+      };
+    }
     return {
-      title: '🕶️ 只要我不尴尬绅士蛋',
-      badge: `🎵 完成116BPM演出 · 最高 ${maxCombo} 连击`,
-      subtitle: '看准左/中/右三轨音符落到底部发光按键时点击，爽感翻倍!',
+      title: 'A 渐入佳境',
+      badge: `🎵 最高 ${maxCombo} 连击 · PERFECT ×${perfectCount}`,
+      subtitle: '只要我不尴尬尴尬的就是别人! 看准圆盘落入踏板缩圈再战一曲!',
       img: assets.getEggy('yellow', 'sit'),
-      accent: '#38BDF8',
+      accent: '#A78BFA',
     };
   }
 
@@ -1081,32 +1166,46 @@ export function createDetail(progress, bridge) {
     W = w;
     H = h;
     bgCacheKey = '';
-    updateStyleButtonsLayout();
+    updatePropPillsLayout();
     if (!layoutReady) {
       layoutReady = true;
-      preloadBgmBuffer();
+      eleganceAudio.preloadAll();
     }
   }
 
   function update(dt) {
     if (!layoutReady) layout(W, H);
-    idleT += dt;
-    stepHop = Math.max(0, stepHop - dt * 3.8);
-    slipTimer = Math.max(0, slipTimer - dt * 3.2);
-    stageFlash = Math.max(0, stageFlash - dt * 3.2);
-    comboPop = Math.max(0, comboPop - dt * 5.0);
+    uiTime += dt;
 
-    // Smooth lane-synced spring choreography across the Upper Dance Stage!
-    const targetOffset = phase === 'ready'
-      ? (Math.floor(idleT * (ELEGANCE_BPM / 60)) % 3 - 1) * 56
-      : (dancerLane - 1) * 74;
-    dancerXOffset += (targetOffset - dancerXOffset) * Math.min(1, dt * 17);
-    poseLean += (((dancerLane - 1) * 0.12) - poseLean) * Math.min(1, dt * 9);
+    // Visual-only hitstop consumption so `songTime` NEVER drifts by even 1ms from `elegance_bgm.mp3`!
+    const visDt = juice.consumeDt(dt);
+
+    stepHop = Math.max(0, stepHop - visDt * 3.9);
+    briefcaseArcTimer = Math.max(0, briefcaseArcTimer - visDt * 3.4);
+    roseThrustTimer = Math.max(0, roseThrustTimer - visDt * 3.2);
+    lensGlintTimer = Math.max(0, lensGlintTimer - visDt * 2.6);
+    spotlightFlare = Math.max(0, spotlightFlare - visDt * 2.8);
+    missRecoverTimer = Math.max(0, missRecoverTimer - visDt * 2.8);
+    comboPop = Math.max(0, comboPop - dt * 4.8);
+    puddleRipple = Math.max(0, puddleRipple - visDt * 2.5);
+
+    if (spinTimer > 0) {
+      const spinRate = activeHoldIdx >= 0 ? 1.8 : 2.35;
+      spinTimer = Math.max(0, spinTimer - visDt * spinRate);
+      if (activeHoldIdx >= 0 && spinTimer <= 0.05 && heldPointers.size > 0) {
+        spinTimer = 1.0;
+      }
+    }
+
+    stepOffsetX += (targetStepX - stepOffsetX) * Math.min(1, visDt * 16);
+    poseTilt += (targetTilt - poseTilt) * Math.min(1, visDt * 15);
+    targetStepX *= Math.max(0, 1 - visDt * 2.8);
+    targetTilt *= Math.max(0, 1 - visDt * 2.8);
 
     for (let i = 0; i < 3; i++) {
-      const keepBeam = spinActive && spinLane === i && heldPointers.size > 0;
-      laneFlash[i] = keepBeam ? Math.max(0.75, laneFlash[i]) : Math.max(0, laneFlash[i] - dt * 5.2);
-      padSpring[i] = Math.max(0, padSpring[i] - dt * 5.6);
+      const keepLit = activeHoldIdx >= 0 && ELEGANCE_BEATMAP[activeHoldIdx].lane === i && heldPointers.size > 0;
+      laneBeamAlpha[i] = keepLit ? Math.max(0.75, laneBeamAlpha[i]) : Math.max(0, laneBeamAlpha[i] - dt * 4.6);
+      pedalSpring[i] = Math.max(0, pedalSpring[i] - dt * 5.4);
     }
 
     for (let i = afterimages.length - 1; i >= 0; i--) {
@@ -1114,50 +1213,42 @@ export function createDetail(progress, bridge) {
       if (afterimages[i].life <= 0) afterimages.splice(i, 1);
     }
 
-    if (judgeCallout.timer > 0) judgeCallout.timer = Math.max(0, judgeCallout.timer - dt);
-    if (judgeCallout.pop > 0) judgeCallout.pop = Math.max(0, judgeCallout.pop - dt * 5.5);
-    if (bowPose > 0 && phase !== 'result') {
-      bowPose = Math.max(0.45, bowPose - dt * 0.5);
-    }
-    juice.update(dt);
+    if (stageBanner.timer > 0) stageBanner.timer = Math.max(0, stageBanner.timer - dt);
+    if (stageBanner.pop > 0) stageBanner.pop = Math.max(0, stageBanner.pop - dt * 5.4);
 
-    // Update stage atmosphere particles & rose petals
-    const m = getHighwayMetrics();
     for (let i = 0; i < raindrops.length; i++) {
       const r = raindrops[i];
-      r.y += r.spd * dt;
-      r.x -= 30 * dt;
-      if (r.y > m.stageHorizonY + 12) {
-        r.y = -12;
-        r.x = (r.x + W + 47) % W;
+      r.y += r.spd * visDt;
+      r.x -= 30 * visDt;
+      if (r.y > H * 0.62) {
+        r.y = -14;
+        r.x = (r.x + W + 53) % Math.max(320, W);
       }
     }
+
     for (let i = petals.length - 1; i >= 0; i--) {
       const p = petals[i];
-      p.life -= dt;
+      p.life -= visDt;
       if (p.life <= 0) {
         petals[i] = petals[petals.length - 1];
         petals.pop();
         continue;
       }
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.vy += 310 * dt;
-      p.rot += p.vrot * dt;
+      p.x += p.vx * visDt;
+      p.y += p.vy * visDt;
+      p.vy += 295 * visDt;
+      p.rot += p.vrot * visDt;
     }
+
+    juice.update(dt);
 
     if (phase !== 'playing' || isInterrupted) return;
 
-    // Hybrid Sample-Accurate Musical Clock + 60fps Monotonic Fallback
-    // (Never stutters between HTMLAudio ticks, never freezes if WebView suspends audio, zero hitstop drift!)
-    let hwTime = -1;
-    if (!usingHtmlFallback && bgmCtx && bgmSource && bgmCtx.state === 'running') {
-      hwTime = bgmCtx.currentTime - bgmStartCtxTime;
-    } else if (usingHtmlFallback && bgmHtml && !bgmHtml.paused) {
-      hwTime = bgmHtml.currentTime;
-    }
-    if (hwTime > 0 && Math.abs(hwTime - lastHwSongTime) > 1e-5) {
-      lastHwSongTime = hwTime;
+    // Sample-accurate hardware BGM sync + smooth 60fps monotonic clock
+    eleganceAudio.ensureBgmActive?.(songTime);
+    const hwTime = eleganceAudio.getHardwareTime();
+    if (hwTime > 0 && Math.abs(hwTime - lastHwTime) > 1e-5) {
+      lastHwTime = hwTime;
       songTime = Math.abs(hwTime - songTime) > 0.045
         ? Math.max(songTime, hwTime)
         : Math.max(songTime, songTime + (hwTime - songTime) * 0.72);
@@ -1165,107 +1256,71 @@ export function createDetail(progress, bridge) {
       songTime += dt;
     }
 
-    if (!introCountFired && songTime >= ELEGANCE_BEAT_SEC * 0.95) {
-      introCountFired = true;
-      stepHop = Math.max(stepHop, 0.55);
-      showJudgeCallout('🎵 看准三轨下落 · 踩拍点击!', '#FDE047', 20, 0.52);
-    }
-
-    // Check 4-Act Stage Transitions (Bars 0..3 = Stg 1, 4..7 = Stg 2, 8..11 = Stg 3, 12..15 = Stg 4)
-    const nextStage = songTime >= 47.7 * ELEGANCE_BEAT_SEC
-      ? 4
-      : (songTime >= 31.7 * ELEGANCE_BEAT_SEC
-        ? 3
-        : (songTime >= 15.7 * ELEGANCE_BEAT_SEC ? 2 : 1));
-    if (nextStage > currentStage) {
-      currentStage = nextStage;
+    // Smooth 3-Act Stage Progression synced to `beatmap.js` acts (11.83s & 24.90s)
+    const targetAct = songTime >= 24.82 ? 3 : (songTime >= 11.75 ? 2 : 1);
+    if (targetAct > currentAct) {
+      currentAct = targetAct;
       bgCacheKey = '';
-      stageFlash = 1.0;
-      juice.flash('#FFFBEB', 0.16, 0.09);
-      spawnPetals(m.cx, m.stageFloorY - 48, 18, 96);
+      spotlightFlare = 1.0;
+      const m = getStageMetrics();
+      spawnRosePetals(m.cx, m.heroY - 36, 16, 110);
+      showStageBanner(
+        currentAct === 3 ? '🔥 终章高潮 · 优雅永不过时!' : '🌹 第2幕 · 雨夜双人斗舞!',
+        '#FDE047',
+        1.0,
+      );
     }
 
-    const isHoldingAny = heldPointers.size > 0;
+    // Update active hold note (`type === 'hold'`)
+    if (activeHoldIdx >= 0) {
+      const hn = ELEGANCE_BEATMAP[activeHoldIdx];
+      const dur = Math.max(0.2, hn.dur);
+      const endT = hn.time + dur;
+      const isHolding = heldPointers.size > 0;
 
-    // Active Rose-Gold Hold Ribbon (`type === 'spin'`) continuous 0.11s combo fountain!
-    if (spinActive && spinNoteIdx >= 0) {
-      const sn = ELEGANCE_BEATMAP[spinNoteIdx];
-      const endT = sn.time + sn.dur;
-      const padX = m.cx + (sn.lane - 1) * m.laneBotW;
-      spinAngle += dt * Math.PI * 3.1;
-
-      if (isHoldingAny) {
-        spinTickAccum += dt;
-        while (spinTickAccum >= 0.11) {
-          spinTickAccum -= 0.11;
-          combo++;
-          comboPop = 0.85;
-          if (combo > maxCombo) maxCombo = combo;
-          const tickPts = 25 + (currentStage - 1) * 5;
+      if (isHolding) {
+        activeHoldHeldTime += dt;
+        holdTickAccum += dt;
+        while (holdTickAccum >= 0.14) {
+          holdTickAccum -= 0.14;
+          const tickPts = Math.round(30 * getFeverMult());
           score += tickPts;
           progress.score = score;
-          padSpring[sn.lane] = 0.55;
-          audio.play('pop', 0.28, clamp((sn.pitchRate || 1.15) * (1 + (combo % 4) * 0.04), 0.88, 1.62), 65);
-          juice.floatText(padX + (Math.random() - 0.5) * 18, m.hitLineY - 26, `+${tickPts}!`, '#FDE047', 19);
-          spawnPetals(padX, m.hitLineY - 8, 2, 26);
-          spawnPetals(m.cx + dancerXOffset, m.stageFloorY - 38, 2, 42);
+          const m = getStageMetrics();
+          spawnRosePetals(m.heroX, m.heroY - 18, 2, 34);
         }
       }
 
+      const ratioHeld = clamp(activeHoldHeldTime / dur, 0, 1);
       if (songTime >= endT) {
-        completeSpinHold(spinNoteIdx, true);
-      } else if (!isHoldingAny && songTime >= endT - 0.15) {
-        // Tail release forgiveness inside final 150ms!
-        completeSpinHold(spinNoteIdx, true);
-      } else if (!isHoldingAny && songTime >= sn.time + 0.24) {
-        completeSpinHold(spinNoteIdx, false);
+        completeActiveHold(activeHoldIdx, Math.max(ratioHeld, isHolding ? 1 : ratioHeld));
+      } else if (!isHolding && songTime >= hn.time + 0.16) {
+        completeActiveHold(activeHoldIdx, ratioHeld);
       }
     }
 
-    // Auto-catch incoming spin ribbon if player is already holding that lane (or adjacent) across head arrival!
-    if (!spinActive && isHoldingAny) {
-      for (let i = 0; i < ELEGANCE_BEATMAP.length; i++) {
-        if (noteStates[i] !== 0) continue;
-        const n = ELEGANCE_BEATMAP[i];
-        if (n.type === 'spin' && Math.abs(songTime - n.time) <= PERFECT_WIN) {
-          let laneHeld = false;
-          for (const heldLane of heldPointers.values()) {
-            if (Math.abs(heldLane - n.lane) <= 1) {
-              laneHeld = true;
-              break;
-            }
-          }
-          if (laneHeld) {
-            awardHit(i, 0.03);
-            break;
-          }
-        }
-      }
-    }
-
-    // Check missed notes (gentle slapstick recovery, never game over!)
+    // Check missed notes -> soft muted vinyl brush (`tap_brush` @ 0.24), NEVER jars or interrupts BGM!
     for (let i = 0; i < ELEGANCE_BEATMAP.length; i++) {
       if (noteStates[i] !== 0) continue;
       const n = ELEGANCE_BEATMAP[i];
-      const lateLimit = n.type === 'spin' ? n.time + Math.min(0.42, n.dur * 0.5) : n.time + GREAT_WIN;
-      if (songTime > lateLimit) {
+      if (songTime > n.time + GOOD_WIN) {
         noteStates[i] = 3;
         missCount++;
         combo = 0;
-        slipTimer = 0.95;
-        dancerLane = n.lane;
-        audio.play('boing', 0.32, 0.88, 40);
-        showJudgeCallout('🕶️ 只要我不尴尬!', '#FDA4AF', 18.5, 0.58);
+        missRecoverTimer = 0.75;
+        eleganceAudio.playSfx('tap_brush', 0.24, 1.0, 32);
+        const m = getStageMetrics();
+        juice.floatText(m.pedalX[n.lane], m.judgeY - 40, 'MISS', '#94A3B8', 17);
       }
+      if (n.time > songTime) break;
     }
 
-    // End of 116 BPM show -> Grand Result Card!
-    if (songTime >= ELEGANCE_DURATION - 0.14) {
-      stopBgmPlayback(true);
-      phase = 'result';
+    // Song completion -> Result Screen (`phase === 'over'`)
+    if (songTime >= ELEGANCE_DURATION) {
+      eleganceAudio.stopBgm(true);
+      phase = 'over';
       progress.score = score;
-      audio.play('win', 0.85);
-      audio.play('firework', 0.78);
+      audio.play('win', 0.72);
     }
   }
 
@@ -1273,941 +1328,957 @@ export function createDetail(progress, bridge) {
     const pid = pt.id ?? 0;
     if (type === 'pointerdown') {
       audio.unlock();
-      preloadBgmBuffer();
+      eleganceAudio.preloadAll();
 
       if (soundRect && hitRect(pt, soundRect)) {
         audio.toggleMute();
-        syncBgmMuteGain();
-        if (!audio.muted) audio.play('click', 0.6);
+        eleganceAudio.syncMute(BGM_GAIN);
+        if (!audio.muted) {
+          eleganceAudio.playSfx('tap_snap', 0.36, 1.0, 10);
+        }
         return;
       }
 
-      if (phase === 'result') {
+      if (phase === 'over') {
         if (resultBtnRect && hitRect(pt, resultBtnRect)) {
-          audio.play('click', 0.72, 1.1);
+          eleganceAudio.playSfx('tap_flourish', 0.50, 1.0, 10);
           resetShow(true, 1);
         }
         return;
       }
 
-      // Check 3 bottom swagger prop style pills ("小选项")
-      let switchedStyle = false;
-      for (let i = 0; i < styleRects.length; i++) {
-        if (hitRect(pt, styleRects[i])) {
-          styleIdx = i;
-          switchedStyle = true;
-          audio.play('pop', 0.58, 1.10 + i * 0.12);
-          const m = getHighwayMetrics();
-          spawnPetals(m.cx + dancerXOffset, m.stageFloorY - 36, 8, 44);
-          break;
-        }
-      }
-
-      const tappedLane = laneFromX(pt.x);
-      heldPointers.set(pid, tappedLane);
-
       if (phase === 'ready') {
-        if (!switchedStyle) {
-          resetShow(true, tappedLane);
-        } else {
-          dancerLane = iClampLane(styleIdx);
-          stepHop = 0.85;
-          triggerLanePressFeedback(dancerLane);
+        for (let i = 0; i < propPillRects.length; i++) {
+          if (hitRect(pt, propPillRects[i])) {
+            propIdx = i;
+            stepHop = 0.8;
+            lensGlintTimer = 0.9;
+            eleganceAudio.playSfx('tap_snap', 0.42, 0.98 + i * 0.04, 10);
+            const m = getStageMetrics();
+            spawnRosePetals(m.heroX, m.heroY - 24, 6, 36);
+            return;
+          }
         }
+        const m = getStageMetrics();
+        const startLane = laneFromX(pt.x, m);
+        heldPointers.set(pid, startLane);
+        resetShow(true, startLane);
         return;
       }
 
       if (phase === 'playing') {
-        if (!switchedStyle) {
-          handleHighwayTap(pt);
-        } else {
-          // Still protect combo if a note happens to be on the hitLine right as player swaps prop!
-          const near = findBestNoteInLane(tappedLane) || findBestNoteInLane(1);
-          if (near) awardHit(near.idx, near.absErr);
-        }
+        const m = getStageMetrics();
+        const tappedLane = laneFromX(pt.x, m);
+        heldPointers.set(pid, tappedLane);
+        handleGameplayTap(pt);
       }
     } else if (type === 'pointermove') {
       if (heldPointers.has(pid)) {
-        heldPointers.set(pid, laneFromX(pt.x));
+        const m = getStageMetrics();
+        heldPointers.set(pid, laneFromX(pt.x, m));
       }
     } else if (type === 'pointerup' || type === 'pointercancel') {
       heldPointers.delete(pid);
     }
   }
 
-  function iClampLane(v) {
-    return v < 0 ? 0 : (v > 2 ? 2 : v);
-  }
-
-  function drawDancerProps(ctx, x, y, armSpread, sway, scale = 1, isSpinning = false) {
-    const fishImg = assets.getProp('prop_fish');
-    const slip = slipTimer;
-    const laneStepSign = dancerLane === 0 ? -1 : (dancerLane === 2 ? 1 : 0);
-
-    const lx = x - (37 + armSpread * 21) * scale;
-    const rx = x + (38 + armSpread * 21) * scale;
-    const hy = y + (7 - armSpread * 10) * scale;
-    const spinWobble = isSpinning ? Math.sin(spinAngle * 2) * 0.28 : 0;
-
-    if (styleIdx === 0) {
-      drawBriefcase(ctx, lx, hy - laneStepSign * 4, sway - 0.16 - armSpread * 0.36 + spinWobble, 0.92 * scale, slip);
-      drawRoseBouquet(ctx, rx, hy + laneStepSign * 4, sway + 0.22 + armSpread * 0.36 - spinWobble, 0.96 * scale);
-    } else if (styleIdx === 1) {
-      const rotL = isSpinning ? -spinAngle * 1.9 : sway - 0.55 - armSpread * 0.52;
-      const rotR = isSpinning ? spinAngle * 1.9 : sway + 0.55 + armSpread * 0.52;
-      drawSprite(ctx, fishImg, lx, hy, 46 * scale, 46 * scale, { rot: rotL });
-      drawSprite(ctx, fishImg, rx, hy, 46 * scale, 46 * scale, { rot: rotR });
-    } else {
-      drawJazzCane(ctx, lx, hy + 4 * scale, sway - 0.2 - armSpread * 0.45, 0.92 * scale);
-      drawSingleRose(ctx, rx, hy - 2 * scale, sway + 0.25 + armSpread * 0.36, 1.12 * scale);
+  function findNextUpcomingNote() {
+    if (phase !== 'playing') return ELEGANCE_BEATMAP[0] || null;
+    for (let i = 0; i < ELEGANCE_BEATMAP.length; i++) {
+      if (noteStates[i] !== 0) continue;
+      const dtNote = ELEGANCE_BEATMAP[i].time - songTime;
+      if (dtNote >= -0.05 && dtNote <= 0.55) return ELEGANCE_BEATMAP[i];
+      if (dtNote > 0.55) break;
     }
+    return null;
   }
 
-  function drawUpperDanceStage(ctx, w, h, m) {
-    const theme = STAGE_THEMES[currentStage] || STAGE_THEMES[1];
-    const key = `${w}|${h}|${currentStage}`;
+  function drawWorldAndDualStage(ctx, w, h, m, energy, beatFloat) {
+    const actCfg = ACT_INFO[currentAct] || ACT_INFO[1];
+    const key = `${w}|${h}|${currentAct}`;
     if (key !== bgCacheKey) {
       bgCacheKey = key;
-      bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-      bgGrad.addColorStop(0, theme.bgTop);
-      bgGrad.addColorStop(0.45, theme.bgMid);
-      bgGrad.addColorStop(1, theme.bgBot);
+      skyGrad = ctx.createLinearGradient(0, 0, w * 0.45, h);
+      skyGrad.addColorStop(0, actCfg.skyTop);
+      skyGrad.addColorStop(0.38, actCfg.skyMid);
+      skyGrad.addColorStop(0.68, actCfg.skyRight);
+      skyGrad.addColorStop(1, '#050814');
     }
-    ctx.fillStyle = bgGrad;
+    ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, w, h);
 
-    const { cx, stageHorizonY, stageFloorY } = m;
-    const clockT = phase === 'playing' ? songTime : idleT;
-    const beatFloat = clockT / ELEGANCE_BEAT_SEC;
+    const { safe, clownX, clownY, heroX, heroY, runwayTopY } = m;
     const beatPulse = Math.abs(Math.sin(beatFloat * Math.PI));
 
-    // 1. Pulsing 116-BPM Overhead Stage Spotlights
+    // 1. Cohesive Rainy Gotham Alley (Left) & Riverbank Sunset Pier Skyline (Right) — NO harsh divider wall!
     ctx.save();
-    const beamCount = currentStage >= 3 ? 3 : 2;
-    for (let b = 0; b < beamCount; b++) {
-      const bx = cx + (b - (beamCount - 1) * 0.5) * 102;
-      const swayX = Math.sin(clockT * 2.4 + b * 1.7) * 26 + dancerXOffset * 0.25;
-      ctx.fillStyle = theme.spot;
-      ctx.globalAlpha = 0.68 + beatPulse * 0.32;
-      ctx.beginPath();
-      ctx.moveTo(bx - 16, 0);
-      ctx.lineTo(bx + 16, 0);
-      ctx.lineTo(bx + swayX + 86, stageHorizonY);
-      ctx.lineTo(bx + swayX - 86, stageHorizonY);
-      ctx.closePath();
-      ctx.fill();
-    }
+    ctx.fillStyle = 'rgba(8, 12, 28, 0.62)';
+    ctx.fillRect(0, runwayTopY - 148, w * 0.48, 152);
+    ctx.fillStyle = 'rgba(20, 15, 32, 0.52)';
+    ctx.fillRect(w * 0.52, runwayTopY - 122, w * 0.48, 126);
 
-    // 2. Glamorous Disco / Cabaret Stage Deck Tiles (above stageHorizonY)
-    const deckTopY = Math.max(82, stageHorizonY - 82);
-    for (let col = -3; col < 3; col++) {
-      const isLit = ((col + Math.floor(beatFloat)) & 1) === 0;
-      ctx.fillStyle = isLit ? theme.floorA : theme.floorB;
-      ctx.globalAlpha = isLit ? (0.55 + beatPulse * 0.45) : 0.45;
-      const x0Top = cx + col * 36;
-      const x1Top = cx + (col + 1) * 36;
-      const x0Bot = cx + col * 66;
-      const x1Bot = cx + (col + 1) * 66;
-      ctx.beginPath();
-      ctx.moveTo(x0Top, deckTopY);
-      ctx.lineTo(x1Top, deckTopY);
-      ctx.lineTo(x1Bot, stageHorizonY);
-      ctx.lineTo(x0Bot, stageHorizonY);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-
-    // 3. Evening Rain Streaks (Stages 1-2) or Golden Hall Stardust (Stages 3-4)
-    if (currentStage <= 2) {
-      ctx.strokeStyle = 'rgba(186, 230, 253, 0.24)';
-      ctx.lineWidth = 1.25;
-      ctx.beginPath();
-      for (let i = 0; i < raindrops.length; i++) {
-        const r = raindrops[i];
-        if (r.y < stageHorizonY) {
-          ctx.moveTo(r.x, r.y);
-          ctx.lineTo(r.x - 4, r.y + r.len);
-        }
-      }
-      ctx.stroke();
-    } else {
-      ctx.fillStyle = currentStage === 4 ? 'rgba(253, 224, 71, 0.55)' : 'rgba(249, 168, 212, 0.42)';
-      for (let i = 0; i < raindrops.length; i++) {
-        const r = raindrops[i];
-        if (r.y < stageHorizonY) {
-          ctx.beginPath();
-          ctx.arc(r.x, r.y, 1.7 + (i % 2), 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-    }
-
-    // 4. Stage Footlight Neon Horizon Bar (cleanly frames Upper Stage above 3-Lane Highway)
-    const rimGrad = ctx.createLinearGradient(0, stageHorizonY - 3, w, stageHorizonY - 3);
-    rimGrad.addColorStop(0, 'rgba(15,23,42,0)');
-    rimGrad.addColorStop(0.18, theme.stageRim);
-    rimGrad.addColorStop(0.5, '#FDE047');
-    rimGrad.addColorStop(0.82, theme.stageRim);
-    rimGrad.addColorStop(1, 'rgba(15,23,42,0)');
-    ctx.strokeStyle = rimGrad;
-    ctx.lineWidth = 3;
+    // Warm pier balustrade & vintage river lamp posts on right
+    ctx.strokeStyle = `rgba(253, 224, 71, ${0.18 + energy * 0.22})`;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(8, stageHorizonY);
-    ctx.lineTo(w - 8, stageHorizonY);
-    ctx.stroke();
-    ctx.restore();
-
-    // 5. Choreographed Cast on the Upper Dance Stage!
-    const beatOsc = Math.sin(beatFloat * Math.PI);
-    const grooveBounce = Math.abs(beatOsc) * 8 + Math.sin(Math.min(1, stepHop) * Math.PI) * 19;
-    const armSpread = spinActive ? 1.0 : (bowPose > 0 ? 0.65 : Math.sin(Math.min(1, stepHop) * Math.PI) * 0.34);
-    const spinScaleX = spinActive ? Math.cos(spinAngle) : 1;
-    const slipRot = slipTimer > 0 ? Math.sin(slipTimer * Math.PI * 3) * 0.34 : 0;
-    const bowRot = bowPose > 0 ? 0.24 * bowPose : 0;
-    const bodySway = (spinActive ? Math.sin(spinAngle) * 0.15 : poseLean + beatOsc * 0.06) + slipRot + bowRot;
-
-    // Stage 3+: V-Formation Sunglasses Eggy Boyband Backup Crew!
-    if (currentStage >= 3) {
-      const crew = [
-        { id: 'pink', ox: -116, oy: -42 },
-        { id: 'blue', ox: 116, oy: -42 },
-        { id: 'black', ox: -62, oy: -66 },
-      ];
-      for (let i = 0; i < crew.length; i++) {
-        const c = crew[i];
-        const bx = cx + c.ox + dancerXOffset * 0.22;
-        const by = stageFloorY + c.oy - grooveBounce * 0.72;
-        drawSprite(ctx, assets.getEggy(c.id, 'pose'), bx, by, 62, 62, {
-          scaleX: spinActive ? Math.max(0.28, Math.abs(spinScaleX)) : 1,
-          rot: bodySway * 0.85,
-          shadow: true,
-        });
-        if (!spinActive || spinScaleX > 0.15) {
-          drawGentlemanWear(ctx, bx, by - 1, 0.58, styleIdx === 2, '#FDE047');
-        }
-      }
-    }
-
-    // Stage 2+ (or preview peek on ready): Co-Star `惊魂小丑` Counter-Stepping Partner!
-    if (currentStage >= 2 || phase === 'ready') {
-      const clownTargetX = cx + 68 - dancerXOffset * 0.72;
-      const jy = stageFloorY - 48 - grooveBounce * 0.84;
-      drawSprite(ctx, assets.getHunter('clown'), clownTargetX, jy, 80, 88, {
-        scaleX: spinActive ? Math.max(0.3, Math.abs(spinScaleX)) : 1,
-        rot: -bodySway * 0.85,
-        alpha: phase === 'ready' ? 0.9 : 1,
-        shadow: true,
-      });
-      drawSingleRose(ctx, clownTargetX + (25 + armSpread * 14), jy + 5, -bodySway + 0.28, 0.88);
-    }
-
-    // Golden Dash Afterimages behind Gentleman `蛋小黄`
-    for (let i = 0; i < afterimages.length; i++) {
-      const af = afterimages[i];
-      drawSprite(ctx, assets.getEggy('yellow', 'pose'), af.x, af.y, 92, 92, {
-        rot: af.lean,
-        alpha: (af.life / 0.22) * 0.34,
-      });
-    }
-
-    // Center / Lane-Dashing Hero: Gentleman `蛋小黄`!
-    const heroX = cx + dancerXOffset;
-    const heroY = stageFloorY - 36 - grooveBounce;
-    const heroPose = slipTimer > 0.48 ? 'sit' : 'pose';
-    const effScaleX = spinActive
-      ? (Math.abs(spinScaleX) < 0.32 ? (spinScaleX >= 0 ? 0.32 : -0.32) : spinScaleX)
-      : 1;
-
-    // Floor spotlight halo directly beneath `蛋小黄` tracking his Left/Center/Right dance steps!
-    const activeCol = LANES[dancerLane].color;
-    ctx.save();
-    ctx.fillStyle = activeCol;
-    ctx.globalAlpha = 0.22 + beatPulse * 0.14;
-    ctx.beginPath();
-    ctx.ellipse(heroX, stageFloorY + 4, 42, 11, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    drawSprite(ctx, assets.getEggy('yellow', heroPose), heroX, heroY, 94, 94, {
-      scaleX: Math.abs(effScaleX),
-      scaleY: 1 + Math.sin(Math.min(1, stepHop) * Math.PI) * 0.07,
-      rot: bodySway,
-      shadow: true,
-    });
-
-    if (!spinActive || Math.cos(spinAngle) > -0.25) {
-      drawGentlemanWear(
-        ctx,
-        heroX + bodySway * 15,
-        heroY - 2,
-        0.90,
-        styleIdx === 2,
-        styleIdx === 1 ? '#0284C7' : '#E11D48',
-      );
-    }
-    drawDancerProps(ctx, heroX, heroY, armSpread, bodySway, 0.94, spinActive);
-  }
-
-  function drawNoteBrick(ctx, x, y, laneW, scale, lane, kind, inPerfectZone, tagText = '') {
-    const laneCfg = LANES[lane];
-    const isGold = kind === 'gold';
-    const isSpinHead = kind === 'spin';
-    const bw = laneW * (isGold ? 0.88 : 0.83);
-    const bh = clamp((isGold ? 32 : 27) * scale, 11, 35);
-    const r = Math.min(10, bh * 0.42);
-    const bx = x - bw * 0.5;
-    const by = y - bh * 0.5;
-
-    ctx.save();
-
-    // Outer radiant halo when entering PERFECT window or Gold/Spin accent!
-    if (inPerfectZone || isGold || isSpinHead) {
-      ctx.fillStyle = isGold
-        ? 'rgba(253, 224, 71, 0.34)'
-        : (isSpinHead ? 'rgba(251, 113, 133, 0.34)' : 'rgba(255, 255, 255, 0.30)');
-      roundRectPath(ctx, bx - 4, by - 4, bw + 8, bh + 10, r + 4);
-      ctx.fill();
-    }
-
-    // 3D Bottom Bevel Lip
-    ctx.fillStyle = isGold ? '#92400E' : (isSpinHead ? '#9F1239' : laneCfg.dark);
-    roundRectPath(ctx, bx, by + 3.5 * scale, bw, bh, r);
-    ctx.fill();
-
-    // Main Glossy Note Body
-    const bodyGrad = ctx.createLinearGradient(bx, by, bx, by + bh);
-    if (isGold) {
-      bodyGrad.addColorStop(0, '#FFFBEB');
-      bodyGrad.addColorStop(0.38, '#FDE047');
-      bodyGrad.addColorStop(1, '#F59E0B');
-    } else if (isSpinHead) {
-      bodyGrad.addColorStop(0, '#FFE4E6');
-      bodyGrad.addColorStop(0.45, '#FB7185');
-      bodyGrad.addColorStop(1, '#E11D48');
-    } else {
-      bodyGrad.addColorStop(0, laneCfg.bright);
-      bodyGrad.addColorStop(0.42, laneCfg.color);
-      bodyGrad.addColorStop(1, laneCfg.color);
-    }
-    ctx.fillStyle = bodyGrad;
-    roundRectPath(ctx, bx, by, bw, bh, r);
-    ctx.fill();
-
-    // Top Specular Glass Strip
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
-    roundRectPath(ctx, bx + 4, by + 2, Math.max(8, bw - 8), Math.max(3, bh * 0.32), r * 0.6);
-    ctx.fill();
-
-    // Crisp Neon / White-Gold Rim
-    ctx.strokeStyle = inPerfectZone ? '#FFFFFF' : (isGold ? '#FEF08A' : '#FFFBEB');
-    ctx.lineWidth = inPerfectZone || isGold ? 2.5 : 1.7;
-    roundRectPath(ctx, bx, by, bw, bh, r);
+    ctx.moveTo(w * 0.48, runwayTopY - 18);
+    ctx.lineTo(w - 10, runwayTopY - 18);
     ctx.stroke();
 
-    // Center Emblem (`★` for Gold, `🌹` / `↻` for Spin, `♪` for Tap)
-    if (scale >= 0.46) {
-      if (isGold) {
-        drawStarIcon(ctx, x, y + 0.5, Math.max(5.5, 10.5 * scale), Math.max(2.6, 4.8 * scale), '#78350F');
-      } else {
-        ctx.fillStyle = isSpinHead ? '#FFFBEB' : '#0F172A';
-        ctx.font = `900 ${Math.max(10, Math.round(14.5 * scale))}px system-ui, sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(isSpinHead ? '🌹' : '♪', x, y + 0.5);
-      }
-    }
-
-    // Optional Micro-Tag above key tutorial notes (e.g. first Spin ribbon `按住连击` or Gold `暴击!`)
-    if (tagText && scale >= 0.56) {
-      drawBadge(ctx, x, by - 13, tagText, {
-        bg: isSpinHead ? 'rgba(190, 24, 93, 0.94)' : 'rgba(120, 53, 15, 0.94)',
-        color: '#FEF08A',
-        border: '#FDE047',
-        fontSize: 11.5,
-        h: 21,
-        padX: 8,
-      });
-    }
-
-    ctx.restore();
-  }
-
-  function drawHoldRibbon(ctx, m, lane, pHead, pTail, isActivelyHeld) {
-    const { cx, stageHorizonY, hitLineY, topW, botW } = m;
-    const spanY = hitLineY - stageHorizonY;
-    const yHead = stageHorizonY + pHead * spanY;
-    const yTail = stageHorizonY + pTail * spanY;
-    if (yHead <= yTail + 2) return;
-
-    const wAtHead = ((topW + pHead * (botW - topW)) / 3) * 0.56;
-    const wAtTail = ((topW + pTail * (botW - topW)) / 3) * 0.56;
-    const xHead = laneCenterXAt(pHead, lane, cx, topW, botW);
-    const xTail = laneCenterXAt(pTail, lane, cx, topW, botW);
-
+    // Bass-Reactive Vintage Neon Marquee (`🎩 ELEGANCE`) + Mini 20Hz Waveform Bars
+    const signX = w * 0.46;
+    const signY = Math.max(safe.top + 96, clownY - 94);
+    const neonAlpha = 0.46 + energy * 0.48;
     ctx.save();
+    ctx.globalAlpha = neonAlpha;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    roundRectPath(ctx, signX - 66, signY - 15, 132, 30, 9);
+    ctx.fill();
+    ctx.strokeStyle = currentAct === 3 ? '#FDE047' : '#C084FC';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
 
-    // Glowing Rose-Gold Perspective Trapezoid Ribbon Strip
-    const ribGrad = ctx.createLinearGradient(0, yTail, 0, yHead);
-    ribGrad.addColorStop(0, 'rgba(244, 63, 94, 0.48)');
-    ribGrad.addColorStop(0.55, isActivelyHeld ? 'rgba(251, 113, 133, 0.88)' : 'rgba(244, 63, 94, 0.72)');
-    ribGrad.addColorStop(1, 'rgba(253, 224, 71, 0.92)');
+    ctx.fillStyle = '#FEF08A';
+    ctx.font = '900 12.5px "PingFang SC", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('🎩 ELEGANCE', signX, signY + 0.5);
+    ctx.restore();
 
-    ctx.fillStyle = ribGrad;
+    // 2. Dual Bass-Reactive Overhead Spotlights (`惊魂小丑` Violet-Cyan Left + `蛋小黄` Golden Pier Right)
+    const [lr, lg, lb] = actCfg.leftSpot;
+    const [rr, rg, rb] = actCfg.rightSpot;
+    const leftBeamA = 0.20 + energy * 0.28;
+    const rightBeamA = 0.28 + energy * 0.34 + spotlightFlare * 0.22;
+
+    const leftCone = ctx.createRadialGradient(clownX, clownY - 58, 10, clownX, clownY + 26, 128 + energy * 24);
+    leftCone.addColorStop(0, `rgba(${lr}, ${lg}, ${lb}, ${leftBeamA})`);
+    leftCone.addColorStop(0.55, `rgba(56, 189, 248, ${leftBeamA * 0.52})`);
+    leftCone.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = leftCone;
     ctx.beginPath();
-    ctx.moveTo(xTail - wAtTail * 0.5, yTail);
-    ctx.lineTo(xTail + wAtTail * 0.5, yTail);
-    ctx.lineTo(xHead + wAtHead * 0.5, yHead);
-    ctx.lineTo(xHead - wAtHead * 0.5, yHead);
+    ctx.moveTo(clownX - 18, safe.top + 42);
+    ctx.lineTo(clownX + 18, safe.top + 42);
+    ctx.lineTo(clownX + 94 + energy * 16, runwayTopY + 34);
+    ctx.lineTo(clownX - 94 - energy * 16, runwayTopY + 34);
     ctx.closePath();
     ctx.fill();
 
-    // Golden edges + central energy spine
-    ctx.strokeStyle = isActivelyHeld ? '#FFFBEB' : '#FDE047';
-    ctx.lineWidth = isActivelyHeld ? 2.8 : 2.0;
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(255, 251, 235, 0.75)';
-    ctx.lineWidth = 2.2;
+    const rightCone = ctx.createRadialGradient(heroX, heroY - 64, 14, heroX, heroY + 30, 152 + energy * 28);
+    rightCone.addColorStop(0, `rgba(${rr}, ${rg}, ${rb}, ${Math.min(0.75, rightBeamA)})`);
+    rightCone.addColorStop(0.56, `rgba(251, 146, 60, ${rightBeamA * 0.45})`);
+    rightCone.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = rightCone;
     ctx.beginPath();
-    ctx.moveTo(xTail, yTail + 3);
-    ctx.lineTo(xHead, yHead - 3);
+    ctx.moveTo(heroX - 24, safe.top + 42);
+    ctx.lineTo(heroX + 24, safe.top + 42);
+    ctx.lineTo(heroX + 118 + energy * 18, runwayTopY + 42);
+    ctx.lineTo(heroX - 118 - energy * 18, runwayTopY + 42);
+    ctx.closePath();
+    ctx.fill();
+
+    // Ambient Rain Streaks shimmering with 20Hz audio energy
+    ctx.strokeStyle = `rgba(186, 230, 253, ${0.15 + energy * 0.18})`;
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    for (let i = 0; i < raindrops.length; i++) {
+      const r = raindrops[i];
+      if (r.y < runwayTopY + 55) {
+        ctx.moveTo(r.x, r.y);
+        ctx.lineTo(r.x - 4, r.y + r.len);
+      }
+    }
     ctx.stroke();
 
-    // Animated downward flow chevrons inside the hold ribbon
-    const steps = 4;
-    const flowShift = ((phase === 'playing' ? songTime : idleT) * 3.5) % 1;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.62)';
-    ctx.lineWidth = 1.8;
-    for (let s = 0; s < steps; s++) {
-      const f = (s + flowShift) / steps;
-      const py = yTail + f * (yHead - yTail);
-      if (py < yTail + 8 || py > yHead - 10) continue;
-      const px = xTail + f * (xHead - xTail);
-      const pw = (wAtTail + f * (wAtHead - wAtTail)) * 0.28;
+    // 3. Wet Cobblestone Puddle Reflections & Bass Ripples Under Both Dancers' Shoes
+    const clownFootY = clownY + 42;
+    const heroFootY = heroY + 47;
+
+    ctx.fillStyle = `rgba(56, 189, 248, ${0.18 + energy * 0.24})`;
+    ctx.beginPath();
+    ctx.ellipse(clownX + stepOffsetX * 0.72, clownFootY, 36 + energy * 12, 9 + energy * 2.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = `rgba(253, 224, 71, ${0.22 + energy * 0.28 + spotlightFlare * 0.18})`;
+    ctx.beginPath();
+    ctx.ellipse(heroX + stepOffsetX, heroFootY, 48 + energy * 15, 11.5 + energy * 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (puddleRipple > 0.02) {
+      const rp = 1 - puddleRipple;
+      ctx.strokeStyle = `rgba(253, 224, 71, ${puddleRipple * 0.62})`;
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(px - pw, py - 4);
-      ctx.lineTo(px, py + 2);
-      ctx.lineTo(px + pw, py - 4);
+      ctx.ellipse(heroX + stepOffsetX, heroFootY, 34 + rp * 38, 7 + rp * 9, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
+    ctx.restore();
 
-    // Rounded Golden Tail Release Cap
-    const tailH = clamp(12 * (0.42 + pTail * 0.58), 6, 14);
-    ctx.fillStyle = '#FDE047';
-    roundRectPath(ctx, xTail - wAtTail * 0.56, yTail - tailH * 0.5, wAtTail * 1.12, tailH, tailH * 0.5);
+    // 4. V-Formation Backup Crew Evolution at 15 / 30 Combo (`pink` & `black` in Gentleman Sunglasses!)
+    const spinAng = spinTimer > 0 ? (1 - spinTimer) * Math.PI * 2 : 0;
+    const rawCos = spinTimer > 0 ? Math.cos(spinAng) : 1;
+    const spinScaleX = Math.abs(rawCos) < 0.28 ? 0.28 : Math.abs(rawCos);
+    const grooveBounce = (beatPulse * 6 + energy * 5) + Math.sin(Math.min(1, stepHop) * Math.PI) * 17;
+    const bodyTilt = Math.sin(beatFloat * Math.PI) * 0.07 + poseTilt;
+
+    const showPink = combo >= 15 || (currentAct === 3 && combo >= 8);
+    const showBlack = combo >= 30 || (currentAct === 3 && combo >= 18);
+
+    if (showPink) {
+      const px = heroX - 66 + stepOffsetX * 0.6;
+      const py = heroY - 26 - grooveBounce * 0.78;
+      drawSprite(ctx, assets.getEggy('pink', 'pose'), px, py, 64, 64, {
+        scaleX: spinScaleX,
+        rot: bodyTilt * 0.9,
+        shadow: true,
+      });
+      if (spinTimer <= 0 || rawCos > -0.25) {
+        drawGentlemanAccessories(ctx, px + bodyTilt * 9, py - 1, 0.60, { bowColor: '#FDE047' });
+      }
+    }
+    if (showBlack) {
+      const bx = Math.min(w - 34, heroX + 58 + stepOffsetX * 0.6);
+      const by = heroY - 28 - grooveBounce * 0.78;
+      drawSprite(ctx, assets.getEggy('black', 'pose'), bx, by, 64, 64, {
+        scaleX: spinScaleX,
+        rot: bodyTilt * 0.9,
+        shadow: true,
+      });
+      if (spinTimer <= 0 || rawCos > -0.25) {
+        drawGentlemanAccessories(ctx, bx + bodyTilt * 9, by - 1, 0.60, { bowColor: '#FB7185' });
+      }
+    }
+
+    // 5. Left Spotlight: `惊魂小丑` Lead Choreographer (previews upcoming note lane & mirrors hits!)
+    const nextNote = findNextUpcomingNote();
+    const previewShift = nextNote && stepHop < 0.25 ? (nextNote.lane - 1) * 8 : 0;
+    const jx = clownX + stepOffsetX * 0.85 + previewShift;
+    const jy = clownY - grooveBounce * 0.86;
+    const clownTilt = bodyTilt * 0.95 + (previewShift * 0.01);
+
+    drawSprite(ctx, assets.getHunter('clown'), jx, jy, 84, 92, {
+      scaleX: spinScaleX,
+      rot: clownTilt,
+      shadow: true,
+    });
+    drawRoseBouquet(
+      ctx,
+      jx + 27,
+      jy + 7 - roseThrustTimer * 10,
+      clownTilt + 0.24 + roseThrustTimer * 0.28,
+      0.86,
+      '#FDA4AF',
+    );
+
+    // 6. Right-Center Golden Spotlight: Hero `蛋小黄绅士` (Sunglasses + Red Bowtie + Black Briefcase + Roses!)
+    for (let i = 0; i < afterimages.length; i++) {
+      const af = afterimages[i];
+      drawSprite(ctx, assets.getEggy('yellow', 'pose'), af.x, af.y, 98, 98, {
+        rot: af.rot,
+        alpha: (af.life / 0.22) * 0.32,
+      });
+    }
+
+    const propCfg = COSTUME_PROPS[propIdx] || COSTUME_PROPS[0];
+    const hx = heroX + stepOffsetX;
+    const hy = heroY - grooveBounce;
+    const recoverWobble = missRecoverTimer > 0 ? Math.sin(missRecoverTimer * Math.PI * 3) * 0.14 : 0;
+    const heroRot = bodyTilt + recoverWobble;
+
+    // Golden Crescent Arc Trail when swinging Black Leather Briefcase on Left Step (`lane 0`)!
+    if (briefcaseArcTimer > 0.02) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(253, 224, 71, ${briefcaseArcTimer * 0.82})`;
+      ctx.lineWidth = 5 * briefcaseArcTimer;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(hx - 14, hy - 4, 50, Math.PI * 0.72, Math.PI * 1.52);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    drawSprite(ctx, assets.getEggy('yellow', 'pose'), hx, hy, 102, 102, {
+      scaleX: spinScaleX,
+      scaleY: 1 + Math.sin(Math.min(1, stepHop) * Math.PI) * 0.07,
+      rot: heroRot,
+      shadow: true,
+    });
+
+    if (spinTimer <= 0 || rawCos > -0.25) {
+      drawGentlemanAccessories(ctx, hx + heroRot * 15, hy - 2, 0.94, {
+        bowColor: propCfg.bowtie,
+        topHat: propCfg.topHat,
+        glint: lensGlintTimer,
+      });
+    }
+
+    // Left Hand: Black Leather Briefcase (swings high on Lane 0 / Spin!)
+    const caseLift = briefcaseArcTimer * 16 + (spinTimer > 0 ? 11 : 0);
+    const caseOut = briefcaseArcTimer * 7 + (spinTimer > 0 ? 9 : 0);
+    drawBriefcase(
+      ctx,
+      hx - 43 - caseOut,
+      hy + 10 - caseLift,
+      heroRot - 0.22 - briefcaseArcTimer * 0.55,
+      0.95,
+      propCfg.fishMode,
+    );
+
+    // Right Hand: Pink-Wrapped Rose Bouquet (or Golden Fish + Roses, thrusts forward on Lane 2 / Spin!)
+    const roseLift = roseThrustTimer * 15 + (spinTimer > 0 ? 11 : 0);
+    const roseOut = roseThrustTimer * 8 + (spinTimer > 0 ? 9 : 0);
+    if (propCfg.fishMode && roseThrustTimer > 0.2) {
+      drawSprite(
+        ctx,
+        assets.getProp('prop_fish'),
+        hx + 45 + roseOut,
+        hy + 4 - roseLift,
+        46,
+        46,
+        { rot: heroRot + 0.45 },
+      );
+    } else {
+      drawRoseBouquet(
+        ctx,
+        hx + 44 + roseOut,
+        hy + 5 - roseLift,
+        heroRot + 0.25 + roseThrustTimer * 0.35,
+        0.96,
+        '#F9A8D4',
+      );
+    }
+  }
+
+  function drawHoldSilkRibbon(ctx, m, lane, scaleHead, scaleTail, isHeld) {
+    const { cx, runwayTopY, judgeY, topW, pedalX } = m;
+    const pHead = scaleToProgress(scaleHead);
+    const pTail = scaleToProgress(scaleTail);
+    const yHead = runwayTopY + pHead * (judgeY - runwayTopY);
+    const yTail = runwayTopY + pTail * (judgeY - runwayTopY);
+    if (yHead <= yTail + 2) return;
+
+    const topLaneX = cx + (lane - 1) * (topW / 3);
+    const xHead = topLaneX + pHead * (pedalX[lane] - topLaneX);
+    const xTail = topLaneX + pTail * (pedalX[lane] - topLaneX);
+    const wHead = 38 * scaleHead;
+    const wTail = 38 * scaleTail;
+
+    ctx.save();
+    const grad = ctx.createLinearGradient(0, yTail, 0, yHead);
+    grad.addColorStop(0, 'rgba(251, 191, 36, 0.32)');
+    grad.addColorStop(0.55, isHeld ? 'rgba(253, 224, 71, 0.85)' : 'rgba(245, 158, 11, 0.68)');
+    grad.addColorStop(1, 'rgba(255, 251, 235, 0.92)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(xTail - wTail * 0.5, yTail);
+    ctx.lineTo(xTail + wTail * 0.5, yTail);
+    ctx.lineTo(xHead + wHead * 0.5, yHead);
+    ctx.lineTo(xHead - wHead * 0.5, yHead);
+    ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#FFFBEB';
-    ctx.lineWidth = 1.5;
+
+    ctx.strokeStyle = '#FEF08A';
+    ctx.lineWidth = isHeld ? 2.6 : 1.8;
     ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawBeatToken(ctx, x, y, scale, lane, isHold, inSweetSpot, tagText) {
+    const cfg = LANES[lane];
+    const baseR = lane === 1 ? 30 : 25;
+    const r = baseR * scale;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    if (lane === 1) {
+      // Gleaming Double-Rim Royal Gold Medal with 🌹★
+      ctx.fillStyle = inSweetSpot ? 'rgba(255, 251, 235, 0.44)' : 'rgba(253, 224, 71, 0.28)';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.28, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 3D Coin Thickness Lip
+      ctx.fillStyle = '#92400E';
+      ctx.beginPath();
+      ctx.arc(0, 2.8 * scale, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      const medalGrad = ctx.createRadialGradient(0, -r * 0.3, r * 0.1, 0, 0, r);
+      medalGrad.addColorStop(0, '#FFFBEB');
+      medalGrad.addColorStop(0.52, '#FDE047');
+      medalGrad.addColorStop(1, '#D97706');
+      ctx.fillStyle = medalGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Outer + Inner Royal Gold Double Rim
+      ctx.strokeStyle = '#FFFBEB';
+      ctx.lineWidth = Math.max(1.8, 2.8 * scale);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#B45309';
+      ctx.lineWidth = Math.max(1.2, 1.8 * scale);
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.76, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (scale >= 0.44) {
+        ctx.font = `900 ${Math.max(11, Math.round(18 * scale))}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🌹', -3 * scale, 1);
+        drawFivePointStar(ctx, 9 * scale, -5 * scale, 5.2 * scale, 2.3 * scale, '#92400E');
+      }
+    } else {
+      // Glowing Cyan (💼) or Rose-Pink (💐) Vinyl Beat Disc
+      ctx.fillStyle = inSweetSpot ? 'rgba(255, 255, 255, 0.38)' : cfg.glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.24, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 3D Disc Rim Shadow
+      ctx.fillStyle = cfg.dark;
+      ctx.beginPath();
+      ctx.arc(0, 2.4 * scale, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Dark Vinyl Platter
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Neon Outer Ring + Vinyl Groove Ring
+      ctx.strokeStyle = inSweetSpot ? '#FFFFFF' : cfg.color;
+      ctx.lineWidth = Math.max(1.8, 2.8 * scale);
+      ctx.stroke();
+
+      ctx.strokeStyle = cfg.color;
+      ctx.globalAlpha = 0.48;
+      ctx.lineWidth = Math.max(1, 1.3 * scale);
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.76, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      // Glowing Center Vinyl Label + Icon (`💼` or `💐`)
+      ctx.fillStyle = cfg.color;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (scale >= 0.44) {
+        ctx.font = `900 ${Math.max(10, Math.round(16 * scale))}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(cfg.icon, 0, 1);
+      }
+    }
+
+    if (tagText && scale >= 0.56) {
+      ctx.restore();
+      drawBadge(ctx, x, y - r - 11, tagText, {
+        bg: isHold ? 'rgba(190, 24, 93, 0.94)' : 'rgba(120, 53, 15, 0.94)',
+        color: '#FEF08A',
+        border: '#FDE047',
+        fontSize: 11,
+        h: 19,
+        padX: 7,
+      });
+      return;
+    }
 
     ctx.restore();
   }
 
-  function drawHighwayAndNotes(ctx, w, m) {
-    const { cx, stageHorizonY, hitLineY, topW, botW, laneBotW } = m;
-    const spanY = hitLineY - stageHorizonY;
-    const botExtY = hitLineY + 26;
-    const pExt = (botExtY - stageHorizonY) / spanY;
-    const extW = topW + pExt * (botW - topW);
-    const clockT = phase === 'playing' ? songTime : idleT;
-    const beatFloat = clockT / ELEGANCE_BEAT_SEC;
+  function drawRunwayPedalsAndNotes(ctx, w, m, energy, beatFloat) {
+    const { cx, runwayTopY, judgeY, topW, botW, pedalX, pedalR } = m;
+    const spanY = judgeY - runwayTopY;
     const beatPulse = Math.abs(Math.sin(beatFloat * Math.PI));
     const isFever = combo >= 15;
 
     ctx.save();
 
-    // 1. High-Contrast Dark Velvet-Glass 3-Lane Highway Bed
-    const bedGrad = ctx.createLinearGradient(0, stageHorizonY, 0, botExtY);
-    bedGrad.addColorStop(0, 'rgba(6, 10, 26, 0.88)');
-    bedGrad.addColorStop(0.75, 'rgba(10, 15, 38, 0.95)');
-    bedGrad.addColorStop(1, 'rgba(15, 23, 52, 0.97)');
-    ctx.fillStyle = bedGrad;
+    // 1. Seamless Feathered Wet-Cobblestone Perspective Runway (melts from stage floor -> judgeY!)
+    const botExtY = judgeY + 38;
+    const pExt = (botExtY - runwayTopY) / spanY;
+    const extW = topW + pExt * (botW - topW);
+
+    const floorGrad = ctx.createLinearGradient(0, runwayTopY - 16, 0, botExtY);
+    floorGrad.addColorStop(0, 'rgba(8, 12, 30, 0)');
+    floorGrad.addColorStop(0.18, 'rgba(8, 13, 32, 0.66)');
+    floorGrad.addColorStop(0.75, 'rgba(9, 15, 38, 0.88)');
+    floorGrad.addColorStop(1, 'rgba(7, 11, 28, 0.95)');
+    ctx.fillStyle = floorGrad;
     ctx.beginPath();
-    ctx.moveTo(cx - topW * 0.5, stageHorizonY);
-    ctx.lineTo(cx + topW * 0.5, stageHorizonY);
+    ctx.moveTo(cx - topW * 0.5, runwayTopY - 12);
+    ctx.lineTo(cx + topW * 0.5, runwayTopY - 12);
     ctx.lineTo(cx + extW * 0.5, botExtY);
     ctx.lineTo(cx - extW * 0.5, botExtY);
     ctx.closePath();
     ctx.fill();
 
-    // Subtle tinted lane floor stripes
+    // 3 Perspective Neon-Inlaid Wet Cobblestone Lanes + Hit Laser Beams
     for (let lane = 0; lane < 3; lane++) {
       const tx0 = cx - topW * 0.5 + (topW / 3) * lane;
       const tx1 = tx0 + topW / 3;
       const bx0 = cx - extW * 0.5 + (extW / 3) * lane;
       const bx1 = bx0 + extW / 3;
+
       ctx.fillStyle = LANES[lane].color;
-      ctx.globalAlpha = lane === 1 ? 0.055 : 0.038;
+      ctx.globalAlpha = (lane === 1 ? 0.065 : 0.045) + energy * 0.04;
       ctx.beginPath();
-      ctx.moveTo(tx0, stageHorizonY);
-      ctx.lineTo(tx1, stageHorizonY);
+      ctx.moveTo(tx0, runwayTopY);
+      ctx.lineTo(tx1, runwayTopY);
       ctx.lineTo(bx1, botExtY);
       ctx.lineTo(bx0, botExtY);
       ctx.closePath();
       ctx.fill();
-    }
-    ctx.globalAlpha = 1;
 
-    // 2. Scrolling 116-BPM Perspective Beat-Grid Lines (visual tempo flow!)
-    const firstGridBeat = Math.floor(beatFloat);
-    for (let gb = firstGridBeat; gb <= firstGridBeat + 3; gb++) {
-      const tBeat = gb * ELEGANCE_BEAT_SEC;
-      const timeUntil = tBeat - clockT;
-      if (timeUntil < -0.08 || timeUntil > APPROACH_SEC) continue;
-      const u = 1 - timeUntil / APPROACH_SEC;
-      const p = projectProgress(u);
-      const gy = stageHorizonY + p * spanY;
+      if (laneBeamAlpha[lane] > 0.01) {
+        const beamGrad = ctx.createLinearGradient(0, judgeY, 0, runwayTopY);
+        beamGrad.addColorStop(0, LANES[lane].color);
+        beamGrad.addColorStop(0.55, LANES[lane].glow);
+        beamGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.globalAlpha = laneBeamAlpha[lane] * 0.44;
+        ctx.fillStyle = beamGrad;
+        ctx.beginPath();
+        ctx.moveTo(tx0, runwayTopY);
+        ctx.lineTo(tx1, runwayTopY);
+        ctx.lineTo(pedalX[lane] + botW / 6, judgeY + 8);
+        ctx.lineTo(pedalX[lane] - botW / 6, judgeY + 8);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // Scrolling Perspective Beat-Grid Cobblestone Courses
+    const clockT = phase === 'playing' ? songTime : uiTime;
+    const baseBeat = Math.floor(clockT / ELEGANCE_BEAT_SEC);
+    for (let gb = baseBeat; gb <= baseBeat + 3; gb++) {
+      const timeUntil = gb * ELEGANCE_BEAT_SEC - clockT;
+      if (timeUntil < -0.05 || timeUntil > LEAD_TIME) continue;
+      const u = 1 - timeUntil / LEAD_TIME;
+      const sc = projectNoteScale(u);
+      const p = scaleToProgress(sc);
+      const gy = runwayTopY + p * spanY;
       const gw = topW + p * (botW - topW);
-      const isBarDownbeat = gb % 4 === 0;
-      ctx.strokeStyle = isBarDownbeat
-        ? 'rgba(253, 224, 71, 0.28)'
-        : 'rgba(148, 163, 184, 0.14)';
-      ctx.lineWidth = isBarDownbeat ? 1.8 : 1.0;
+      const isStrong = gb % 2 === 0;
+      ctx.strokeStyle = isStrong ? 'rgba(253, 224, 71, 0.22)' : 'rgba(148, 163, 184, 0.12)';
+      ctx.lineWidth = isStrong ? 1.5 : 1.0;
       ctx.beginPath();
       ctx.moveTo(cx - gw * 0.5, gy);
       ctx.lineTo(cx + gw * 0.5, gy);
       ctx.stroke();
     }
 
-    // 3. Towering Translucent Neon Laser Key-Beams on Pressed Lanes!
-    const readyDemoCycle = (idleT * (ELEGANCE_BPM / 60));
-    const readyActiveLane = Math.floor(readyDemoCycle) % 3;
-    const readyBeatFrac = readyDemoCycle % 1;
-    for (let lane = 0; lane < 3; lane++) {
-      let beamAlpha = laneFlash[lane];
-      if (phase === 'ready' && lane === readyActiveLane && readyBeatFrac < 0.26) {
-        beamAlpha = Math.max(beamAlpha, (1 - readyBeatFrac / 0.26) * 0.72);
-      }
-      if (beamAlpha <= 0.01) continue;
-
-      const tx0 = cx - topW * 0.5 + (topW / 3) * lane;
-      const tx1 = tx0 + topW / 3;
-      const bx0 = cx - botW * 0.5 + laneBotW * lane;
-      const bx1 = bx0 + laneBotW;
-      const beamGrad = ctx.createLinearGradient(0, hitLineY, 0, stageHorizonY);
-      beamGrad.addColorStop(0, LANES[lane].color);
-      beamGrad.addColorStop(0.55, LANES[lane].glow);
-      beamGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      ctx.save();
-      ctx.globalAlpha = beamAlpha * 0.48;
-      ctx.fillStyle = beamGrad;
-      ctx.beginPath();
-      ctx.moveTo(tx0, stageHorizonY);
-      ctx.lineTo(tx1, stageHorizonY);
-      ctx.lineTo(bx1, hitLineY + 6);
-      ctx.lineTo(bx0, hitLineY + 6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // 4. Outer Fever / Neon Borders & Inner Lane Divider Rails
+    // Perspective Lane Rails (feathered top fade so there is NO harsh wall)
     for (let rail = 0; rail <= 3; rail++) {
       const tx = cx - topW * 0.5 + (topW / 3) * rail;
       const bx = cx - extW * 0.5 + (extW / 3) * rail;
       const isOuter = rail === 0 || rail === 3;
-      ctx.strokeStyle = isOuter
-        ? (isFever ? '#FDE047' : 'rgba(56, 189, 248, 0.85)')
-        : 'rgba(226, 232, 240, 0.30)';
-      ctx.lineWidth = isOuter ? (isFever ? 3.4 : 2.6) : 1.5;
+      const railGrad = ctx.createLinearGradient(0, runwayTopY, 0, botExtY);
+      railGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      railGrad.addColorStop(
+        0.25,
+        isOuter
+          ? (isFever ? 'rgba(253, 224, 71, 0.85)' : 'rgba(56, 189, 248, 0.65)')
+          : 'rgba(226, 232, 240, 0.24)',
+      );
+      railGrad.addColorStop(
+        1,
+        isOuter
+          ? (isFever ? '#FDE047' : 'rgba(253, 224, 71, 0.82)')
+          : 'rgba(226, 232, 240, 0.34)',
+      );
+      ctx.strokeStyle = railGrad;
+      ctx.lineWidth = isOuter ? (isFever ? 3.2 : 2.4) : 1.4;
       ctx.beginPath();
-      ctx.moveTo(tx, stageHorizonY);
+      ctx.moveTo(tx, runwayTopY);
       ctx.lineTo(bx, botExtY);
       ctx.stroke();
     }
 
-    // Glowing Horizontal Judgment Hit-Line Bar at hitLineY
-    ctx.strokeStyle = 'rgba(253, 224, 71, 0.65)';
-    ctx.lineWidth = 2.2;
+    // Subtle Judgment Arc connecting the 3 Footstep Pedals
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.38)';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(cx - botW * 0.5 - 4, hitLineY);
-    ctx.lineTo(cx + botW * 0.5 + 4, hitLineY);
+    ctx.moveTo(pedalX[0] - pedalR[0] - 8, judgeY);
+    ctx.lineTo(pedalX[2] + pedalR[2] + 8, judgeY);
     ctx.stroke();
 
-    // Determine which lanes currently have a live note inside PERFECT sweet-spot (resonates receptor!)
-    const laneSweetSpot = [false, false, false];
+    // Collect active converging halos (`<= 0.55s`) for the 3 pedals
+    const convergingRem = [-1, -1, -1];
     if (phase === 'playing') {
       for (let i = 0; i < ELEGANCE_BEATMAP.length; i++) {
-        const st = noteStates[i];
-        if (st === 2 || st === 3) continue;
+        if (noteStates[i] !== 0) continue;
         const n = ELEGANCE_BEATMAP[i];
-        if (st === 1 || Math.abs(n.time - songTime) <= PERFECT_WIN) {
-          laneSweetSpot[n.lane] = true;
+        const remSec = n.time - songTime;
+        if (remSec >= -PERFECT_WIN && remSec <= HALO_LEAD_SEC) {
+          const norm = clamp(remSec / HALO_LEAD_SEC, 0, 1);
+          if (convergingRem[n.lane] < 0 || norm < convergingRem[n.lane]) {
+            convergingRem[n.lane] = norm;
+          }
         }
-        if (n.time - songTime > APPROACH_SEC) break;
+        if (remSec > HALO_LEAD_SEC) break;
       }
+    } else if (phase === 'ready') {
+      // Animated Converging Ring on Center Pedal during Pre-Start!
+      convergingRem[1] = 1 - ((uiTime / ELEGANCE_BEAT_SEC) % 1);
     }
 
-    // 5. 3 Big Glowing Pill/Circular Judgment Receptor Pads on hitLineY!
+    // 2. 3 Large Glowing Circular Footstep Pedals at `judgeY` + Converging Timing Halos!
     for (let lane = 0; lane < 3; lane++) {
       const cfg = LANES[lane];
-      const padX = cx + (lane - 1) * laneBotW;
-      const sp = padSpring[lane];
-      // Spring curve: frame-1 squash 0.84 -> overshoot 1.14 -> settle 1.0
-      const springScale = sp > 0
-        ? (sp > 0.65 ? 0.84 + (1 - sp) * 0.85 : 1.0 + Math.sin((sp / 0.65) * Math.PI) * 0.14)
-        : (1 + beatPulse * 0.025);
-
-      const padW = laneBotW * 0.86;
-      const padH = 36;
-      const isHot = laneSweetSpot[lane] || laneFlash[lane] > 0.35
-        || (phase === 'ready' && lane === readyActiveLane && readyBeatFrac < 0.24);
+      const px = pedalX[lane];
+      const r = pedalR[lane];
+      const sp = pedalSpring[lane];
+      const springSc = sp > 0
+        ? (sp > 0.65 ? 0.86 + (1 - sp) * 0.72 : 1 + Math.sin((sp / 0.65) * Math.PI) * 0.14)
+        : (1 + (lane === 1 ? beatPulse * 0.03 : beatPulse * 0.015));
+      const inSweet = convergingRem[lane] >= 0 && convergingRem[lane] <= (PERFECT_WIN / HALO_LEAD_SEC + 0.05);
+      const isHot = inSweet || laneBeamAlpha[lane] > 0.35;
 
       ctx.save();
-      ctx.translate(padX, hitLineY);
-      ctx.scale(springScale, springScale);
+      ctx.translate(px, judgeY);
+      ctx.scale(springSc, springSc);
 
-      // Outer beat-pulsing neon glow
+      // Ambient Bass-Reactive Pedal Aura
       ctx.fillStyle = cfg.glow;
-      ctx.globalAlpha = isHot ? 0.72 : (0.24 + beatPulse * 0.16);
-      roundRectPath(ctx, -padW * 0.5 - 4, -padH * 0.5 - 4, padW + 8, padH + 8, 22);
+      ctx.globalAlpha = isHot ? 0.72 : (0.22 + energy * 0.22);
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 8, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
 
-      // Dark metallic receptor housing
-      ctx.fillStyle = isHot ? 'rgba(30, 41, 59, 0.96)' : 'rgba(11, 17, 36, 0.94)';
-      roundRectPath(ctx, -padW * 0.5, -padH * 0.5, padW, padH, 18);
+      // Dark Velvet-Metal Pedal Base
+      ctx.fillStyle = isHot ? 'rgba(30, 41, 59, 0.96)' : 'rgba(10, 15, 34, 0.94)';
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
 
-      // Bold Lane-Colored Outer Ring
-      ctx.strokeStyle = isHot ? '#FFFFFF' : cfg.color;
-      ctx.lineWidth = isHot ? 3.4 : 2.6;
+      // Bold Outer Rim (Royal Gold Double-Rim on Center Pedal!)
+      ctx.strokeStyle = isHot ? '#FFFBEB' : cfg.color;
+      ctx.lineWidth = lane === 1 ? 3.6 : 2.8;
       ctx.stroke();
 
-      // Crisp Inner Target Ring
       ctx.strokeStyle = cfg.color;
-      ctx.globalAlpha = isHot ? 0.95 : 0.58;
-      ctx.lineWidth = 1.5;
-      roundRectPath(ctx, -padW * 0.5 + 5, -padH * 0.5 + 5, padW - 10, padH - 10, 13);
+      ctx.globalAlpha = isHot ? 0.95 : 0.56;
+      ctx.lineWidth = lane === 1 ? 1.8 : 1.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, r - 6.5, 0, Math.PI * 2);
       ctx.stroke();
       ctx.globalAlpha = 1;
 
-      // Crisp Receptor Label (`◀ 左踏步`, `★ 中旋舞`, `右踏步 ▶`)
+      // Center Icon + Ergonomic Pedal Caption (`💼 左垫步`, `🌹 优雅重拍`, `💐 右垫步`)
+      ctx.font = `900 ${lane === 1 ? 21 : 18}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.globalAlpha = isHot ? 1 : 0.82;
+      ctx.fillText(cfg.icon, 0, -5);
+      ctx.globalAlpha = 1;
+
       ctx.fillStyle = isHot ? '#FFFBEB' : cfg.bright;
-      ctx.font = '900 12.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const txt = lane === 0
-        ? `${cfg.shortIcon} ${cfg.label}`
-        : (lane === 2 ? `${cfg.label} ${cfg.shortIcon}` : `↻ ${cfg.label}`);
-      ctx.fillText(txt, 0, 0.5);
-
+      ctx.font = `900 ${lane === 1 ? 11.5 : 10.5}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
+      ctx.fillText(cfg.shortLabel, 0, 14);
       ctx.restore();
-    }
 
-    // 6. Frame-1 Ready Screen: 3 Live Preview Notes Posed & Gliding Across Lanes 0, 1, 2 + Tapping 👆 Hand!
-    if (phase === 'ready') {
-      const demoSpecs = [
-        { lane: 0, kind: 'tap', offset: 0 },
-        { lane: 1, kind: 'gold', offset: 1 },
-        { lane: 2, kind: 'tap', offset: 2 },
-      ];
-      // Sort far-to-near so nearer bricks render cleanly on top
-      const rendered = demoSpecs.map((d) => {
-        const u = ((readyDemoCycle + (3 - d.offset)) % 3) / 3;
-        return { ...d, u, p: projectProgress(u) };
-      }).sort((a, b) => a.p - b.p);
-
-      for (let k = 0; k < rendered.length; k++) {
-        const item = rendered[k];
-        const ny = stageHorizonY + item.p * spanY;
-        const curW = topW + item.p * (botW - topW);
-        const nx = cx + (item.lane - 1) * (curW / 3);
-        const scale = curW / botW;
-        drawNoteBrick(
-          ctx,
-          nx,
-          ny,
-          curW / 3,
-          scale,
-          item.lane,
-          item.kind,
-          item.u > 0.88,
-          item.kind === 'gold' ? '重拍暴击' : '',
-        );
-      }
-
-      // Animated Hit Shockwave + Tapping 👆 Hand right on the currently landing bottom receptor pad!
-      const tapPadX = cx + (readyActiveLane - 1) * laneBotW;
-      if (readyBeatFrac < 0.35) {
-        const rp = readyBeatFrac / 0.35;
-        ctx.strokeStyle = LANES[readyActiveLane].color;
-        ctx.globalAlpha = (1 - rp) * 0.9;
-        ctx.lineWidth = 3.2 - rp * 1.6;
-        roundRectPath(
-          ctx,
-          tapPadX - laneBotW * (0.43 + rp * 0.16),
-          hitLineY - 18 - rp * 10,
-          laneBotW * (0.86 + rp * 0.32),
-          36 + rp * 20,
-          20,
-        );
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
-
-      const tapDip = readyBeatFrac < 0.25 ? (1 - readyBeatFrac / 0.25) * 10 : 0;
-      ctx.font = '900 29px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('👆', tapPadX + 18, hitLineY + 14 - tapDip);
-
-      ctx.restore();
-      return;
-    }
-
-    // 7. Live Falling 3-Lane Notes & Rose-Gold Hold Ribbons (Painter's Order: Far -> Near!)
-    const drawList = [];
-    for (let i = 0; i < ELEGANCE_BEATMAP.length; i++) {
-      const st = noteStates[i];
-      if (st === 2 || st === 3) continue;
-      const n = ELEGANCE_BEATMAP[i];
-      const timeUntilHead = n.time - songTime;
-      if (timeUntilHead > APPROACH_SEC) break;
-
-      if (n.type === 'spin') {
-        const timeUntilTail = (n.time + n.dur) - songTime;
-        if (timeUntilTail < -0.05) continue;
-        const uHead = st === 1 ? 1.0 : clamp(1 - timeUntilHead / APPROACH_SEC, 0, 1.22);
-        const uTail = clamp(1 - timeUntilTail / APPROACH_SEC, 0, 1.05);
-        drawList.push({
-          idx: i,
-          note: n,
-          state: st,
-          uHead,
-          pHead: st === 1 ? 1.0 : projectProgress(uHead),
-          pTail: projectProgress(uTail),
-          inPerfect: st === 1 || Math.abs(timeUntilHead) <= PERFECT_WIN,
-        });
-      } else if (timeUntilHead >= -GREAT_WIN) {
-        const u = clamp(1 - timeUntilHead / APPROACH_SEC, 0, 1.22);
-        drawList.push({
-          idx: i,
-          note: n,
-          state: st,
-          uHead: u,
-          pHead: projectProgress(u),
-          pTail: 0,
-          inPerfect: Math.abs(timeUntilHead) <= PERFECT_WIN,
-        });
-      }
-    }
-
-    // Draw hold ribbons first, then note head bricks from horizon down to hitLineY
-    for (let k = 0; k < drawList.length; k++) {
-      const d = drawList[k];
-      if (d.note.type === 'spin') {
-        drawHoldRibbon(ctx, m, d.note.lane, d.pHead, d.pTail, d.state === 1);
-      }
-    }
-
-    for (let k = 0; k < drawList.length; k++) {
-      const d = drawList[k];
-      const { note, pHead, inPerfect, state: st, idx } = d;
-      const ny = stageHorizonY + pHead * spanY;
-      const curW = topW + pHead * (botW - topW);
-      const nx = cx + (note.lane - 1) * (curW / 3);
-      const scale = curW / botW;
-
-      let microTag = '';
-      if (note.type === 'spin' && st === 0 && idx === FIRST_SPIN_IDX) {
-        microTag = '🌹 按住连击';
-      } else if (idx === FINAL_NOTE_IDX) {
-        microTag = '🎩 终极谢幕';
-      }
-
-      drawNoteBrick(ctx, nx, ny, curW / 3, scale, note.lane, note.type, inPerfect, microTag);
-
-      // Active Hold Spinning Halo around the locked Receptor Pad!
-      if (st === 1 && note.type === 'spin') {
+      // Converging Timing Halo (`缩圈提示`: 1.75x -> 1.0x pedal radius!)
+      const rem = convergingRem[lane];
+      if (rem >= 0) {
+        const haloR = r * (1.0 + 0.75 * rem);
+        const haloAlpha = 0.36 + (1 - rem) * 0.64;
+        const isLocked = rem <= 0.16;
         ctx.save();
-        ctx.translate(nx, hitLineY);
-        ctx.rotate(spinAngle * 1.4);
-        ctx.strokeStyle = '#FDE047';
-        ctx.lineWidth = 3.2;
-        ctx.setLineDash([10, 7]);
+        ctx.strokeStyle = isLocked ? '#FFFBEB' : cfg.color;
+        ctx.globalAlpha = haloAlpha;
+        ctx.lineWidth = isLocked ? 3.8 : 2.8;
         ctx.beginPath();
-        ctx.arc(0, 0, 29, 0, Math.PI * 2);
+        ctx.arc(px, judgeY, haloR, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.setLineDash([]);
+
+        // 4 Cardinal Timing Crosshair Ticks on the Converging Ring
+        for (let c = 0; c < 4; c++) {
+          const ang = (c * Math.PI) * 0.5;
+          ctx.beginPath();
+          ctx.moveTo(px + Math.cos(ang) * (haloR - 4), judgeY + Math.sin(ang) * (haloR - 4));
+          ctx.lineTo(px + Math.cos(ang) * (haloR + 4), judgeY + Math.sin(ang) * (haloR + 4));
+          ctx.stroke();
+        }
         ctx.restore();
       }
     }
 
+    // Active Hold Golden Spotlight Progress Arc around Pedal!
+    if (activeHoldIdx >= 0) {
+      const hn = ELEGANCE_BEATMAP[activeHoldIdx];
+      const prog = clamp(activeHoldHeldTime / Math.max(0.2, hn.dur), 0, 1);
+      const px = pedalX[hn.lane];
+      const r = pedalR[hn.lane] + 6;
+      ctx.save();
+      ctx.strokeStyle = '#FDE047';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.arc(px, judgeY, r, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * prog);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 3. Pre-Start (`phase === 'ready'`): Poise First 2 Real Notes on Runway + Finger Cue!
+    if (phase === 'ready') {
+      const previewClock = 0.55 + Math.sin(uiTime * 2.5) * 0.035;
+      for (let i = 1; i >= 0; i--) {
+        const n = ELEGANCE_BEATMAP[i];
+        if (!n) continue;
+        const timeUntil = n.time - previewClock;
+        const u = clamp(1 - timeUntil / LEAD_TIME, 0, 1);
+        const sc = projectNoteScale(u);
+        const p = scaleToProgress(sc);
+        const topLaneX = cx + (n.lane - 1) * (topW / 3);
+        const nx = topLaneX + p * (pedalX[n.lane] - topLaneX);
+        const ny = runwayTopY + p * spanY;
+        drawBeatToken(ctx, nx, ny, sc, n.lane, false, i === 0, i === 0 ? '重拍' : '');
+      }
+
+      drawFeedFingerCue(ctx, pedalX[1], judgeY - 6, uiTime, '点踏板开跳原曲!');
+      ctx.restore();
+      return;
+    }
+
+    // 4. Live Falling Beat Tokens & Hold Ribbons (Painter's Order: Far -> Near)
+    const visibleNotes = [];
+    for (let i = 0; i < ELEGANCE_BEATMAP.length; i++) {
+      const st = noteStates[i];
+      if (st === 2 || st === 3) continue;
+      const n = ELEGANCE_BEATMAP[i];
+      const timeUntil = n.time - songTime;
+      if (timeUntil > LEAD_TIME) break;
+
+      const isHold = n.type === 'hold' && n.dur > 0;
+      if (isHold) {
+        const tailUntil = n.time + n.dur - songTime;
+        if (tailUntil < -0.05) continue;
+        const uHead = st === 1 ? 1.0 : clamp(1 - timeUntil / LEAD_TIME, 0, 1.15);
+        const uTail = clamp(1 - tailUntil / LEAD_TIME, 0, 1.0);
+        visibleNotes.push({
+          idx: i,
+          note: n,
+          state: st,
+          isHold: true,
+          scHead: st === 1 ? 1.0 : projectNoteScale(uHead),
+          scTail: projectNoteScale(uTail),
+          inSweet: st === 1 || Math.abs(timeUntil) <= PERFECT_WIN,
+        });
+      } else if (timeUntil >= -GOOD_WIN) {
+        const u = clamp(1 - timeUntil / LEAD_TIME, 0, 1.15);
+        visibleNotes.push({
+          idx: i,
+          note: n,
+          state: st,
+          isHold: false,
+          scHead: projectNoteScale(u),
+          scTail: MIN_PERSP_SCALE,
+          inSweet: Math.abs(timeUntil) <= PERFECT_WIN,
+        });
+      }
+    }
+
+    // Draw hold silk ribbons first
+    for (let k = 0; k < visibleNotes.length; k++) {
+      const v = visibleNotes[k];
+      if (v.isHold) {
+        drawHoldSilkRibbon(ctx, m, v.note.lane, v.scHead, v.scTail, v.state === 1);
+      }
+    }
+
+    // Draw beat discs / royal gold medals far -> near
+    for (let k = visibleNotes.length - 1; k >= 0; k--) {
+      const v = visibleNotes[k];
+      const n = v.note;
+      const p = scaleToProgress(v.scHead);
+      const topLaneX = cx + (n.lane - 1) * (topW / 3);
+      const nx = topLaneX + p * (pedalX[n.lane] - topLaneX);
+      const ny = runwayTopY + p * spanY;
+      let tag = '';
+      if (v.isHold && v.state === 0) tag = '按住定格';
+      else if (n.lane === 1 && (n.cue || v.idx === 0)) tag = '重拍';
+      drawBeatToken(ctx, nx, ny, v.scHead, n.lane, v.isHold, v.inSweet, tag);
+    }
+
     ctx.restore();
   }
 
-  function drawPetalsLayer(ctx) {
+  function drawPetals(ctx) {
     for (let i = 0; i < petals.length; i++) {
       const p = petals[i];
       ctx.save();
-      ctx.globalAlpha = Math.min(1, p.life * 1.7);
+      ctx.globalAlpha = Math.min(1, p.life * 1.8);
       ctx.translate(p.x, p.y);
       ctx.rotate(p.rot);
       ctx.fillStyle = p.col;
       ctx.beginPath();
-      ctx.ellipse(0, 0, p.size, p.size * 0.62, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, p.size, p.size * 0.6, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
   }
 
-  function drawHudAndControls(ctx, w, m) {
-    const { safe, cx, stageHorizonY } = m;
-    const topY = safe.top + 19;
+  function drawTopHudAndOverlays(ctx, w, m) {
+    const { safe, cx } = m;
+    const hudY = safe.top + 22;
 
-    // Row 1: Score Badge (Left) + Stage / Fever Combo Badge (Center) + Sound Button (Right)
-    drawBadge(ctx, safe.left + 62, topY, `🎵 ${score.toLocaleString()}`, {
+    // 1. Left Score Pill (`🎵 X,XXX`)
+    drawBadge(ctx, safe.left + 58, hudY, `🎵 ${score.toLocaleString()}`, {
       bg: 'rgba(15, 23, 42, 0.88)',
       color: '#FDE047',
       border: '#FDE047',
-      fontSize: 14,
-      h: 29,
+      fontSize: 13.5,
+      h: 28,
       padX: 10,
+      maxWidth: 112,
     });
 
+    // 2. Center Act & Combo Pill + Sleek Song Progress Bar
+    const actLabel = (ACT_INFO[currentAct] || ACT_INFO[1]).label;
     const isFever = combo >= 15;
-    const centerTag = combo >= 3
-      ? `${isFever ? '👑 FEVER' : '🔥'} ${combo} 连击 · ×${(1 + (currentStage - 1) * 0.25).toFixed(2)}`
-      : STAGE_THEMES[currentStage].name;
+    const pillText = combo >= 3 ? `${actLabel} · ${isFever ? '👑' : '🔥'}${combo}连` : actLabel;
+    const soundX = Math.min(w - 34, safe.right - 22);
+    const centerPillX = (safe.left + 114 + (soundX - 28)) * 0.5;
+    const maxCenterW = Math.max(128, (soundX - 32) - (safe.left + 118));
+
     ctx.save();
-    const cScale = 1 + comboPop * 0.10;
-    ctx.translate(cx + 14, topY);
-    ctx.scale(cScale, cScale);
-    drawBadge(ctx, 0, 0, centerTag, {
-      bg: isFever ? 'rgba(180, 83, 9, 0.92)' : (combo >= 6 ? 'rgba(190, 24, 93, 0.88)' : 'rgba(15, 23, 42, 0.84)'),
+    const popSc = 1 + comboPop * 0.08;
+    ctx.translate(centerPillX, hudY);
+    ctx.scale(popSc, popSc);
+    drawBadge(ctx, 0, 0, pillText, {
+      bg: isFever ? 'rgba(180, 83, 9, 0.92)' : 'rgba(15, 23, 42, 0.86)',
       color: '#FFFBEB',
-      border: combo >= 6 ? '#FDE047' : 'rgba(255, 255, 255, 0.28)',
-      fontSize: 12.2,
-      h: 29,
+      border: isFever ? '#FDE047' : 'rgba(255, 255, 255, 0.28)',
+      fontSize: 12,
+      h: 28,
       padX: 10,
+      maxWidth: maxCenterW,
     });
     ctx.restore();
 
-    soundRect = drawSoundButton(ctx, safe.right - 22, topY, audio.muted);
+    // Sleek Song Progress Bar with Act 2 & Act 3 Markers
+    const barW = Math.min(safe.width - 12, 346);
+    const barX = (w - barW) * 0.5;
+    const barY = safe.top + 41;
+    const prog = phase === 'playing' ? clamp(songTime / ELEGANCE_DURATION, 0, 1) : (phase === 'over' ? 1 : 0);
 
-    // Slim Song Progress Bar with 4-Act Markers right below Row 1
-    if (phase === 'playing') {
-      const barW = Math.min(safe.width - 16, 346);
-      const barX = (w - barW) * 0.5;
-      const barY = safe.top + 39;
-      const prog = clamp(songTime / ELEGANCE_DURATION, 0, 1);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+    roundRectPath(ctx, barX, barY, barW, 4.5, 2.25);
+    ctx.fill();
 
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-      roundRectPath(ctx, barX, barY, barW, 4.5, 2.25);
-      ctx.fill();
-
-      ctx.fillStyle = currentStage === 4 ? '#FDE047' : '#FB7185';
+    if (prog > 0) {
+      const fillGrad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+      fillGrad.addColorStop(0, '#38BDF8');
+      fillGrad.addColorStop(0.5, '#FB7185');
+      fillGrad.addColorStop(1, '#FDE047');
+      ctx.fillStyle = fillGrad;
       roundRectPath(ctx, barX, barY, Math.max(6, barW * prog), 4.5, 2.25);
       ctx.fill();
     }
 
-    // Crisp Judgment Callout at Top-Stage (NEVER obscures the 3-Lane Rhythm Highway!)
-    if (judgeCallout.timer > 0 && phase === 'playing') {
-      const jy = Math.min(stageHorizonY - 122, safe.top + 66) - (1 - judgeCallout.pop) * 5;
-      const sc = 1 + Math.sin(judgeCallout.pop * Math.PI) * 0.15;
+    // Act 2 (11.83s) & Act 3 (24.90s) subtle ticks on the progress bar
+    const actTicks = [11.83 / ELEGANCE_DURATION, 24.90 / ELEGANCE_DURATION];
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.85)';
+    for (let i = 0; i < actTicks.length; i++) {
+      const tx = barX + barW * actTicks[i];
+      ctx.beginPath();
+      ctx.arc(tx, barY + 2.25, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 3. Top-Right Sound Mute Toggle (`w - 34`, `safe.top + 22`)
+    soundRect = drawSoundButton(ctx, soundX, hudY, audio.muted);
+
+    // 4. Pre-Start Selectable Costume Props Bar (`phase === 'ready'`)
+    if (phase === 'ready') {
       ctx.save();
-      ctx.globalAlpha = Math.min(1, judgeCallout.timer * 3.4);
-      ctx.translate(cx, jy);
-      ctx.scale(sc, sc);
-      ctx.font = `900 ${judgeCallout.size}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.lineWidth = 6;
-      ctx.strokeStyle = 'rgba(9, 13, 34, 0.94)';
-      ctx.strokeText(judgeCallout.text, 0, 0, w - 28);
-      ctx.fillStyle = judgeCallout.color;
-      ctx.fillText(judgeCallout.text, 0, 0, w - 28);
-      if (judgeCallout.sub) {
-        ctx.font = '800 12.5px "PingFang SC", system-ui, sans-serif';
-        ctx.strokeText(judgeCallout.sub, 0, 21, w - 40);
-        ctx.fillStyle = '#FFFBEB';
-        ctx.fillText(judgeCallout.sub, 0, 21, w - 40);
+      for (let i = 0; i < COSTUME_PROPS.length; i++) {
+        const r = propPillRects[i];
+        const active = propIdx === i;
+        ctx.fillStyle = active ? 'rgba(253, 224, 71, 0.95)' : 'rgba(15, 23, 42, 0.84)';
+        roundRectPath(ctx, r.x, r.y, r.w, r.h, 13);
+        ctx.fill();
+        ctx.strokeStyle = active ? '#FFFBEB' : 'rgba(255, 255, 255, 0.25)';
+        ctx.lineWidth = active ? 2 : 1.2;
+        ctx.stroke();
+
+        ctx.fillStyle = active ? '#1E1B4B' : '#E2E8F0';
+        ctx.font = `${active ? '900' : '700'} 11.5px "PingFang SC", system-ui, sans-serif`;
+        ctx.fillText(COSTUME_PROPS[i].label, r.x + r.w * 0.5, r.y + r.h * 0.5 + 0.5, r.w - 8);
       }
       ctx.restore();
     }
 
-    // Frame-1 Crystal-Clear Instruction Badge on Ready Screen!
-    if (phase === 'ready') {
-      const beatPulse = Math.abs(Math.sin((idleT * (ELEGANCE_BPM / 60)) * Math.PI));
-      const sc = 1 + beatPulse * 0.036;
+    // 5. Floating Stage Callout Banner (positioned cleanly above dancers, never blocking runway!)
+    if (stageBanner.timer > 0 && phase === 'playing') {
+      const by = safe.top + 66 - (1 - stageBanner.pop) * 4;
+      const sc = 1 + Math.sin(stageBanner.pop * Math.PI) * 0.12;
       ctx.save();
-      ctx.translate(cx, stageHorizonY + 22);
+      ctx.globalAlpha = Math.min(1, stageBanner.timer * 3.2);
+      ctx.translate(cx, by);
       ctx.scale(sc, sc);
-      drawBadge(ctx, 0, 0, '👆 音符落到底部按键时点击 · 点任意处开秀', {
-        bg: 'rgba(15, 23, 42, 0.94)',
-        color: '#FEF08A',
-        border: '#FDE047',
-        fontSize: 13.5,
-        h: 32,
-        padX: 14,
-      });
+      ctx.font = '900 20px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = 'rgba(7, 10, 26, 0.94)';
+      ctx.strokeText(stageBanner.text, 0, 0, w - 28);
+      ctx.fillStyle = stageBanner.color;
+      ctx.fillText(stageBanner.text, 0, 0, w - 28);
+      if (stageBanner.sub) {
+        ctx.font = '800 12px "PingFang SC", system-ui, sans-serif';
+        ctx.strokeText(stageBanner.sub, 0, 20, w - 36);
+        ctx.fillStyle = '#FFFBEB';
+        ctx.fillText(stageBanner.sub, 0, 20, w - 36);
+      }
       ctx.restore();
-    } else if (spinActive) {
-      drawBadge(ctx, cx, stageHorizonY + 20, '🌹 按住别松 · 玫瑰连击喷泉!', {
-        bg: 'rgba(190, 24, 93, 0.92)',
-        color: '#FEF08A',
-        border: '#FDE047',
-        fontSize: 13,
-        h: 27,
-        padX: 13,
-      });
     }
-
-    // Bottom 3 Compact Swagger Prop Pills ("小选项" docked cleanly below receptor pads at safe.bottom - 24, h = 28)
-    ctx.save();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    for (let i = 0; i < STYLE_OPTIONS.length; i++) {
-      const opt = STYLE_OPTIONS[i];
-      const r = styleRects[i];
-      const active = styleIdx === i;
-
-      ctx.fillStyle = active ? 'rgba(253, 224, 71, 0.95)' : 'rgba(15, 23, 42, 0.86)';
-      roundRectPath(ctx, r.x, r.y, r.w, r.h, 14);
-      ctx.fill();
-
-      ctx.strokeStyle = active ? '#FFFBEB' : 'rgba(255, 255, 255, 0.24)';
-      ctx.lineWidth = active ? 2.0 : 1.2;
-      ctx.stroke();
-
-      ctx.fillStyle = active ? '#1E1B4B' : '#E2E8F0';
-      ctx.font = `${active ? '900' : '700'} 11.5px "PingFang SC", system-ui, sans-serif`;
-      ctx.fillText(opt.label, r.x + r.w * 0.5, r.y + r.h * 0.5 + 0.5, r.w - 8);
-    }
-    ctx.restore();
   }
 
   function draw(ctx, w, h) {
     if (!layoutReady) layout(w, h);
-    const m = getHighwayMetrics();
+    const m = getStageMetrics();
+    const clockT = phase === 'playing' ? songTime : uiTime;
+    const beatFloat = clockT / ELEGANCE_BEAT_SEC;
+    const energy = phase === 'playing'
+      ? sampleRealEnergy(songTime)
+      : (0.32 + Math.abs(Math.sin(beatFloat * Math.PI)) * 0.24);
 
     ctx.save();
     juice.applyShake(ctx, w, h);
-    drawUpperDanceStage(ctx, w, h, m);
-    drawHighwayAndNotes(ctx, w, m);
-    drawPetalsLayer(ctx);
+    drawWorldAndDualStage(ctx, w, h, m, energy, beatFloat);
+    drawRunwayPedalsAndNotes(ctx, w, m, energy, beatFloat);
+    drawPetals(ctx);
     juice.draw(ctx);
     ctx.restore();
 
-    if (stageFlash > 0.01) {
-      ctx.fillStyle = `rgba(255, 251, 235, ${stageFlash * 0.20})`;
+    if (spotlightFlare > 0.02) {
+      ctx.fillStyle = `rgba(255, 251, 235, ${spotlightFlare * 0.14})`;
       ctx.fillRect(0, 0, w, h);
     }
 
-    drawHudAndControls(ctx, w, m);
+    drawTopHudAndOverlays(ctx, w, m);
 
-    if (phase === 'result') {
-      const end = computeEnding();
+    if (phase === 'over') {
+      const grade = computeGradeCard();
       const res = drawResultCard(ctx, w, h, {
-        title: end.title,
+        title: grade.title,
         scoreText: `${score.toLocaleString()} 分`,
-        badge: end.badge,
-        subtitle: end.subtitle,
-        img: end.img,
-        accent: end.accent,
-        btnLabel: '再跳一曲优雅三轨秀!',
+        badge: grade.badge,
+        subtitle: grade.subtitle,
+        img: grade.img,
+        accent: grade.accent,
+        btnLabel: '再来一曲!',
       });
       resultBtnRect = res.btnRect;
     } else {
@@ -2224,7 +2295,7 @@ export function createDetail(progress, bridge) {
     if (phase === 'playing') {
       bgmPausedOffset = songTime;
     }
-    stopBgmPlayback(false);
+    eleganceAudio.stopBgm(false);
   }
 
   return {

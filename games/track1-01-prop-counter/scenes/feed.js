@@ -5,6 +5,8 @@ import {
   drawSprite,
   drawPillButton,
   drawBadge,
+  drawFeedFingerCue,
+  drawFeedTrialBar,
   createJuice,
 } from '../../../shared/canvas-ui.js';
 
@@ -21,37 +23,34 @@ export function createFeed(progress, bridge) {
     ['eggies', 'pink_pose'],
     ['eggies', 'blue_pose'],
     ['props', 'prop_fish'],
-    ['props', 'prop_headphones'],
     ['hunters', 'clown'],
     ['hunters', 'catgirl'],
-    ['survivors', 'doctor'],
-    ['survivors', 'magician'],
   ]);
 
   let t = 0;
   let bounce = 0;
   let taps = 0;
-  let ctaRect = { x: 0, y: 0, w: 244, h: 64 };
+  let ctaRect = { x: 75, y: 520, w: 240, h: 60 };
   let bgCacheKey = '';
   let bgGrad = null;
 
   const GEMS = [
-    { a: 0.4, r: 124, gold: true },
-    { a: 1.4, r: 136, gold: false },
-    { a: 2.3, r: 120, gold: true },
-    { a: 3.5, r: 132, gold: true },
-    { a: 4.6, r: 128, gold: false },
-    { a: 5.5, r: 138, gold: true },
+    { a: 0.4, r: 108, gold: true },
+    { a: 1.4, r: 118, gold: false },
+    { a: 2.3, r: 104, gold: true },
+    { a: 3.5, r: 114, gold: true },
+    { a: 4.6, r: 110, gold: false },
+    { a: 5.5, r: 120, gold: true },
   ];
 
   return {
     playable() { return true; },
     layout(w, h) {
       const safe = bridge.getSafeRect();
-      const ctaY = Math.min(safe.bottom - 70, h * 0.75);
-      const safeW = bridge.getSymSafeWidth(ctaY + 32, 22);
-      const bw = Math.min(262, Math.max(176, safeW - 16));
-      ctaRect = { x: w * 0.5 - bw * 0.5, y: ctaY, w: bw, h: 64 };
+      const ctaY = Math.min(safe.bottom - 68, h * 0.74);
+      const safeW = bridge.getSymSafeWidth(ctaY + 31, 20);
+      const bw = Math.min(264, Math.max(180, safeW - 12));
+      ctaRect = { x: w * 0.5 - bw * 0.5, y: ctaY, w: bw, h: 60 };
     },
     update(dt) {
       t += dt;
@@ -71,10 +70,14 @@ export function createFeed(progress, bridge) {
       progress.feedTaps = taps;
       progress.selectedEggy = HERO_IDS[taps % HERO_IDS.length];
       bounce = 1;
-      audio.play('fish_slap', 0.75, 1.05);
-      juice.burst(pt.x, pt.y, 14, ['#FFD43B', '#38BDF8', '#FF7EB6', '#FFFFFF']);
-      juice.ring(pt.x, pt.y, 72, '#FFD43B');
-      juice.floatText(pt.x, pt.y - 24, '啪! 爽割!', '#FFD43B', 24);
+      audio.play('fish_slap', 0.78, 1.04 + (taps % 3) * 0.05);
+      audio.playCombo('combo', taps, 0.65);
+      juice.punch(7, 0, 1, 0.016);
+      juice.slash(pt.x, pt.y, 0.45, 76, '#FFD43B', 6);
+      juice.burst(pt.x, pt.y, 16, ['#FFD43B', '#FB923C', '#38BDF8', '#FFFFFF']);
+      juice.ring(pt.x, pt.y, 88, '#FFD43B');
+      const callouts = ['🌪️ 烈焰旋风 +188!', '🐟 击退小丑双杀!', '🔥 6把神兵觉醒!'];
+      juice.floatText(pt.x, pt.y - 24, callouts[(taps - 1) % callouts.length], '#FFD43B', 24);
     },
     draw(ctx, w, h) {
       const safe = bridge.getSafeRect();
@@ -109,117 +112,134 @@ export function createFeed(progress, bridge) {
       ctx.restore();
 
       const cx = w * 0.5;
-      const cy = safe.top + 104 + (ctaRect.y - 36 - (safe.top + 104)) * 0.5;
-      const orbitR = Math.min(92, w * 0.235);
+      const cy = safe.top + 104 + (ctaRect.y - 40 - (safe.top + 104)) * 0.5;
+      // Keep interactive stage & right Hunter strictly clear of Douyin's right-side social column
+      const rightLimit = bridge.getRightSafeX(cy, 22);
+      const stageCx = Math.min(cx, (24 + rightLimit) * 0.5);
+      const orbitR = Math.min(82, (rightLimit - 46) * 0.27);
+
+      ctx.save();
+      juice.applyShake(ctx, w, h);
 
       // Glowing golden mowing whirlwind track
-      ctx.save();
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.09)';
+      const surge = bounce > 0 ? Math.sin(bounce * Math.PI) * 14 : 0;
+      ctx.fillStyle = 'rgba(251, 146, 60, 0.11)';
       ctx.beginPath();
-      ctx.arc(cx, cy, orbitR + 20, 0, Math.PI * 2);
+      ctx.arc(stageCx, cy, orbitR + 20 + surge * 0.6, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = 'rgba(255, 212, 59, 0.42)';
+      ctx.strokeStyle = 'rgba(255, 212, 59, 0.46)';
       ctx.lineWidth = 3;
       ctx.setLineDash([12, 8]);
       ctx.beginPath();
-      ctx.arc(cx, cy, orbitR, 0, Math.PI * 2);
+      ctx.arc(stageCx, cy, orbitR + surge * 0.35, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
 
       // Scattered glowing XP gems being pulled in
       for (let i = 0; i < GEMS.length; i++) {
         const g = GEMS[i];
-        const pulseR = g.r + Math.sin(t * 3.5 + i) * 7;
-        const gx = cx + Math.cos(g.a + t * 0.35) * pulseR;
-        const gy = cy + Math.sin(g.a + t * 0.35) * pulseR * 0.85;
+        const pulseR = Math.min(g.r, orbitR + 26) + Math.sin(t * 3.5 + i) * 6;
+        const gx = Math.min(rightLimit - 8, Math.max(16, stageCx + Math.cos(g.a + t * 0.4) * pulseR));
+        const gy = cy + Math.sin(g.a + t * 0.4) * pulseR * 0.85;
         ctx.fillStyle = g.gold ? '#FFD43B' : '#38BDF8';
         ctx.beginPath();
-        ctx.moveTo(gx, gy - 7);
-        ctx.lineTo(gx + 6, gy);
-        ctx.lineTo(gx, gy + 7);
-        ctx.lineTo(gx - 6, gy);
+        ctx.moveTo(gx, gy - 6.5);
+        ctx.lineTo(gx + 5.5, gy);
+        ctx.lineTo(gx, gy + 6.5);
+        ctx.lineTo(gx - 5.5, gy);
         ctx.closePath();
         ctx.fill();
       }
 
-      // Knocked-back Hunters at left & right edges of the Salted-Fish whirlwind!
-      const knockL = Math.abs(Math.sin(t * 4.5)) * 16;
-      const knockR = Math.abs(Math.cos(t * 4.5)) * 16;
-      const leftHx = Math.max(46, cx - orbitR - 36 - knockL);
-      const rightHx = Math.min(w - 46, cx + orbitR + 36 + knockR);
-      drawSprite(ctx, assets.getHunter('clown'), leftHx, cy - 16, 78, 86, {
+      // Knocked-back Hunters at left & right edges (strictly avoiding right social column!)
+      const knockL = Math.abs(Math.sin(t * 4.5)) * 12 + surge;
+      const knockR = Math.abs(Math.cos(t * 4.5)) * 10 + surge;
+      const leftHx = Math.max(44, stageCx - orbitR - 28 - knockL);
+      const maxRightHx = bridge.getRightSafeX(cy + 14, 36);
+      const rightHx = Math.min(maxRightHx, stageCx + orbitR + 26 + knockR);
+      drawSprite(ctx, assets.getHunter('clown'), leftHx, cy - 16, 72, 80, {
         rot: -0.22 - knockL * 0.012,
         shadow: true,
       });
-      drawSprite(ctx, assets.getHunter('catgirl'), rightHx, cy + 14, 76, 84, {
+      drawSprite(ctx, assets.getHunter('catgirl'), rightHx, cy + 14, 70, 78, {
         rot: 0.22 + knockR * 0.012,
         flipX: true,
         shadow: true,
       });
 
-      // Hero Eggy in center
+      // Hero Eggy in center of whirlwind
       const heroId = HERO_IDS[taps % HERO_IDS.length];
       const squash = bounce > 0 ? Math.sin(bounce * Math.PI) * 0.2 : 0;
-      const bob = Math.sin(t * 4) * 6;
-      drawSprite(ctx, assets.getEggy(heroId, 'pose'), cx, cy + bob, 108, 108, {
+      const bob = Math.sin(t * 4) * 5;
+      drawSprite(ctx, assets.getEggy(heroId, 'pose'), stageCx, cy + bob, 102, 102, {
         scaleX: 1 + squash,
         scaleY: 1 - squash * 0.8,
         shadow: true,
       });
 
-      // 3 Spinning Golden Salted-Fish Blades with fiery arc trails!
-      const spinBase = t * 6.4;
-      for (let k = 0; k < 3; k++) {
-        const ang = spinBase + (k * Math.PI * 2) / 3;
-        ctx.strokeStyle = 'rgba(255, 184, 0, 0.52)';
-        ctx.lineWidth = 8;
+      // 6 Spinning Flaming Golden Salted-Fish Blades (matches viral hook!)
+      const spinBase = t * (6.6 + (bounce > 0 ? 3.2 : 0));
+      const effR = orbitR + surge * 0.35;
+      for (let k = 0; k < 6; k++) {
+        const ang = spinBase + (k * Math.PI * 2) / 6;
+        ctx.strokeStyle = k % 2 === 0 ? 'rgba(255, 184, 0, 0.58)' : 'rgba(249, 115, 22, 0.48)';
+        ctx.lineWidth = 7;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(cx, cy, orbitR, ang - 0.58, ang - 0.06);
+        ctx.arc(stageCx, cy, effR, ang - 0.42, ang - 0.05);
         ctx.stroke();
 
-        const fx = cx + Math.cos(ang) * orbitR;
-        const fy = cy + Math.sin(ang) * orbitR;
-        drawSprite(ctx, assets.getProp('prop_fish'), fx, fy, 58, 58, {
+        const fx = stageCx + Math.cos(ang) * effR;
+        const fy = cy + Math.sin(ang) * effR;
+        drawSprite(ctx, assets.getProp('prop_fish'), fx, fy, 48, 48, {
           rot: ang + Math.PI * 0.5,
         });
       }
+
+      if (taps === 0) {
+        drawFeedFingerCue(ctx, stageCx, cy + 8, t, '点我旋风试割');
+      }
       ctx.restore();
 
-      // Top title & crispy 1-line visual badge
+      // Top title, Viral Hook Badge, 3-Tap Awakening Bar & Shimmer CTA
       ctx.save();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.font = '900 30px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
       ctx.lineWidth = 7;
-      ctx.strokeStyle = 'rgba(9, 7, 24, 0.9)';
+      ctx.strokeStyle = 'rgba(9, 7, 24, 0.92)';
       ctx.strokeText('惊魂夜：咸鱼旋风割草', cx, safe.top + 32, w - 28);
       ctx.fillStyle = '#FFFFFF';
       ctx.fillText('惊魂夜：咸鱼旋风割草', cx, safe.top + 32, w - 28);
 
-      drawBadge(ctx, cx, safe.top + 74, '🐟 自动咸鱼大风车 · 一指走位爽割百怪!', {
-        bg: 'rgba(15, 23, 42, 0.82)',
+      drawBadge(ctx, cx, safe.top + 72, '🌪️ 6把烈焰咸鱼护体! 撑过小丑百怪围攻算你赢', {
+        bg: 'rgba(15, 23, 42, 0.86)',
         color: '#FFD43B',
-        border: 'rgba(255, 212, 59, 0.48)',
-        fontSize: 14,
-        h: 32,
+        border: 'rgba(255, 212, 59, 0.55)',
+        fontSize: 13.5,
+        h: 31,
+        maxWidth: bridge.getSymSafeWidth(safe.top + 72, 14),
       });
 
-      ctx.fillStyle = 'rgba(255,255,255,0.82)';
-      ctx.font = '700 14px "PingFang SC", system-ui, sans-serif';
-      ctx.fillText('点屏幕换蛋试刀 · 点按钮开割', cx, ctaRect.y - 18);
+      drawFeedTrialBar(ctx, cx, ctaRect.y - 20, taps, 3, {
+        idleText: '👆 点屏幕试转咸鱼风车',
+        progressPrefix: '🌪️ 旋风觉醒',
+        doneText: '🔥 6把神兵已满! 点下方进全屏开割',
+        maxWidth: Math.min(268, bridge.getSymSafeWidth(ctaRect.y - 20, 16)),
+      });
 
-      const pulse = 1 + Math.sin(t * 5.2) * 0.032;
+      const pulse = 1 + Math.sin(t * 5.2) * 0.028;
       ctx.translate(cx, ctaRect.y + ctaRect.h * 0.5);
       ctx.scale(pulse, pulse);
       ctx.translate(-cx, -(ctaRect.y + ctaRect.h * 0.5));
-      drawPillButton(ctx, ctaRect, '开转咸鱼风车!', {
+      drawPillButton(ctx, ctaRect, '立即全屏开割 ▶', {
         icon: '🌪️',
         bg: '#FFD43B',
         bgBottom: '#F59E0B',
         text: '#111827',
-        fontSize: 22,
+        fontSize: 21,
+        shimmer: t,
       });
       ctx.restore();
 

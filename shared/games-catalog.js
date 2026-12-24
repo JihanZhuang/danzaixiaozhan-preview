@@ -128,7 +128,7 @@ export const GAMES_CATALOG = [
     short: '优雅永不过时',
     engine: 'Canvas 2D',
     icon: '🎩',
-    desc: '纯享电钢琴八音盒卡点音游！手拎咸鱼公文包与玫瑰捧花踩拍垫步、长按展臂360°单脚优雅转圈，连击召唤惊魂小丑与墨镜六小只同台齐舞！',
+    desc: '原曲实录卡点音游！哥谭雨夜聚光灯下惊魂小丑与墨镜蛋小黄同台斗舞，脚下左垫步甩包、右垫步捧花、重拍响指转身定格，优雅永不过时！',
     path: 'games/track2-06-elegance-rhythm/index.html',
   },
   {
@@ -152,7 +152,7 @@ export const GAMES_CATALOG = [
     short: '敲财神金蛋3D',
     engine: 'Three.js r160',
     icon: '🪙',
-    desc: '无遮挡3D层层开宝！先敲碎赤金/翡翠/七彩外宝壳，再狂点聚气灵丹飙升888%欧气暴击，摇出SSR本命神签并狂戳漫天福袋雨接福！',
+    desc: '无遮挡3D层层开宝！先敲碎赤金/翡翠/七彩外宝壳，集齐六小只财神图鉴激活永久神力，摇SSR本命签狂戳漫天福袋雨！',
     path: 'games/track3-02-gold-squish-3d/index.html',
   },
   {
@@ -164,7 +164,7 @@ export const GAMES_CATALOG = [
     short: '五阶进化切烟花',
     engine: 'Canvas 2D',
     icon: '🎆',
-    desc: '越切越华丽！随分数从红鞭炮一路进化解锁孔雀彩弹、呆毛蛋仔礼花筒、盘龙连锁金炮到七彩剑气斩凤凰礼花皇！',
+    desc: '越切越华丽！解锁五阶盘龙礼花与双侧喷泉狂欢，最后4.5秒压轴万响聚宝礼花皇无限连斩飙高分！',
     path: 'games/track3-03-firework-slice/index.html',
   },
   {
@@ -172,11 +172,11 @@ export const GAMES_CATALOG = [
     track: 3,
     trackName: '赛道三 · 春节限定赛道',
     hashtag: '#蛋仔闹新春 #蛋仔派对 #蛋仔百万筑梦计划',
-    title: '新春打年兽：爆竹加特林',
-    short: '爆竹加特林打年兽',
+    title: '新春打年兽：醒狮重炮闹庙会',
+    short: '醒狮重炮闹庙会',
     engine: 'Canvas 2D',
     icon: '🧨',
-    desc: '单指左右滑屏爽射！爆竹连射炮自动火力全开，捡咸鱼散弹与六小只双僚机进化5道彩虹弹幕，轰爆弹跳福袋球与黄金年兽王！',
+    desc: '红墙飞檐庙会打年兽！驾驶醒狮花车发射穿云箭、金元宝重炮与祥龙礼花弹，敲响震天大铜锣震晕三大年兽Boss、引爆连环爆竹桶！',
     path: 'games/track3-04-fish-whack/index.html',
   },
   {

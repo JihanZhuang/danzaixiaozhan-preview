@@ -3,6 +3,8 @@ import { createAudio } from '../../../shared/audio.js';
 import {
   createJuice,
   drawBadge,
+  drawFeedFingerCue,
+  drawFeedTrialBar,
   drawPillButton,
   drawSprite,
   hitRect,
@@ -54,11 +56,10 @@ function drawSnackIcon(ctx, kind, x, y, r) {
   ctx.save();
   ctx.translate(x, y);
 
-  // Pulsing green edible ring!
   ctx.strokeStyle = '#4ADE80';
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = 2.4;
   ctx.beginPath();
-  ctx.arc(0, 0, r + 5, 0, Math.PI * 2);
+  ctx.arc(0, 0, r + 4.5, 0, Math.PI * 2);
   ctx.stroke();
 
   if (kind === 'tanghulu') {
@@ -75,7 +76,7 @@ function drawSnackIcon(ctx, kind, x, y, r) {
       ctx.fill();
       ctx.fillStyle = 'rgba(255,255,255,0.65)';
       ctx.beginPath();
-      ctx.arc(k * r * 0.32 - 2, -k * r * 0.32 - 2, 2.2, 0, Math.PI * 2);
+      ctx.arc(k * r * 0.32 - 2, -k * r * 0.32 - 2, 2.0, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (kind === 'dumpling') {
@@ -88,13 +89,18 @@ function drawSnackIcon(ctx, kind, x, y, r) {
     ctx.fill();
     ctx.stroke();
   } else {
-    // Red packet
-    ctx.fillStyle = '#DC2626';
-    roundRectPath(ctx, -r * 0.58, -r * 0.72, r * 1.16, r * 1.44, 4);
-    ctx.fill();
-    ctx.strokeStyle = '#FFD43B';
+    // Sweet glutinous Tangyuan (汤圆) with sesame-gold dot!
+    ctx.fillStyle = '#FFFBEB';
+    ctx.strokeStyle = '#FDE047';
     ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.68, 0, Math.PI * 2);
+    ctx.fill();
     ctx.stroke();
+    ctx.fillStyle = '#F59E0B';
+    ctx.beginPath();
+    ctx.arc(2, -2, r * 0.22, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.restore();
 }
@@ -106,21 +112,23 @@ export function createFeed(progress, bridge) {
     ['eggies', 'yellow_pose'],
     ['hunters', 'clown'],
     ['hunters', 'elephant'],
-    ['props', 'prop_fish'],
   ]);
 
   const juice = createJuice();
   let t = 0;
   let bounce = 0;
-  let ctaRect = { x: 0, y: 0, w: 244, h: 64 };
+  let taps = 0;
+  let ctaRect = { x: 75, y: 520, w: 240, h: 60 };
   const flyingSnacks = [];
 
   return {
     playable() { return true; },
     layout(w, h) {
-      const safeW = bridge.getSymSafeWidth(h * 0.76, 22);
-      const bw = Math.min(266, Math.max(176, safeW - 16));
-      ctaRect = { x: w / 2 - bw / 2, y: h * 0.75, w: bw, h: 64 };
+      const safe = bridge.getSafeRect();
+      const ctaY = Math.min(safe.bottom - 68, h * 0.74);
+      const safeW = bridge.getSymSafeWidth(ctaY + 31, 20);
+      const bw = Math.min(264, Math.max(180, safeW - 12));
+      ctaRect = { x: w * 0.5 - bw * 0.5, y: ctaY, w: bw, h: 60 };
     },
     update(dt) {
       t += dt;
@@ -129,7 +137,7 @@ export function createFeed(progress, bridge) {
 
       for (let i = flyingSnacks.length - 1; i >= 0; i--) {
         const s = flyingSnacks[i];
-        s.prog += dt * 3.2;
+        s.prog += dt * 3.4;
         if (s.prog >= 1) {
           flyingSnacks.splice(i, 1);
         }
@@ -144,39 +152,45 @@ export function createFeed(progress, bridge) {
         return;
       }
 
-      // Independent single-tap vacuum preview!
+      taps++;
+      progress.feedTaps = taps;
       bounce = 1;
-      audio.play('squish', 0.78, 1.04);
-      audio.play('coin', 0.74, 1.14);
-      const kinds = ['tanghulu', 'dumpling', 'redpacket'];
+      audio.play('squish', 0.80, 1.04);
+      audio.playCombo('combo', taps, 0.78);
+      const kinds = ['tangyuan', 'tanghulu', 'dumpling'];
       for (let i = 0; i < 6; i++) {
         const a = (Math.PI * 2 * i) / 6 + t;
         flyingSnacks.push({
-          sx: pt.x + Math.cos(a) * 95,
-          sy: pt.y + Math.sin(a) * 95,
+          sx: pt.x + Math.cos(a) * 88,
+          sy: pt.y + Math.sin(a) * 88,
           kind: kinds[i % 3],
           prog: 0,
         });
       }
-      juice.ring(pt.x, pt.y, 110, '#4ADE80');
+      juice.punch(7, 0, 1, 0.018);
+      juice.ring(pt.x, pt.y, 106, '#4ADE80');
       juice.burst(pt.x, pt.y, 16, ['#FFD43B', '#4ADE80', '#FFF3BF'], 260, 6.5);
-      juice.floatText(pt.x, pt.y - 26, '👑 狂吞进化 +688!', '#FFD43B', 25);
+      const callouts = ['🍡 狂吃汤圆! 体型+35%', '🦁 进化醒狮巨神!', '🔥 战力碾压! 反吞追捕者!'];
+      juice.floatText(pt.x, pt.y - 26, callouts[(taps - 1) % callouts.length], '#FFD43B', 24);
     },
     draw(ctx, w, h) {
       const safe = bridge.getSafeRect();
-      const centerX = w * 0.5;
-      const centerY = h * 0.46;
+      const cx = w * 0.5;
+      const centerY = safe.top + 104 + (ctaRect.y - 38 - (safe.top + 104)) * 0.52;
+      const rightSafe = bridge.getRightSafeX(centerY, 20);
+      const stageCx = Math.min(cx, (20 + rightSafe) * 0.5);
 
-      // Festive Temple Fair Plaza floor background
-      const bg = ctx.createRadialGradient(centerX, centerY, 24, centerX, centerY, h * 0.7);
+      const bg = ctx.createRadialGradient(stageCx, centerY, 24, stageCx, centerY, h * 0.7);
       bg.addColorStop(0, '#8F111E');
       bg.addColorStop(0.58, '#540812');
       bg.addColorStop(1, '#290308');
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, w, h);
 
-      // Temple plaza courtyard grid tiles
       ctx.save();
+      juice.applyShake(ctx, w, h);
+
+      // Temple plaza courtyard grid tiles
       ctx.strokeStyle = 'rgba(255, 212, 59, 0.12)';
       ctx.lineWidth = 1.5;
       for (let gx = 15; gx < w; gx += 48) {
@@ -192,45 +206,48 @@ export function createFeed(progress, bridge) {
         ctx.stroke();
       }
 
-      // Giant pulsing Green-Gold Vacuum Ring around Titan Eggy!
-      const ringR = 112 + Math.sin(t * 4) * 6 + (bounce > 0 ? Math.sin(bounce * Math.PI) * 14 : 0);
-      ctx.strokeStyle = 'rgba(74, 222, 128, 0.72)';
+      // Giant pulsing Green-Gold Vacuum Ring expanding as Eggy grows!
+      const growthStep = Math.min(3, taps);
+      const orbitRx = Math.min(96 + growthStep * 4, rightSafe - stageCx - 22);
+      const ringR = orbitRx + Math.sin(t * 4) * 5 + (bounce > 0 ? Math.sin(bounce * Math.PI) * 12 : 0);
+      ctx.strokeStyle = 'rgba(74, 222, 128, 0.75)';
       ctx.lineWidth = 4;
       ctx.setLineDash([12, 8]);
       ctx.beginPath();
-      ctx.arc(centerX, centerY + 12, ringR, 0, Math.PI * 2);
+      ctx.arc(stageCx, centerY + 10, ringR, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
 
       // Orbiting snacks getting sucked in
-      const kinds = ['tanghulu', 'dumpling', 'redpacket'];
+      const kinds = ['tangyuan', 'tanghulu', 'dumpling'];
       for (let i = 0; i < 6; i++) {
-        const a = t * 1.1 + (i * Math.PI * 2) / 6;
-        const ox = centerX + Math.cos(a) * 108;
-        const oy = centerY + 12 + Math.sin(a) * 86;
-        drawSnackIcon(ctx, kinds[i % 3], ox, oy, 15);
+        const a = t * 1.15 + (i * Math.PI * 2) / 6;
+        const ox = stageCx + Math.cos(a) * (orbitRx - 4);
+        const oy = centerY + 10 + Math.sin(a) * 78;
+        drawSnackIcon(ctx, kinds[i % 3], ox, oy, 14);
       }
 
       for (let i = 0; i < flyingSnacks.length; i++) {
         const fs = flyingSnacks[i];
-        const x = fs.sx + (centerX - fs.sx) * fs.prog;
+        const x = fs.sx + (stageCx - fs.sx) * fs.prog;
         const y = fs.sy + (centerY - fs.sy) * fs.prog;
-        drawSnackIcon(ctx, fs.kind, x, y, Math.max(4, 15 * (1 - fs.prog * 0.7)));
+        drawSnackIcon(ctx, fs.kind, x, y, Math.max(4, 14 * (1 - fs.prog * 0.7)));
       }
 
-      // Tiny panicking fleeing Nian-Hunters at outer corners with blazing gold 🔥 可反吞! rings!
+      // Tiny panicking fleeing Hunters strictly clamped away from right social column!
+      const rightHunterX = Math.min(bridge.getRightSafeX(centerY - 76, 38), stageCx + 98);
       for (const hSpec of [
-        { id: 'clown', x: w * 0.16, y: centerY - 82 },
-        { id: 'elephant', x: w * 0.84, y: centerY - 78 },
+        { id: 'clown', x: Math.max(48, stageCx - 98), y: centerY - 80 },
+        { id: 'elephant', x: rightHunterX, y: centerY - 76 },
       ]) {
         const wobble = Math.sin(t * 14 + hSpec.x) * 3;
         ctx.strokeStyle = '#FFD43B';
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.arc(hSpec.x + wobble, hSpec.y, 28, 0, Math.PI * 2);
+        ctx.arc(hSpec.x + wobble, hSpec.y, 26, 0, Math.PI * 2);
         ctx.stroke();
-        drawSprite(ctx, assets.getHunter(hSpec.id), hSpec.x + wobble, hSpec.y, 48, 48);
-        drawBadge(ctx, hSpec.x, hSpec.y - 34, '🔥可反吞!', {
+        drawSprite(ctx, assets.getHunter(hSpec.id), hSpec.x + wobble, hSpec.y, 44, 44);
+        drawBadge(ctx, hSpec.x, hSpec.y - 32, '🔥可反吞!', {
           bg: 'rgba(180, 83, 9, 0.92)',
           color: '#FEF08A',
           border: '#FFD43B',
@@ -240,64 +257,71 @@ export function createFeed(progress, bridge) {
         });
       }
 
-      // Spinning Rainbow Divine Halo behind Giant Crowned Eggy
+      // Spinning Rainbow Divine Halo behind Growing Titan Eggy!
       const sq = bounce > 0 ? Math.sin(bounce * Math.PI) * 0.18 : 0;
+      const heroSize = 128 + growthStep * 14;
+      const haloR = heroSize * 0.5 + 8;
       const rainbow = ['#F472B6', '#FDE047', '#4ADE80', '#38BDF8', '#C084FC'];
       for (let k = 0; k < 5; k++) {
         ctx.strokeStyle = rainbow[k];
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.arc(
-          centerX,
-          centerY + 4,
-          84 + k * 3.5,
-          t * 2 + k * 1.2,
-          t * 2 + k * 1.2 + 1.0
-        );
+        ctx.arc(stageCx, centerY + 4, haloR + k * 3.2, t * 2 + k * 1.2, t * 2 + k * 1.2 + 1.0);
         ctx.stroke();
       }
 
-      const bob = Math.sin(t * 3.4) * 6;
-      drawSprite(ctx, assets.getEggy('yellow', 'pose'), centerX, centerY + 6 + bob, 164, 164, {
+      const bob = Math.sin(t * 3.4) * 5;
+      drawSprite(ctx, assets.getEggy('yellow', 'pose'), stageCx, centerY + 6 + bob, heroSize, heroSize, {
         scaleX: 1 + sq,
         scaleY: 1 - sq * 0.85,
         shadow: true,
       });
-      drawCaishenWingedCrown(ctx, centerX, centerY - 64 + bob, 0.98);
+      drawCaishenWingedCrown(ctx, stageCx, centerY + 6 - heroSize * 0.39 + bob, 0.82 + growthStep * 0.07);
 
-      // Title & Tagline
+      if (taps === 0) {
+        drawFeedFingerCue(ctx, stageCx + 4, centerY + 14, t, '点我狂吃变巨神');
+      }
+      ctx.restore();
+
+      // Title, Viral Hook Badge, 3-Tap Trial Bar & Shimmer CTA
+      ctx.save();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.font = '900 30px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
       ctx.lineWidth = 7;
-      ctx.strokeStyle = 'rgba(38,3,8,0.92)';
-      ctx.strokeText('庙会吞吞乐：巨无霸财神', w / 2, safe.top + 34, w - 24);
+      ctx.strokeStyle = 'rgba(38, 3, 8, 0.92)';
+      ctx.strokeText('庙会吞吞乐：巨无霸财神', cx, safe.top + 32, w - 24);
       ctx.fillStyle = '#FFD43B';
-      ctx.fillText('庙会吞吞乐：巨无霸财神', w / 2, safe.top + 34, w - 24);
+      ctx.fillText('庙会吞吞乐：巨无霸财神', cx, safe.top + 32, w - 24);
 
-      drawBadge(ctx, w / 2, safe.top + 74, '🟢 吞美食越吃越大 · 进化财神反吞年兽王!', {
-        bg: 'rgba(38,3,8,0.76)',
+      drawBadge(ctx, cx, safe.top + 72, '🦁 从汤圆小蛋一路狂吃变醒狮巨神! 反吞全场追捕者', {
+        bg: 'rgba(38, 3, 8, 0.84)',
         color: '#FFF3BF',
         border: '#FFD43B',
         fontSize: 13.5,
-        h: 30,
+        h: 31,
+        maxWidth: bridge.getSymSafeWidth(safe.top + 72, 14),
       });
 
-      ctx.fillStyle = '#FFF3BF';
-      ctx.font = '700 13.5px "PingFang SC", system-ui, sans-serif';
-      ctx.fillText('点一下试吞美食 · 点下方进庙会狂吃进化!', w / 2, ctaRect.y - 16);
+      drawFeedTrialBar(ctx, cx, ctaRect.y - 20, taps, 3, {
+        idleText: '👆 点蛋仔试吞庙会美食变大',
+        progressPrefix: '🦁 狂吃进化',
+        doneText: '👑 醒狮巨神觉醒! 点下方反吞全场',
+        maxWidth: Math.min(268, bridge.getSymSafeWidth(ctaRect.y - 20, 16)),
+      });
 
-      const pulse = 1 + Math.sin(t * 5.2) * 0.032;
-      ctx.translate(w / 2, ctaRect.y + ctaRect.h / 2);
+      const pulse = 1 + Math.sin(t * 5.2) * 0.028;
+      ctx.translate(cx, ctaRect.y + ctaRect.h * 0.5);
       ctx.scale(pulse, pulse);
-      ctx.translate(-w / 2, -(ctaRect.y + ctaRect.h / 2));
-      drawPillButton(ctx, ctaRect, '开吃进化巨无霸!', {
+      ctx.translate(-cx, -(ctaRect.y + ctaRect.h * 0.5));
+      drawPillButton(ctx, ctaRect, '进场狂吃进化 ▶', {
         bg: '#FFD43B',
         bgBottom: '#F59E0B',
         text: '#5A0812',
         border: '#FFF3BF',
-        fontSize: 22,
-        icon: '👑',
+        fontSize: 21,
+        icon: '🦁',
+        shimmer: t,
       });
       ctx.restore();
 

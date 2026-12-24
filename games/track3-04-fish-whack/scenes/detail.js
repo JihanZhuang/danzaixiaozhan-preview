@@ -3,6 +3,7 @@ import { createAudio } from '../../../shared/audio.js';
 import {
   createJuice,
   drawBadge,
+  drawFeedFingerCue,
   drawResultCard,
   drawSoundButton,
   drawSprite,
@@ -11,180 +12,1191 @@ import {
 } from '../../../shared/canvas-ui.js';
 
 const GAME_DURATION = 45;
+const LANTERN_CHARS = ['福', '春', '吉', '旺'];
+const POUCH_SURVIVORS = ['gambler', 'coachman', 'dancer', 'magician'];
 
-const FIRE_TIERS = [
-  { lv: 1, minScore: 0, name: '单发爆竹', fireInterval: 0.095, dmg: 2 },
-  { lv: 2, minScore: 220, name: '双管速射', fireInterval: 0.088, dmg: 2 },
-  { lv: 3, minScore: 650, name: '三道扇形炮', fireInterval: 0.084, dmg: 3 },
-  { lv: 4, minScore: 1300, name: '双僚机护航', fireInterval: 0.080, dmg: 3 },
-  { lv: 5, minScore: 2150, name: '彩虹加特林', fireInterval: 0.072, dmg: 4 },
+// Slow-cadence, large handcrafted festive artillery weapons (only 2–5 big readable projectiles airborne!)
+const WEAPON_TIERS = [
+  {
+    lv: 1,
+    icon: '🧧',
+    name: '迎春穿云箭',
+    shortName: '穿云箭',
+    cd: 0.36,
+    dmg: 16,
+    splashR: 0,
+    splashDmg: 0,
+    backupScore: 0,
+  },
+  {
+    lv: 2,
+    icon: '🧨',
+    name: '双响震天炮',
+    shortName: '震天炮',
+    cd: 0.34,
+    dmg: 14,
+    splashR: 0,
+    splashDmg: 0,
+    backupScore: 1150,
+  },
+  {
+    lv: 3,
+    icon: '🪙',
+    name: '招财金元宝巨炮',
+    shortName: '金元宝炮',
+    cd: 0.32,
+    dmg: 34,
+    splashR: 56,
+    splashDmg: 18,
+    backupScore: 2600,
+  },
+  {
+    lv: 4,
+    icon: '🐟',
+    name: '左右护法咸鱼炮',
+    shortName: '护法鱼炮',
+    cd: 0.30,
+    dmg: 36,
+    splashR: 56,
+    splashDmg: 18,
+    wingCd: 0.62,
+    wingDmg: 26,
+    backupScore: 4300,
+  },
+  {
+    lv: 5,
+    icon: '🐉',
+    name: '祥龙礼花神炮',
+    shortName: '祥龙神炮',
+    cd: 0.27,
+    dmg: 54,
+    splashR: 62,
+    splashDmg: 22,
+    chainProp: true,
+    wingCd: 0.62,
+    wingDmg: 26,
+    backupScore: 6200,
+  },
 ];
 
-const NIAN_BOSS_WAVES = [
-  { triggerElapsed: 8.5, hunterId: 'clown', title: '惊魂年兽·小丑', hp: 85, reward: 488, scale: 112, fireCd: 2.30 },
-  { triggerElapsed: 20.5, hunterId: 'shenzhao', title: '烈焰年兽·沈昭', hp: 165, reward: 888, scale: 118, fireCd: 1.95 },
-  { triggerElapsed: 32.0, hunterId: 'elephant', title: '黄金年兽王·疯象', hp: 280, reward: 1688, scale: 132, fireCd: 1.65 },
+// 3 Expressive Full-Presence Nian-Monster Bosses ON STAGE from Second 0!
+const NIAN_STAGES = [
+  {
+    stage: 1,
+    icon: '🦁',
+    hunterId: 'clown',
+    title: '醒狮小丑年兽',
+    hp: 260,
+    reward: 588,
+    size: 116,
+    speed: 78,
+    fireCd: 2.38,
+  },
+  {
+    stage: 2,
+    icon: '🥁',
+    hunterId: 'shenzhao',
+    title: '震雷沈昭年兽',
+    hp: 420,
+    reward: 988,
+    size: 122,
+    speed: 104,
+    fireCd: 2.12,
+  },
+  {
+    stage: 3,
+    icon: '👑',
+    hunterId: 'elephant',
+    title: '万福金甲·疯象年兽王',
+    hp: 680,
+    reward: 1688,
+    size: 134,
+    speed: 96,
+    fireCd: 1.92,
+  },
 ];
 
-function drawNianHorns(ctx, cx, cy, scale = 1) {
+function drawGoldIngot(ctx, cx, cy, scale = 1, rot = 0, t = 0) {
   ctx.save();
   ctx.translate(cx, cy);
+  ctx.rotate(rot);
   ctx.scale(scale, scale);
-  for (const s of [-1, 1]) {
-    ctx.save();
-    ctx.scale(s, 1);
-    const g = ctx.createLinearGradient(10, 6, 36, -28);
-    g.addColorStop(0, '#D97706');
-    g.addColorStop(0.5, '#FFD43B');
-    g.addColorStop(1, '#FFFBEB');
-    ctx.fillStyle = g;
+
+  // Soft warm golden glow
+  ctx.fillStyle = 'rgba(253, 224, 71, 0.24)';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 23, 15, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Raised central golden belly (元宝肚)
+  ctx.fillStyle = '#FEF08A';
+  ctx.beginPath();
+  ctx.ellipse(0, -5, 10, 7.2, 0, Math.PI, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#D97706';
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+
+  // 3D boat-shaped golden hull
+  ctx.fillStyle = '#F59E0B';
+  ctx.beginPath();
+  ctx.moveTo(-19, -4);
+  ctx.quadraticCurveTo(-12.5, 10.5, 0, 10.5);
+  ctx.quadraticCurveTo(12.5, 10.5, 19, -4);
+  ctx.quadraticCurveTo(10.5, 2, 0, 2);
+  ctx.quadraticCurveTo(-10.5, 2, -19, -4);
+  ctx.closePath();
+  ctx.fill();
+
+  // Lower shadow rim
+  ctx.fillStyle = '#B45309';
+  ctx.beginPath();
+  ctx.moveTo(-15.5, 2);
+  ctx.quadraticCurveTo(-9.5, 10.5, 0, 10.5);
+  ctx.quadraticCurveTo(9.5, 10.5, 15.5, 2);
+  ctx.quadraticCurveTo(8, 6.8, 0, 6.8);
+  ctx.quadraticCurveTo(-8, 6.8, -15.5, 2);
+  ctx.closePath();
+  ctx.fill();
+
+  // Upturned gleaming gold wings
+  ctx.fillStyle = '#FFD43B';
+  ctx.beginPath();
+  ctx.moveTo(-20, -5);
+  ctx.quadraticCurveTo(-11.5, -9.5, -6.8, -3.8);
+  ctx.quadraticCurveTo(0, 0, 6.8, -3.8);
+  ctx.quadraticCurveTo(11.5, -9.5, 20, -5);
+  ctx.quadraticCurveTo(11.5, 2.8, 0, 2.8);
+  ctx.quadraticCurveTo(-11.5, 2.8, -20, -5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#FFFBEB';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  // Specular glint
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.ellipse(-3, -6.8, 3.4, 1.7, -0.25, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 3 Clean golden sparkle motes
+  if (t > 0) {
+    ctx.fillStyle = '#FFFBEB';
+    for (let i = 0; i < 3; i++) {
+      const a = t * 6 + i * 2.1;
+      const sx = Math.cos(a) * 18;
+      const sy = Math.sin(a * 1.3) * 9 + 6;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 1.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawArtilleryProjectile(ctx, b, fishImg, time) {
+  ctx.save();
+  ctx.translate(b.x, b.y);
+
+  if (b.kind === 'lv1_rocket') {
+    // 🧧 迎春穿云箭: Sleek Crimson-Gold Firework Rocket + warm golden spark tail
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.35)';
     ctx.beginPath();
-    ctx.moveTo(10, 4);
-    ctx.quadraticCurveTo(35, -6, 37, -29);
-    ctx.quadraticCurveTo(21, -18, 21, 6);
+    ctx.moveTo(-4.5, 13);
+    ctx.lineTo(0, 32 + Math.sin(time * 38) * 4);
+    ctx.lineTo(4.5, 13);
     ctx.closePath();
+    ctx.fill();
+
+    // 3 warm golden spark trail motes
+    ctx.fillStyle = '#FEF08A';
+    for (let k = 1; k <= 3; k++) {
+      const sy = 15 + k * 6.5;
+      const sx = Math.sin(time * 28 + k * 1.9 + b.seed) * 2.6;
+      ctx.beginPath();
+      ctx.arc(sx, sy, Math.max(1.2, 3.6 - k * 0.7), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Swept golden stabilizer fins
+    ctx.fillStyle = '#F59E0B';
+    ctx.beginPath();
+    ctx.moveTo(-6, 4);
+    ctx.lineTo(-12, 14);
+    ctx.lineTo(-5, 12);
+    ctx.moveTo(6, 4);
+    ctx.lineTo(12, 14);
+    ctx.lineTo(5, 12);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crimson-lacquer rocket fuselage
+    ctx.fillStyle = '#DC2626';
+    roundRectPath(ctx, -6, -11, 12, 24, 4);
+    ctx.fill();
+    ctx.strokeStyle = '#FFD43B';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Twin golden decorative bands
+    ctx.fillStyle = '#FDE047';
+    ctx.fillRect(-5.5, -4, 11, 3);
+    ctx.fillRect(-5.5, 4, 11, 3);
+
+    // Conical gleaming gold warhead
+    ctx.fillStyle = '#FFD43B';
+    ctx.beginPath();
+    ctx.moveTo(0, -23);
+    ctx.lineTo(8, -10);
+    ctx.lineTo(-8, -10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#FFFBEB';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  } else if (b.kind === 'lv2_cracker') {
+    // 🧨 双响震天炮: Chunky Red-Gold octagonal firecracker shell with glowing fuse
+    ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(0, 13);
+    ctx.quadraticCurveTo(4 * Math.sin(time * 26 + b.seed), 19, 0, 24);
+    ctx.stroke();
+
+    ctx.fillStyle = '#FFFBEB';
+    ctx.beginPath();
+    ctx.arc(0, 24, 3.2 + Math.sin(time * 32 + b.seed) * 0.9, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Chunky crimson octagonal drum shell
+    ctx.fillStyle = '#DC2626';
+    roundRectPath(ctx, -7.5, -13, 15, 26, 4.5);
+    ctx.fill();
+    ctx.strokeStyle = '#FFD43B';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    // Top & bottom embossed gold caps
+    ctx.fillStyle = '#F59E0B';
+    roundRectPath(ctx, -8, -14, 16, 5, 2.5);
+    ctx.fill();
+    roundRectPath(ctx, -8, 9, 16, 5, 2.5);
+    ctx.fill();
+
+    // Golden diamond emblem
+    ctx.save();
+    ctx.rotate(Math.PI * 0.25);
+    ctx.fillStyle = '#FEF08A';
+    ctx.fillRect(-4, -4, 8, 8);
+    ctx.restore();
+  } else if (b.kind === 'lv3_ingot') {
+    // 🪙 招财金元宝巨炮: Gleaming 3D Giant Golden Ingot
+    const tilt = Math.sin(b.age * 11 + b.seed) * 0.16;
+    drawGoldIngot(ctx, 0, 0, 1.02, tilt, time);
+  } else if (b.kind === 'wing_fish') {
+    // 🐟 护法咸鱼飞弹: Crisp spinning prop_fish missile with golden wind-cutter arc
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, 18, b.rot - 0.9, b.rot + 0.9);
+    ctx.stroke();
+    if (fishImg) {
+      drawSprite(ctx, fishImg, 0, 0, 38, 38, { rot: b.rot });
+    } else {
+      ctx.fillStyle = '#38BDF8';
+      ctx.beginPath();
+      ctx.arc(0, 0, 12, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (b.kind === 'lv5_dragon') {
+    // 🐉 祥龙礼花神炮: Majestic Crimson-Gold Dragon Emblem Shell
+    // Twin trailing golden dragon-ribbon plumes
+    for (const s of [-1, 1]) {
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(s * 5, 14);
+      ctx.quadraticCurveTo(s * (11 + Math.sin(time * 24 + s) * 4), 24, s * 4, 34);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#FEF08A';
+    ctx.beginPath();
+    ctx.arc(0, 18, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Sweeping golden dragon whisker-wings
+    for (const s of [-1, 1]) {
+      ctx.fillStyle = '#F59E0B';
+      ctx.beginPath();
+      ctx.moveTo(s * 8, -4);
+      ctx.quadraticCurveTo(s * 19, -1, s * 16, 11);
+      ctx.quadraticCurveTo(s * 10, 7, s * 8, 9);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Royal Crimson-Gold Dragon Shell Body
+    ctx.fillStyle = '#B91C1C';
+    roundRectPath(ctx, -9.5, -14, 19, 28, 7);
+    ctx.fill();
+    ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Imperial Golden Dragon Crest Crown Tip
+    ctx.fillStyle = '#FFD43B';
+    ctx.beginPath();
+    ctx.moveTo(0, -26);
+    ctx.lineTo(10, -12);
+    ctx.lineTo(4, -14);
+    ctx.lineTo(0, -9);
+    ctx.lineTo(-4, -14);
+    ctx.lineTo(-10, -12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#FFFBEB';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Glowing Golden Dragon Pearl Core
+    ctx.fillStyle = '#FEF08A';
+    ctx.beginPath();
+    ctx.arc(0, 0, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#DC2626';
+    ctx.font = '900 8.5px "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('龙', 0, 0.5);
+  }
+
+  ctx.restore();
+}
+
+function drawHangingPalaceLantern(ctx, x, topY, ropeLen, r, charText, swayAngle) {
+  ctx.save();
+  ctx.translate(x, topY);
+  ctx.rotate(swayAngle);
+
+  ctx.strokeStyle = '#F59E0B';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(0, ropeLen);
+  ctx.stroke();
+
+  const cy = ropeLen + r * 0.9;
+
+  ctx.fillStyle = 'rgba(251, 191, 36, 0.18)';
+  ctx.beginPath();
+  ctx.arc(0, cy, r * 1.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#DC2626';
+  ctx.beginPath();
+  ctx.ellipse(0, cy, r * 1.06, r * 0.9, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#FFD43B';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.fillStyle = '#F59E0B';
+  roundRectPath(ctx, -r * 0.48, cy - r, r * 0.96, 3.8, 1.8);
+  ctx.fill();
+  roundRectPath(ctx, -r * 0.44, cy + r * 0.8, r * 0.88, 3.8, 1.8);
+  ctx.fill();
+
+  ctx.fillStyle = '#FEF08A';
+  ctx.font = `900 ${Math.max(9, Math.round(r * 0.82))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(charText, 0, cy + 0.5);
+
+  ctx.strokeStyle = '#F59E0B';
+  ctx.lineWidth = 1.4;
+  const tTop = cy + r * 0.96;
+  for (const tx of [-2, 0, 2]) {
+    ctx.beginPath();
+    ctx.moveTo(tx * 0.5, tTop);
+    ctx.lineTo(tx + swayAngle * 9, tTop + r * 0.68);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function drawTemplePalaceStage(ctx, w, h, safe, eavesY, floorY, time, bgCache, climax) {
+  // 1. Solid Opaque Base FIRST (Prevents C2D-06 gradient alpha bleed on native iOS/Android!)
+  ctx.fillStyle = '#1A0510';
+  ctx.fillRect(0, 0, w, h);
+
+  const bgKey = `${w}|${h}`;
+  if (bgCache.ctx !== ctx || bgCache.key !== bgKey) {
+    bgCache.ctx = ctx;
+    bgCache.key = bgKey;
+
+    const gNorm = ctx.createLinearGradient(0, 0, 0, h);
+    gNorm.addColorStop(0, '#1A0510');
+    gNorm.addColorStop(0.54, '#4A0A18');
+    gNorm.addColorStop(1, '#2A0610');
+    bgCache.normal = gNorm;
+
+    const gClimax = ctx.createLinearGradient(0, 0, 0, h);
+    gClimax.addColorStop(0, '#220614');
+    gClimax.addColorStop(0.52, '#650D20');
+    gClimax.addColorStop(1, '#330612');
+    bgCache.climax = gClimax;
+  }
+  ctx.fillStyle = climax ? bgCache.climax : bgCache.normal;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle warm bokeh festival lights in night sky
+  for (let i = 0; i < 8; i++) {
+    const bx = ((i * 59 + 24) % (w - 32)) + 16;
+    const by = eavesY + 46 + ((i * 67) % Math.max(120, floorY - eavesY - 100));
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.075)';
+    ctx.beginPath();
+    ctx.arc(bx, by + Math.sin(time * 1.3 + i) * 6, 11 + (i % 3) * 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Subtle distant layered temple-fair pagoda roof silhouettes
+  const pBaseY = floorY - 10;
+  ctx.fillStyle = '#25050F';
+  ctx.beginPath();
+  ctx.moveTo(14, pBaseY);
+  ctx.lineTo(36, pBaseY - 62);
+  ctx.quadraticCurveTo(88, pBaseY - 82, 140, pBaseY - 58);
+  ctx.lineTo(156, pBaseY);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(w - 156, pBaseY);
+  ctx.lineTo(w - 140, pBaseY - 58);
+  ctx.quadraticCurveTo(w - 88, pBaseY - 82, w - 36, pBaseY - 62);
+  ctx.lineTo(w - 14, pBaseY);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#2E0713';
+  ctx.beginPath();
+  ctx.moveTo(w * 0.5 - 118, pBaseY);
+  ctx.lineTo(w * 0.5 - 94, pBaseY - 84);
+  ctx.quadraticCurveTo(w * 0.5, pBaseY - 112, w * 0.5 + 94, pBaseY - 84);
+  ctx.lineTo(w * 0.5 + 118, pBaseY);
+  ctx.closePath();
+  ctx.fill();
+
+  // Warm lit distant temple windows
+  ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
+  ctx.fillRect(w * 0.5 - 18, pBaseY - 56, 10, 14);
+  ctx.fillRect(w * 0.5 + 8, pBaseY - 56, 10, 14);
+
+  // Side Vermilion Temple Pillars (朱红楹柱)
+  ctx.fillStyle = '#5C0712';
+  ctx.fillRect(0, 0, 7, floorY);
+  ctx.fillRect(w - 7, 0, 7, floorY);
+  ctx.fillStyle = '#D97706';
+  ctx.fillRect(7, eavesY, 1.4, floorY - eavesY);
+  ctx.fillRect(w - 8.4, eavesY, 1.4, floorY - eavesY);
+
+  // 2. Top Ornate Red-Lacquer Palace Eaves (朱红飞檐斗拱) right below top HUD
+  ctx.fillStyle = '#2B040A';
+  ctx.fillRect(0, 0, w, eavesY);
+
+  ctx.fillStyle = '#7F0A17';
+  ctx.fillRect(0, eavesY - 9, w, 9);
+  ctx.fillStyle = '#B91C1C';
+  ctx.fillRect(0, eavesY - 7, w, 5);
+
+  ctx.fillStyle = '#F59E0B';
+  for (let x = 12; x < w; x += 26) {
+    ctx.fillRect(x, eavesY - 6, 9, 3.5);
+  }
+
+  // Semicircular golden glazed roof tiles (琉璃瓦当)
+  const tileW = 20;
+  for (let x = 0; x < w + tileW; x += tileW) {
+    ctx.fillStyle = '#D97706';
+    ctx.beginPath();
+    ctx.arc(x + tileW * 0.5, eavesY, tileW * 0.5, 0, Math.PI);
+    ctx.fill();
+    ctx.fillStyle = '#FDE047';
+    ctx.beginPath();
+    ctx.arc(x + tileW * 0.5, eavesY, tileW * 0.26, 0, Math.PI);
+    ctx.fill();
+  }
+
+  ctx.strokeStyle = '#FEF08A';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(0, eavesY);
+  ctx.lineTo(w, eavesY);
+  ctx.stroke();
+
+  // Warm golden festival string-light garland
+  const spans = 3;
+  const spanW = w / spans;
+  ctx.strokeStyle = 'rgba(253, 224, 71, 0.42)';
+  ctx.lineWidth = 1.2;
+  for (let s = 0; s < spans; s++) {
+    const sx0 = s * spanW;
+    const sx1 = sx0 + spanW;
+    ctx.beginPath();
+    ctx.moveTo(sx0, eavesY + 2);
+    ctx.quadraticCurveTo((sx0 + sx1) * 0.5, eavesY + 16, sx1, eavesY + 2);
+    ctx.stroke();
+    for (let b = 1; b <= 3; b++) {
+      const u = b / 4;
+      const bx = sx0 + spanW * u;
+      const by = eavesY + 2 + 4 * u * (1 - u) * 12;
+      const glow = 0.6 + 0.4 * Math.sin(time * 4.4 + s * 1.6 + b);
+      ctx.fillStyle = `rgba(254, 240, 138, ${glow})`;
+      ctx.beginPath();
+      ctx.arc(bx, by, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // 4 Gently Swaying Golden-Tassel Red Palace Lanterns (福 / 春 / 吉 / 旺) framing the center Boss Plaque
+  const lanterns = [
+    { x: 22, rope: 12, r: 12.5, ch: LANTERN_CHARS[0], ph: 0 },
+    { x: 53, rope: 6, r: 10.5, ch: LANTERN_CHARS[1], ph: 1.1 },
+    { x: w - 53, rope: 6, r: 10.5, ch: LANTERN_CHARS[2], ph: 2.2 },
+    { x: w - 22, rope: 12, r: 12.5, ch: LANTERN_CHARS[3], ph: 3.3 },
+  ];
+  for (let i = 0; i < lanterns.length; i++) {
+    const l = lanterns[i];
+    drawHangingPalaceLantern(ctx, l.x, eavesY + 2, l.rope, l.r, l.ch, Math.sin(time * 2.3 + l.ph) * 0.08);
+  }
+
+  // 3. Bottom Festive Wooden Temple Stage Rail (雕花朱漆栏杆 + 祥云地毯)
+  ctx.fillStyle = '#3F050E';
+  ctx.fillRect(0, floorY, w, h - floorY);
+  ctx.fillStyle = '#680918';
+  ctx.fillRect(0, floorY, w, 24);
+
+  const railTop = floorY - 10;
+  ctx.fillStyle = '#7F0A17';
+  ctx.fillRect(0, railTop, w, 10);
+  ctx.strokeStyle = '#F59E0B';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(0, railTop);
+  ctx.lineTo(w, railTop);
+  ctx.moveTo(0, floorY);
+  ctx.lineTo(w, floorY);
+  ctx.stroke();
+
+  // Carved wooden posts with golden lotus finials
+  for (let x = 20; x < w; x += 60) {
+    ctx.fillStyle = '#991B1B';
+    ctx.fillRect(x - 3.5, railTop - 6, 7, 16);
+    ctx.fillStyle = '#FFD43B';
+    ctx.beginPath();
+    ctx.arc(x, railTop - 7.5, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Auspicious cloud medallions along carpet
+  ctx.strokeStyle = 'rgba(253, 224, 71, 0.28)';
+  ctx.lineWidth = 1.4;
+  for (let x = 34; x < w - 20; x += 74) {
+    ctx.beginPath();
+    ctx.arc(x, floorY + 12, 5, Math.PI * 0.85, Math.PI * 2.15);
+    ctx.arc(x + 9, floorY + 12, 4.2, Math.PI * 0.9, Math.PI * 2.1);
+    ctx.stroke();
+  }
+
+  // Subtle track rail prompt below the chariot
+  ctx.fillStyle = 'rgba(254, 240, 138, 0.62)';
+  ctx.font = '700 11.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('◀ 左右滑动醒狮花车 · 轰年兽躲火球 ▶', w * 0.5, Math.min(h - 10, floorY + 34));
+}
+
+function drawBossPlaqueBar(ctx, w, topY, boss) {
+  if (!boss) return;
+  const maxPlaqueW = Math.max(186, Math.min(236, w - 144));
+  const px = w * 0.5 - maxPlaqueW * 0.5;
+  const py = topY;
+  const ph = 29;
+
+  ctx.save();
+  // Ornate Palace Plaque Backing
+  ctx.fillStyle = 'rgba(36, 4, 10, 0.92)';
+  roundRectPath(ctx, px, py, maxPlaqueW, ph, 9);
+  ctx.fill();
+  ctx.strokeStyle = boss.stunTimer > 0 ? '#FDE047' : '#D97706';
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+
+  // Stage Title Line
+  const stageTag = boss.bonusLoop > 0
+    ? `${boss.icon} 狂暴返场 · ${boss.title}`
+    : `${boss.icon} 第${boss.stage}/3幕 · ${boss.title}`;
+  const fullTitle = boss.stunTimer > 0 ? `😵 破防1.5× · ${boss.title}` : stageTag;
+
+  ctx.fillStyle = boss.stunTimer > 0 ? '#FEF08A' : '#FFF3BF';
+  ctx.font = '800 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(fullTitle, w * 0.5, py + 9.5, maxPlaqueW - 16);
+
+  // Segmented HP Progress Bar
+  const barW = maxPlaqueW - 20;
+  const barH = 7;
+  const barX = px + 10;
+  const barY = py + 18;
+
+  ctx.fillStyle = '#2A050D';
+  roundRectPath(ctx, barX, barY, barW, barH, 3.5);
+  ctx.fill();
+
+  const ratio = Math.max(0, Math.min(1, boss.hp / boss.maxHp));
+  if (ratio > 0) {
+    ctx.fillStyle = boss.stunTimer > 0 ? '#FDE047' : (boss.stage === 3 ? '#F59E0B' : '#EF233C');
+    roundRectPath(ctx, barX, barY, Math.max(6, barW * ratio), barH, 3.5);
+    ctx.fill();
+  }
+
+  // Clean segment ticks (especially 25% treasure thresholds on Stage 3!)
+  ctx.strokeStyle = 'rgba(36, 4, 10, 0.65)';
+  ctx.lineWidth = 1;
+  for (let s = 1; s <= 3; s++) {
+    const tx = barX + (barW * s) / 4;
+    ctx.beginPath();
+    ctx.moveTo(tx, barY);
+    ctx.lineTo(tx, barY + barH);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = 'rgba(255, 212, 59, 0.65)';
+  ctx.lineWidth = 1;
+  roundRectPath(ctx, barX, barY, barW, barH, 3.5);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawNianBoss(ctx, boss, hunterImg, time) {
+  const sq = boss.squash > 0 ? Math.sin(boss.squash * Math.PI) * 0.17 : 0;
+  ctx.save();
+  ctx.translate(boss.x, boss.y);
+
+  // Soft Festive Presence Halo
+  ctx.fillStyle = boss.stunTimer > 0 ? 'rgba(253, 224, 71, 0.24)' : 'rgba(239, 35, 60, 0.20)';
+  ctx.beginPath();
+  ctx.arc(0, 2, boss.size * 0.56, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.scale(1 + sq, 1 - sq * 0.82);
+
+  // Stage-Specific Festive Back Regalia
+  if (boss.stage === 1) {
+    // Stage 1: Ruffled Crimson-Gold Lion Mane Collar
+    const petals = 8;
+    for (let i = 0; i < petals; i++) {
+      const a = (i / petals) * Math.PI * 2;
+      const rx = Math.cos(a) * (boss.size * 0.37);
+      const ry = Math.sin(a) * (boss.size * 0.31) + 4;
+      ctx.fillStyle = i % 2 === 0 ? '#DC2626' : '#B91C1C';
+      ctx.beginPath();
+      ctx.arc(rx, ry, 13.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FFD43B';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+  } else if (boss.stage === 2) {
+    // Stage 2: Rotating Thunder-Drum Ring + Twin Golden Shoulder Pauldrons
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, boss.size * 0.44, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let i = 0; i < 6; i++) {
+      const a = time * 1.8 + (i * Math.PI) / 3;
+      ctx.fillStyle = '#FEF08A';
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * boss.size * 0.44, Math.sin(a) * boss.size * 0.44, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const s of [-1, 1]) {
+      ctx.fillStyle = '#D97706';
+      roundRectPath(ctx, s * 42 - 13, -4, 26, 18, 7);
+      ctx.fill();
+      ctx.strokeStyle = '#FEF08A';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+  } else {
+    // Stage 3: Royal Imperial Gold Mantle & Crimson-Gold Lion Mane
+    const petals = 10;
+    for (let i = 0; i < petals; i++) {
+      const a = (i / petals) * Math.PI * 2;
+      const rx = Math.cos(a) * (boss.size * 0.39);
+      const ry = Math.sin(a) * (boss.size * 0.33) + 4;
+      ctx.fillStyle = i % 2 === 0 ? '#D97706' : '#B91C1C';
+      ctx.beginPath();
+      ctx.arc(rx, ry, 15.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FEF08A';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
+  }
+
+  // Official Hunter Sprite
+  drawSprite(ctx, hunterImg, 0, 4, boss.size, boss.size, { shadow: true });
+
+  // Stage-Specific Festive Crown & Horns
+  const crownY = -boss.size * 0.37;
+  if (boss.stage === 1) {
+    // 3D-shaded Golden Nian Lion Horns + Fluffy White Brow Pom-Poms
+    for (const s of [-1, 1]) {
+      ctx.save();
+      ctx.scale(s, 1);
+      ctx.fillStyle = '#F59E0B';
+      ctx.beginPath();
+      ctx.moveTo(10, crownY + 5);
+      ctx.quadraticCurveTo(33, crownY - 6, 36, crownY - 26);
+      ctx.quadraticCurveTo(20, crownY - 16, 20, crownY + 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#FEF08A';
+      ctx.beginPath();
+      ctx.moveTo(13, crownY + 2);
+      ctx.quadraticCurveTo(29, crownY - 6, 33, crownY - 22);
+      ctx.quadraticCurveTo(21, crownY - 13, 19, crownY + 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#92400E';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // White Lion Pom-Pom
+      ctx.fillStyle = '#FFFBEB';
+      ctx.beginPath();
+      ctx.arc(12, crownY + 7, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = '#EF233C';
+    ctx.beginPath();
+    ctx.arc(0, crownY + 4, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#FFD43B';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+  } else if (boss.stage === 2) {
+    // Twin Flaming Nian Antlers
+    for (const s of [-1, 1]) {
+      ctx.save();
+      ctx.scale(s, 1);
+      ctx.fillStyle = '#F97316';
+      ctx.beginPath();
+      ctx.moveTo(11, crownY + 5);
+      ctx.quadraticCurveTo(36, crownY - 8, 41, crownY - 30);
+      ctx.lineTo(28, crownY - 18);
+      ctx.lineTo(27, crownY - 29);
+      ctx.quadraticCurveTo(18, crownY - 14, 19, crownY + 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#FEF08A';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Flickering flame tip
+      ctx.fillStyle = '#FEF08A';
+      ctx.beginPath();
+      ctx.arc(40, crownY - 30 + Math.sin(time * 24 + s) * 2, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = '#FFD43B';
+    roundRectPath(ctx, -14, crownY - 2, 28, 11, 5);
+    ctx.fill();
+    ctx.fillStyle = '#B91C1C';
+    ctx.beginPath();
+    ctx.arc(0, crownY + 3.5, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Royal Imperial Gold Nian Crown + Swinging Emerald-Jade Tassels
+    for (const s of [-1, 1]) {
+      ctx.save();
+      ctx.scale(s, 1);
+      ctx.fillStyle = '#F59E0B';
+      ctx.beginPath();
+      ctx.moveTo(12, crownY + 6);
+      ctx.quadraticCurveTo(42, crownY - 6, 45, crownY - 31);
+      ctx.quadraticCurveTo(25, crownY - 20, 23, crownY + 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#FEF08A';
+      ctx.beginPath();
+      ctx.moveTo(15, crownY + 3);
+      ctx.quadraticCurveTo(36, crownY - 7, 42, crownY - 26);
+      ctx.quadraticCurveTo(27, crownY - 15, 22, crownY + 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#92400E';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Jade Tassel
+      const sw = Math.sin(time * 3.8 + s) * 3.5;
+      ctx.strokeStyle = '#FFD43B';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(27, crownY + 8);
+      ctx.lineTo(29 + sw, crownY + 30);
+      ctx.stroke();
+      ctx.fillStyle = '#10B981';
+      ctx.beginPath();
+      ctx.arc(28 + sw * 0.6, crownY + 20, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#6EE7B7';
+      ctx.beginPath();
+      ctx.arc(29 + sw, crownY + 30, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.fillStyle = '#FFD43B';
+    roundRectPath(ctx, -22, crownY - 6, 44, 15, 6);
     ctx.fill();
     ctx.strokeStyle = '#92400E';
     ctx.lineWidth = 1.8;
     ctx.stroke();
-    ctx.restore();
+    ctx.fillStyle = '#EF233C';
+    ctx.beginPath();
+    ctx.arc(0, crownY + 1.5, 6, 0, Math.PI * 2);
+    ctx.fill();
   }
-  ctx.fillStyle = '#EF233C';
-  ctx.beginPath();
-  ctx.arc(0, 4, 7.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#FFD43B';
-  ctx.lineWidth = 2;
-  ctx.stroke();
+
+  // Crisp Hit Flash
+  if (boss.flash > 0) {
+    ctx.fillStyle = `rgba(255, 251, 235, ${Math.min(0.56, boss.flash * 0.56)})`;
+    ctx.beginPath();
+    ctx.arc(0, 2, boss.r + 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Orbiting Golden Dizzy Stars when Stunned by Temple Gong!
+  if (boss.stunTimer > 0) {
+    for (let i = 0; i < 3; i++) {
+      const a = time * 5.6 + (i * Math.PI * 2) / 3;
+      const sx = Math.cos(a) * 38;
+      const sy = crownY - 14 + Math.sin(a) * 7;
+      ctx.fillStyle = '#FDE047';
+      ctx.font = '900 15px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('★', sx, sy);
+    }
+  }
+
   ctx.restore();
+
+  if (boss.stunTimer > 0) {
+    drawBadge(ctx, boss.x, boss.y + boss.r + 12, `😵 震晕破防 ${boss.stunTimer.toFixed(1)}s (1.5×伤)`, {
+      bg: 'rgba(180, 83, 9, 0.92)',
+      color: '#FFFBEB',
+      border: '#FDE047',
+      fontSize: 11.5,
+      padX: 9,
+      h: 21,
+    });
+  }
 }
 
-function drawNumberedOrb(ctx, orb, time) {
-  const { x, y, r, hp, maxHp, splitGen, kind, flash, squash } = orb;
-  const sq = squash > 0 ? Math.sin(squash * Math.PI) * 0.17 : 0;
-  const isGiantSplit = splitGen === 0 && maxHp >= 14 && kind !== 'pinata';
-
+function drawStageProp(ctx, p, assets, time) {
+  const sq = p.squash > 0 ? Math.sin(p.squash * Math.PI) * 0.16 : 0;
   ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(1 + sq, 1 - sq * 0.85);
+  ctx.translate(p.x, p.y);
+  ctx.scale(1 + sq, 1 - sq * 0.82);
 
-  if (kind === 'pinata') {
-    const glow = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.45);
-    glow.addColorStop(0, 'rgba(253, 224, 71, 0.65)');
-    glow.addColorStop(1, 'rgba(245, 158, 11, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 1.45, 0, Math.PI * 2);
-    ctx.fill();
+  if (p.kind === 'gong') {
+    // 1) 🥁 迎春震天大铜锣 (Golden Temple Gong — 3 hits -> Stuns Boss + 75 AoE!)
+    const vibX = p.squash > 0 ? Math.sin(time * 62) * 3 : 0;
+    ctx.translate(vibX, 0);
 
-    const g = ctx.createRadialGradient(-r * 0.25, -r * 0.25, 3, 0, 0, r);
-    g.addColorStop(0, '#FFFBEB');
-    g.addColorStop(0.5, '#FFD43B');
-    g.addColorStop(1, '#B45309');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, r * 1.06, r * 0.94, 0, 0, Math.PI * 2);
+    // Vermilion wooden stand
+    ctx.fillStyle = '#7F0A17';
+    ctx.fillRect(-23, -27, 5, 52);
+    ctx.fillRect(18, -27, 5, 52);
+    roundRectPath(ctx, -28, -31, 56, 7, 3.5);
     ctx.fill();
-    ctx.strokeStyle = '#EF233C';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 1.4;
     ctx.stroke();
 
-    ctx.strokeStyle = '#EF233C';
-    ctx.lineWidth = 3;
+    // Hanging cords
+    ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(0, r * 0.94);
-    ctx.lineTo(Math.sin(time * 7 + orb.seed) * 4, r * 1.32);
+    ctx.moveTo(-10, -24);
+    ctx.lineTo(-7, -14);
+    ctx.moveTo(10, -24);
+    ctx.lineTo(7, -14);
     ctx.stroke();
-  } else {
-    if (isGiantSplit) {
-      // Glowing outer crown ring indicating Classic Ball-Blast Giant Split-Orb!
-      ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
-      ctx.lineWidth = 2.2;
-      ctx.setLineDash([7, 5]);
-      ctx.beginPath();
-      ctx.arc(0, 0, r + 5, time * 1.6, time * 1.6 + Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
 
-    const g = ctx.createRadialGradient(-r * 0.28, -r * 0.28, 3, 0, 0, r);
-    if (isGiantSplit) {
-      g.addColorStop(0, '#FDA4AF');
-      g.addColorStop(0.52, '#BE123C');
-      g.addColorStop(1, '#4C0519');
-    } else if (splitGen > 0) {
-      g.addColorStop(0, '#FDBA74');
-      g.addColorStop(0.55, '#EA580C');
-      g.addColorStop(1, '#7C2D12');
-    } else {
-      g.addColorStop(0, '#FF8787');
-      g.addColorStop(0.55, '#E03131');
-      g.addColorStop(1, '#7F0A17');
-    }
-    ctx.fillStyle = g;
+    // Gleaming 3D Bronze-Gold Gong Disc
+    ctx.fillStyle = '#B45309';
     ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.arc(0, 2, 20, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = isGiantSplit ? '#FEF08A' : '#FFD43B';
-    ctx.lineWidth = isGiantSplit ? 3.4 : 2.8;
-    ctx.stroke();
-
-    // Twin split pips on Giant Split-Orbs
-    if (isGiantSplit) {
-      for (const s of [-1, 1]) {
-        ctx.fillStyle = '#FEF08A';
-        ctx.beginPath();
-        ctx.arc(s * (r - 4), 0, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    ctx.strokeStyle = 'rgba(255, 243, 191, 0.35)';
+    ctx.fillStyle = '#FACC15';
+    ctx.beginPath();
+    ctx.arc(0, 2, 17, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#FFFBEB';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.78, -Math.PI * 0.8, -Math.PI * 0.2);
+    ctx.arc(0, 2, 13, -Math.PI * 0.78, -Math.PI * 0.22);
     ctx.stroke();
+
+    // Center crimson-gold boss
+    ctx.fillStyle = '#DC2626';
+    ctx.beginPath();
+    ctx.arc(0, 2, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#FEF08A';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    ctx.fillStyle = '#FFFBEB';
+    ctx.font = '900 9.5px "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('锣', 0, 2.5);
+
+    // 3 Hit-pip jewels on top beam
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = i < p.hp ? '#FDE047' : 'rgba(24, 6, 10, 0.8)';
+      ctx.beginPath();
+      ctx.arc((i - 1) * 10, -27.5, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FFFBEB';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // Compact label under stand
+    ctx.fillStyle = '#FEF08A';
+    ctx.font = '800 10px "PingFang SC", sans-serif';
+    ctx.fillText(`震晕锣 ${p.hp}/3`, 0, 30);
+  } else if (p.kind === 'barrel') {
+    // 2) 🧨 连环爆竹桶 (Crimson-Gold Firecracker Barrel — 2 hits -> 90 Blast to Boss!)
+    ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -19);
+    ctx.quadraticCurveTo(5, -27, 2, -31);
+    ctx.stroke();
+
+    ctx.fillStyle = '#FFFBEB';
+    ctx.beginPath();
+    ctx.arc(2, -31, 3.4 + Math.sin(time * 28 + p.seed) * 1.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = p.hp === 1 ? '#EA580C' : '#DC2626';
+    roundRectPath(ctx, -16, -19, 32, 38, 7);
+    ctx.fill();
+    ctx.strokeStyle = '#FFD43B';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#F59E0B';
+    ctx.fillRect(-16, -11, 32, 4.2);
+    ctx.fillRect(-16, 7, 32, 4.2);
+
+    ctx.save();
+    ctx.rotate(Math.PI * 0.25);
+    ctx.fillStyle = '#FEF08A';
+    ctx.fillRect(-7.5, -7.5, 15, 15);
+    ctx.restore();
+
+    ctx.fillStyle = '#7F0A17';
+    ctx.font = '900 10px "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('爆', 0, 0.5);
+
+    // 2 Hit pips
+    for (let i = 0; i < 2; i++) {
+      ctx.fillStyle = i < p.hp ? '#FDE047' : 'rgba(24, 6, 10, 0.8)';
+      ctx.beginPath();
+      ctx.arc((i - 0.5) * 9, 25, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (p.kind === 'lantern') {
+    // 3) 🏮 招财走马红灯笼 (Floating Blessing Lantern — 2 hits -> 🔥 升阶神火!)
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.20)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 27, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#DC2626';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 19, 17, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#FFD43B';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(127, 10, 23, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 9.5, 16.5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = '#F59E0B';
+    roundRectPath(ctx, -9, -19, 18, 4.5, 2);
+    ctx.fill();
+    roundRectPath(ctx, -8.5, 15, 17, 4.5, 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#FEF08A';
+    ctx.font = '900 12.5px "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('🔥', 0, 0.5);
+
+    // Golden tassel + 2 hit pips
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(0, 19.5);
+    ctx.lineTo(Math.sin(time * 4 + p.seed) * 3, 28);
+    ctx.stroke();
+
+    for (let i = 0; i < 2; i++) {
+      ctx.fillStyle = i < p.hp ? '#FDE047' : 'rgba(24, 6, 10, 0.8)';
+      ctx.beginPath();
+      ctx.arc((i - 0.5) * 9, -24, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (p.kind === 'pouch') {
+    // 4) 🧧 幸运盲盒福袋伞 (Parachuting Survivor Lucky Pouch — 1 hit -> +1❤️ or +188!)
+    const sway = Math.sin(time * 3.6 + p.seed) * 0.12;
+    ctx.rotate(sway);
+
+    // Silk parachute canopy
+    ctx.fillStyle = '#EF233C';
+    ctx.beginPath();
+    ctx.arc(0, -14, 20, Math.PI, Math.PI * 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#FFD43B';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    // Suspension cords
+    ctx.strokeStyle = 'rgba(254, 240, 138, 0.78)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-17, -14);
+    ctx.lineTo(-5, 4);
+    ctx.moveTo(17, -14);
+    ctx.lineTo(5, 4);
+    ctx.stroke();
+
+    // Cute Survivor Passenger
+    drawSprite(ctx, assets.getSurvivor(p.survivorId), 0, 8, 34, 34);
+
+    // Mini crimson-gold '福' badge
+    ctx.fillStyle = '#DC2626';
+    roundRectPath(ctx, 5, 8, 13, 14, 3.5);
+    ctx.fill();
+    ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = '#FEF08A';
+    ctx.font = '900 8.5px "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('福', 11.5, 15.5);
   }
 
-  if (flash > 0) {
-    ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.82, flash)})`;
+  if (p.flash > 0) {
+    ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.6, p.flash * 0.6)})`;
     ctx.beginPath();
-    ctx.arc(0, 0, r + 1.5, 0, Math.PI * 2);
+    ctx.arc(0, 0, p.r, 0, Math.PI * 2);
     ctx.fill();
   }
-
-  const fontSize = Math.max(15, Math.min(26, Math.round(r * 0.76)));
-  ctx.font = `900 ${fontSize}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineWidth = 4.5;
-  ctx.strokeStyle = 'rgba(20, 4, 10, 0.88)';
-  const txt = `${Math.ceil(hp)}`;
-  ctx.strokeText(txt, 0, 1);
-  ctx.fillStyle = kind === 'pinata' ? '#FFFDF0' : '#FFFFFF';
-  ctx.fillText(txt, 0, 1);
 
   ctx.restore();
 }
 
-function drawFlameDangerLane(ctx, lane, cartY, floorY, w, time) {
-  const prog = 1 - Math.max(0, lane.timer / lane.maxTimer); // 0 -> 1
-  const halfW = 24;
-  const pulse = 0.55 + 0.45 * Math.abs(Math.sin(time * 22));
+function drawUpgradeFireToken(ctx, tok, time) {
+  ctx.save();
+  ctx.translate(tok.x, tok.y);
+  const pulse = 1 + Math.sin(time * 9) * 0.07;
+  ctx.scale(pulse, pulse);
+
+  ctx.fillStyle = 'rgba(251, 146, 60, 0.30)';
+  ctx.beginPath();
+  ctx.arc(0, 0, 25, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Golden Lotus Emblem Disc
+  ctx.fillStyle = '#B91C1C';
+  ctx.beginPath();
+  ctx.arc(0, 0, 17, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#FDE047';
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  // Sacred Flame Shape
+  ctx.fillStyle = '#F97316';
+  ctx.beginPath();
+  ctx.moveTo(0, -11);
+  ctx.quadraticCurveTo(10, -2, 7, 7);
+  ctx.quadraticCurveTo(0, 12, -7, 7);
+  ctx.quadraticCurveTo(-10, -2, 0, -11);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#FEF08A';
+  ctx.beginPath();
+  ctx.moveTo(0, -6);
+  ctx.quadraticCurveTo(5, 0, 3.5, 6);
+  ctx.quadraticCurveTo(0, 9, -3.5, 6);
+  ctx.quadraticCurveTo(-5, 0, 0, -6);
+  ctx.closePath();
+  ctx.fill();
+
+  drawBadge(ctx, 0, -24, tok.atMax ? '⚡ 祥龙狂暴' : '🔥 升阶神火', {
+    bg: 'rgba(36, 4, 10, 0.90)',
+    color: '#FEF08A',
+    border: '#FFD43B',
+    fontSize: 10.5,
+    padX: 7,
+    h: 18,
+  });
+
+  ctx.restore();
+}
+
+function drawWarningCarpet(ctx, lane, cartY, floorY, w, time) {
+  const prog = 1 - Math.max(0, lane.timer / lane.maxTimer);
+  const halfW = 26; // Crisp 52px-wide translucent crimson-gold warning carpet
+  const pulse = 0.55 + 0.45 * Math.abs(Math.sin(time * 20));
 
   ctx.save();
-
-  // Glowing vertical crimson danger column
-  const lg = ctx.createLinearGradient(lane.x - halfW, 0, lane.x + halfW, 0);
-  lg.addColorStop(0, 'rgba(239, 35, 60, 0.04)');
-  lg.addColorStop(0.5, `rgba(239, 35, 60, ${0.22 + prog * 0.26})`);
-  lg.addColorStop(1, 'rgba(239, 35, 60, 0.04)');
-  ctx.fillStyle = lg;
+  ctx.fillStyle = `rgba(220, 38, 38, ${0.14 + prog * 0.16})`;
   ctx.fillRect(lane.x - halfW, lane.originY, halfW * 2, floorY - lane.originY);
 
-  // Dashed side rails
-  ctx.strokeStyle = `rgba(255, 89, 94, ${0.55 + pulse * 0.4})`;
-  ctx.lineWidth = 2.2;
+  // Golden-crimson side border rails
+  ctx.strokeStyle = `rgba(253, 224, 71, ${0.45 + pulse * 0.42})`;
+  ctx.lineWidth = 2;
   ctx.setLineDash([8, 6]);
   ctx.beginPath();
   ctx.moveTo(lane.x - halfW, lane.originY);
@@ -194,148 +1206,321 @@ function drawFlameDangerLane(ctx, lane, cartY, floorY, w, time) {
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Animated downward flame chevrons scrolling down the lane
-  const spanH = Math.max(80, floorY - lane.originY - 30);
-  ctx.strokeStyle = `rgba(254, 240, 138, ${0.5 + pulse * 0.45})`;
-  ctx.lineWidth = 2.6;
-  ctx.lineCap = 'round';
-  for (let k = 0; k < 4; k++) {
-    const cy = lane.originY + 24 + (((time * 260 + k * (spanH / 4)) % spanH));
+  // Clean scrolling downward chevrons
+  const spanH = Math.max(90, floorY - lane.originY - 36);
+  ctx.strokeStyle = `rgba(254, 240, 138, ${0.45 + pulse * 0.4})`;
+  ctx.lineWidth = 2.2;
+  for (let k = 0; k < 3; k++) {
+    const cy = lane.originY + 26 + ((time * 230 + (k * spanH) / 3) % spanH);
     ctx.beginPath();
-    ctx.moveTo(lane.x - 11, cy - 7);
+    ctx.moveTo(lane.x - 10, cy - 6);
     ctx.lineTo(lane.x, cy + 3);
-    ctx.lineTo(lane.x + 11, cy - 7);
+    ctx.lineTo(lane.x + 10, cy - 6);
     ctx.stroke();
   }
 
-  // Shrinking lock-on target bullseye at cart altitude
-  const targetY = cartY - 12;
-  const ringR = 32 - prog * 11;
+  // Lock-on reticle on stage track
+  const targetY = cartY - 10;
   ctx.strokeStyle = '#FF595E';
-  ctx.lineWidth = 2.8;
+  ctx.lineWidth = 2.4;
   ctx.beginPath();
-  ctx.arc(lane.x, targetY, ringR, 0, Math.PI * 2);
+  ctx.arc(lane.x, targetY, 27 - prog * 7, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.fillStyle = 'rgba(239, 35, 60, 0.28)';
-  ctx.beginPath();
-  ctx.arc(lane.x, targetY, 16, 0, Math.PI * 2);
-  ctx.fill();
-
-  // High-contrast warning tag clamped safely inside screen bounds
-  const badgeX = Math.max(66, Math.min(w - 66, lane.x));
-  drawBadge(ctx, badgeX, cartY - 94, '⚠️ 躲开火球!', {
-    bg: 'rgba(185, 28, 28, 0.94)',
+  const bx = Math.max(68, Math.min(w - 68, lane.x));
+  drawBadge(ctx, bx, cartY - 82, '⚠️ 火绣球来袭!', {
+    bg: 'rgba(153, 27, 27, 0.94)',
     color: '#FEF08A',
-    border: '#FFFBEB',
-    fontSize: 12.5,
-    padX: 10,
-    h: 24,
+    border: '#FFD43B',
+    fontSize: 12,
+    padX: 9,
+    h: 22,
   });
 
   ctx.restore();
 }
 
-function drawFlameMeteor(ctx, m, floorY, time) {
+function drawFireEmbroideredBall(ctx, ball, time) {
   ctx.save();
+  ctx.translate(ball.x, ball.y);
 
-  // Subtle guiding danger line ahead of falling meteor
-  ctx.strokeStyle = 'rgba(239, 35, 60, 0.36)';
-  ctx.lineWidth = 2;
-  ctx.setLineDash([6, 6]);
+  // Upward roaring flame ribbon
+  const wag = Math.sin(time * 32) * 4;
+  ctx.fillStyle = 'rgba(249, 115, 22, 0.58)';
   ctx.beginPath();
-  ctx.moveTo(m.x, m.y + m.r);
-  ctx.lineTo(m.x, floorY);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  ctx.translate(m.x, m.y);
-
-  // Roaring upward flame tail
-  const flicker = Math.sin(time * 34 + m.x) * 5;
-  const tg = ctx.createLinearGradient(0, 6, 0, -68);
-  tg.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
-  tg.addColorStop(0.38, 'rgba(249, 115, 22, 0.85)');
-  tg.addColorStop(0.75, 'rgba(220, 38, 38, 0.45)');
-  tg.addColorStop(1, 'rgba(220, 38, 38, 0)');
-  ctx.fillStyle = tg;
-  ctx.beginPath();
-  ctx.moveTo(-m.r * 0.95, 0);
-  ctx.quadraticCurveTo(-m.r * 0.65, -38, flicker, -70);
-  ctx.quadraticCurveTo(m.r * 0.65, -38, m.r * 0.95, 0);
+  ctx.moveTo(-ball.r * 0.85, 0);
+  ctx.quadraticCurveTo(-ball.r * 0.5, -34, wag, -56);
+  ctx.quadraticCurveTo(ball.r * 0.5, -34, ball.r * 0.85, 0);
   ctx.closePath();
   ctx.fill();
 
-  // Outer indestructible crimson-gold fire halo
-  const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, m.r * 1.75);
-  aura.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-  aura.addColorStop(0.45, 'rgba(251, 146, 60, 0.72)');
-  aura.addColorStop(1, 'rgba(239, 35, 60, 0)');
-  ctx.fillStyle = aura;
+  ctx.fillStyle = 'rgba(254, 240, 138, 0.80)';
   ctx.beginPath();
-  ctx.arc(0, 0, m.r * 1.75, 0, Math.PI * 2);
+  ctx.moveTo(-ball.r * 0.5, 0);
+  ctx.quadraticCurveTo(0, -24, wag * 0.6, -36);
+  ctx.quadraticCurveTo(ball.r * 0.5, -18, ball.r * 0.5, 0);
+  ctx.closePath();
   ctx.fill();
 
-  // Molten meteor core
-  const cg = ctx.createRadialGradient(-4, -4, 2, 0, 0, m.r);
-  cg.addColorStop(0, '#FFFFFF');
-  cg.addColorStop(0.38, '#FEF08A');
-  cg.addColorStop(0.72, '#F97316');
-  cg.addColorStop(1, '#B91C1C');
-  ctx.fillStyle = cg;
+  // Ornate Crimson-Gold Embroidered Fireball (年兽烈焰火绣球)
+  ctx.rotate(ball.rot);
+  ctx.fillStyle = '#DC2626';
   ctx.beginPath();
-  ctx.arc(0, 0, m.r, 0, Math.PI * 2);
+  ctx.arc(0, 0, ball.r, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = '#FFFBEB';
-  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = '#FDE047';
+  ctx.lineWidth = 2.6;
   ctx.stroke();
+
+  // Crossed golden filigree bands of an embroidered Lion-Ball (绣球纹)
+  ctx.strokeStyle = '#FEF08A';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, ball.r * 0.88, ball.r * 0.38, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, ball.r * 0.38, ball.r * 0.88, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = '#FFFBEB';
+  ctx.beginPath();
+  ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+  ctx.fill();
 
   ctx.restore();
 }
 
-function drawCapsule(ctx, cap, time, fishImg, eggyImg) {
-  ctx.save();
-  ctx.translate(cap.x, cap.y);
-  const pulse = 1 + Math.sin(time * 9) * 0.06;
-  ctx.scale(pulse, pulse);
+function drawLionChariot(ctx, cart, cartY, fireLv, dragonFury, invulnTimer, assets, w, time) {
+  const pinkEggy = assets.getEggy('pink', 'pose');
+  const blueEggy = assets.getEggy('blue', 'pose');
+  const redEggy = assets.getEggy('red', 'pose');
 
-  const isFish = cap.kind === 'fish_spread';
-  const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, 34);
-  aura.addColorStop(0, isFish ? 'rgba(56, 189, 248, 0.82)' : 'rgba(244, 114, 182, 0.82)');
-  aura.addColorStop(1, 'rgba(255, 212, 59, 0)');
-  ctx.fillStyle = aura;
-  ctx.beginPath();
-  ctx.arc(0, 0, 34, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = isFish ? '#0284C7' : '#BE185D';
-  ctx.beginPath();
-  ctx.arc(0, 0, 21, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#FDE047';
-  ctx.lineWidth = 2.8;
-  ctx.stroke();
-
-  if (isFish && fishImg) {
-    drawSprite(ctx, fishImg, 0, 0, 34, 34, { rot: time * 2.5 });
-  } else if (eggyImg) {
-    drawSprite(ctx, eggyImg, 0, 0, 34, 34);
+  // Lv.4 & Lv.5 Flanking Wingmen (蛋小粉 & 蛋小蓝) on Auspicious-Cloud Turrets
+  if (fireLv >= 4) {
+    const lx = Math.max(24, cart.x - 52);
+    const rx = Math.min(w - 24, cart.x + 52);
+    const sides = [
+      { x: lx, img: pinkEggy, rec: cart.leftWingRec, ph: 0 },
+      { x: rx, img: blueEggy, rec: cart.rightWingRec, ph: 1.8 },
+    ];
+    for (let i = 0; i < sides.length; i++) {
+      const s = sides[i];
+      const wy = cartY - 14 + Math.sin(time * 5.4 + s.ph) * 4 + s.rec * 5;
+      ctx.save();
+      ctx.translate(s.x, wy);
+      ctx.fillStyle = '#B45309';
+      ctx.beginPath();
+      ctx.ellipse(0, 16.5, 16, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFD43B';
+      ctx.beginPath();
+      ctx.ellipse(0, 15, 14, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      drawSprite(ctx, s.img, 0, 0, 42, 42);
+      ctx.restore();
+    }
   }
 
-  drawBadge(ctx, 0, -28, isFish ? '🐟 火力升级!' : '🥚 僚机升级!', {
-    bg: 'rgba(20, 5, 16, 0.88)',
-    color: '#FDE047',
-    border: '#FDE047',
-    fontSize: 11,
-    padX: 7,
-    h: 19,
-  });
+  const blinkVisible = invulnTimer <= 0 || Math.floor(time * 18) % 2 === 0;
+  ctx.save();
+  ctx.globalAlpha = blinkVisible ? 1 : 0.45;
+  ctx.translate(cart.x, cartY);
+
+  // Subtle Dragon Fury Golden Aura ONLY during Lv.5 3.5s Double-Damage Buff (NO permanent yellow ring!)
+  if (dragonFury > 0) {
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(0, -14, 46, 32, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const recY = cart.recoil * 6.5;
+
+  // Hero Red Eggy riding center
+  drawSprite(ctx, redEggy, 0, -20 + recY * 0.35, 64, 64);
+
+  // Ornate Lion-Dance Cannon Prow (醒狮金头车首)
+  ctx.save();
+  ctx.translate(0, -43 + recY);
+
+  if (fireLv === 2) {
+    // Twin golden firecracker muzzles
+    for (const mx of [-12, 12]) {
+      ctx.fillStyle = '#F59E0B';
+      roundRectPath(ctx, mx - 5, -13, 10, 15, 3.5);
+      ctx.fill();
+      ctx.strokeStyle = '#FFFBEB';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+    }
+  } else {
+    // Center royal golden cannon barrel
+    const bw = fireLv >= 3 ? 18 : 13;
+    ctx.fillStyle = fireLv >= 5 ? '#F59E0B' : '#FACC15';
+    roundRectPath(ctx, -bw * 0.5, -14, bw, 16, 4);
+    ctx.fill();
+    ctx.strokeStyle = '#FFFBEB';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  // Sculpted Lion-Dance Face Shield
+  ctx.fillStyle = fireLv >= 5 ? '#B91C1C' : '#EF233C';
+  roundRectPath(ctx, -15, -3, 30, 15, 7);
+  ctx.fill();
+  ctx.strokeStyle = '#FFD43B';
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+
+  // Lion golden forehead horn & fluffy white brows
+  ctx.fillStyle = '#FEF08A';
+  ctx.beginPath();
+  ctx.moveTo(0, -9);
+  ctx.lineTo(4, -2);
+  ctx.lineTo(-4, -2);
+  ctx.closePath();
+  ctx.fill();
+
+  for (const s of [-1, 1]) {
+    ctx.fillStyle = '#FFFBEB';
+    ctx.beginPath();
+    ctx.arc(s * 7.5, 1.5, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#7F0A17';
+    ctx.beginPath();
+    ctx.arc(s * 7.5, 2, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Crisp 4-point muzzle star flash on fire
+  if (cart.recoil > 0.22) {
+    const sp = 8 + cart.recoil * 11;
+    ctx.fillStyle = '#FFFBEB';
+    ctx.beginPath();
+    ctx.moveTo(0, -15 - sp);
+    ctx.lineTo(3, -15 - 2.5);
+    ctx.lineTo(sp * 0.8, -15);
+    ctx.lineTo(3, -15 + 2.5);
+    ctx.lineTo(0, -15 + sp * 0.45);
+    ctx.lineTo(-3, -15 + 2.5);
+    ctx.lineTo(-sp * 0.8, -15);
+    ctx.lineTo(-3, -15 - 2.5);
+    ctx.closePath();
+    ctx.fill();
+  }
   ctx.restore();
+
+  // Crimson Silk Drum Chariot Body (朱红描金战鼓花车)
+  ctx.fillStyle = '#7F0A17';
+  roundRectPath(ctx, -37, -5, 74, 22, 9);
+  ctx.fill();
+  ctx.fillStyle = '#DC2626';
+  roundRectPath(ctx, -35, -3, 70, 15, 7);
+  ctx.fill();
+  ctx.strokeStyle = '#FFD43B';
+  ctx.lineWidth = 2.2;
+  roundRectPath(ctx, -37, -5, 74, 22, 9);
+  ctx.stroke();
+
+  // Golden drum studs
+  ctx.fillStyle = '#FEF08A';
+  for (let rx = -24; rx <= 24; rx += 12) {
+    ctx.beginPath();
+    ctx.arc(rx, 0, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = '#FEF08A';
+  ctx.font = '900 10px "PingFang SC", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(dragonFury > 0 ? '⚡ 祥龙双倍' : `🦁 Lv.${fireLv} 醒狮车`, 0, 9);
+
+  // Rolling Golden Spoked Wheels
+  for (const wx of [-29, 29]) {
+    ctx.save();
+    ctx.translate(wx, 16.5);
+    ctx.rotate(cart.wheelRot);
+    ctx.fillStyle = '#FFD43B';
+    ctx.beginPath();
+    ctx.arc(0, 0, 8.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#7F0A17';
+    ctx.lineWidth = 2.1;
+    ctx.stroke();
+    ctx.strokeStyle = '#92400E';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-5.5, 0);
+    ctx.lineTo(5.5, 0);
+    ctx.moveTo(0, -5.5);
+    ctx.lineTo(0, 5.5);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function drawCustomFx(ctx, list) {
+  for (let i = 0; i < list.length; i++) {
+    const fx = list[i];
+    const p = 1 - fx.life / fx.maxLife;
+    const alpha = Math.max(0, 1 - p * p);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    if (fx.kind === 'chrysanthemum') {
+      // Clean 8-ray Golden Chrysanthemum Firework (八芒金菊礼花)
+      const innerR = 8 + p * 22;
+      const outerR = 18 + p * fx.maxR;
+      ctx.translate(fx.x, fx.y);
+      for (let k = 0; k < 8; k++) {
+        ctx.save();
+        ctx.rotate((k / 8) * Math.PI * 2 + fx.rot);
+        ctx.fillStyle = k % 2 === 0 ? '#FFD43B' : '#FF595E';
+        ctx.beginPath();
+        ctx.moveTo(innerR, 0);
+        ctx.quadraticCurveTo((innerR + outerR) * 0.5, -4.5 * (1 - p * 0.45), outerR, 0);
+        ctx.quadraticCurveTo((innerR + outerR) * 0.5, 4.5 * (1 - p * 0.45), innerR, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    } else if (fx.kind === 'chain_arc') {
+      // Crisp Golden Chain-Firework Arc connecting Shell/Barrel -> Target
+      ctx.strokeStyle = fx.color || '#FDE047';
+      ctx.lineWidth = 3.6 * (1 - p * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(fx.x1, fx.y1);
+      const mx = (fx.x1 + fx.x2) * 0.5 + (fx.bend || 16);
+      const my = (fx.y1 + fx.y2) * 0.5 - 14;
+      ctx.quadraticCurveTo(mx, my, fx.x2, fx.y2);
+      ctx.stroke();
+    } else if (fx.kind === 'hit_spark') {
+      // Compact 4-ray golden artillery impact glint
+      const r = 7 + p * 12;
+      ctx.translate(fx.x, fx.y);
+      ctx.fillStyle = '#FEF08A';
+      ctx.beginPath();
+      ctx.moveTo(0, -r);
+      ctx.lineTo(2.4, -2.4);
+      ctx.lineTo(r, 0);
+      ctx.lineTo(2.4, 2.4);
+      ctx.lineTo(0, r);
+      ctx.lineTo(-2.4, 2.4);
+      ctx.lineTo(-r, 0);
+      ctx.lineTo(-2.4, -2.4);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
 }
 
 export function createDetail(progress, bridge) {
-  const assets = progress.assets || (progress.assets = createAssetBank());
-  const audio = progress.audio || (progress.audio = createAudio());
+  const assets = progress.assets || progress._assets || (progress.assets = progress._assets = createAssetBank());
+  const audio = progress.audio || progress._audio || (progress.audio = progress._audio = createAudio());
+
   assets.preload([
     ['eggies', 'red_cheer'],
     ['eggies', 'yellow_pose'],
@@ -344,15 +1529,19 @@ export function createDetail(progress, bridge) {
     ['hunters', 'clown'],
     ['hunters', 'shenzhao'],
     ['hunters', 'elephant'],
+    ['survivors', 'gambler'],
+    ['survivors', 'coachman'],
+    ['survivors', 'dancer'],
+    ['survivors', 'magician'],
     ['props', 'prop_fish'],
   ]);
 
   const juice = createJuice();
-  const ORB_GRAVITY = 410;
 
   let width = 390;
   let height = 720;
-  let cartY = 648;
+  let eavesY = 56;
+  let cartY = 646;
   let floorY = 666;
   let time = 0;
 
@@ -362,28 +1551,26 @@ export function createDetail(progress, bridge) {
   let score = 0;
   let hearts = 3;
   let invulnTimer = 0;
-  let fireLv = 1; // 1..5
-  let overdriveTimer = 0;
-  let bossWaveIdx = 0;
-  let bossesDefeated = 0;
-  let poppedOrbs = 0;
-  let dodgeStreak = 0;
+  let fireLv = 1;
+  let dragonFuryTimer = 0;
+
+  let stageIndex = 0; // 0, 1, 2
+  let bonusLoopCount = 0;
+  let stagesCleared = 0;
+  let gongsRung = 0;
+  let barrelsPopped = 0;
   let hasMovedCart = false;
 
-  const bgCache = {
-    ctx: null,
-    key: '',
-    normal: null,
-    frenzy: null,
-    lv5: null,
-    lv5Frenzy: null,
-  };
+  const bgCache = { ctx: null, key: '', normal: null, climax: null };
 
   const cart = {
     x: 195,
     targetX: 195,
     wheelRot: 0,
     recoil: 0,
+    leftWingRec: 0,
+    rightWingRec: 0,
+    wingTurn: 0,
     dragging: false,
     dragOffsetX: 0,
     downX: 0,
@@ -391,18 +1578,26 @@ export function createDetail(progress, bridge) {
   };
 
   let fireTimer = 0;
-  let wingmanFireTimer = 0;
-  let orbSpawnTimer = 0.4;
-  let aerialFireballTimer = 2.0;
+  let wingmanTimer = 0.31;
+  let gongRespawnTimer = 0;
+  let gongNextSide = 1; // -1 left, +1 right
+  let barrelSpawnTimer = 2.4;
+  let lanternSpawnTimer = 2.8;
+  let pouchSpawnTimer = 4.6;
+  let bossEntryTimer = 0;
   let hitSfxTimer = 0;
 
-  const bullets = [];
-  const orbs = [];
-  const magnetCoins = [];
-  const capsules = [];
-  const flameLanes = [];
-  const flameMeteors = [];
   let activeBoss = null;
+  let warningLane = null;
+  let fireBall = null;
+
+  const projectiles = [];
+  const props = []; // max 4-5 active stage elements!
+  const upgradeTokens = [];
+  const magnetCoins = [];
+  const customFx = [];
+  // 4 dedicated non-overlapping Y-slot combat callouts (max 4 on screen at once!)
+  const callouts = [null, null, null, null];
 
   let soundRect = null;
   let resultBtns = { btnRect: null, extraRect: null };
@@ -411,336 +1606,587 @@ export function createDetail(progress, bridge) {
     width = w;
     height = h;
     const safe = bridge.getSafeRect();
-    cartY = safe.bottom - 58;
-    floorY = cartY + 18;
-    cart.x = Math.max(44, Math.min(w - 44, cart.x));
-    cart.targetX = Math.max(44, Math.min(w - 44, cart.targetX));
+    eavesY = safe.top + 43;
+    cartY = safe.bottom - 56;
+    floorY = cartY + 20;
+    cart.x = Math.max(42, Math.min(w - 42, cart.x));
+    cart.targetX = Math.max(42, Math.min(w - 42, cart.targetX));
   }
 
-  function calcRadiusForHp(hp, isGiantSplit = false) {
-    const base = Math.max(19, Math.min(40, 18 + Math.sqrt(Math.max(1, hp)) * 3.8));
-    return isGiantSplit ? Math.min(43, base + 3) : base;
+  function showCallout(slotIdx, text, color = '#FEF08A', size = 19) {
+    const safe = bridge.getSafeRect();
+    const slotYs = [
+      safe.top + 102,
+      safe.top + 202,
+      cartY - 122,
+      cartY - 90,
+    ];
+    const idx = Math.max(0, Math.min(3, slotIdx));
+    callouts[idx] = {
+      x: width * 0.5,
+      y: slotYs[idx],
+      text,
+      color,
+      size,
+      life: 0.92,
+      maxLife: 0.92,
+    };
   }
 
-  function upgradeFirepower(targetLv, reasonText) {
+  function pushFx(item) {
+    if (customFx.length >= 10) customFx.shift();
+    customFx.push(item);
+  }
+
+  function upgradeWeapon(targetLv, customMsg) {
     if (targetLv > fireLv && fireLv < 5) {
       fireLv = Math.min(5, targetLv);
-      const spec = FIRE_TIERS[fireLv - 1];
-      audio.play('win', 0.80, 1.04 + fireLv * 0.04);
-      audio.play('combo', 0.82, 1.18);
-      juice.flash('#FEF08A', 0.18, 0.08);
-      juice.punch(10, 0, -1, 0.022);
-      juice.ring(cart.x, cartY - 18, 115, '#FDE047');
-      juice.floatText(
-        width * 0.5,
-        Math.max(140, cartY - 110),
-        reasonText || `🔥 火力进化 Lv.${fireLv} · ${spec.name}!`,
-        '#FDE047',
-        22
-      );
+      const spec = WEAPON_TIERS[fireLv - 1];
+      audio.play('win', 0.80, 1.04 + fireLv * 0.03);
+      audio.play('combo', 0.82, 1.16);
+      juice.flash('#FEF08A', 0.16, 0.08);
+      juice.punch(9, 0, -1, 0.020);
+      juice.ring(cart.x, cartY - 18, 92, '#FDE047');
+      showCallout(2, customMsg || `🔥 火力升至 Lv.${fireLv} ${spec.name}!`, '#FDE047', 20);
     }
   }
 
   function addScore(pts) {
     score += pts;
     progress.score = score;
-    for (let i = FIRE_TIERS.length - 1; i >= 0; i--) {
-      if (score >= FIRE_TIERS[i].minScore && FIRE_TIERS[i].lv > fireLv) {
-        upgradeFirepower(FIRE_TIERS[i].lv);
+    for (let i = WEAPON_TIERS.length - 1; i >= 0; i--) {
+      if (score >= WEAPON_TIERS[i].backupScore && WEAPON_TIERS[i].lv > fireLv) {
+        upgradeWeapon(WEAPON_TIERS[i].lv);
         break;
       }
     }
   }
 
-  function spawnMagnetCoins(ox, oy, count, coinValue) {
-    const allowed = Math.min(count, Math.max(3, 85 - magnetCoins.length));
+  function spawnMagnetCoins(ox, oy, count, totalValue) {
+    const allowed = Math.min(count, Math.max(2, 42 - magnetCoins.length));
+    const baseVal = allowed > 0 ? Math.floor(totalValue / allowed) : 0;
+    const rem = allowed > 0 ? totalValue - baseVal * allowed : 0;
     for (let i = 0; i < allowed; i++) {
       const a = Math.random() * Math.PI * 2;
-      const sp = 95 + Math.random() * 195;
+      const sp = 95 + Math.random() * 165;
       magnetCoins.push({
-        x: ox + (Math.random() - 0.5) * 16,
-        y: oy + (Math.random() - 0.5) * 16,
+        x: ox + (Math.random() - 0.5) * 14,
+        y: oy + (Math.random() - 0.5) * 14,
         vx: Math.cos(a) * sp,
-        vy: Math.sin(a) * sp - 95,
+        vy: Math.sin(a) * sp - 80,
         age: 0,
-        val: i === 0 ? coinValue : 0,
-        r: 7 + (i % 3) * 1.4,
+        val: baseVal + (i === 0 ? rem : 0),
         spin: Math.random() * 6.28,
       });
     }
   }
 
-  function spawnPowerCapsule(ox, oy, forcedKind) {
-    if (capsules.length >= 3) return;
-    const kind = forcedKind || (fireLv === 3 ? 'eggy_wingmen' : (Math.random() < 0.5 ? 'fish_spread' : 'eggy_wingmen'));
-    capsules.push({
-      kind,
-      x: Math.max(40, Math.min(width - 40, ox)),
+  function spawnUpgradeToken(ox, oy) {
+    if (upgradeTokens.length >= 2) return;
+    upgradeTokens.push({
+      x: Math.max(44, Math.min(width - 44, ox)),
       y: oy,
-      vy: 145,
+      vy: 158,
+      linger: 2.3,
+      atMax: fireLv >= 5,
     });
   }
 
-  function spawnBouncingOrb(customX, customY, isPinata = false, opts = null) {
+  function isSpaceClear(x, y, minDist = 68) {
+    for (let i = 0; i < props.length; i++) {
+      if (Math.hypot(props[i].x - x, props[i].y - y) < minDist) return false;
+    }
+    return true;
+  }
+
+  function countPropKind(kind) {
+    let n = 0;
+    for (let i = 0; i < props.length; i++) {
+      if (props[i].kind === kind) n++;
+    }
+    return n;
+  }
+
+  function spawnTempleGong(side) {
+    if (props.length >= 5 || countPropKind('gong') > 0) return;
     const safe = bridge.getSafeRect();
-    const elapsed = GAME_DURATION - timeLeft;
-    const splitGen = (opts && opts.splitGen) || 0;
-    const baseHp = 5 + Math.floor(elapsed * 0.44) + (fireLv - 1) * 4;
-    const hpChoices = [
-      Math.max(4, Math.round(baseHp * 0.65)),
-      Math.max(6, baseHp),
-      Math.max(14, Math.round(baseHp * 1.48)), // Giant Split-Orb candidate!
-    ];
-    const hp = opts && opts.hp != null
-      ? opts.hp
-      : (isPinata
-        ? Math.max(8, Math.round(baseHp * 1.15))
-        : hpChoices[Math.floor(Math.random() * hpChoices.length)]);
-    const isGiantSplit = splitGen === 0 && hp >= 14 && !isPinata;
-    const r = calcRadiusForHp(hp, isGiantSplit);
-
-    const fromLeft = Math.random() < 0.5;
-    const x = customX != null ? customX : (fromLeft ? r + 18 + Math.random() * 70 : width - r - 18 - Math.random() * 70);
-    const y = customY != null ? customY : safe.top + 66 + Math.random() * 44;
-    const vx = opts && opts.vx != null
-      ? opts.vx
-      : (fromLeft ? 1 : -1) * (66 + Math.random() * 58);
-
-    const peakY = splitGen > 0
-      ? (safe.top + 145 + Math.random() * (height * 0.18))
-      : (safe.top + 88 + Math.random() * (height * 0.24));
-    const bounceH = Math.max(180, floorY - r - peakY);
-    const bounceVy = -Math.sqrt(2 * ORB_GRAVITY * bounceH);
-
-    orbs.push({
-      kind: isPinata ? 'pinata' : 'orb',
-      splitGen,
-      x,
-      y,
-      vx,
-      vy: opts && opts.vy != null ? opts.vy : 20 + Math.random() * 40,
-      bounceVy,
-      hp,
-      maxHp: hp,
-      r,
-      reward: hp * 8 + (isPinata ? 88 : 20),
+    const gx = side < 0 ? 52 : width - 52;
+    const gy = safe.top + 224;
+    props.push({
+      kind: 'gong',
+      side,
+      x: gx,
+      y: gy,
+      vx: 0,
+      vy: 0,
+      r: 25,
+      hp: 3,
+      maxHp: 3,
       flash: 0,
       squash: 0,
-      seed: Math.random() * 10,
+      seed: Math.random() * 6,
     });
   }
 
-  function lockFlameLaneAtCart(originY, customSpeed = 0) {
-    if (flameLanes.length >= 2) return;
-    const elapsed = GAME_DURATION - timeLeft;
-    const lockedX = Math.max(44, Math.min(width - 44, cart.x));
-    const vy = customSpeed > 0 ? customSpeed : (440 + Math.min(80, elapsed * 1.8));
-    flameLanes.push({
-      x: lockedX,
-      originY,
-      timer: 0.70,
-      maxTimer: 0.70,
-      vy,
-    });
-    audio.play('alarm', 0.46, 1.32);
-  }
-
-  function spawnNianBoss(spec) {
+  function spawnFirecrackerBarrel(prefX, prefY) {
+    if (props.length >= 5 || countPropKind('barrel') >= 2) return;
     const safe = bridge.getSafeRect();
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const bx = prefX != null
+      ? Math.max(54, Math.min(width - 54, prefX))
+      : Math.max(56, Math.min(width - 56, (activeBoss ? activeBoss.x : width * 0.5) + side * 86));
+    const by = prefY != null ? prefY : safe.top + 188 + Math.random() * 34;
+    if (!isSpaceClear(bx, by, 62)) return;
+    props.push({
+      kind: 'barrel',
+      x: bx,
+      y: by,
+      vx: side * 34,
+      vy: 0,
+      r: 22,
+      hp: 2,
+      maxHp: 2,
+      flash: 0,
+      squash: 0,
+      seed: Math.random() * 6,
+    });
+  }
+
+  function spawnBlessingLantern(prefX, prefY) {
+    if (props.length >= 5 || countPropKind('lantern') >= 1) return;
+    const safe = bridge.getSafeRect();
+    const fromLeft = Math.random() < 0.5;
+    const lx = prefX != null ? prefX : (fromLeft ? 64 : width - 64);
+    const ly = prefY != null ? prefY : safe.top + 286 + Math.random() * 28;
+    if (!isSpaceClear(lx, ly, 60)) return;
+    props.push({
+      kind: 'lantern',
+      x: lx,
+      y: ly,
+      baseY: ly,
+      vx: fromLeft ? 48 : -48,
+      vy: 0,
+      r: 22,
+      hp: 2,
+      maxHp: 2,
+      flash: 0,
+      squash: 0,
+      seed: Math.random() * 6,
+    });
+  }
+
+  function spawnLuckyPouch() {
+    if (props.length >= 5 || countPropKind('pouch') >= 1) return;
+    const safe = bridge.getSafeRect();
+    // Spawn on the opposite half of the stage from cart.x so active sliding is rewarded!
+    const onRight = cart.x < width * 0.5;
+    const px = onRight
+      ? Math.min(width - 56, width * 0.68 + Math.random() * (width * 0.16))
+      : Math.max(56, width * 0.16 + Math.random() * (width * 0.16));
+    const py = safe.top + 96;
+    const survId = POUCH_SURVIVORS[Math.floor(Math.random() * POUCH_SURVIVORS.length)];
+    props.push({
+      kind: 'pouch',
+      survivorId: survId,
+      x: px,
+      y: py,
+      vx: 0,
+      vy: 64,
+      r: 23,
+      hp: 1,
+      maxHp: 1,
+      flash: 0,
+      squash: 0,
+      seed: Math.random() * 6,
+    });
+  }
+
+  function spawnBossStage(idx, bonusLoop = 0, instantOnStage = false) {
+    const spec = NIAN_STAGES[Math.min(NIAN_STAGES.length - 1, idx)];
+    const safe = bridge.getSafeRect();
+    const scaledHp = bonusLoop > 0 ? spec.hp + bonusLoop * 220 : spec.hp;
+    const targetY = safe.top + 148;
     activeBoss = {
+      stage: spec.stage,
+      bonusLoop,
+      icon: spec.icon,
       hunterId: spec.hunterId,
       title: spec.title,
       x: width * 0.5,
-      y: safe.top + 70,
-      targetY: safe.top + 148,
-      vx: 96,
-      hp: spec.hp,
-      maxHp: spec.hp,
-      reward: spec.reward,
-      size: spec.scale,
-      r: spec.scale * 0.42,
+      y: instantOnStage ? targetY : safe.top + 88,
+      targetY,
+      vx: spec.speed * (bonusLoop > 0 ? 1.15 : 1),
+      hp: scaledHp,
+      maxHp: scaledHp,
+      reward: spec.reward + bonusLoop * 200,
+      size: spec.size,
+      r: spec.size * 0.41,
       flash: 0,
-      squash: 0,
-      tossTimer: 3.1,
-      fireballCd: spec.fireCd || 2.1,
-      fireballTimer: 1.0, // Lock first anti-AFK fireball lane quickly!
+      squash: instantOnStage ? 0 : 0.85,
+      stunTimer: 0,
+      fireCd: Math.max(1.90, spec.fireCd - bonusLoop * 0.05),
+      fireTimer: instantOnStage ? 1.35 : 1.25,
+      summonTimer: 3.4,
+      nextTreasurePct: spec.stage === 3 ? 0.75 : -1,
     };
-    audio.play('alarm', 0.72, 1.1);
-    audio.play('rocket', 0.75, 0.92);
-    juice.punch(11, 0, 1, 0.022);
-    juice.floatText(width * 0.5, safe.top + 96, `👹 ${spec.title}来袭 · 小心锁敌火球!`, '#FFD43B', 20);
+
+    if (!instantOnStage) {
+      audio.play('rocket', 0.72, 0.96);
+      juice.punch(10, 0, 1, 0.020);
+      const label = bonusLoop > 0
+        ? `👑 疯象年兽王狂暴返场 · 赏金翻倍!`
+        : `${spec.icon} 第${spec.stage}/3幕 · ${spec.title}登场!`;
+      showCallout(0, label, '#FFD43B', 19);
+    }
   }
 
-  function fireMainCannon() {
-    const spec = FIRE_TIERS[fireLv - 1];
-    const dmg = spec.dmg + (overdriveTimer > 0 ? 2 : 0);
-    const muzzleY = cartY - 52;
+  function damageBoss(rawDmg, sourceX, sourceY, isHeavy = false) {
+    if (!activeBoss) return;
+    const mult = activeBoss.stunTimer > 0 ? 1.5 : 1.0;
+    const finalDmg = Math.round(rawDmg * mult);
+    activeBoss.hp = Math.max(0, activeBoss.hp - finalDmg);
+    activeBoss.flash = 1;
+    activeBoss.squash = Math.max(activeBoss.squash, isHeavy ? 1.0 : 0.68);
+
+    // Stage 3 Imperial Elephant Nian King drops treasure showers every 25% HP threshold!
+    if (activeBoss.nextTreasurePct > 0) {
+      const ratio = activeBoss.hp / activeBoss.maxHp;
+      if (ratio <= activeBoss.nextTreasurePct && activeBoss.hp > 0) {
+        activeBoss.nextTreasurePct -= 0.25;
+        audio.play('coin', 0.78, 1.22);
+        spawnMagnetCoins(activeBoss.x, activeBoss.y + 12, 8, 168);
+        showCallout(0, '👑 年兽王爆宝 · 福星金雨 +168!', '#FEF08A', 18);
+      }
+    }
+
+    if (activeBoss.hp <= 0) {
+      const b = activeBoss;
+      activeBoss = null;
+      stagesCleared++;
+
+      audio.play('slam', 0.90, 0.96);
+      audio.play('firework', 0.92, 1.04);
+      audio.play('win', 0.88, 1.06);
+
+      juice.hitStop(0.055);
+      juice.flash('#FEF08A', 0.24, 0.11);
+      juice.punch(16, 0, -1, 0.032);
+      juice.ring(b.x, b.y, 145, '#FFD43B');
+      pushFx({ kind: 'chrysanthemum', x: b.x, y: b.y, maxR: 88, life: 0.42, maxLife: 0.42, rot: 0.2 });
+      juice.burst(b.x, b.y, 18, ['#FFD43B', '#FF595E', '#FFFBEB'], 340, 7);
+
+      spawnMagnetCoins(b.x, b.y, 14, b.reward);
+      if (fireLv < 5) {
+        spawnUpgradeToken(b.x, b.y + 16);
+      }
+      showCallout(0, `💥 轰破${b.title} +${b.reward}福分!`, '#FDE047', 21);
+
+      // Advance immediately to next Stage (or Stage 3 Infinite Enrage Bonus Loop!)
+      if (stageIndex < 2) {
+        stageIndex++;
+      } else {
+        bonusLoopCount++;
+      }
+      bossEntryTimer = 0.55;
+    } else if (sourceX != null && sourceY != null) {
+      pushFx({ kind: 'hit_spark', x: sourceX, y: sourceY, life: 0.13, maxLife: 0.13 });
+    }
+  }
+
+  function triggerPropClimax(index) {
+    const p = props[index];
+    if (!p) return;
+    props.splice(index, 1);
+
+    if (p.kind === 'gong') {
+      // 🥁 迎春震天大铜锣: Resonant shockwave + STUNS Boss 2.0s (1.5x dmg) + 75 instant AoE!
+      gongsRung++;
+      gongNextSide = -p.side;
+      gongRespawnTimer = 5.0;
+
+      audio.play('slam', 0.90, 0.95);
+      audio.play('coin', 0.80, 1.12);
+      juice.hitStop(0.045);
+      juice.punch(12, 0, -1, 0.024);
+      juice.ring(p.x, p.y, 160, '#FDE047');
+      juice.ring(p.x, p.y, 96, '#F59E0B');
+
+      spawnMagnetCoins(p.x, p.y, 5, 168);
+
+      if (activeBoss) {
+        activeBoss.stunTimer = 2.0;
+        warningLane = null; // Stun interrupts Boss lock-on!
+        pushFx({
+          kind: 'chain_arc',
+          x1: p.x,
+          y1: p.y,
+          x2: activeBoss.x,
+          y2: activeBoss.y,
+          color: '#FDE047',
+          bend: -p.side * 22,
+          life: 0.26,
+          maxLife: 0.26,
+        });
+        showCallout(1, '🥁 铜锣震晕 Boss 2秒 · 直轰 -75!', '#FEF08A', 20);
+        damageBoss(50, activeBoss.x, activeBoss.y, true); // 50 * 1.5x stun = 75 instant damage!
+      } else {
+        showCallout(1, '🥁 震天铜锣响彻庙会 +168!', '#FEF08A', 20);
+      }
+    } else if (p.kind === 'barrel') {
+      // 🧨 连环爆竹桶: Chain firework explosion -> 90 blast damage directly to Nian Boss + clears hazards!
+      barrelsPopped++;
+      audio.play('firework', 0.88, 1.05);
+      juice.hitStop(0.038);
+      juice.punch(10, 0, -1, 0.020);
+      pushFx({ kind: 'chrysanthemum', x: p.x, y: p.y, maxR: 68, life: 0.34, maxLife: 0.34, rot: 0.4 });
+      juice.burst(p.x, p.y, 12, ['#FFD43B', '#FF595E', '#FFFBEB'], 270, 6);
+
+      // Clear nearby fireball hazard
+      if (fireBall && Math.hypot(fireBall.x - p.x, fireBall.y - p.y) < 160) {
+        juice.ring(fireBall.x, fireBall.y, 48, '#FFD43B');
+        fireBall = null;
+      }
+
+      spawnMagnetCoins(p.x, p.y, 4, 128);
+
+      if (activeBoss) {
+        pushFx({
+          kind: 'chain_arc',
+          x1: p.x,
+          y1: p.y,
+          x2: activeBoss.x,
+          y2: activeBoss.y,
+          color: '#FF595E',
+          bend: 18,
+          life: 0.24,
+          maxLife: 0.24,
+        });
+        const shownDmg = activeBoss.stunTimer > 0 ? 135 : 90;
+        showCallout(1, `💥 爆竹炸年兽 -${shownDmg}!`, '#FCA5A5', 20);
+        damageBoss(90, activeBoss.x, activeBoss.y, true);
+      }
+    } else if (p.kind === 'lantern') {
+      // 🏮 招财走马红灯笼: Drops 1 gleaming 🔥 升阶神火 + 3 magnetized golden 福 coins!
+      audio.play('pop', 0.82, 1.15);
+      audio.play('coin', 0.74, 1.18);
+      juice.ring(p.x, p.y, 58, '#FFD43B');
+      juice.burst(p.x, p.y, 10, ['#FFD43B', '#EF233C', '#FFFBEB'], 220, 5.5);
+
+      spawnUpgradeToken(p.x, p.y);
+      spawnMagnetCoins(p.x, p.y, 3, 88);
+      showCallout(1, fireLv >= 5 ? '🏮 灯笼爆祥龙神火!' : '🏮 灯笼掉升阶神火!', '#FDE047', 18);
+    } else if (p.kind === 'pouch') {
+      // 🧧 幸运盲盒福袋伞: Restores +1❤️ if hurt, else showers +188 Festive Bonus Points!
+      audio.play('win', 0.76, 1.16);
+      audio.play('coin', 0.76, 1.20);
+      juice.ring(p.x, p.y, 62, '#FDE047');
+      juice.burst(p.x, p.y, 10, ['#FFD43B', '#FF7EB6', '#FFFBEB'], 220, 5.5);
+
+      if (hearts < 3) {
+        hearts = Math.min(3, hearts + 1);
+        spawnMagnetCoins(p.x, p.y, 3, 88);
+        showCallout(2, '💖 幸运福袋护心 +1❤️!', '#86EFAC', 20);
+      } else {
+        spawnMagnetCoins(p.x, p.y, 6, 188);
+        showCallout(2, '🧧 幸运盲盒福袋 +188福分!', '#FEF08A', 20);
+      }
+    }
+  }
+
+  function hitPropByIndex(idx, rawDmg = 1) {
+    const p = props[idx];
+    if (!p) return;
+    p.hp -= rawDmg >= 1 ? 1 : rawDmg;
+    p.flash = 1;
+    p.squash = 1;
+    if (p.hp <= 0) {
+      triggerPropClimax(idx);
+    } else if (p.kind === 'gong') {
+      audio.play('coin', 0.65, 0.92 + (3 - p.hp) * 0.12);
+      juice.ring(p.x, p.y, 52, '#FDE047');
+    } else if (hitSfxTimer <= 0) {
+      hitSfxTimer = 0.08;
+      audio.play('crack', 0.42, 1.18);
+    }
+  }
+
+  function applyArtillerySplash(cx, cy, radius, splashDmg, chainOneProp, skipBoss = false, skipPropRef = null) {
+    if (radius > 0) {
+      juice.ring(cx, cy, radius, '#FFD43B');
+      if (!skipBoss && activeBoss && Math.hypot(activeBoss.x - cx, activeBoss.y - cy) <= radius + activeBoss.r) {
+        damageBoss(splashDmg, cx, cy, false);
+      }
+      for (let j = props.length - 1; j >= 0; j--) {
+        const p = props[j];
+        if (p !== skipPropRef && Math.hypot(p.x - cx, p.y - cy) <= radius + p.r) {
+          hitPropByIndex(j, 1);
+        }
+      }
+    }
+
+    // Lv.5 🐉 祥龙礼花神炮: Chain-firework splash to 1 nearby interactive prop!
+    if (chainOneProp && props.length > 0) {
+      let bestIdx = -1;
+      let bestDist = 170;
+      for (let j = 0; j < props.length; j++) {
+        if (props[j] === skipPropRef) continue;
+        const d = Math.hypot(props[j].x - cx, props[j].y - cy);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = j;
+        }
+      }
+      if (bestIdx >= 0) {
+        const target = props[bestIdx];
+        pushFx({
+          kind: 'chain_arc',
+          x1: cx,
+          y1: cy,
+          x2: target.x,
+          y2: target.y,
+          color: '#FDE047',
+          bend: 16,
+          life: 0.22,
+          maxLife: 0.22,
+        });
+        hitPropByIndex(bestIdx, 1);
+      }
+    }
+  }
+
+  function fireMainArtillery() {
+    if (projectiles.length >= 6) return;
+    const spec = WEAPON_TIERS[fireLv - 1];
+    const mult = dragonFuryTimer > 0 ? 2.0 : 1.0;
+    const dmg = Math.round(spec.dmg * mult);
+    const muzzleY = cartY - 54;
     cart.recoil = 1;
 
     if (fireLv === 1) {
-      bullets.push({ x: cart.x, y: muzzleY, vx: 0, vy: -760, r: 7, dmg, kind: 'cracker', color: '#FFD43B' });
+      projectiles.push({
+        kind: 'lv1_rocket',
+        x: cart.x,
+        y: muzzleY,
+        vx: 0,
+        vy: -710,
+        r: 13,
+        dmg,
+        splashR: 0,
+        splashDmg: 0,
+        chainProp: false,
+        age: 0,
+        seed: Math.random() * 6,
+      });
     } else if (fireLv === 2) {
-      bullets.push({ x: cart.x - 12, y: muzzleY, vx: 0, vy: -780, r: 7, dmg, kind: 'cracker', color: '#FFD43B' });
-      bullets.push({ x: cart.x + 12, y: muzzleY, vx: 0, vy: -780, r: 7, dmg, kind: 'cracker', color: '#FFD43B' });
-    } else if (fireLv === 3 || fireLv === 4) {
-      const angles = [-0.14, 0, 0.14];
-      for (let i = 0; i < 3; i++) {
-        const a = angles[i];
-        bullets.push({
-          x: cart.x + i * 10 - 10,
+      for (const ox of [-18, 18]) {
+        projectiles.push({
+          kind: 'lv2_cracker',
+          x: Math.max(24, Math.min(width - 24, cart.x + ox)),
           y: muzzleY,
-          vx: Math.sin(a) * 800,
-          vy: -Math.cos(a) * 800,
-          r: 8.5,
+          vx: 0,
+          vy: -720,
+          r: 13,
           dmg,
-          kind: 'gold_shell',
-          color: '#FDE047',
+          splashR: 0,
+          splashDmg: 0,
+          chainProp: false,
+          age: 0,
+          seed: Math.random() * 6,
         });
       }
+    } else if (fireLv === 3 || fireLv === 4) {
+      projectiles.push({
+        kind: 'lv3_ingot',
+        x: cart.x,
+        y: muzzleY,
+        vx: 0,
+        vy: -700,
+        r: 19,
+        dmg,
+        splashR: spec.splashR,
+        splashDmg: Math.round(spec.splashDmg * mult),
+        chainProp: false,
+        age: 0,
+        seed: Math.random() * 6,
+      });
     } else {
-      const angles = [-0.26, -0.13, 0, 0.13, 0.26];
-      const rainbow = ['#F472B6', '#FDE047', '#38BDF8', '#6EE7B7', '#C084FC'];
-      for (let i = 0; i < 5; i++) {
-        const a = angles[i];
-        const isFishShot = (i === 2) || (overdriveTimer > 0 && i % 2 === 0);
-        bullets.push({
-          x: cart.x + (i - 2) * 8,
-          y: muzzleY,
-          vx: Math.sin(a) * 840,
-          vy: -Math.cos(a) * 840,
-          r: isFishShot ? 13 : 8.5,
-          dmg: isFishShot ? dmg + 3 : dmg,
-          kind: isFishShot ? 'rainbow_fish' : 'rainbow_cracker',
-          color: rainbow[i],
-          rot: Math.random() * 6.28,
-        });
-      }
+      projectiles.push({
+        kind: 'lv5_dragon',
+        x: cart.x,
+        y: muzzleY,
+        vx: 0,
+        vy: -735,
+        r: 19,
+        dmg,
+        splashR: spec.splashR,
+        splashDmg: Math.round(spec.splashDmg * mult),
+        chainProp: true,
+        age: 0,
+        seed: Math.random() * 6,
+      });
     }
   }
 
-  function fireWingmen() {
-    if (fireLv < 4) return;
-    const wy = cartY - 20;
-    const leftX = Math.max(20, cart.x - 54);
-    const rightX = Math.min(width - 20, cart.x + 54);
-    bullets.push({ x: leftX, y: wy, vx: -18, vy: -760, r: 6.5, dmg: 2, kind: 'wing_pink', color: '#FF7EB6' });
-    bullets.push({ x: rightX, y: wy, vx: 18, vy: -760, r: 6.5, dmg: 2, kind: 'wing_blue', color: '#38BDF8' });
-  }
+  function fireWingmanSaltedFish() {
+    if (fireLv < 4 || projectiles.length >= 6) return;
+    const spec = WEAPON_TIERS[fireLv - 1];
+    const mult = dragonFuryTimer > 0 ? 2.0 : 1.0;
+    const isLeft = cart.wingTurn % 2 === 0;
+    cart.wingTurn++;
 
-  function popOrb(index) {
-    const orb = orbs[index];
-    if (!orb) return;
-    orbs.splice(index, 1);
-    poppedOrbs++;
+    if (isLeft) cart.leftWingRec = 1;
+    else cart.rightWingRec = 1;
 
-    const shouldSplit = orb.splitGen === 0 && orb.maxHp >= 14 && orb.kind !== 'pinata';
-
-    audio.playCombo('pop', Math.min(9, poppedOrbs % 10), 0.78);
-    audio.play('coin', 0.68, 1.12);
-
-    if (shouldSplit) {
-      // Classic Ball-Blast Giant Split-Orb Crunch: 45ms Hitstop + Cross-Slash + 2 Fast-Bouncing Child Orbs!
-      juice.hitStop(0.045);
-      juice.slash(orb.x, orb.y, 0.34, orb.r * 3.2, '#FFFBEB', 7.5, true);
-      juice.punch(9, 0, -1, 0.020);
-      if (orbs.length < 13) {
-        const childHp = Math.max(4, Math.round(orb.maxHp * 0.42));
-        const spdX = 110 + Math.random() * 44;
-        spawnBouncingOrb(Math.max(26, orb.x - 14), orb.y, false, {
-          hp: childHp,
-          splitGen: 1,
-          vx: -spdX,
-          vy: -235,
-        });
-        spawnBouncingOrb(Math.min(width - 26, orb.x + 14), orb.y, false, {
-          hp: childHp,
-          splitGen: 1,
-          vx: spdX,
-          vy: -235,
-        });
-      }
-    } else {
-      juice.slash(orb.x, orb.y, Math.random() * 3.14, orb.r * 2.4, '#FFD43B', 5.5, false);
-      juice.punch(orb.kind === 'pinata' ? 8 : 4.5, 0, -1, orb.kind === 'pinata' ? 0.016 : 0.008);
+    const wx = isLeft ? Math.max(24, cart.x - 52) : Math.min(width - 24, cart.x + 52);
+    const wy = cartY - 28;
+    // Gently angle toward activeBoss if close horizontally so wingman fish land satisfying slaps!
+    let vx = 0;
+    if (activeBoss) {
+      const dx = activeBoss.x - wx;
+      vx = Math.max(-110, Math.min(110, dx * 0.28));
     }
 
-    juice.burst(
-      orb.x,
-      orb.y,
-      orb.kind === 'pinata' || shouldSplit ? 22 : 14,
-      ['#FFD43B', '#FF595E', '#FFF3BF', '#38BDF8'],
-      280,
-      6.2
-    );
-    juice.ring(orb.x, orb.y, orb.r * 2.2, '#FFD43B');
-
-    spawnMagnetCoins(orb.x, orb.y, orb.kind === 'pinata' ? 14 : 7, orb.reward);
-    if (orb.kind === 'pinata' || (fireLv < 5 && poppedOrbs % 6 === 0)) {
-      spawnPowerCapsule(orb.x, orb.y);
-    }
+    projectiles.push({
+      kind: 'wing_fish',
+      x: wx,
+      y: wy,
+      vx,
+      vy: -680,
+      r: 17,
+      dmg: Math.round(spec.wingDmg * mult),
+      splashR: 0,
+      splashDmg: 0,
+      chainProp: false,
+      rot: 0,
+      age: 0,
+      seed: Math.random() * 6,
+    });
   }
 
-  function defeatActiveBoss() {
-    if (!activeBoss) return;
-    const b = activeBoss;
-    activeBoss = null;
-    bossesDefeated++;
-
-    audio.play('slam', 0.90, 0.96);
-    audio.play('firework', 0.92, 1.02);
-    audio.play('win', 0.88, 1.06);
-
-    juice.hitStop(0.058);
-    juice.flash('#FEF08A', 0.30, 0.12);
-    juice.slash(b.x, b.y, 0.38, b.size * 1.65, '#FFFBEB', 10, true);
-    juice.punch(18, 0, -1, 0.036);
-    juice.burst(b.x, b.y, 46, ['#FFD43B', '#FF595E', '#FFFBEB', '#38BDF8', '#F472B6'], 420, 8.5);
-    juice.ring(b.x, b.y, 175, '#FFD43B');
-    juice.ring(b.x, b.y, 120, '#FF595E');
-
-    spawnMagnetCoins(b.x, b.y, 32, b.reward);
-    spawnPowerCapsule(b.x - 18, b.y + 10, fireLv === 3 ? 'eggy_wingmen' : 'fish_spread');
-    juice.floatText(width * 0.5, b.y, `💥 轰飞${b.title}! +${b.reward}福分`, '#FDE047', 24);
-  }
-
-  function triggerCartProtectiveShockwave(fromFireball = false) {
+  function hurtChariot() {
     hearts = Math.max(0, hearts - 1);
-    invulnTimer = 1.55;
-    dodgeStreak = 0;
+    invulnTimer = 1.45;
 
     audio.play('slam', 0.86, 1.04);
-    audio.play('boing', 0.82, 0.92);
-    juice.hitStop(0.052);
-    juice.flash('#EF233C', 0.32, 0.12);
-    juice.punch(16, 0, 1, 0.028);
-    juice.ring(cart.x, cartY - 12, 195, '#FF595E');
-    juice.burst(cart.x, cartY - 16, 26, ['#FF595E', '#FFD43B', '#FFFBEB'], 340, 7);
-
-    for (let i = orbs.length - 1; i >= 0; i--) {
-      const o = orbs[i];
-      o.vy = Math.min(o.bounceVy, -460);
-      o.y = Math.min(o.y, cartY - 88);
-      o.hp = Math.max(1, Math.floor(o.hp * 0.55));
-      o.r = calcRadiusForHp(o.hp, o.splitGen === 0 && o.maxHp >= 14 && o.kind !== 'pinata');
-      o.flash = 1;
-    }
+    audio.play('boing', 0.80, 0.92);
+    juice.hitStop(0.048);
+    juice.flash('#EF233C', 0.28, 0.11);
+    juice.punch(14, 0, 1, 0.026);
+    juice.ring(cart.x, cartY - 12, 110, '#FF595E');
 
     if (hearts <= 0) {
       for (let i = 0; i < magnetCoins.length; i++) {
         if (magnetCoins[i].val > 0) score += magnetCoins[i].val;
       }
       magnetCoins.length = 0;
-      flameLanes.length = 0;
-      flameMeteors.length = 0;
+      warningLane = null;
+      fireBall = null;
       defeated = true;
       phase = 'over';
       progress.score = score;
-      audio.play('fail', 0.82); // Real defeat audio (NOT 'win'!)
+      audio.play('fail', 0.84);
     } else {
-      const msg = fromFireball
-        ? `🔥 被年兽火球命中! 剩余 ❤️×${hearts}`
-        : `🛡️ 护体震波弹飞全场! 剩余 ❤️×${hearts}`;
-      juice.floatText(width * 0.5, cartY - 96, msg, '#FCA5A5', 20);
+      showCallout(3, `🔥 被火绣球擦中! 剩余 ❤️×${hearts}`, '#FCA5A5', 19);
     }
   }
 
@@ -752,48 +2198,76 @@ export function createDetail(progress, bridge) {
     hearts = 3;
     invulnTimer = 0;
     fireLv = 1;
-    overdriveTimer = 0;
-    bossWaveIdx = 0;
-    bossesDefeated = 0;
-    poppedOrbs = 0;
-    dodgeStreak = 0;
+    dragonFuryTimer = 0;
+
+    stageIndex = 0;
+    bonusLoopCount = 0;
+    stagesCleared = 0;
+    gongsRung = 0;
+    barrelsPopped = 0;
     hasMovedCart = false;
+
     cart.x = width * 0.5;
     cart.targetX = width * 0.5;
     cart.recoil = 0;
+    cart.leftWingRec = 0;
+    cart.rightWingRec = 0;
+    cart.wingTurn = 0;
     cart.dragging = false;
     cart.gliding = false;
-    fireTimer = 0.02;
-    wingmanFireTimer = 0.08;
-    orbSpawnTimer = 0.45;
-    aerialFireballTimer = 1.6;
-    bullets.length = 0;
-    orbs.length = 0;
+
+    fireTimer = 0.16;
+    wingmanTimer = 0.32;
+    gongRespawnTimer = 0;
+    gongNextSide = 1;
+    barrelSpawnTimer = 3.6;
+    lanternSpawnTimer = 3.2;
+    pouchSpawnTimer = 5.2;
+    bossEntryTimer = 0;
+    hitSfxTimer = 0;
+
+    warningLane = null;
+    fireBall = null;
+    projectiles.length = 0;
+    props.length = 0;
+    upgradeTokens.length = 0;
     magnetCoins.length = 0;
-    capsules.length = 0;
-    flameLanes.length = 0;
-    flameMeteors.length = 0;
-    activeBoss = null;
+    customFx.length = 0;
+    for (let i = 0; i < 4; i++) callouts[i] = null;
     juice.clear();
 
     const safe = bridge.getSafeRect();
-    const firstOrbY = safe.top + 135;
-    spawnBouncingOrb(cart.x, firstOrbY, false, { hp: 4, vx: 10, vy: 28 });
-    spawnBouncingOrb(Math.min(width - 48, cart.x + 58), safe.top + 148, true, { hp: 6, vx: -24, vy: 22 });
 
-    const muzzleY = cartY - 52;
-    const shot1Y = Math.min(muzzleY - 24, firstOrbY + 108);
-    const shot2Y = Math.min(muzzleY - 8, firstOrbY + 176);
-    bullets.push(
-      { x: cart.x, y: shot1Y, vx: 0, vy: -780, r: 7, dmg: 2, kind: 'cracker', color: '#FFD43B' },
-      { x: cart.x, y: shot2Y, vx: 0, vy: -780, r: 7, dmg: 2, kind: 'cracker', color: '#FFD43B' }
-    );
+    // Rich Festive Stage populated from Second 0 (Zero empty downtime!):
+    // 1. Stage 1 Lion-Dance Clown Nian Boss center-stage
+    spawnBossStage(0, 0, true);
+    // 2. Left Golden Temple Gong ready to ring
+    spawnTempleGong(-1);
+    // 3. Right Firecracker Barrel escorting Boss
+    spawnFirecrackerBarrel(width - 62, safe.top + 196);
+    // 4. Floating Blessing Red Lantern drifting across mid-stage
+    spawnBlessingLantern(width * 0.34, safe.top + 292);
+    // 5. One crisp Crimson-Gold Firework Rocket already soaring upward on Frame 1
+    projectiles.push({
+      kind: 'lv1_rocket',
+      x: cart.x,
+      y: cartY - 168,
+      vx: 0,
+      vy: -710,
+      r: 13,
+      dmg: 16,
+      splashR: 0,
+      splashDmg: 0,
+      chainProp: false,
+      age: 0.15,
+      seed: 1.2,
+    });
   }
 
   return {
     playable() { return true; },
     layout(w, h) {
-      const first = time === 0 && poppedOrbs === 0 && (orbs.length === 0 || w !== width || h !== height);
+      const first = time === 0 && activeBoss === null && projectiles.length === 0;
       updateLayout(w, h);
       if (first) resetGame();
     },
@@ -806,12 +2280,28 @@ export function createDetail(progress, bridge) {
       juice.update(dt);
 
       if (invulnTimer > 0) invulnTimer = Math.max(0, invulnTimer - simDt);
-      if (overdriveTimer > 0) overdriveTimer = Math.max(0, overdriveTimer - simDt);
+      if (dragonFuryTimer > 0) dragonFuryTimer = Math.max(0, dragonFuryTimer - simDt);
       if (hitSfxTimer > 0) hitSfxTimer = Math.max(0, hitSfxTimer - dt);
-      if (cart.recoil > 0) cart.recoil = Math.max(0, cart.recoil - dt * 11);
+      if (cart.recoil > 0) cart.recoil = Math.max(0, cart.recoil - dt * 6.5);
+      if (cart.leftWingRec > 0) cart.leftWingRec = Math.max(0, cart.leftWingRec - dt * 6);
+      if (cart.rightWingRec > 0) cart.rightWingRec = Math.max(0, cart.rightWingRec - dt * 6);
 
-      // Silky 1:1 cart horizontal control (kept on raw dt so dodging stays instant even during hitstop!)
-      const prevCartX = cart.x;
+      // Update custom geometric fireworks & callout slots
+      for (let i = customFx.length - 1; i >= 0; i--) {
+        customFx[i].life -= dt;
+        if (customFx[i].life <= 0) customFx.splice(i, 1);
+      }
+      for (let i = 0; i < 4; i++) {
+        const c = callouts[i];
+        if (c) {
+          c.life -= dt;
+          c.y -= dt * 16;
+          if (c.life <= 0) callouts[i] = null;
+        }
+      }
+
+      // Silky 1:1 horizontal Lion-Dance Chariot control (raw dt so dodging stays instant during hitStop!)
+      const prevX = cart.x;
       if (cart.dragging && !cart.gliding) {
         cart.x = cart.targetX;
       } else {
@@ -821,30 +2311,30 @@ export function createDetail(progress, bridge) {
           cart.gliding = false;
         }
       }
-      cart.x = Math.max(44, Math.min(width - 44, cart.x));
-      cart.wheelRot += (cart.x - prevCartX) * 0.06;
+      cart.x = Math.max(42, Math.min(width - 42, cart.x));
+      cart.wheelRot += (cart.x - prevX) * 0.06;
 
-      // Magnetize burst gold coins straight into cart!
+      // Magnetize golden '福' tokens smoothly into chariot
       for (let i = magnetCoins.length - 1; i >= 0; i--) {
         const c = magnetCoins[i];
         c.age += simDt;
-        c.spin += simDt * 14;
-        if (c.age < 0.20) {
-          c.vy += 420 * simDt;
+        c.spin += simDt * 13;
+        if (c.age < 0.18) {
+          c.vy += 400 * simDt;
           c.x += c.vx * simDt;
           c.y += c.vy * simDt;
         } else {
           const dx = cart.x - c.x;
           const dy = (cartY - 12) - c.y;
           const dist = Math.hypot(dx, dy);
-          if (dist < 26 || c.age > 1.35) {
+          if (dist < 26 || c.age > 1.3) {
             if (c.val > 0) addScore(c.val);
             magnetCoins.splice(i, 1);
             continue;
           }
-          const pullSpd = 540 + c.age * 420;
-          c.x += (dx / dist) * pullSpd * simDt;
-          c.y += (dy / dist) * pullSpd * simDt;
+          const spd = 540 + c.age * 420;
+          c.x += (dx / dist) * spd * simDt;
+          c.y += (dy / dist) * spd * simDt;
         }
       }
 
@@ -856,259 +2346,314 @@ export function createDetail(progress, bridge) {
           if (magnetCoins[i].val > 0) score += magnetCoins[i].val;
         }
         magnetCoins.length = 0;
-        flameLanes.length = 0;
-        flameMeteors.length = 0;
+        warningLane = null;
+        fireBall = null;
         defeated = false;
         phase = 'over';
         progress.score = score;
-        audio.play('win', 0.86);
-        audio.play('firework', 0.82);
+        audio.play('win', 0.88);
+        audio.play('firework', 0.84);
         return;
       }
 
-      const elapsed = GAME_DURATION - timeLeft;
-      const safeTop = bridge.getSafeRect().top;
-
-      // Trigger Nian-Monster Boss waves!
-      if (!activeBoss && bossWaveIdx < NIAN_BOSS_WAVES.length && elapsed >= NIAN_BOSS_WAVES[bossWaveIdx].triggerElapsed) {
-        spawnNianBoss(NIAN_BOSS_WAVES[bossWaveIdx]);
-        bossWaveIdx++;
+      // Next Boss Stage entrance after brief defeat celebration
+      if (!activeBoss) {
+        bossEntryTimer -= simDt;
+        if (bossEntryTimer <= 0) {
+          spawnBossStage(stageIndex, bonusLoopCount, false);
+        }
       }
 
-      // Continuous auto-fire
-      const tierSpec = FIRE_TIERS[fireLv - 1];
-      const interval = tierSpec.fireInterval * (overdriveTimer > 0 ? 0.68 : 1.0);
+      // Slow-Cadence Artillery Auto-Fire
+      const weapon = WEAPON_TIERS[fireLv - 1];
       fireTimer -= simDt;
       if (fireTimer <= 0) {
-        fireTimer = interval;
-        fireMainCannon();
+        fireTimer = weapon.cd;
+        fireMainArtillery();
       }
 
       if (fireLv >= 4) {
-        wingmanFireTimer -= simDt;
-        if (wingmanFireTimer <= 0) {
-          wingmanFireTimer = 0.14;
-          fireWingmen();
+        wingmanTimer -= simDt;
+        if (wingmanTimer <= 0) {
+          wingmanTimer = weapon.wingCd;
+          fireWingmanSaltedFish();
         }
       }
 
-      // Spawn bouncing numbered orbs & gold lantern pinatas
-      orbSpawnTimer -= simDt;
-      const maxOrbs = activeBoss ? 4 : (timeLeft <= 10 ? 7 : 5);
-      if (orbSpawnTimer <= 0 && orbs.length < maxOrbs) {
-        const isPinata = Math.random() < 0.24;
-        spawnBouncingOrb(null, null, isPinata);
-        orbSpawnTimer = activeBoss ? 2.1 : (timeLeft <= 10 ? 1.15 : 1.55);
+      // Respawn Interactive Stage Elements cleanly (strictly capped at 4–5 active props!)
+      if (countPropKind('gong') === 0) {
+        gongRespawnTimer -= simDt;
+        if (gongRespawnTimer <= 0) {
+          spawnTempleGong(gongNextSide);
+        }
       }
 
-      // Update active Nian-Monster Boss + Targeted Anti-AFK Fireball Lanes!
+      barrelSpawnTimer -= simDt;
+      if (barrelSpawnTimer <= 0) {
+        barrelSpawnTimer = activeBoss && activeBoss.stage === 2 ? 3.2 : 4.4;
+        spawnFirecrackerBarrel();
+      }
+
+      lanternSpawnTimer -= simDt;
+      if (lanternSpawnTimer <= 0) {
+        lanternSpawnTimer = fireLv < 5 ? 3.8 : 5.4;
+        spawnBlessingLantern();
+      }
+
+      pouchSpawnTimer -= simDt;
+      if (pouchSpawnTimer <= 0) {
+        pouchSpawnTimer = hearts < 3 ? 6.2 : 7.8;
+        spawnLuckyPouch();
+      }
+
+      // Update Active Nian Boss
       if (activeBoss) {
         const b = activeBoss;
-        if (b.flash > 0) b.flash = Math.max(0, b.flash - simDt * 8);
-        if (b.squash > 0) b.squash = Math.max(0, b.squash - simDt * 6);
-        b.y += (b.targetY - b.y) * Math.min(1, simDt * 3.5);
-        b.x += b.vx * simDt;
-        const pad = b.r + 24;
-        if (b.x < pad) { b.x = pad; b.vx = Math.abs(b.vx); }
-        if (b.x > width - pad) { b.x = width - pad; b.vx = -Math.abs(b.vx); }
+        if (b.flash > 0) b.flash = Math.max(0, b.flash - simDt * 7.5);
+        if (b.squash > 0) b.squash = Math.max(0, b.squash - simDt * 5.5);
+        b.y += (b.targetY - b.y) * Math.min(1, simDt * 4.2);
 
-        b.tossTimer -= simDt;
-        if (b.tossTimer <= 0 && orbs.length < 5) {
-          b.tossTimer = 3.4;
-          spawnBouncingOrb(b.x, b.y + 28, false);
-        }
+        if (b.stunTimer > 0) {
+          b.stunTimer = Math.max(0, b.stunTimer - simDt);
+        } else {
+          const weave = b.stage === 2 ? Math.sin(time * 4.2) * 28 : 0;
+          b.x += (b.vx + weave * 0.25) * simDt;
+          const pad = b.r + 36;
+          if (b.x < pad) { b.x = pad; b.vx = Math.abs(b.vx); }
+          if (b.x > width - pad) { b.x = width - pad; b.vx = -Math.abs(b.vx); }
 
-        b.fireballTimer -= simDt;
-        if (b.fireballTimer <= 0) {
-          b.fireballTimer = b.fireballCd;
-          b.squash = 0.9;
-          lockFlameLaneAtCart(b.y + 22);
-        }
-      } else if (elapsed >= 12.0) {
-        // Periodic aerial Nian Fireball lanes between Bosses so standing still NEVER coasts!
-        aerialFireballTimer -= simDt;
-        if (aerialFireballTimer <= 0) {
-          aerialFireballTimer = timeLeft <= 10 ? 2.15 : 2.65;
-          lockFlameLaneAtCart(safeTop + 54);
+          // Stage 2 Thunder Shenzhao actively summons Firecracker Barrel escorts!
+          if (b.stage === 2) {
+            b.summonTimer -= simDt;
+            if (b.summonTimer <= 0) {
+              b.summonTimer = 4.2;
+              spawnFirecrackerBarrel(b.x + (Math.random() < 0.5 ? -72 : 72), b.y + 38);
+            }
+          }
+
+          // Clean Anti-AFK Boss Attack: ONE 52px crimson-gold warning carpet every 2.4s–1.9s (0.80s telegraph)
+          b.fireTimer -= simDt;
+          if (b.fireTimer <= 0 && !warningLane && !fireBall) {
+            b.fireTimer = b.fireCd;
+            b.squash = 0.85;
+            const lockedX = Math.max(44, Math.min(width - 44, cart.x));
+            warningLane = {
+              x: lockedX,
+              startCartX: cart.x,
+              originY: b.y + 24,
+              timer: 0.80,
+              maxTimer: 0.80,
+              vy: 560 + b.stage * 22,
+            };
+            audio.play('alarm', 0.44, 1.28);
+          }
         }
       }
 
-      // Update 0.70s Telegraph Flame Lanes -> Launch Indestructible Nian Flame Meteors!
-      for (let i = flameLanes.length - 1; i >= 0; i--) {
-        const lane = flameLanes[i];
-        lane.timer -= simDt;
-        if (lane.timer <= 0) {
-          flameLanes.splice(i, 1);
-          flameMeteors.push({
-            x: lane.x,
-            y: lane.originY,
-            vy: lane.vy,
-            r: 18,
+      // Update 0.80s Warning Carpet -> Hurl 1 Indestructible Embroidered Fireball!
+      if (warningLane) {
+        warningLane.timer -= simDt;
+        if (warningLane.timer <= 0) {
+          fireBall = {
+            x: warningLane.x,
+            startCartX: warningLane.startCartX,
+            y: warningLane.originY,
+            vy: warningLane.vy,
+            r: 19,
+            rot: 0,
             dodgeChecked: false,
-          });
-          audio.play('rocket', 0.66, 1.22);
+          };
+          warningLane = null;
+          audio.play('rocket', 0.64, 1.18);
         }
       }
 
-      // Update Indestructible Nian Flame Meteors (cannot be destroyed by player bullets!)
-      for (let i = flameMeteors.length - 1; i >= 0; i--) {
-        const m = flameMeteors[i];
-        m.y += m.vy * simDt;
+      // Update Indestructible Nian Fireball
+      if (fireBall) {
+        fireBall.y += fireBall.vy * simDt;
+        fireBall.rot += simDt * 7;
 
-        const dx = Math.abs(m.x - cart.x);
-        const dy = Math.abs(m.y - (cartY - 12));
-        const hitDx = m.r + 16; // 34px hit threshold
-        const hitDy = m.r + 18;
+        const dx = Math.abs(fireBall.x - cart.x);
+        const dy = Math.abs(fireBall.y - (cartY - 12));
+        const hitDx = 26 + 11; // Matches 52px (±26px) warning lane + cart core!
+        const hitDy = fireBall.r + 17;
 
         if (dx <= hitDx && dy <= hitDy) {
-          flameMeteors.splice(i, 1);
+          fireBall = null;
           if (invulnTimer <= 0) {
-            triggerCartProtectiveShockwave(true);
+            hurtChariot();
             if (phase !== 'play') return;
           }
-          continue;
-        }
-
-        // Near-Miss Dodge within 60px outside hit zone -> ⚡ 极限闪避 +68!
-        if (!m.dodgeChecked && m.y >= cartY - 4) {
-          m.dodgeChecked = true;
-          if (dx > hitDx && dx <= hitDx + 60) {
-            dodgeStreak++;
-            addScore(68);
-            audio.playCombo('combo', Math.min(9, dodgeStreak - 1), 0.78);
-            juice.slash(cart.x, cartY - 22, 0, 76, '#7DD3FC', 6, false);
-            juice.ring(cart.x, cartY - 14, 72, '#38BDF8');
-            juice.floatText(cart.x, cartY - 72, '⚡ 极限闪避 +68!', '#7DD3FC', 22);
+        } else if (fireBall && !fireBall.dodgeChecked && fireBall.y >= cartY - 4) {
+          fireBall.dodgeChecked = true;
+          const slidOutOfLock = Math.abs(fireBall.x - fireBall.startCartX) <= 38 && dx > hitDx;
+          const nearMiss = dx > hitDx && dx <= hitDx + 68;
+          if (slidOutOfLock || nearMiss) {
+            addScore(88);
+            audio.play('combo', 0.76, 1.18);
+            juice.slash(cart.x, cartY - 22, 0, 72, '#FEF08A', 5.5, false);
+            showCallout(3, '⚡ 极限闪避 +88!', '#7DD3FC', 20);
           }
         }
 
-        if (m.y >= floorY) {
-          juice.burst(m.x, floorY, 10, ['#EF233C', '#F97316', '#FFD43B'], 210, 5.2);
-          flameMeteors.splice(i, 1);
+        if (fireBall && fireBall.y >= floorY) {
+          juice.burst(fireBall.x, floorY, 8, ['#EF233C', '#F97316', '#FFD43B'], 190, 5);
+          fireBall = null;
         }
       }
 
-      // Update falling power-up capsules
-      for (let i = capsules.length - 1; i >= 0; i--) {
-        const cap = capsules[i];
-        cap.y += cap.vy * simDt;
-        if (Math.abs(cap.x - cart.x) <= 52 && Math.abs(cap.y - (cartY - 12)) <= 46) {
-          capsules.splice(i, 1);
+      // Update Interactive Stage Props
+      for (let i = props.length - 1; i >= 0; i--) {
+        const p = props[i];
+        if (p.flash > 0) p.flash = Math.max(0, p.flash - simDt * 8);
+        if (p.squash > 0) p.squash = Math.max(0, p.squash - simDt * 6);
+
+        if (p.kind === 'barrel') {
+          p.x += p.vx * simDt;
+          if (p.x < 56) { p.x = 56; p.vx = Math.abs(p.vx); }
+          if (p.x > width - 56) { p.x = width - 56; p.vx = -Math.abs(p.vx); }
+        } else if (p.kind === 'lantern') {
+          p.x += p.vx * simDt;
+          p.y = p.baseY + Math.sin(time * 2.8 + p.seed) * 7;
+          if (p.x < 48) { p.x = 48; p.vx = Math.abs(p.vx); }
+          if (p.x > width - 48) { p.x = width - 48; p.vx = -Math.abs(p.vx); }
+        } else if (p.kind === 'pouch') {
+          p.y += p.vy * simDt;
+          p.x += Math.sin(time * 2.4 + p.seed) * 22 * simDt;
+          // Catching Lucky Pouch directly with the chariot also grants its blessing!
+          if (Math.abs(p.x - cart.x) <= 48 && Math.abs(p.y - (cartY - 14)) <= 42) {
+            triggerPropClimax(i);
+            continue;
+          }
+          if (p.y > floorY + 12) {
+            props.splice(i, 1);
+          }
+        }
+      }
+
+      // Update Falling Weapon-Upgrade Sacred Fire Tokens (🔥 升阶神火)
+      for (let i = upgradeTokens.length - 1; i >= 0; i--) {
+        const tok = upgradeTokens[i];
+        tok.atMax = fireLv >= 5;
+        if (tok.y < cartY - 14) {
+          tok.y += tok.vy * simDt;
+          if (hasMovedCart) {
+            const dx = cart.x - tok.x;
+            if (Math.abs(dx) < 68) {
+              tok.x += dx * Math.min(1, simDt * 5.2);
+            }
+          }
+        } else {
+          tok.y = cartY - 14 + Math.sin(time * 8) * 3;
+          tok.linger -= simDt;
+        }
+
+        if (Math.abs(tok.x - cart.x) <= 48 && Math.abs(tok.y - (cartY - 14)) <= 42) {
+          upgradeTokens.splice(i, 1);
           if (fireLv < 5) {
-            const label = cap.kind === 'fish_spread'
-              ? `🐟 吃到咸鱼散弹 · 升至 Lv.${fireLv + 1}!`
-              : `🥚 召唤六小只助战 · 升至 Lv.${fireLv + 1}!`;
-            upgradeFirepower(fireLv + 1, label);
+            upgradeWeapon(fireLv + 1);
           } else {
-            overdriveTimer = 4.8;
-            addScore(288);
-            audio.play('combo', 0.85, 1.32);
-            juice.floatText(cart.x, cartY - 76, '🌈 满级狂暴射速 +288!', '#FDE047', 22);
+            dragonFuryTimer = 3.5;
+            addScore(228);
+            audio.play('combo', 0.86, 1.28);
+            audio.play('firework', 0.78, 1.16);
+            juice.ring(cart.x, cartY - 18, 96, '#FDE047');
+            showCallout(2, '⚡ 祥龙狂暴 · 3.5s双倍伤害!', '#FEF08A', 20);
           }
           continue;
         }
-        if (cap.y > height + 40) capsules.splice(i, 1);
-      }
 
-      // Update bouncing orbs + cart collision
-      for (let i = orbs.length - 1; i >= 0; i--) {
-        const o = orbs[i];
-        if (o.flash > 0) o.flash = Math.max(0, o.flash - simDt * 8);
-        if (o.squash > 0) o.squash = Math.max(0, o.squash - simDt * 6);
-
-        o.vy += ORB_GRAVITY * simDt;
-        o.x += o.vx * simDt;
-        o.y += o.vy * simDt;
-
-        if (o.x - o.r < 12) {
-          o.x = 12 + o.r;
-          o.vx = Math.abs(o.vx);
-        } else if (o.x + o.r > width - 12) {
-          o.x = width - 12 - o.r;
-          o.vx = -Math.abs(o.vx);
-        }
-
-        if (o.y + o.r >= floorY) {
-          o.y = floorY - o.r;
-          o.vy = o.bounceVy;
-          o.squash = 0.75;
-        }
-
-        if (invulnTimer <= 0) {
-          const dx = o.x - cart.x;
-          const dy = o.y - (cartY - 12);
-          const hitDist = o.r + 24;
-          if (dx * dx + dy * dy <= hitDist * hitDist) {
-            triggerCartProtectiveShockwave(false);
-            if (phase !== 'play') return;
-          }
+        if (tok.linger <= 0) {
+          upgradeTokens.splice(i, 1);
         }
       }
 
-      // Update bullets & hit detection against Orbs + Nian-Boss (flameMeteors are indestructible!)
-      for (let i = bullets.length - 1; i >= 0; i--) {
-        const b = bullets[i];
+      // Update Festive Artillery Projectiles & Clean Collision
+      const topLimit = eavesY + 6;
+      for (let i = projectiles.length - 1; i >= 0; i--) {
+        const b = projectiles[i];
+        b.age += simDt;
         b.x += b.vx * simDt;
         b.y += b.vy * simDt;
-        if (b.rot != null) b.rot += simDt * 15;
+        if (b.rot != null) b.rot += simDt * 13;
 
-        if (b.y < safeTop + 26 || b.x < -20 || b.x > width + 20) {
-          bullets.splice(i, 1);
+        if (b.y < topLimit || b.x < -30 || b.x > width + 30) {
+          projectiles.splice(i, 1);
           continue;
         }
 
-        let consumed = false;
+        let hit = false;
 
-        for (let j = orbs.length - 1; j >= 0; j--) {
-          const o = orbs[j];
-          const dx = b.x - o.x;
-          const dy = b.y - o.y;
-          const rr = b.r + o.r;
+        // Check Interactive Stage Props first
+        for (let j = props.length - 1; j >= 0; j--) {
+          const p = props[j];
+          const dx = b.x - p.x;
+          const dy = b.y - p.y;
+          const rr = b.r + p.r;
           if (dx * dx + dy * dy <= rr * rr) {
-            o.hp -= b.dmg;
-            o.flash = 1;
-            o.squash = 1;
-            o.r = calcRadiusForHp(Math.max(1, o.hp), o.splitGen === 0 && o.maxHp >= 14 && o.kind !== 'pinata');
-            consumed = true;
-
-            if (hitSfxTimer <= 0) {
-              hitSfxTimer = 0.075;
-              audio.play('crack', 0.34, 1.15 + Math.random() * 0.25);
+            hit = true;
+            const ix = b.x;
+            const iy = b.y;
+            if (b.kind === 'wing_fish' && hitSfxTimer <= 0) {
+              hitSfxTimer = 0.09;
+              audio.play('fish_slap', 0.56, 1.08);
             }
-
-            if (o.hp <= 0) {
-              popOrb(j);
+            if (b.kind === 'lv5_dragon') {
+              pushFx({ kind: 'chrysanthemum', x: ix, y: iy, maxR: 62, life: 0.34, maxLife: 0.34, rot: time });
+            } else {
+              pushFx({ kind: 'hit_spark', x: ix, y: iy, life: 0.13, maxLife: 0.13 });
+            }
+            hitPropByIndex(j, 1);
+            if (b.splashR > 0 || b.chainProp) {
+              applyArtillerySplash(ix, iy, b.splashR, b.splashDmg, b.chainProp, false, p);
             }
             break;
           }
         }
 
-        if (consumed) {
-          bullets.splice(i, 1);
+        if (hit) {
+          projectiles.splice(i, 1);
           continue;
         }
 
+        // Check Nian Boss
         if (activeBoss) {
           const dx = b.x - activeBoss.x;
           const dy = b.y - activeBoss.y;
           const rr = b.r + activeBoss.r;
           if (dx * dx + dy * dy <= rr * rr) {
-            activeBoss.hp -= b.dmg;
-            activeBoss.flash = 1;
-            activeBoss.squash = 1;
-            bullets.splice(i, 1);
+            const ix = b.x;
+            const iy = b.y;
+            projectiles.splice(i, 1);
 
             if (hitSfxTimer <= 0) {
-              hitSfxTimer = 0.075;
-              audio.play(b.kind === 'rainbow_fish' ? 'fish_slap' : 'crack', 0.42, 1.2);
+              hitSfxTimer = 0.09;
+              if (b.kind === 'wing_fish') {
+                audio.play('fish_slap', 0.58, 1.08);
+              } else if (b.kind === 'lv5_dragon') {
+                audio.play('firework', 0.54, 1.18);
+              } else if (b.kind === 'lv3_ingot') {
+                audio.play('coin', 0.52, 0.96);
+              } else {
+                audio.play('crack', 0.38, 1.12);
+              }
             }
 
-            if (Math.random() < 0.28) {
-              spawnMagnetCoins(b.x, b.y, 1, 12);
+            if (b.kind === 'lv5_dragon') {
+              pushFx({ kind: 'chrysanthemum', x: ix, y: iy, maxR: 66, life: 0.34, maxLife: 0.34, rot: time });
+              juice.hitStop(0.018);
+            } else if (b.kind === 'lv3_ingot') {
+              juice.hitStop(0.015);
             }
 
-            if (activeBoss.hp <= 0) {
-              defeatActiveBoss();
+            damageBoss(b.dmg, ix, iy, b.kind === 'lv3_ingot' || b.kind === 'lv5_dragon');
+
+            if (b.splashR > 0 || b.chainProp) {
+              applyArtillerySplash(ix, iy, b.splashR, b.splashDmg, b.chainProp, true, null);
+            }
+
+            if (Math.random() < 0.32) {
+              spawnMagnetCoins(ix, iy, 1, 16);
             }
           }
         }
@@ -1133,24 +2678,24 @@ export function createDetail(progress, bridge) {
         cart.dragging = true;
         cart.downX = pt.x;
         const distFromCart = pt.x - cart.x;
-        if (Math.abs(distFromCart) <= 125) {
+        if (Math.abs(distFromCart) <= 120) {
           cart.dragOffsetX = cart.x - pt.x;
           cart.targetX = cart.x;
           cart.gliding = false;
         } else {
-          cart.dragOffsetX = -Math.sign(distFromCart) * 28;
-          cart.targetX = Math.max(44, Math.min(width - 44, pt.x + cart.dragOffsetX));
+          cart.dragOffsetX = -Math.sign(distFromCart) * 24;
+          cart.targetX = Math.max(42, Math.min(width - 42, pt.x + cart.dragOffsetX));
           cart.gliding = true;
-          hasMovedCart = true;
+          if (Math.abs(distFromCart) > 8) hasMovedCart = true;
         }
       } else if (type === 'pointermove') {
         if (!cart.dragging || phase !== 'play') return;
-        if (Math.abs(pt.x - cart.downX) > 4) hasMovedCart = true;
-        const prevCartX = cart.x;
-        cart.targetX = Math.max(44, Math.min(width - 44, pt.x + cart.dragOffsetX));
+        if (Math.abs(pt.x - cart.downX) > 8) hasMovedCart = true;
+        const prevX = cart.x;
+        cart.targetX = Math.max(42, Math.min(width - 42, pt.x + cart.dragOffsetX));
         if (!cart.gliding) {
           cart.x = cart.targetX;
-          cart.wheelRot += (cart.x - prevCartX) * 0.06;
+          cart.wheelRot += (cart.x - prevX) * 0.06;
         }
       } else if (type === 'pointerup' || type === 'pointercancel') {
         cart.dragging = false;
@@ -1159,409 +2704,173 @@ export function createDetail(progress, bridge) {
     },
     draw(ctx, w, h) {
       const safe = bridge.getSafeRect();
-      const frenzy = phase === 'play' && timeLeft <= 10;
+      const climax = phase === 'play' && (timeLeft <= 10 || dragonFuryTimer > 0);
 
       ctx.save();
       juice.applyShake(ctx, w, h);
 
-      // 1. Festive Palace Battlefield Night Sky & Floor
-      const bgKey = `${w}|${h}`;
-      if (bgCache.ctx !== ctx || bgCache.key !== bgKey) {
-        bgCache.ctx = ctx;
-        bgCache.key = bgKey;
+      // 1. Rich Architectural Temple-Fair Palace Stage (Eaves, 4 Swaying Lanterns, String Lights, Wooden Stage Rail)
+      drawTemplePalaceStage(ctx, w, h, safe, eavesY, floorY, time, bgCache, climax);
 
-        const gNorm = ctx.createLinearGradient(0, 0, 0, h);
-        gNorm.addColorStop(0, '#26040C');
-        gNorm.addColorStop(0.55, '#580816');
-        gNorm.addColorStop(1, '#31040B');
-        bgCache.normal = gNorm;
-
-        const gFrenzy = ctx.createLinearGradient(0, 0, 0, h);
-        gFrenzy.addColorStop(0, '#26040C');
-        gFrenzy.addColorStop(0.55, '#7A0B1E');
-        gFrenzy.addColorStop(1, '#31040B');
-        bgCache.frenzy = gFrenzy;
-
-        const gLv5 = ctx.createLinearGradient(0, 0, 0, h);
-        gLv5.addColorStop(0, '#260834');
-        gLv5.addColorStop(0.55, '#580816');
-        gLv5.addColorStop(1, '#31040B');
-        bgCache.lv5 = gLv5;
-
-        const gLv5Frenzy = ctx.createLinearGradient(0, 0, 0, h);
-        gLv5Frenzy.addColorStop(0, '#260834');
-        gLv5Frenzy.addColorStop(0.55, '#7A0B1E');
-        gLv5Frenzy.addColorStop(1, '#31040B');
-        bgCache.lv5Frenzy = gLv5Frenzy;
-      }
-      ctx.fillStyle = fireLv >= 5
-        ? (frenzy ? bgCache.lv5Frenzy : bgCache.lv5)
-        : (frenzy ? bgCache.frenzy : bgCache.normal);
-      ctx.fillRect(0, 0, w, h);
-
-      ctx.fillStyle = '#3B0610';
-      ctx.fillRect(0, floorY, w, h - floorY);
-      ctx.strokeStyle = 'rgba(255, 212, 59, 0.55)';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(0, floorY);
-      ctx.lineTo(w, floorY);
-      ctx.stroke();
-
-      ctx.fillStyle = 'rgba(255, 243, 191, 0.48)';
-      ctx.font = '700 12px "PingFang SC", system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('◀ 左右滑动闪避锁敌火球 · 轰爆年兽 ▶', w * 0.5, floorY + 22);
-
-      // 1b. 0.70s Glowing Crimson Fireball Warning Lanes!
-      for (let i = 0; i < flameLanes.length; i++) {
-        drawFlameDangerLane(ctx, flameLanes[i], cartY, floorY, w, time);
+      // 2. Clean 52px Crimson-Gold Warning Carpet (Anti-AFK Boss Telegraph)
+      if (warningLane) {
+        drawWarningCarpet(ctx, warningLane, cartY, floorY, w, time);
       }
 
-      // 2. Projectiles
-      const fishImg = assets.getProp('prop_fish');
-      for (let i = 0; i < bullets.length; i++) {
-        const b = bullets[i];
-        ctx.save();
-        ctx.translate(b.x, b.y);
-        if (b.kind === 'rainbow_fish' && fishImg) {
-          drawSprite(ctx, fishImg, 0, 0, 32, 32, { rot: b.rot || 0 });
-        } else if (b.kind === 'wing_pink' || b.kind === 'wing_blue') {
-          ctx.fillStyle = b.color;
-          ctx.beginPath();
-          ctx.arc(0, 0, b.r, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#FFFFFF';
-          ctx.beginPath();
-          ctx.arc(0, 0, b.r * 0.45, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          const angle = Math.atan2(b.vx, -b.vy);
-          ctx.rotate(angle);
-          ctx.fillStyle = b.color;
-          roundRectPath(ctx, -4.5, -11, 9, 22, 4.5);
-          ctx.fill();
-          ctx.fillStyle = '#EF233C';
-          roundRectPath(ctx, -3, -6, 6, 12, 3);
-          ctx.fill();
-        }
-        ctx.restore();
+      // 3. Interactive Festive Stage Props (Golden Gong, Firecracker Barrel, Blessing Lantern, Lucky Pouch)
+      for (let i = 0; i < props.length; i++) {
+        drawStageProp(ctx, props[i], assets, time);
       }
 
-      // 3. Active Festive Nian-Monster Boss
+      // 4. Expressive Nian-Monster Boss
       if (activeBoss) {
-        const b = activeBoss;
-        const sq = b.squash > 0 ? Math.sin(b.squash * Math.PI) * 0.16 : 0;
-
-        ctx.save();
-        ctx.translate(b.x, b.y);
-
-        const aura = ctx.createRadialGradient(0, 0, 12, 0, 0, b.size * 0.72);
-        aura.addColorStop(0, 'rgba(255, 89, 94, 0.65)');
-        aura.addColorStop(0.6, 'rgba(255, 212, 59, 0.30)');
-        aura.addColorStop(1, 'rgba(255, 89, 94, 0)');
-        ctx.fillStyle = aura;
-        ctx.beginPath();
-        ctx.arc(0, 0, b.size * 0.72, 0, Math.PI * 2);
-        ctx.fill();
-
-        drawSprite(ctx, assets.getHunter(b.hunterId), 0, 0, b.size, b.size, {
-          scaleX: 1 + sq,
-          scaleY: 1 - sq * 0.85,
-          shadow: true,
-        });
-        drawNianHorns(ctx, 0, -b.size * 0.36, b.size / 124);
-
-        if (b.flash > 0) {
-          ctx.globalAlpha = b.flash * 0.48;
-          ctx.fillStyle = '#FFFFFF';
-          ctx.beginPath();
-          ctx.arc(0, 0, b.r + 4, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.globalAlpha = 1;
-        }
-
-        const bw = 112;
-        const bh = 11;
-        const by = -b.size * 0.56 - 10;
-        ctx.fillStyle = 'rgba(20, 4, 10, 0.85)';
-        roundRectPath(ctx, -bw * 0.5, by, bw, bh, 5.5);
-        ctx.fill();
-        const ratio = Math.max(0, b.hp / b.maxHp);
-        ctx.fillStyle = '#FDE047';
-        if (ratio > 0) {
-          roundRectPath(ctx, -bw * 0.5 + 1.5, by + 1.5, Math.max(6, (bw - 3) * ratio), bh - 3, 4);
-          ctx.fill();
-        }
-        ctx.strokeStyle = '#FFD43B';
-        ctx.lineWidth = 1.6;
-        roundRectPath(ctx, -bw * 0.5, by, bw, bh, 5.5);
-        ctx.stroke();
-
-        ctx.fillStyle = '#FFF3BF';
-        ctx.font = '900 11px "PingFang SC", system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'bottom';
-        ctx.fillText(`👹 ${b.title}`, 0, by - 3);
-        ctx.restore();
+        drawNianBoss(ctx, activeBoss, assets.getHunter(activeBoss.hunterId), time);
       }
 
-      // 4. Bouncing Numbered Orbs (including Giant Split-Orbs!) & Gold Lantern Pinatas
-      for (let i = 0; i < orbs.length; i++) {
-        drawNumberedOrb(ctx, orbs[i], time);
+      // 5. Slow-Cadence Large Handcrafted Festive Artillery Projectiles (2–5 airborne!)
+      const fishImg = assets.getProp('prop_fish');
+      for (let i = 0; i < projectiles.length; i++) {
+        drawArtilleryProjectile(ctx, projectiles[i], fishImg, time);
       }
 
-      // 4b. Indestructible Nian Flame Meteors!
-      for (let i = 0; i < flameMeteors.length; i++) {
-        drawFlameMeteor(ctx, flameMeteors[i], floorY, time);
+      // 6. Indestructible Nian Fire Embroidered Ball (年兽烈焰火绣球)
+      if (fireBall) {
+        drawFireEmbroideredBall(ctx, fireBall, time);
       }
 
-      // 5. Falling Power-Up Capsules
-      const pinkEggy = assets.getEggy('pink', 'pose');
-      const blueEggy = assets.getEggy('blue', 'pose');
-      for (let i = 0; i < capsules.length; i++) {
-        drawCapsule(ctx, capsules[i], time, fishImg, pinkEggy);
+      // 7. Sacred Fire Upgrade Tokens & Magnetized Golden '福' Coins
+      for (let i = 0; i < upgradeTokens.length; i++) {
+        drawUpgradeFireToken(ctx, upgradeTokens[i], time);
       }
 
-      // 6. Vacuum-Magnet Gold Coins flying into Cart
       for (let i = 0; i < magnetCoins.length; i++) {
         const c = magnetCoins[i];
         ctx.save();
         ctx.translate(c.x, c.y);
-        ctx.scale(Math.max(0.25, Math.abs(Math.cos(c.spin))), 1);
+        ctx.scale(Math.max(0.28, Math.abs(Math.cos(c.spin))), 1);
         ctx.fillStyle = '#FFD43B';
         ctx.beginPath();
-        ctx.arc(0, 0, c.r, 0, Math.PI * 2);
+        ctx.arc(0, 0, 7.8, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = '#FFFBEB';
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.4;
         ctx.stroke();
-        ctx.restore();
-      }
-
-      // 7. Hero Golden Dragon Firecracker Cart + Lv.4/5 Wingmen
-      if (fireLv >= 4) {
-        const hoverY = cartY - 14 + Math.sin(time * 6) * 5;
-        const lx = Math.max(22, cart.x - 54);
-        const rx = Math.min(w - 22, cart.x + 54);
-        for (const wx of [lx, rx]) {
-          ctx.fillStyle = 'rgba(255, 212, 59, 0.35)';
-          ctx.beginPath();
-          ctx.ellipse(wx, hoverY + 18, 18, 6, 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        drawSprite(ctx, pinkEggy, lx, hoverY, 44, 44);
-        drawSprite(ctx, blueEggy, rx, hoverY, 44, 44);
-      }
-
-      const blinkShow = invulnTimer <= 0 || Math.floor(time * 18) % 2 === 0;
-      if (invulnTimer > 0) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(253, 224, 71, 0.85)';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(cart.x, cartY - 10, 52, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      {
-        ctx.save();
-        ctx.globalAlpha = blinkShow ? 1 : 0.48;
-        ctx.translate(cart.x, cartY);
-
-        const recY = cart.recoil * 6.5;
-        const barrelOffsets = fireLv === 1 ? [0] : (fireLv === 2 ? [-11, 11] : [-15, 0, 15]);
-        for (let k = 0; k < barrelOffsets.length; k++) {
-          const bx = barrelOffsets[k];
-          ctx.fillStyle = fireLv >= 5 ? '#F472B6' : '#FFD43B';
-          roundRectPath(ctx, bx - 4.5, -50 + recY, 9, 24, 4);
-          ctx.fill();
-          ctx.strokeStyle = '#FFFBEB';
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-        }
-
-        // Crisp Gatling Star-Cross Muzzle Flash!
-        const flashR = 12 + cart.recoil * 11;
-        const mzY = -54 + recY;
-        const fg = ctx.createRadialGradient(0, mzY, 2, 0, mzY, flashR);
-        fg.addColorStop(0, '#FFFFFF');
-        fg.addColorStop(0.5, fireLv >= 5 ? 'rgba(56, 189, 248, 0.90)' : 'rgba(255, 212, 59, 0.90)');
-        fg.addColorStop(1, 'rgba(255, 89, 94, 0)');
-        ctx.fillStyle = fg;
-        ctx.beginPath();
-        ctx.arc(0, mzY, flashR, 0, Math.PI * 2);
-        ctx.fill();
-
-        if (cart.recoil > 0.25) {
-          ctx.fillStyle = '#FFFBEB';
-          const spike = 8 + cart.recoil * 14 + fireLv * 2;
-          ctx.beginPath();
-          ctx.moveTo(0, mzY - spike);
-          ctx.lineTo(3.2, mzY - 3);
-          ctx.lineTo(spike * 0.85, mzY);
-          ctx.lineTo(3.2, mzY + 3);
-          ctx.lineTo(0, mzY + spike * 0.55);
-          ctx.lineTo(-3.2, mzY + 3);
-          ctx.lineTo(-spike * 0.85, mzY);
-          ctx.lineTo(-3.2, mzY - 3);
-          ctx.closePath();
-          ctx.fill();
-        }
-
-        const heroImg = fireLv >= 3 ? assets.getEggy('red', 'pose') : assets.getEggy('yellow', 'pose');
-        drawSprite(ctx, heroImg, 0, -17 + recY * 0.35, 66, 66);
-
-        const cg = ctx.createLinearGradient(-38, -4, 38, 20);
-        cg.addColorStop(0, fireLv >= 5 ? '#9333EA' : '#EF233C');
-        cg.addColorStop(1, '#7F0A17');
-        ctx.fillStyle = cg;
-        roundRectPath(ctx, -38, -4, 76, 22, 9);
-        ctx.fill();
-        ctx.strokeStyle = '#FFD43B';
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-
-        ctx.fillStyle = '#FFD43B';
-        ctx.font = '900 10.5px "PingFang SC", system-ui, sans-serif';
+        ctx.fillStyle = '#991B1B';
+        ctx.font = '900 8px "PingFang SC", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(`Lv.${fireLv} 战车`, 0, 7);
-
-        for (const wx of [-30, 30]) {
-          ctx.save();
-          ctx.translate(wx, 16);
-          ctx.rotate(cart.wheelRot);
-          ctx.fillStyle = '#FFD43B';
-          ctx.beginPath();
-          ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#7F0A17';
-          ctx.lineWidth = 2.2;
-          ctx.stroke();
-          ctx.restore();
-        }
+        ctx.fillText('福', 0, 0.5);
         ctx.restore();
       }
 
-      // 7b. Frame-1 Animated Slider Cue above Cart Track
-      if (!hasMovedCart && phase === 'play' && flameLanes.length === 0) {
-        const railY = cartY - 82;
-        const railHalf = Math.min(112, w * 0.30);
-        const slideOffset = Math.sin(time * 4.4) * (railHalf - 22);
-        const fingerX = w * 0.5 + slideOffset;
+      // 8. Ornate Compact Lion-Dance Eggy Chariot (NO permanent yellow circle!)
+      drawLionChariot(ctx, cart, cartY, fireLv, dragonFuryTimer, invulnTimer, assets, w, time);
 
-        ctx.save();
-        ctx.strokeStyle = 'rgba(255, 212, 59, 0.48)';
-        ctx.lineWidth = 3;
-        ctx.lineCap = 'round';
-        ctx.setLineDash([7, 6]);
-        ctx.beginPath();
-        ctx.moveTo(w * 0.5 - railHalf, railY);
-        ctx.lineTo(w * 0.5 + railHalf, railY);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        ctx.fillStyle = 'rgba(253, 224, 71, 0.32)';
-        ctx.beginPath();
-        ctx.arc(fingerX, railY, 16, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#FFFBEB';
-        ctx.beginPath();
-        ctx.arc(fingerX, railY, 6, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.font = '24px "PingFang SC", system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('👆', fingerX + 4, railY + 15);
-
-        const pulse = 1 + Math.sin(time * 7) * 0.038;
-        ctx.translate(w * 0.5, railY - 26);
-        ctx.scale(pulse, pulse);
-        drawBadge(ctx, 0, 0, '◀ 👆 按住任意处左右滑战车 ▶', {
-          bg: 'rgba(138, 12, 24, 0.92)',
-          color: '#FEF08A',
-          border: '#FFD43B',
-          fontSize: 13.5,
-          padX: 13,
-          h: 30,
-        });
-        ctx.restore();
-      }
-
+      // 9. Clean Custom Geometric Firework Blooms & Chain Arcs + Juice
+      drawCustomFx(ctx, customFx);
       juice.draw(ctx);
+
+      // 10. Throttled 4-Slot Non-Overlapping Combat Callouts
+      for (let i = 0; i < 4; i++) {
+        const c = callouts[i];
+        if (!c) continue;
+        const a = Math.max(0, Math.min(1, c.life / 0.28));
+        const pop = 1 + Math.max(0, (c.life / c.maxLife - 0.72) * 1.1);
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.translate(c.x, c.y);
+        ctx.scale(pop, pop);
+        ctx.font = `900 ${c.size}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 5.5;
+        ctx.strokeStyle = 'rgba(20, 4, 10, 0.90)';
+        ctx.strokeText(c.text, 0, 0, w - 28);
+        ctx.fillStyle = c.color;
+        ctx.fillText(c.text, 0, 0, w - 28);
+        ctx.restore();
+      }
+
+      // 11. 0.3s Onboarding Finger Cue ONLY before first slide (> 8px)
+      if (!hasMovedCart && phase === 'play' && !warningLane) {
+        const slideX = w * 0.5 + Math.sin(time * 3.8) * 52;
+        drawFeedFingerCue(ctx, slideX, cartY - 62, time, '左右滑动醒狮花车');
+      }
+
       ctx.restore();
 
-      // 8. CLEAN SINGLE-ROW TOP HUD: 🪙 分数 | ❤️❤️❤️ + Lv.X | ⏱ 时间 | 🔊
-      const hudY = safe.top + 20;
-      drawBadge(ctx, safe.left + 64, hudY, `🪙 ${score.toLocaleString()}`, {
-        bg: 'rgba(38, 4, 10, 0.82)',
+      // 12. Boss HP Bar cleanly anchored right under the Palace Eaves (y = safe.top + 54)
+      if (activeBoss) {
+        drawBossPlaqueBar(ctx, w, safe.top + 54, activeBoss);
+      }
+
+      // 13. Single Clean Top HUD Row (topY = safe.top + 20)
+      const topY = safe.top + 20;
+      const tier = WEAPON_TIERS[fireLv - 1];
+
+      drawBadge(ctx, safe.left + 54, topY, `🏮 ${score.toLocaleString()} 分`, {
+        bg: 'rgba(36, 4, 10, 0.86)',
         color: '#FFD43B',
         border: '#FFD43B',
-        fontSize: 15.5,
-        padX: 12,
-        h: 32,
+        fontSize: 13.5,
+        padX: 10,
+        h: 30,
+        maxWidth: 106,
       });
 
       const heartStr = '❤️'.repeat(hearts) + '🖤'.repeat(Math.max(0, 3 - hearts));
-      drawBadge(ctx, w * 0.5 - 8, hudY, `${heartStr} Lv.${fireLv}`, {
-        bg: 'rgba(38, 4, 10, 0.80)',
+      drawBadge(ctx, w * 0.5 - 4, topY, `${heartStr} · Lv.${fireLv} ${tier.shortName}`, {
+        bg: 'rgba(36, 4, 10, 0.86)',
         color: '#FFF3BF',
-        border: fireLv >= 5 ? '#F472B6' : 'rgba(255,212,59,0.55)',
-        fontSize: 13,
-        padX: 10,
-        h: 32,
+        border: fireLv >= 5 ? '#FDE047' : 'rgba(255, 212, 59, 0.55)',
+        fontSize: 12,
+        padX: 9,
+        h: 30,
+        maxWidth: Math.max(120, w - 238),
       });
 
-      drawBadge(
-        ctx,
-        safe.right - 76,
-        hudY,
-        `${frenzy ? '🔥' : '⏱'}${Math.ceil(timeLeft)}s`,
-        {
-          bg: frenzy ? 'rgba(220, 38, 38, 0.90)' : 'rgba(38, 4, 10, 0.80)',
-          color: frenzy ? '#FEF08A' : '#FFFFFF',
-          border: frenzy ? '#FFD43B' : 'rgba(255,255,255,0.35)',
-          fontSize: 14,
-          padX: 9,
-          h: 32,
-        }
-      );
+      const timerUrgent = phase === 'play' && timeLeft <= 10;
+      drawBadge(ctx, safe.right - 72, topY, `⏱ ${Math.ceil(timeLeft)}s`, {
+        bg: timerUrgent ? 'rgba(185, 28, 28, 0.92)' : 'rgba(36, 4, 10, 0.86)',
+        color: timerUrgent ? '#FEF08A' : '#FFFFFF',
+        border: timerUrgent ? '#FFD43B' : 'rgba(255, 255, 255, 0.35)',
+        fontSize: 13,
+        padX: 8,
+        h: 30,
+        maxWidth: 58,
+      });
 
-      soundRect = drawSoundButton(ctx, safe.right - 20, hudY, audio.muted);
+      soundRect = drawSoundButton(ctx, safe.right - 19, topY, audio.muted);
 
-      // 9. Compact Mobile-Safe Result Card (Real Defeat vs Victory!)
+      // 14. Clean Result Card (Defeat vs Victory)
       if (phase === 'over') {
         if (defeated) {
           resultBtns = drawResultCard(ctx, w, h, {
             title: '年兽反扑 · 再战一局',
             scoreText: `${score.toLocaleString()} 分`,
-            badge: `🛡️ 护心耗尽 · Lv.${fireLv} 战车`,
-            subtitle: '避开红色锁敌火球道，吃咸鱼升级火力!',
+            badge: `${tier.icon} Lv.${fireLv} ${tier.name}`,
+            subtitle: '滑出红色火绣球预警道，敲响铜锣震晕年兽!',
             img: assets.getEggy('yellow', 'pose'),
             accent: '#FB7185',
-            btnLabel: '重整火力再战!',
+            btnLabel: '重整花车再战!',
           });
         } else {
-          const shortRank = score >= 3200 ? '镇兽战神' : (score >= 1600 ? '火力大师' : '迎春先锋');
+          const rank = stagesCleared >= 3 ? '镇兽大元帅' : (stagesCleared >= 2 ? '醒狮神炮手' : '庙会迎春使');
           resultBtns = drawResultCard(ctx, w, h, {
-            title: '新春打年兽 · 凯旋战报',
+            title: '新春闹庙会 · 凯旋战报',
             scoreText: `${score.toLocaleString()} 分`,
-            badge: `🧨 Lv.${fireLv} · ${shortRank}`,
-            subtitle: `击爆彩球 ${poppedOrbs} 个 · 轰飞年兽 ${bossesDefeated} 尊`,
+            badge: `${tier.icon} Lv.${fireLv} ${tier.shortName} · ${rank}`,
+            subtitle: `轰退年兽 ${stagesCleared} 幕 · 敲震天锣 ${gongsRung} 次`,
             img: assets.getEggy('red', 'pose'),
             accent: '#FFD43B',
-            btnLabel: '再轰一局年兽!',
+            btnLabel: '再闹一场庙会!',
           });
         }
       }
     },
     cancel() {
       cart.dragging = false;
+      cart.gliding = false;
     },
   };
 }

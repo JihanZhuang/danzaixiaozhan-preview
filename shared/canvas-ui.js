@@ -47,12 +47,12 @@ export function drawPillButton(ctx, rect, label, opts = {}) {
   const {
     bg = '#FFBE0B', bgBottom = '#F59E0B', text = '#1E1B4B',
     border = '#FFFFFF', fontSize = 22, pressed = false, icon = '',
-    subLabel = '', radius = 28,
+    subLabel = '', radius = 28, shimmer = null,
   } = opts;
   const dy = pressed ? 4 : 0;
   ctx.save();
   if (!pressed) {
-    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
     roundRectPath(ctx, rect.x, rect.y + 6, rect.w, rect.h, radius);
     ctx.fill();
   }
@@ -63,9 +63,33 @@ export function drawPillButton(ctx, rect, label, opts = {}) {
   roundRectPath(ctx, rect.x, rect.y + dy, rect.w, rect.h, radius);
   ctx.fill();
 
-  ctx.fillStyle = 'rgba(255,255,255,0.26)';
+  ctx.fillStyle = 'rgba(255,255,255,0.28)';
   roundRectPath(ctx, rect.x + 8, rect.y + dy + 4, rect.w - 16, rect.h * 0.38, radius);
   ctx.fill();
+
+  // Animated diagonal specular light-sweep (standard clip + alpha gradient, 100% Douyin Canvas2D compliant)
+  if (typeof shimmer === 'number') {
+    const cycle = (shimmer * 0.62) % 1.45;
+    if (cycle <= 1.0) {
+      ctx.save();
+      roundRectPath(ctx, rect.x, rect.y + dy, rect.w, rect.h, radius);
+      ctx.clip();
+      const sx = rect.x - 48 + cycle * (rect.w + 96);
+      const sg = ctx.createLinearGradient(sx - 26, rect.y, sx + 26, rect.y + rect.h * 0.6);
+      sg.addColorStop(0, 'rgba(255,255,255,0)');
+      sg.addColorStop(0.5, 'rgba(255,255,255,0.44)');
+      sg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.moveTo(sx - 24, rect.y + dy);
+      ctx.lineTo(sx + 14, rect.y + dy);
+      ctx.lineTo(sx - 6, rect.y + dy + rect.h);
+      ctx.lineTo(sx - 44, rect.y + dy + rect.h);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
 
   if (border) {
     ctx.strokeStyle = border;
@@ -89,6 +113,73 @@ export function drawPillButton(ctx, rect, label, opts = {}) {
     ctx.fillText(fullText, rect.x + rect.w / 2, rect.y + dy + rect.h * 0.52, maxTextW);
   }
   ctx.restore();
+}
+
+export function drawFeedFingerCue(ctx, x, y, t, label = '点我试玩') {
+  ctx.save();
+  const phase = (t * 1.45) % 1;
+  const r1 = 14 + phase * 26;
+  ctx.strokeStyle = `rgba(255, 212, 59, ${(1 - phase) * 0.85})`;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.arc(x, y, r1, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const phase2 = (t * 1.45 + 0.5) % 1;
+  const r2 = 14 + phase2 * 26;
+  ctx.strokeStyle = `rgba(255, 255, 255, ${(1 - phase2) * 0.65})`;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(x, y, r2, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(255, 212, 59, 0.92)';
+  ctx.beginPath();
+  ctx.arc(x, y, 6.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  const bob = Math.sin(t * 7.2) * 5;
+  ctx.font = '700 28px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillText('👆', x + 5, y + 4 + bob);
+
+  if (label) {
+    drawBadge(ctx, x, y + 44 + bob * 0.5, label, {
+      bg: 'rgba(15, 23, 42, 0.88)',
+      color: '#FEF08A',
+      border: '#FFD43B',
+      fontSize: 12.5,
+      padX: 11,
+      h: 24,
+    });
+  }
+  ctx.restore();
+}
+
+export function drawFeedTrialBar(ctx, cx, cy, taps, targetTaps = 3, opts = {}) {
+  const {
+    idleText = '👆 点画面直接试玩',
+    progressPrefix = '⚡ 试玩爽感',
+    doneText = '🔥 手感觉醒! 点下方进全屏爽玩',
+    accent = '#FFD43B',
+    maxWidth = 276,
+  } = opts;
+  const filled = Math.min(targetTaps, Math.max(0, taps));
+  const done = filled >= targetTaps;
+  const pips = Array.from({ length: targetTaps }, (_, i) => (i < filled ? '★' : '☆')).join('');
+  const label = taps <= 0
+    ? `${idleText}  ${pips}`
+    : (done ? doneText : `${progressPrefix} ${pips} (${filled}/${targetTaps})`);
+  return drawBadge(ctx, cx, cy, label, {
+    bg: done ? 'rgba(180, 83, 9, 0.92)' : 'rgba(15, 23, 42, 0.84)',
+    color: done ? '#FFFBEB' : accent,
+    border: done ? '#FDE047' : 'rgba(255, 255, 255, 0.34)',
+    fontSize: 13,
+    padX: 13,
+    h: 27,
+    maxWidth,
+  });
 }
 
 export function drawBadge(ctx, cx, cy, text, opts = {}) {

@@ -7,6 +7,13 @@
 import * as THREE from './vendor/three/build/three.module.js';
 
 export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'detail' }) {
+  if (typeof window !== 'undefined' && !window.dy) {
+    try {
+      if (window.parent && window.parent !== window && typeof window.parent.__attachDouyinContainer === 'function') {
+        window.dy = window.parent.__attachDouyinContainer(window);
+      }
+    } catch (_) {}
+  }
   const hasRealDy = typeof window !== 'undefined' && window.dy && typeof window.dy.onLifecycleChange === 'function';
   const canvas = document.getElementById('game');
   const urlParams = new URLSearchParams(window.location.search);
@@ -37,7 +44,7 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
 
   const state = {
     visible: true,
-    sceneName: hasRealDy ? 'feed' : (queryScene === 'feed' ? 'feed' : defaultBrowserScene),
+    sceneName: hasRealDy ? (queryScene === 'detail' ? 'detail' : 'feed') : (queryScene === 'feed' ? 'feed' : defaultBrowserScene),
     realW: window.innerWidth || 390,
     realH: window.innerHeight || 844,
     uiScale: 1,
@@ -54,7 +61,7 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
     lastTime: 0,
   };
 
-  const progress = { selectedEggy: 'yellow', squishes: 0 };
+  const progress = { selectedEggy: 'yellow', squishes: 0, feedTaps: 0 };
   const readyFn = hasRealDy && typeof window.dy.deferFeedReady === 'function' ? window.dy.deferFeedReady() : () => {};
 
   const bridge = {
@@ -85,9 +92,31 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
         const bottom = sa.bottom != null ? sa.bottom * inv : (top + (sa.height != null ? sa.height * inv : (h - 90)));
         return { left, top, right, bottom, width: right - left, height: bottom - top };
       }
-      const padTop = state.sceneName === 'feed' ? Math.max(52, h * 0.075) : 12;
-      const padBottom = state.sceneName === 'feed' ? Math.max(96, h * 0.135) : 14;
+      const padTop = state.sceneName === 'feed' ? Math.max(58, h * 0.078) : 12;
+      const padBottom = state.sceneName === 'feed' ? Math.max(114, h * 0.148) : 14;
       return { left: 14, top: padTop, right: w - 14, bottom: h - padBottom, width: w - 28, height: h - padTop - padBottom };
+    },
+    getRightSafeX(yCenter, pad = 12) {
+      const w = state.width;
+      const inv = 1 / (state.uiScale || 1);
+      let sR = w - pad;
+      const snap = state.snapshot;
+      if (snap && snap.safeArea && snap.safeArea.right != null) {
+        sR = Math.min(sR, snap.safeArea.right * inv - pad * 0.5);
+      }
+      if (snap && Array.isArray(snap.avoidAreas)) {
+        for (const a of snap.avoidAreas) {
+          const ay0 = (a.top ?? a.y ?? 0) * inv;
+          const ay1 = a.bottom != null ? a.bottom * inv : (ay0 + (a.height ?? 0) * inv);
+          if (yCenter >= ay0 - 16 && yCenter <= ay1 + 16) {
+            const ax0 = (a.left ?? a.x ?? 0) * inv;
+            if (ax0 > w * 0.5) sR = Math.min(sR, ax0 - pad);
+          }
+        }
+      } else if (state.sceneName === 'feed') {
+        sR = Math.min(sR, w - 66);
+      }
+      return sR;
     },
     getSymSafeWidth(yCenter, defaultMargin = 18) {
       const w = state.width;
