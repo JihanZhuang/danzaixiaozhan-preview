@@ -11,7 +11,12 @@ import {
   drawResultCard,
 } from '../../../shared/canvas-ui.js';
 
-const PATROL_HUNTERS = ['eileen', 'belinda', 'catgirl', 'dorothy', 'stella'];
+const SPOT_KEYS = ['closet', 'frame', 'bed'];
+const SPOT_NAMES = {
+  closet: '衣柜',
+  frame: '画后',
+  bed: '床底',
+};
 
 function shuffle(arr) {
   const a = arr.slice();
@@ -43,47 +48,54 @@ export function createDetail(progress, bridge) {
   let H = 844;
   let t = 0;
 
-  // Game phases: 'pick' | 'dive' | 'hide' | 'roundClear' | 'caught' | 'bonus' | 'bonusAct' | 'result'
+  // Game phases: 'pick' | 'dive' | 'search' | 'hide' | 'roundClear' | 'caught' | 'bonus' | 'bonusAct' | 'result'
   let phase = 'pick';
   let phaseTimer = 0;
   let roundIdx = 0; // 0..2
   let patrolQueue = [];
-  let chosenSpot = 'closet'; // 'closet' | 'bed' | 'frame'
+  let chosenSpot = 'closet';
+  let spotClues = { closet: 'safe', frame: 'safe', bed: 'footprints' };
 
-  // Pick phase
-  const PICK_DURATION = 3.2;
-  let pickTimeLeft = PICK_DURATION;
+  // Pick & Search phases
+  let pickDuration = 4.8;
+  let pickTimeLeft = 4.8;
   let stepBeepTimer = 0;
+  const DIVE_DURATION = 0.40;
+  const SEARCH_DURATION = 0.95;
+  let searchResolved = false;
 
-  // Hide phase
-  const HIDE_DURATION = 4.2;
+  // Hide phase (Flashlight Sweep Breath-Hold)
+  const HIDE_DURATION = 3.4;
   let hideTimeLeft = HIDE_DURATION;
   let holding = false;
-  let bpm = 52; // 0 (suffocate blue) .. 100 (panic red); safe zone 22..78
+  let bpm = 52; // 0 (suffocate blue) .. 100 (panic red); safe zone 18..82
+  let inBeam = false;
+  let beamNorm = 1; // -1 (left) .. 0 (center on player) .. +1 (right)
   let dangerTimer = 0;
-  let failReason = ''; // 'panic' | 'oxygen'
+  let failReason = ''; // 'spot_bust' | 'panic' | 'oxygen'
   let heartbeatSfxTimer = 0;
   let ecgHistory = new Array(64).fill(0);
   let ecgAccum = 0;
   let safeHoldTime = 0;
 
   // Bonus choice phase
-  const BONUS_DURATION = 4.0;
+  const BONUS_DURATION = 4.2;
   let bonusTimeLeft = BONUS_DURATION;
   let bonusChoice = ''; // 'ticket' | 'fish' | 'sneak'
 
   // Score
   let score = 0;
 
-  // Hitboxes
+  // Layout geometry & hitboxes
   let soundRect = null;
   let spotRects = { closet: null, bed: null, frame: null };
+  let floorY = 540;
+  let eggyWaitPos = { x: 195, y: 620 };
   let bonusLeftRect = null;
   let bonusRightRect = null;
   let resultBtnRect = null;
 
   function buildRun() {
-    // Pick 3 unique hunters for 3 rounds (keep stella available for round 3 or bonus)
     const others = shuffle(['eileen', 'belinda', 'catgirl', 'dorothy']);
     patrolQueue = [others[0], others[1], 'stella'];
     roundIdx = 0;
@@ -97,13 +109,29 @@ export function createDetail(progress, bridge) {
     startPickPhase();
   }
 
+  function assignRoundClues() {
+    const order = shuffle(SPOT_KEYS);
+    spotClues = { closet: 'safe', frame: 'safe', bed: 'safe' };
+    if (roundIdx === 0) {
+      // Wave 1: 1 danger spot, 2 safe spots
+      spotClues[order[0]] = Math.random() < 0.5 ? 'footprints' : 'noise';
+    } else {
+      // Waves 2-3: 2 danger spots (one footprints, one noise), 1 safe spot!
+      spotClues[order[0]] = 'footprints';
+      spotClues[order[1]] = 'noise';
+    }
+  }
+
   function startPickPhase() {
+    assignRoundClues();
     phase = 'pick';
     phaseTimer = 0;
-    pickTimeLeft = PICK_DURATION;
+    pickDuration = roundIdx === 0 ? 4.8 : 3.8;
+    pickTimeLeft = pickDuration;
     stepBeepTimer = 0.2;
     holding = false;
-    audio.play('alarm', 0.45, 0.92 + roundIdx * 0.08);
+    searchResolved = false;
+    audio.play('alarm', 0.48, 0.94 + roundIdx * 0.08);
   }
 
   function pickSpot(spot) {
@@ -119,13 +147,24 @@ export function createDetail(progress, bridge) {
     }
   }
 
+  function startSearchPhase() {
+    phase = 'search';
+    phaseTimer = 0;
+    searchResolved = false;
+    audio.play('slam', 0.82, 0.95);
+    audio.play('alarm', 0.62, 1.08);
+    juice.addShake(15);
+  }
+
   function startHidePhase() {
     phase = 'hide';
     phaseTimer = 0;
     hideTimeLeft = HIDE_DURATION;
-    bpm = 54;
+    bpm = 50;
+    inBeam = false;
+    beamNorm = 1;
     dangerTimer = 0;
-    heartbeatSfxTimer = 0.25;
+    heartbeatSfxTimer = 0.22;
     ecgHistory = new Array(64).fill(0);
   }
 
@@ -134,11 +173,14 @@ export function createDetail(progress, bridge) {
     phaseTimer = 0;
     holding = false;
     failReason = reason;
-    audio.play('alarm', 0.85, 1.15);
-    audio.play('fail', 0.8, 0.95);
+    audio.play('alarm', 0.86, 1.15);
+    audio.play('fail', 0.82, 0.95);
     juice.addShake(22);
     juice.burst(W * 0.5, H * 0.42, 28, ['#EF4444', '#FFD43B', '#FFFFFF'], 320, 8);
-    juice.floatText(W * 0.5, H * 0.34, reason === 'oxygen' ? '憋成河豚啦!' : '被发现了!', '#FF595E', 32);
+    const msg = reason === 'spot_bust'
+      ? `被当场揪出${SPOT_NAMES[chosenSpot]}!`
+      : (reason === 'oxygen' ? '憋成河豚咳出声!' : '手电照出心跳声!');
+    juice.floatText(W * 0.5, H * 0.33, msg, '#FF595E', 28);
   }
 
   function triggerBonus(choice) {
@@ -169,11 +211,20 @@ export function createDetail(progress, bridge) {
   function computeEnding() {
     const hId = patrolQueue[roundIdx] || 'eileen';
     const hInfo = hunterById(hId);
+    if (failReason === 'spot_bust') {
+      return {
+        title: `被当场揪出${SPOT_NAMES[chosenSpot]}`,
+        badge: `🐾 ${hInfo.short} 直奔异响脚印点!`,
+        subtitle: `第 ${roundIdx + 1} 波 · 避开有红脚印和嘎吱响的躲藏点!`,
+        img: assets.getHunter(hId),
+        accent: '#FF595E',
+      };
+    }
     if (failReason === 'panic') {
       return {
-        title: '衣柜被拆了',
-        badge: `💓 心跳震翻 · ${hInfo.short} 抓住你`,
-        subtitle: `坚持到第 ${roundIdx + 1} 波 · 按住屏幕稳住心跳!`,
+        title: '手电照出心跳',
+        badge: `🔦 光束扫过没憋气 · 被 ${hInfo.short} 发现`,
+        subtitle: `坚持到第 ${roundIdx + 1} 波 · 手电照到时记得按住屏息!`,
         img: assets.getHunter(hId),
         accent: '#FF595E',
       };
@@ -181,8 +232,8 @@ export function createDetail(progress, bridge) {
     if (failReason === 'oxygen') {
       return {
         title: '憋气变河豚',
-        badge: '🫧 憋过头咳出声啦',
-        subtitle: `坚持到第 ${roundIdx + 1} 波 · 记得松手换气哦!`,
+        badge: '🫧 光束移开没换气 · 憋出声啦',
+        subtitle: `坚持到第 ${roundIdx + 1} 波 · 手电移开时记得松手换气!`,
         img: assets.getEggy('blue', 'sit'),
         accent: '#38BDF8',
       };
@@ -191,7 +242,7 @@ export function createDetail(progress, bridge) {
       return {
         title: '隐藏IF：马戏团之约',
         badge: '🎫 救赎斯黛拉 · 真结局',
-        subtitle: `完美潜行3波 · 温暖了哑女的心!`,
+        subtitle: '识破线索 + 完美屏息3波 · 温暖了哑女的心!',
         img: assets.getHunter('stella'),
         accent: '#FFD43B',
       };
@@ -200,15 +251,15 @@ export function createDetail(progress, bridge) {
       return {
         title: '咸鱼大逃亡',
         badge: '🐟 逃生不忘耍贱',
-        subtitle: `躲过3波巡逻 · 甩条咸鱼扬长而去!`,
+        subtitle: '躲过3波搜查 · 甩条咸鱼扬长而去!',
         img: assets.getEggy('yellow', 'pose'),
         accent: '#4CC9F0',
       };
     }
     return {
       title: '暗影潜行大师',
-      badge: '🥷 3波零失误屏息',
-      subtitle: '连追捕者手电筒都照不到你!',
+      badge: '🥷 3波零失误识破线索',
+      subtitle: '连追捕者搜房+手电筒都奈何不了你!',
       img: assets.getEggy('black', 'pose'),
       accent: '#8CE99A',
     };
@@ -218,30 +269,47 @@ export function createDetail(progress, bridge) {
     W = w;
     H = h;
     const safe = bridge.getSafeRect();
-    const roomTop = safe.top + 86;
-    const roomBottom = safe.bottom - 30;
-    const roomH = roomBottom - roomTop;
 
-    // 3 big illustrated hiding spot zones directly on the room
+    // Reserve clean foreground zone at bottom for waiting Eggy so Eggy NEVER overlaps bed!
+    const spotsTop = safe.top + 100;
+    const maxSpotsBottom = safe.bottom - 148;
+    const availH = Math.max(210, maxSpotsBottom - spotsTop);
+
+    const leftW = Math.max(114, Math.floor(safe.width * 0.41));
+    const rightW = Math.max(134, Math.floor(safe.width * 0.51));
+    const frameH = Math.min(126, Math.max(92, Math.floor((availH - 16) * 0.43)));
+    const bedH = Math.min(146, Math.max(104, Math.floor((availH - 16) * 0.53)));
+    const closetH = Math.min(254, frameH + bedH + 14);
+
     spotRects = {
       closet: {
         x: safe.left + 8,
-        y: roomTop + roomH * 0.14,
-        w: Math.max(114, safe.width * 0.38),
-        h: Math.max(190, roomH * 0.56),
+        y: spotsTop + 6,
+        w: leftW,
+        h: closetH,
       },
       frame: {
-        x: safe.right - Math.max(126, safe.width * 0.44) - 8,
-        y: roomTop + roomH * 0.06,
-        w: Math.max(126, safe.width * 0.44),
-        h: Math.max(118, roomH * 0.25),
+        x: safe.right - rightW - 8,
+        y: spotsTop,
+        w: rightW,
+        h: frameH,
       },
       bed: {
-        x: safe.right - Math.max(158, safe.width * 0.52) - 6,
-        y: roomTop + roomH * 0.46,
-        w: Math.max(158, safe.width * 0.52),
-        h: Math.max(132, roomH * 0.28),
+        x: safe.right - rightW - 8,
+        y: spotsTop + frameH + 16,
+        w: rightW,
+        h: bedH,
       },
+    };
+
+    const actualSpotsBottom = Math.max(
+      spotRects.closet.y + spotRects.closet.h,
+      spotRects.bed.y + spotRects.bed.h,
+    );
+    floorY = actualSpotsBottom + 16;
+    eggyWaitPos = {
+      x: w * 0.5,
+      y: Math.min(safe.bottom - 62, Math.max(actualSpotsBottom + 76, floorY + 62)),
     };
 
     const bw = Math.min(168, Math.floor((safe.width - 14) / 2));
@@ -260,51 +328,92 @@ export function createDetail(progress, bridge) {
       pickTimeLeft -= dt;
       stepBeepTimer -= dt;
       if (stepBeepTimer <= 0) {
-        stepBeepTimer = Math.max(0.28, 0.58 - (1 - pickTimeLeft / PICK_DURATION) * 0.26);
-        audio.play('pop', 0.35, 0.65);
+        stepBeepTimer = Math.max(0.26, 0.56 - (1 - pickTimeLeft / pickDuration) * 0.26);
+        audio.play('pop', 0.34, 0.65);
       }
       if (pickTimeLeft <= 0) {
-        const spots = ['closet', 'bed', 'frame'];
-        pickSpot(spots[Math.floor(Math.random() * spots.length)]);
+        pickSpot(SPOT_KEYS[Math.floor(Math.random() * SPOT_KEYS.length)]);
       }
     } else if (phase === 'dive') {
       phaseTimer += dt;
-      if (phaseTimer >= 0.42) {
+      if (phaseTimer >= DIVE_DURATION) {
+        startSearchPhase();
+      }
+    } else if (phase === 'search') {
+      phaseTimer += dt;
+      if (!searchResolved && phaseTimer >= 0.50) {
+        searchResolved = true;
+        const r = spotRects[chosenSpot];
+        const cx = r ? r.x + r.w / 2 : W * 0.5;
+        const cy = r ? r.y + r.h / 2 : H * 0.4;
+
+        // Slam SFX on every danger spot ripped open
+        for (const k of SPOT_KEYS) {
+          if (spotClues[k] !== 'safe') {
+            const dr = spotRects[k];
+            juice.burst(dr.x + dr.w / 2, dr.y + dr.h / 2, 14, ['#EF4444', '#F97316', '#FFFFFF'], 230, 6);
+          }
+        }
+
+        if (spotClues[chosenSpot] !== 'safe') {
+          triggerCaught('spot_bust');
+          return;
+        }
+
+        // Player read the clue and picked a SAFE spot!
+        score += 180;
+        audio.play('coin', 0.82, 1.16);
+        juice.ring(cx, cy, 88, '#22C55E');
+        juice.burst(cx, cy, 18, ['#22C55E', '#FEF08A', '#38BDF8'], 210, 6);
+        juice.floatText(W * 0.5, cy - 12, '呼~ 幸好没躲那! +180', '#8CE99A', 23);
+      }
+      if (phaseTimer >= SEARCH_DURATION) {
         startHidePhase();
       }
     } else if (phase === 'hide') {
       phaseTimer += dt;
       hideTimeLeft -= dt;
 
-      // Hunter walks from right to left across the room slit, pausing near center
+      // Smooth left-and-right flashlight sweep across the room (2 passes over player!)
       const p = Math.min(1, phaseTimer / HIDE_DURATION);
-      const beamNearCenter = Math.abs(p - 0.5) < 0.22;
+      beamNorm = Math.cos(p * Math.PI * 2.4);
+      const beamThreshold = 0.55 + roundIdx * 0.04;
+      const nowInBeam = Math.abs(beamNorm) <= beamThreshold;
+      if (nowInBeam && !inBeam) {
+        audio.play('pop', 0.35, 1.35);
+      }
+      inBeam = nowInBeam;
 
-      // Heartbeat dynamics (smooth rhythmic hold-and-release tension!)
-      const riseSpeed = (19 + roundIdx * 3) + (beamNearCenter ? 10 : 0);
-      const calmSpeed = 24;
-      if (holding) {
-        bpm -= calmSpeed * dt;
+      // Flashlight Sweep + Breath-Hold dynamics:
+      // - When beam shines OVER you: BPM rises fast unless you HOLD to hold breath!
+      // - When beam moves AWAY: release to recover oxygen calmly without panicking!
+      if (inBeam) {
+        if (holding) {
+          bpm -= 15 * dt;
+        } else {
+          bpm += (54 + roundIdx * 6) * dt;
+        }
+      } else if (holding) {
+        bpm -= 38 * dt;
       } else {
-        bpm += riseSpeed * dt;
+        bpm += (52 - bpm) * 2.6 * dt;
       }
       bpm = Math.max(0, Math.min(100, bpm));
 
-      // Safe zone bonus (wider, fair, responsive)
       if (bpm >= 18 && bpm <= 82) {
         safeHoldTime += dt;
-        dangerTimer = Math.max(0, dangerTimer - dt * 2.5);
-      } else if (bpm >= 96) {
+        dangerTimer = Math.max(0, dangerTimer - dt * 2.6);
+      } else if (bpm >= 95) {
         dangerTimer += dt;
-        juice.addShake(4);
-        if (dangerTimer >= 0.52) {
+        juice.addShake(5);
+        if (dangerTimer >= 0.42) {
           triggerCaught('panic');
           return;
         }
-      } else if (bpm <= 4) {
+      } else if (bpm <= 5) {
         dangerTimer += dt;
-        juice.addShake(4);
-        if (dangerTimer >= 0.52) {
+        juice.addShake(5);
+        if (dangerTimer >= 0.42) {
           triggerCaught('oxygen');
           return;
         }
@@ -312,20 +421,18 @@ export function createDetail(progress, bridge) {
         dangerTimer = Math.max(0, dangerTimer - dt);
       }
 
-      // Real deep lub-dub heartbeat SFX scaling cleanly with tension!
       heartbeatSfxTimer -= dt;
-      const beatInterval = Math.max(0.30, 0.92 - (bpm / 100) * 0.56);
+      const beatInterval = Math.max(0.28, 0.88 - (bpm / 100) * 0.54);
       if (heartbeatSfxTimer <= 0) {
         heartbeatSfxTimer = beatInterval;
         if (bpm < 18) {
-          audio.play('squish', 0.34, 1.25);
+          audio.play('squish', 0.38, 1.25);
         } else {
-          const vol = bpm > 72 ? 0.72 : beamNearCenter ? 0.52 : 0.34;
-          audio.play('heartbeat', vol, 0.88 + (bpm / 100) * 0.38);
+          const vol = bpm > 72 ? 0.74 : (inBeam ? 0.55 : 0.32);
+          audio.play('heartbeat', vol, 0.88 + (bpm / 100) * 0.4);
         }
       }
 
-      // Update live scrolling ECG trace
       ecgAccum += dt * 42;
       while (ecgAccum >= 1) {
         ecgAccum -= 1;
@@ -341,18 +448,17 @@ export function createDetail(progress, bridge) {
 
       if (hideTimeLeft <= 0) {
         holding = false;
-        score += 250 + Math.round(safeHoldTime * 15);
-        audio.play('coin', 0.75, 1.1);
+        score += 220 + Math.round(safeHoldTime * 15);
+        audio.play('coin', 0.75, 1.12);
         juice.burst(W * 0.5, H * 0.45, 22, ['#22C55E', '#FFD43B', '#FFFFFF'], 240, 7);
-        juice.floatText(W * 0.5, H * 0.40, '躲过巡逻! ✓', '#8CE99A', 30);
+        juice.floatText(W * 0.5, H * 0.40, '躲过手电巡逻! ✓', '#8CE99A', 28);
         phase = 'roundClear';
         phaseTimer = 0;
       }
     } else if (phase === 'roundClear') {
       phaseTimer += dt;
-      if (phaseTimer >= 0.95) {
+      if (phaseTimer >= 0.90) {
         if (roundIdx >= 2) {
-          // Bonus final Stella ticket choice!
           phase = 'bonus';
           phaseTimer = 0;
           bonusTimeLeft = BONUS_DURATION;
@@ -418,9 +524,76 @@ export function createDetail(progress, bridge) {
     }
   }
 
+  function drawSpotDangerClue(ctx, key, rect) {
+    const clue = spotClues[key];
+    if (clue === 'safe') return;
+
+    const cx = rect.x + rect.w / 2;
+    const cy = rect.y + rect.h / 2;
+    ctx.save();
+
+    if (clue === 'footprints') {
+      // Pulsing muddy red Hunter footprints trail + claw scratches on spot!
+      const pulse = 0.55 + 0.4 * Math.sin(t * 10);
+      const startX = W * 0.5;
+      const startY = floorY + 8;
+      for (let i = 1; i <= 4; i++) {
+        const fp = i / 4.4;
+        const fx = startX + (cx - startX) * fp + (i % 2 === 0 ? 8 : -8);
+        const fy = startY + (rect.y + rect.h - 10 - startY) * fp;
+        ctx.save();
+        ctx.translate(fx, fy);
+        ctx.rotate(Math.atan2(cy - startY, cx - startX) + 1.57);
+        ctx.fillStyle = `rgba(239, 68, 68, ${0.42 + pulse * 0.45})`;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 6, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(-5, -11, 2.5, 0, Math.PI * 2);
+        ctx.arc(0, -13, 2.5, 0, Math.PI * 2);
+        ctx.arc(5, -11, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      // Glowing red claw marks right across the spot
+      ctx.strokeStyle = `rgba(248, 113, 113, ${0.55 + pulse * 0.4})`;
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = 'round';
+      for (let c = -1; c <= 1; c++) {
+        ctx.beginPath();
+        ctx.moveTo(cx - 22 + c * 11, cy - 22);
+        ctx.lineTo(cx + 16 + c * 11, cy + 16);
+        ctx.stroke();
+      }
+    } else if (clue === 'noise') {
+      // Rattling dust puffs + noisy snoring mouse + sound-wave arcs!
+      for (let i = 0; i < 4; i++) {
+        const ang = t * 5 + i * 1.57;
+        const dx = cx + Math.cos(ang) * (rect.w * 0.36);
+        const dy = rect.y + rect.h - 16 + Math.sin(ang * 2) * 6;
+        ctx.fillStyle = 'rgba(253, 224, 71, 0.26)';
+        ctx.beginPath();
+        ctx.arc(dx, dy, 8 + (i % 2) * 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Sound-wave arcs pulsing outward
+      const waveR = 20 + ((t * 48) % 28);
+      ctx.strokeStyle = 'rgba(251, 146, 60, 0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(rect.x + rect.w - 22, rect.y + 24, waveR, -Math.PI * 0.85, Math.PI * 0.15);
+      ctx.stroke();
+
+      ctx.font = '900 22px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🐭💤', rect.x + rect.w - 26, rect.y + 26 + Math.sin(t * 18) * 3);
+    }
+    ctx.restore();
+  }
+
   function drawRoomScene(ctx, w, h) {
     const safe = bridge.getSafeRect();
-    // Dark midnight bedroom backdrop
     const bg = ctx.createLinearGradient(0, 0, 0, h);
     bg.addColorStop(0, '#070b18');
     bg.addColorStop(0.62, '#161b33');
@@ -428,31 +601,21 @@ export function createDetail(progress, bridge) {
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
-    // Moonlit window in upper center-left
-    const winX = w * 0.42;
-    const winY = safe.top + 135;
+    // Moonlit window in center background
+    const winX = w * 0.46;
+    const winY = spotRects.closet.y + 56;
     ctx.save();
     ctx.fillStyle = '#1E293B';
-    roundRectPath(ctx, winX - 44, winY - 58, 88, 116, 44);
+    roundRectPath(ctx, winX - 36, winY - 46, 72, 92, 36);
     ctx.fill();
-    const moonGrad = ctx.createRadialGradient(winX + 10, winY - 14, 6, winX, winY, 64);
-    moonGrad.addColorStop(0, 'rgba(186,230,253,0.45)');
+    const moonGrad = ctx.createRadialGradient(winX + 8, winY - 10, 5, winX, winY, 52);
+    moonGrad.addColorStop(0, 'rgba(186,230,253,0.42)');
     moonGrad.addColorStop(1, 'rgba(30,41,59,0)');
     ctx.fillStyle = moonGrad;
-    roundRectPath(ctx, winX - 40, winY - 54, 80, 108, 40);
+    roundRectPath(ctx, winX - 32, winY - 42, 64, 84, 32);
     ctx.fill();
-    // Window crossbars
-    ctx.strokeStyle = '#0F172A';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(winX, winY - 56);
-    ctx.lineTo(winX, winY + 56);
-    ctx.moveTo(winX - 42, winY);
-    ctx.lineTo(winX + 42, winY);
-    ctx.stroke();
 
-    // Wooden floor
-    const floorY = h * 0.67;
+    // Wooden floor + cozy foreground rug for waiting Eggy
     ctx.fillStyle = '#1C1427';
     ctx.fillRect(0, floorY, w, h - floorY);
     ctx.strokeStyle = 'rgba(255,255,255,0.06)';
@@ -464,35 +627,54 @@ export function createDetail(progress, bridge) {
       ctx.stroke();
     }
 
+    // Foreground circular rug cleanly below all 3 hiding spots
+    ctx.fillStyle = 'rgba(99, 102, 241, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(eggyWaitPos.x, eggyWaitPos.y + 38, 86, 22, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(165, 180, 252, 0.32)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Shake offset helper for noisy danger spots
+    const rattleOf = (key) => ((phase === 'pick' || phase === 'dive') && spotClues[key] === 'noise'
+      ? Math.sin(t * 44) * 3.5
+      : 0);
+
     // 1. Illustrated Closet (Left)
     const cl = spotRects.closet;
+    const clShake = rattleOf('closet');
+    ctx.save();
+    ctx.translate(clShake, 0);
     ctx.fillStyle = '#3B2314';
     roundRectPath(ctx, cl.x, cl.y, cl.w, cl.h, 14);
     ctx.fill();
     ctx.strokeStyle = '#78350F';
     ctx.lineWidth = 4;
     ctx.stroke();
-    // Double doors + slats
     ctx.strokeStyle = '#1F110A';
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(cl.x + cl.w / 2, cl.y + 8);
     ctx.lineTo(cl.x + cl.w / 2, cl.y + cl.h - 8);
     ctx.stroke();
-    for (let sy = cl.y + 24; sy < cl.y + cl.h - 32; sy += 16) {
+    for (let sy = cl.y + 22; sy < cl.y + cl.h - 28; sy += 16) {
       ctx.fillStyle = 'rgba(0,0,0,0.45)';
       ctx.fillRect(cl.x + 12, sy, cl.w / 2 - 18, 5);
       ctx.fillRect(cl.x + cl.w / 2 + 6, sy, cl.w / 2 - 18, 5);
     }
-    // Knobs
     ctx.fillStyle = '#FBBF24';
     ctx.beginPath();
-    ctx.arc(cl.x + cl.w / 2 - 9, cl.y + cl.h * 0.55, 4, 0, Math.PI * 2);
-    ctx.arc(cl.x + cl.w / 2 + 9, cl.y + cl.h * 0.55, 4, 0, Math.PI * 2);
+    ctx.arc(cl.x + cl.w / 2 - 8, cl.y + cl.h * 0.55, 4, 0, Math.PI * 2);
+    ctx.arc(cl.x + cl.w / 2 + 8, cl.y + cl.h * 0.55, 4, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
 
     // 2. Illustrated Ornate Painting Frame (Upper Right)
     const fr = spotRects.frame;
+    const frShake = rattleOf('frame');
+    ctx.save();
+    ctx.translate(frShake, 0);
     ctx.fillStyle = '#92400E';
     roundRectPath(ctx, fr.x, fr.y, fr.w, fr.h, 12);
     ctx.fill();
@@ -507,109 +689,175 @@ export function createDetail(progress, bridge) {
     ctx.fill();
     ctx.fillStyle = '#FDE047';
     ctx.beginPath();
-    ctx.arc(fr.x + fr.w * 0.65, fr.y + fr.h * 0.36, 12, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 3. Illustrated Bed with Dark Underside (Lower Right)
-    const bd = spotRects.bed;
-    // Bed frame + headboard
-    ctx.fillStyle = '#451A03';
-    roundRectPath(ctx, bd.x, bd.y, bd.w, bd.h * 0.62, 12);
-    ctx.fill();
-    // Quilt blanket
-    ctx.fillStyle = '#4338CA';
-    roundRectPath(ctx, bd.x + 6, bd.y + 16, bd.w - 12, bd.h * 0.45, 10);
-    ctx.fill();
-    // Pillow
-    ctx.fillStyle = '#E0E7FF';
-    roundRectPath(ctx, bd.x + bd.w - 48, bd.y + 10, 36, 22, 8);
-    ctx.fill();
-    // Dark hiding gap under bed
-    ctx.fillStyle = '#05070E';
-    roundRectPath(ctx, bd.x + 8, bd.y + bd.h * 0.58, bd.w - 16, bd.h * 0.38, 8);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(56,189,248,0.45)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // Swaying flashlight cone beam sweeping from doorway
-    const beamAngle = Math.sin(t * 2.4) * 0.38;
-    ctx.save();
-    ctx.translate(w * 0.5, safe.top + 60);
-    ctx.rotate(beamAngle);
-    const beamGrad = ctx.createLinearGradient(0, 0, 0, h * 0.72);
-    beamGrad.addColorStop(0, 'rgba(254, 240, 138, 0.28)');
-    beamGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
-    ctx.fillStyle = beamGrad;
-    ctx.beginPath();
-    ctx.moveTo(-18, 0);
-    ctx.lineTo(18, 0);
-    ctx.lineTo(145, h * 0.72);
-    ctx.lineTo(-145, h * 0.72);
-    ctx.closePath();
+    ctx.arc(fr.x + fr.w * 0.65, fr.y + fr.h * 0.36, 11, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    // Scared Eggy in center floor waiting to dive
-    let eggyX = w * 0.45;
-    let eggyY = floorY + 26;
-    let eggyScale = 1;
-    if (phase === 'dive') {
-      const dp = Math.min(1, phaseTimer / 0.42);
-      const target = spotRects[chosenSpot];
-      eggyX = w * 0.45 + (target.x + target.w / 2 - w * 0.45) * dp;
-      eggyY = floorY + 26 + (target.y + target.h / 2 - (floorY + 26)) * dp - Math.sin(dp * Math.PI) * 60;
-      eggyScale = 1 - dp * 0.65;
-    }
-    drawSprite(ctx, assets.getEggy('yellow', phase === 'dive' ? 'walk' : 'look'), eggyX, eggyY, 118, 118, {
-      scaleX: eggyScale,
-      scaleY: eggyScale,
-      shadow: phase === 'pick',
-    });
+    // 3. Illustrated Bed with Dark Underside (Lower Right — strictly above waiting Eggy!)
+    const bd = spotRects.bed;
+    const bdShake = rattleOf('bed');
+    ctx.save();
+    ctx.translate(bdShake, 0);
+    ctx.fillStyle = '#451A03';
+    roundRectPath(ctx, bd.x, bd.y, bd.w, bd.h * 0.62, 12);
+    ctx.fill();
+    ctx.fillStyle = '#4338CA';
+    roundRectPath(ctx, bd.x + 6, bd.y + 14, bd.w - 12, bd.h * 0.45, 10);
+    ctx.fill();
+    ctx.fillStyle = '#E0E7FF';
+    roundRectPath(ctx, bd.x + bd.w - 46, bd.y + 8, 34, 20, 8);
+    ctx.fill();
+    ctx.fillStyle = '#05070E';
+    roundRectPath(ctx, bd.x + 8, bd.y + bd.h * 0.58, bd.w - 16, bd.h * 0.38, 8);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(56,189,248,0.42)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
 
-    // Big glowing interactive arrow cues on all 3 spots during 'pick'
+    // Draw visual danger clues during pick & dive
+    if (phase === 'pick' || phase === 'dive') {
+      drawSpotDangerClue(ctx, 'closet', cl);
+      drawSpotDangerClue(ctx, 'frame', fr);
+      drawSpotDangerClue(ctx, 'bed', bd);
+    }
+
+    // Waiting / Diving Eggy positioned cleanly on the foreground rug below all 3 spots!
+    if (phase === 'pick' || phase === 'dive') {
+      let eggyX = eggyWaitPos.x;
+      let eggyY = eggyWaitPos.y;
+      let eggyScale = 1;
+      if (phase === 'dive') {
+        const dp = Math.min(1, phaseTimer / DIVE_DURATION);
+        const target = spotRects[chosenSpot];
+        eggyX = eggyWaitPos.x + (target.x + target.w / 2 - eggyWaitPos.x) * dp;
+        eggyY = eggyWaitPos.y + (target.y + target.h / 2 - eggyWaitPos.y) * dp - Math.sin(dp * Math.PI) * 58;
+        eggyScale = 1 - dp * 0.68;
+      }
+      drawSprite(ctx, assets.getEggy('yellow', phase === 'dive' ? 'walk' : 'look'), eggyX, eggyY, 102, 102, {
+        scaleX: eggyScale,
+        scaleY: eggyScale,
+        shadow: phase === 'pick',
+      });
+    }
+
+    // Spot-check animation during 0.95s 'search' phase!
+    if (phase === 'search') {
+      const sp = Math.min(1, phaseTimer / SEARCH_DURATION);
+      const hId = patrolQueue[roundIdx] || 'eileen';
+      const dangerKeys = SPOT_KEYS.filter((k) => spotClues[k] !== 'safe');
+      const targetKey = dangerKeys[Math.min(dangerKeys.length - 1, Math.floor(sp * dangerKeys.length))] || dangerKeys[0];
+      const tr = spotRects[targetKey];
+      const lungeP = Math.min(1, sp / 0.52);
+      const hx = w * 0.5 + (tr.x + tr.w * 0.5 - w * 0.5) * lungeP;
+      const hy = floorY - 24 + (tr.y + tr.h * 0.52 - (floorY - 24)) * lungeP;
+
+      // Claw slash burst marks on all danger spots once checked!
+      if (sp >= 0.42) {
+        for (const dk of dangerKeys) {
+          const dr = spotRects[dk];
+          const dcx = dr.x + dr.w / 2;
+          const dcy = dr.y + dr.h / 2;
+          ctx.save();
+          ctx.strokeStyle = '#EF4444';
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.moveTo(dcx - 32, dcy - 28);
+          ctx.lineTo(dcx + 32, dcy + 28);
+          ctx.moveTo(dcx + 32, dcy - 28);
+          ctx.lineTo(dcx - 32, dcy + 28);
+          ctx.stroke();
+          drawBadge(ctx, dcx, dcy, '💥 猛掀搜查!', {
+            bg: 'rgba(127,29,29,0.92)',
+            color: '#FEF08A',
+            border: '#EF4444',
+            fontSize: 13,
+            h: 26,
+            padX: 8,
+          });
+          ctx.restore();
+        }
+      }
+
+      drawSprite(ctx, assets.getHunter(hId), hx, hy, 185, 205, {
+        rot: Math.sin(sp * Math.PI * 4) * 0.12,
+        shadow: true,
+      });
+
+      if (sp >= 0.52 && spotClues[chosenSpot] === 'safe') {
+        const sr = spotRects[chosenSpot];
+        drawBadge(ctx, sr.x + sr.w / 2, sr.y + sr.h / 2, '🤫 安全躲过!', {
+          bg: 'rgba(20,83,45,0.92)',
+          color: '#8CE99A',
+          border: '#22C55E',
+          fontSize: 14,
+          h: 28,
+          padX: 10,
+        });
+      }
+    }
+
+    // Spot selection badges & outlines during 'pick'
     if (phase === 'pick') {
       const spots = [
         { key: 'closet', label: '🚪 衣柜' },
         { key: 'frame', label: '🖼️ 画后' },
         { key: 'bed', label: '🛏️ 床底' },
       ];
-      const bounce = Math.sin(t * 9) * 7;
+      const bounce = Math.sin(t * 9) * 5;
       for (const sp of spots) {
         const r = spotRects[sp.key];
         const cx = r.x + r.w / 2;
         const cy = r.y + r.h / 2;
-        // Pulsing highlight outline
-        ctx.strokeStyle = `rgba(255, 212, 59, ${0.55 + Math.sin(t * 8) * 0.35})`;
+        const clue = spotClues[sp.key];
+        const isDanger = clue !== 'safe';
+
+        ctx.save();
+        ctx.strokeStyle = isDanger
+          ? `rgba(239, 68, 68, ${0.65 + Math.sin(t * 14) * 0.3})`
+          : `rgba(56, 189, 248, ${0.55 + Math.sin(t * 8) * 0.3})`;
         ctx.lineWidth = 3.5;
+        if (isDanger) ctx.setLineDash([8, 6]);
         roundRectPath(ctx, r.x - 2, r.y - 2, r.w + 4, r.h + 4, 15);
         ctx.stroke();
+        ctx.restore();
 
-        // Down arrow + short pill label
-        ctx.fillStyle = '#FFD43B';
-        ctx.font = '900 28px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('⬇️', cx, cy - 26 + bounce);
+        if (isDanger) {
+          const warnTxt = clue === 'footprints' ? '🐾 被盯上!' : '🔊 嘎吱响!';
+          drawBadge(ctx, cx, cy - 18, warnTxt, {
+            bg: 'rgba(127,29,29,0.92)',
+            color: '#FCA5A5',
+            border: '#EF4444',
+            fontSize: 13,
+            h: 26,
+            padX: 9,
+          });
+        } else {
+          ctx.fillStyle = '#38BDF8';
+          ctx.font = '900 22px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('⬇️', cx, cy - 22 + bounce);
+        }
 
         drawBadge(ctx, cx, cy + 16, sp.label, {
           bg: 'rgba(15,23,42,0.88)',
-          color: '#FFD43B',
-          border: '#FFD43B',
-          fontSize: 16,
-          h: 34,
-          padX: 12,
+          color: isDanger ? '#CBD5E1' : '#FFD43B',
+          border: isDanger ? 'rgba(239,68,68,0.6)' : '#FFD43B',
+          fontSize: 15,
+          h: 30,
+          padX: 10,
         });
       }
 
-      // Approaching Hunter shadow + timer banner at top
       const hInfo = hunterById(patrolQueue[roundIdx]);
-      drawBadge(ctx, w / 2, safe.top + 74, `👣 ${hInfo.short} 逼近! 快点躲藏 ${pickTimeLeft.toFixed(1)}s`, {
-        bg: 'rgba(127,29,29,0.88)',
+      drawBadge(ctx, w / 2, safe.top + 68, `👣 ${hInfo.short} 来搜房! 躲开脚印异响 ${pickTimeLeft.toFixed(1)}s`, {
+        bg: 'rgba(127,29,29,0.90)',
         color: '#FEF08A',
         border: '#EF4444',
-        fontSize: 16,
-        h: 36,
+        fontSize: 14,
+        h: 34,
+        padX: 12,
       });
     }
     ctx.restore();
@@ -621,7 +869,6 @@ export function createDetail(progress, bridge) {
     const hInfo = hunterById(hId);
     const p = Math.min(1, phaseTimer / HIDE_DURATION);
 
-    // Background dark room seen through slit
     const roomGrad = ctx.createLinearGradient(0, 0, 0, h * 0.72);
     roomGrad.addColorStop(0, '#090e1f');
     roomGrad.addColorStop(0.5, '#19223c');
@@ -629,40 +876,61 @@ export function createDetail(progress, bridge) {
     ctx.fillStyle = roomGrad;
     ctx.fillRect(0, 0, w, h);
 
-    // Sweeping Hunter position (glides smoothly right -> left, slows down near center)
-    const smoothP = p + Math.sin(p * Math.PI * 2) * 0.05;
-    let hunterX = w * 1.18 - smoothP * (w * 1.36);
-    let hunterY = h * 0.42 + Math.sin(t * 4.5) * 10;
-    let hunterScale = 1.05 + Math.sin(p * Math.PI) * 0.25;
+    let hunterX = w * 0.5 + beamNorm * (w * 0.24);
+    let hunterY = h * 0.37 + Math.sin(t * 4.5) * 8;
+    let hunterScale = 1.02 + (inBeam ? 0.14 : 0);
 
     if (phase === 'caught') {
       const cp = Math.min(1, phaseTimer / 0.55);
       hunterX = w * 0.5;
-      hunterY = h * 0.42;
-      hunterScale = 1.15 + cp * 0.48;
+      hunterY = h * 0.40;
+      hunterScale = 1.15 + cp * 0.45;
     }
 
-    // Hunter sweeping flashlight beam
-    ctx.save();
-    const beamSpread = Math.sin(t * 3.8) * 55;
-    const beamGrad = ctx.createRadialGradient(hunterX + beamSpread, h * 0.44, 15, hunterX + beamSpread, h * 0.44, 175);
-    beamGrad.addColorStop(0, 'rgba(254, 240, 138, 0.42)');
-    beamGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
-    ctx.fillStyle = beamGrad;
-    ctx.fillRect(0, 0, w, h * 0.7);
-    ctx.restore();
-
-    // Giant high-res Hunter gliding past!
-    drawSprite(ctx, assets.getHunter(hId), hunterX, hunterY, 275, 315, {
+    // Draw Hunter patrolling in background
+    drawSprite(ctx, assets.getHunter(hId), hunterX, hunterY, 255, 290, {
       scaleX: hunterScale,
       scaleY: hunterScale,
     });
 
-    // Foreground peeking mask depending on hiding spot (disappears dramatically when caught!)
+    // Visible Angled Flashlight Cone sweeping left-and-right across the room!
+    if (phase === 'hide' || phase === 'roundClear') {
+      const srcX = hunterX - 18;
+      const srcY = hunterY - 6;
+      const targetX = w * 0.5 + beamNorm * (w * 0.48);
+      const targetY = h * 0.63;
+      const coneHalfW = w * 0.23;
+
+      ctx.save();
+      const coneGrad = ctx.createLinearGradient(srcX, srcY, targetX, targetY);
+      if (inBeam) {
+        coneGrad.addColorStop(0, 'rgba(254, 240, 138, 0.78)');
+        coneGrad.addColorStop(0.55, 'rgba(251, 146, 60, 0.42)');
+        coneGrad.addColorStop(1, 'rgba(239, 68, 68, 0.18)');
+      } else {
+        coneGrad.addColorStop(0, 'rgba(254, 240, 138, 0.48)');
+        coneGrad.addColorStop(1, 'rgba(254, 240, 138, 0.04)');
+      }
+      ctx.fillStyle = coneGrad;
+      ctx.beginPath();
+      ctx.moveTo(srcX, srcY);
+      ctx.lineTo(targetX - coneHalfW, targetY);
+      ctx.lineTo(targetX + coneHalfW, targetY);
+      ctx.closePath();
+      ctx.fill();
+
+      // Bright flashlight lens flare dot at Hunter's hand
+      ctx.fillStyle = '#FEF9C3';
+      ctx.beginPath();
+      ctx.arc(srcX, srcY, inBeam ? 13 : 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Foreground peeking mask depending on hiding spot
     if (phase !== 'caught') {
       ctx.save();
       if (chosenSpot === 'closet') {
-        // Wooden closet vertical slats with moonlit peeking slits
         ctx.fillStyle = '#140b06';
         const slitW = 30;
         const slatW = 54;
@@ -673,21 +941,17 @@ export function createDetail(progress, bridge) {
           ctx.fillRect(sx + 6, 0, slatW - 12, h);
           ctx.fillStyle = '#140b06';
         }
-        // Top & bottom wardrobe frame
         ctx.fillStyle = '#120905';
         ctx.fillRect(0, 0, w, safe.top + 88);
-        ctx.fillRect(0, h * 0.65, w, h * 0.35);
+        ctx.fillRect(0, h * 0.64, w, h * 0.36);
       } else if (chosenSpot === 'bed') {
-        // Hanging bed blanket top + floor bottom
         ctx.fillStyle = '#16112E';
-        ctx.fillRect(0, 0, w, h * 0.28);
-        // Scalloped blanket edge
+        ctx.fillRect(0, 0, w, h * 0.27);
         ctx.fillStyle = '#312E81';
-        ctx.fillRect(0, h * 0.25, w, 24);
+        ctx.fillRect(0, h * 0.24, w, 24);
         ctx.fillStyle = '#09090F';
         ctx.fillRect(0, h * 0.64, w, h * 0.36);
       } else {
-        // Ornate starry painting frame peeking window
         ctx.fillStyle = '#0D0916';
         ctx.fillRect(0, 0, w, h * 0.18);
         ctx.fillRect(0, h * 0.64, w, h * 0.36);
@@ -699,10 +963,20 @@ export function createDetail(progress, bridge) {
         ctx.stroke();
       }
       ctx.restore();
+    } else {
+      // Dramatic caught Eggy dizzy in foreground!
+      drawSprite(ctx, assets.getEggy('yellow', 'sit'), w * 0.5, h * 0.68, 124, 124, {
+        rot: Math.sin(t * 24) * 0.18,
+        shadow: true,
+      });
     }
 
-    // Danger vignette (red if high BPM, icy blue if low oxygen)
+    // Flashlight glare & BPM danger vignettes
     if (phase === 'hide') {
+      if (inBeam) {
+        ctx.fillStyle = `rgba(254, 240, 138, ${0.12 + Math.sin(t * 18) * 0.05})`;
+        ctx.fillRect(0, 0, w, h * 0.64);
+      }
       if (bpm > 74) {
         const a = ((bpm - 74) / 26) * 0.55;
         const vg = ctx.createRadialGradient(w / 2, h * 0.42, w * 0.18, w / 2, h * 0.42, h * 0.6);
@@ -720,25 +994,28 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // Bottom Heartbeat ECG + Breath Hold Control Deck
+    // Bottom Heartbeat ECG + Flashlight Status + Breath Hold Pad
     if (phase === 'hide' || phase === 'roundClear') {
-      const deckY = h * 0.65;
+      const deckY = h * 0.64;
       const barW = Math.min(w - 44, 332);
       const barX = (w - barW) / 2;
 
-      // Top patrol timer bar
       const timeRatio = Math.max(0, hideTimeLeft / HIDE_DURATION);
-      drawBadge(ctx, w / 2, safe.top + 70, `👀 ${hInfo.short} 巡逻中  ${Math.max(0, hideTimeLeft).toFixed(1)}s`, {
-        bg: 'rgba(15,23,42,0.85)',
-        color: '#FEF08A',
-        border: hInfo.color,
+      const beamCue = inBeam ? '⚠️ 手电照到了·按住憋气!' : '💨 安全·松手换气!';
+      const beamCol = inBeam ? '#FCA5A5' : '#8CE99A';
+      const beamBg = inBeam ? 'rgba(127,29,29,0.92)' : 'rgba(20,83,45,0.90)';
+
+      drawBadge(ctx, w / 2, safe.top + 68, `${beamCue}  ${Math.max(0, hideTimeLeft).toFixed(1)}s`, {
+        bg: beamBg,
+        color: beamCol,
+        border: inBeam ? '#EF4444' : '#22C55E',
         fontSize: 15,
         h: 34,
+        padX: 12,
       });
 
-      // Live scrolling ECG oscilloscope box
-      const ecgH = 44;
-      const ecgY = deckY + 12;
+      const ecgH = 42;
+      const ecgY = deckY + 10;
       ctx.save();
       ctx.fillStyle = 'rgba(10, 18, 34, 0.92)';
       roundRectPath(ctx, barX, ecgY, barW, ecgH, 12);
@@ -756,29 +1033,24 @@ export function createDetail(progress, bridge) {
       ctx.stroke();
       ctx.restore();
 
-      // Safe-Zone Breath/Heartbeat Gauge
-      const gaugeY = ecgY + ecgH + 14;
+      const gaugeY = ecgY + ecgH + 12;
       const gaugeH = 26;
       ctx.save();
       ctx.fillStyle = '#0F172A';
       roundRectPath(ctx, barX, gaugeY, barW, gaugeH, 13);
       ctx.fill();
 
-      // Left Blue low-O2 zone (0..22%)
       ctx.fillStyle = 'rgba(56, 189, 248, 0.45)';
-      roundRectPath(ctx, barX + 2, gaugeY + 2, barW * 0.22, gaugeH - 4, 11);
+      roundRectPath(ctx, barX + 2, gaugeY + 2, barW * 0.20, gaugeH - 4, 11);
       ctx.fill();
 
-      // Middle Green safe zone (22..78%)
       ctx.fillStyle = 'rgba(34, 197, 94, 0.55)';
-      ctx.fillRect(barX + barW * 0.22, gaugeY + 2, barW * 0.56, gaugeH - 4);
+      ctx.fillRect(barX + barW * 0.20, gaugeY + 2, barW * 0.60, gaugeH - 4);
 
-      // Right Red panic zone (78..100%)
       ctx.fillStyle = 'rgba(239, 68, 68, 0.5)';
-      roundRectPath(ctx, barX + barW * 0.78, gaugeY + 2, barW * 0.22 - 2, gaugeH - 4, 11);
+      roundRectPath(ctx, barX + barW * 0.80, gaugeY + 2, barW * 0.20 - 2, gaugeH - 4, 11);
       ctx.fill();
 
-      // Marker needle
       const markerX = barX + (bpm / 100) * barW;
       ctx.fillStyle = '#FFFFFF';
       roundRectPath(ctx, markerX - 6, gaugeY - 4, 12, gaugeH + 8, 6);
@@ -787,24 +1059,22 @@ export function createDetail(progress, bridge) {
       ctx.lineWidth = 3;
       ctx.stroke();
 
-      // Ultra-short zone cue icons
       ctx.font = '800 12px "PingFang SC", system-ui, sans-serif';
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'left';
       ctx.fillStyle = '#7DD3FC';
-      ctx.fillText('❄️换气', barX + 6, gaugeY + gaugeH / 2);
+      ctx.fillText('❄️缺氧', barX + 6, gaugeY + gaugeH / 2);
       ctx.textAlign = 'center';
       ctx.fillStyle = '#DCFCE7';
       ctx.fillText('💚稳住绿区', barX + barW * 0.5, gaugeY + gaugeH / 2);
       ctx.textAlign = 'right';
       ctx.fillStyle = '#FCA5A5';
-      ctx.fillText('💓爆表', barX + barW - 6, gaugeY + gaugeH / 2);
+      ctx.fillText('💓暴露', barX + barW - 6, gaugeY + gaugeH / 2);
       ctx.restore();
 
-      // Giant pulsing Hold-Breath pad at bottom
-      const padY = Math.min(safe.bottom - 52, gaugeY + gaugeH + 62);
-      const padR = 46;
-      const pulse = holding ? 0.92 : (1 + Math.sin(t * 7) * 0.06);
+      const padY = Math.min(safe.bottom - 50, gaugeY + gaugeH + 58);
+      const padR = 45;
+      const pulse = holding ? 0.92 : (1 + Math.sin(t * (inBeam ? 13 : 6)) * 0.06);
       ctx.save();
       ctx.translate(w / 2, padY);
       ctx.scale(pulse, pulse);
@@ -812,6 +1082,9 @@ export function createDetail(progress, bridge) {
       if (holding) {
         padGrad.addColorStop(0, '#38BDF8');
         padGrad.addColorStop(1, '#0284C7');
+      } else if (inBeam) {
+        padGrad.addColorStop(0, '#EF4444');
+        padGrad.addColorStop(1, '#B91C1C');
       } else {
         padGrad.addColorStop(0, '#FFD43B');
         padGrad.addColorStop(1, '#EA580C');
@@ -824,22 +1097,21 @@ export function createDetail(progress, bridge) {
       ctx.lineWidth = 4;
       ctx.stroke();
 
-      ctx.fillStyle = holding ? '#FFFFFF' : '#111827';
+      ctx.fillStyle = holding || inBeam ? '#FFFFFF' : '#111827';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.font = '900 24px system-ui, sans-serif';
-      ctx.fillText(holding ? '🫧' : '✋', 0, -12);
-      ctx.font = '900 15px "PingFang SC", system-ui, sans-serif';
-      ctx.fillText(holding ? '屏息中' : '按住屏息', 0, 16);
+      ctx.fillText(holding ? '🫧' : (inBeam ? '🔦' : '✋'), 0, -12);
+      ctx.font = '900 14px "PingFang SC", system-ui, sans-serif';
+      ctx.fillText(holding ? '屏息中' : (inBeam ? '快按憋气!' : '松手换气'), 0, 15);
       ctx.restore();
 
-      // Tiny progress bar under top badge showing patrol remaining
       ctx.save();
       ctx.fillStyle = 'rgba(255,255,255,0.16)';
-      roundRectPath(ctx, w / 2 - 80, safe.top + 92, 160, 6, 3);
+      roundRectPath(ctx, w / 2 - 80, safe.top + 90, 160, 6, 3);
       ctx.fill();
       ctx.fillStyle = '#22C55E';
-      roundRectPath(ctx, w / 2 - 80, safe.top + 92, 160 * (1 - timeRatio), 6, 3);
+      roundRectPath(ctx, w / 2 - 80, safe.top + 90, 160 * (1 - timeRatio), 6, 3);
       ctx.fill();
       ctx.restore();
     }
@@ -847,7 +1119,6 @@ export function createDetail(progress, bridge) {
 
   function drawBonusScene(ctx, w, h) {
     const safe = bridge.getSafeRect();
-    // Moonlit cinematic finale with Stella dropping her circus ticket!
     const grad = ctx.createLinearGradient(0, 0, 0, h);
     grad.addColorStop(0, '#0b1026');
     grad.addColorStop(0.55, '#1e2952');
@@ -855,7 +1126,6 @@ export function createDetail(progress, bridge) {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // Soft golden moonlight beam
     ctx.save();
     const beam = ctx.createRadialGradient(w * 0.5, h * 0.36, 20, w * 0.5, h * 0.38, 220);
     beam.addColorStop(0, 'rgba(255,212,59,0.28)');
@@ -866,17 +1136,14 @@ export function createDetail(progress, bridge) {
 
     const actP = phase === 'bonusAct' ? Math.min(1, phaseTimer / 1.6) : 0;
 
-    // Stella portrait
     const stellaX = w * 0.64 + (bonusChoice === 'fish' ? actP * 90 : 0);
     const stellaY = h * 0.42 + Math.sin(t * 2.5) * 6;
     drawSprite(ctx, assets.getHunter('stella'), stellaX, stellaY, 210, 235, { shadow: true });
 
-    // Eggy peeking out
     const eggyX = w * 0.28 + (bonusChoice === 'ticket' ? actP * 55 : (bonusChoice === 'fish' ? -actP * 190 : 0));
     const eggyY = h * 0.50 - (bonusChoice === 'fish' ? Math.sin(actP * Math.PI * 3) * 18 : 0);
     drawSprite(ctx, assets.getEggy('yellow', bonusChoice === 'ticket' ? 'pose' : 'walk'), eggyX, eggyY, 130, 130, { shadow: true });
 
-    // Glowing circus ticket on floor / flying to Stella
     const tx = bonusChoice === 'ticket' ? w * 0.46 + actP * (w * 0.14) : w * 0.48;
     const ty = bonusChoice === 'ticket' ? h * 0.54 - actP * 75 : h * 0.56 + Math.sin(t * 5) * 5;
     ctx.save();
@@ -895,28 +1162,28 @@ export function createDetail(progress, bridge) {
     }
 
     if (phase === 'bonus') {
-      drawBadge(ctx, w / 2, safe.top + 78, `🎫 斯黛拉掉了门票!  ${bonusTimeLeft.toFixed(1)}s`, {
+      drawBadge(ctx, w / 2, safe.top + 78, `🎫 斯黛拉掉了马戏团门票!  ${bonusTimeLeft.toFixed(1)}s`, {
         bg: 'rgba(15,23,42,0.88)',
         color: '#FFD43B',
         border: '#FFD43B',
-        fontSize: 16,
+        fontSize: 15,
         h: 36,
       });
 
-      drawPillButton(ctx, bonusLeftRect, '递给她', {
+      drawPillButton(ctx, bonusLeftRect, '递出马戏团门票', {
         icon: '🎫',
         bg: '#FFD43B',
         bgBottom: '#F59E0B',
         text: '#111827',
-        fontSize: 20,
-        subLabel: '隐藏结局',
+        fontSize: 16,
+        subLabel: '隐藏真结局',
       });
-      drawPillButton(ctx, bonusRightRect, '扔咸鱼跑', {
+      drawPillButton(ctx, bonusRightRect, '甩咸鱼溜走', {
         icon: '🐟',
         bg: '#4CC9F0',
         bgBottom: '#0284C7',
         text: '#FFFFFF',
-        fontSize: 19,
+        fontSize: 17,
         subLabel: '搞笑逃生',
       });
     }
@@ -951,7 +1218,7 @@ export function createDetail(progress, bridge) {
   function draw(ctx, w, h) {
     ctx.save();
     juice.applyShake(ctx);
-    if (phase === 'pick' || phase === 'dive') {
+    if (phase === 'pick' || phase === 'dive' || phase === 'search') {
       drawRoomScene(ctx, w, h);
     } else if (phase === 'hide' || phase === 'roundClear' || phase === 'caught') {
       drawHideView(ctx, w, h);

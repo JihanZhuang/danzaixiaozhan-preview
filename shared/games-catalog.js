@@ -1,5 +1,4 @@
 export const GAMES_CATALOG = [
-  // Track 2 first? Keep ordered by track 1, 2, 3, default highlight track2-01-squish-3d in hub!
   {
     id: 'track1-01-prop-counter',
     track: 1,
@@ -9,7 +8,7 @@ export const GAMES_CATALOG = [
     short: '3秒选道具反杀',
     engine: 'Canvas 2D',
     icon: '🐟',
-    desc: '零文字搞笑微剧场！撞见追捕者3秒拍图标选道具，看咸鱼/耳机/纸箱神反转！',
+    desc: '看穿追捕者起手杀招，3秒拍道具真克制反杀！完美暴击/狼狈苟活/奇葩翻车多结局收集！',
     path: 'games/track1-01-prop-counter/index.html',
   },
   {
@@ -18,10 +17,10 @@ export const GAMES_CATALOG = [
     trackName: '赛道一 · 蛋仔互动影游',
     hashtag: '#打造我的蛋仔副本 #蛋仔派对 #蛋仔百万筑梦计划',
     title: '躲进衣柜：追捕者来了',
-    short: '躲进衣柜屏息',
+    short: '看线索躲衣柜',
     engine: 'Canvas 2D',
     icon: '🚪',
-    desc: '暗黑手电心跳微剧场！点箭头挑躲藏点，按住屏息稳住心跳躲过追捕者巡逻！',
+    desc: '看爪印呼噜线索避开危险藏身处！躲过追捕者破门搜查，手电扫过瞬间按住屏息解锁真结局！',
     path: 'games/track1-02-closet-hide/index.html',
   },
   {
@@ -33,7 +32,7 @@ export const GAMES_CATALOG = [
     short: '看图抓假蛋仔',
     engine: 'Canvas 2D',
     icon: '🚨',
-    desc: '纯视觉一眼找茬门禁剧场！对比顶部真蛋仔图，揪出混进宿舍的伪装追捕者！',
+    desc: '门禁找茬微剧场！前关搞笑破绽、后关拿错道具/偷眨红瞳高阶微破绽，拉闸砸飞伪装内鬼！',
     path: 'games/track1-03-fake-eggy/index.html',
   },
   {
@@ -41,11 +40,11 @@ export const GAMES_CATALOG = [
     track: 1,
     trackName: '赛道一 · 蛋仔互动影游',
     hashtag: '#打造我的蛋仔副本 #蛋仔派对 #蛋仔百万筑梦计划',
-    title: '惊魂夜救场：派谁克制追捕者',
-    short: '选逃生者救场',
+    title: '惊魂夜：贪吃蛇救蛋小队',
+    short: '贪吃蛇救蛋小队',
     engine: 'Canvas 2D',
-    icon: '💣',
-    desc: '24只Q版逃生者头像出战！点选克制逃生者上演3秒爆笑反击动画，解锁团队多结局！',
+    icon: '🔦',
+    desc: '单指打手电潜入庄园！救起24只Q版逃生者排成贪吃蛇长队，躲红光扇区、吃咸鱼旋风反撞追捕者冲出大门！',
     path: 'games/track1-04-rescue-squad/index.html',
   },
   {
@@ -53,11 +52,11 @@ export const GAMES_CATALOG = [
     track: 1,
     trackName: '赛道一 · 蛋仔互动影游',
     hashtag: '#打造我的蛋仔副本 #蛋仔派对 #蛋仔百万筑梦计划',
-    title: '蛋仔江湖：左门还是右门',
-    short: '江湖左门右门',
+    title: '蛋仔江湖：分身冲门团',
+    short: '江湖分身冲门团',
     engine: 'Canvas 2D',
     icon: '⛩️',
-    desc: '抖音爆款二选一奇遇！六小只闯江湖选门触发夸张变身/尬舞/暴走，30秒出奇葩结局！',
+    desc: '抖音爆款倍增门跑酷！左右滑动选「×2分身/咸鱼神兵」避开陷阱门，率蛋仔大军撞飞守关追捕者Boss！',
     path: 'games/track1-05-jianghu-doors/index.html',
   },
   {
@@ -69,7 +68,7 @@ export const GAMES_CATALOG = [
     short: '直接捏蛋仔 3D',
     engine: 'Three.js r160',
     icon: '🫧',
-    desc: '满屏超Q弹3D蛋仔本体直接狂捏！戳肚皮、压扁弹飞、扯长甩墙、拍咸鱼、敲脆皮糖衣！',
+    desc: '满屏超Q弹3D蛋仔狂捏！戳肚皮、压成饼弹飞、敲冰糖脆皮、拍咸鱼，满解压值触发巨蛋/乱舞/黄金果冻变身！',
     path: 'games/track2-01-squish-3d/index.html',
   },
   {
@@ -81,7 +80,7 @@ export const GAMES_CATALOG = [
     short: '涂鸦往上跳',
     engine: 'Canvas 2D',
     icon: '🚀',
-    desc: '经典涂鸦跳跃蛋仔版！单指左右滑踩弹簧云朵，吃咸鱼喷射火箭、戴耳机开护盾冲天！',
+    desc: '经典涂鸦跳跃蛋仔版！单指丝滑跟手踩弹簧云朵、钻派对弹射大炮筒、吃咸鱼喷射火箭冲上太空！',
     path: 'games/track2-02-doodle-jump/index.html',
   },
   {
@@ -93,7 +92,7 @@ export const GAMES_CATALOG = [
     short: '蛋仔跳一跳',
     engine: 'Canvas 2D',
     icon: '🎯',
-    desc: '国民跳一跳手感！按住蓄力压扁蛋仔、松手空翻连击中心，绿蛋枕头/耳机盒/画框有彩蛋！',
+    desc: '国民跳一跳手感！按住蓄力压扁、松手金光残影空翻连击靶心，停住0.6秒触发绿蛋枕头/耳机盒彩蛋大奖！',
     path: 'games/track2-03-jump-jump/index.html',
   },
   {
@@ -105,7 +104,7 @@ export const GAMES_CATALOG = [
     short: '24蛋合合乐',
     engine: 'Canvas 2D',
     icon: '🍉',
-    desc: '物理掉落合成大蛋仔！24只Q版逃生者圆蛋一路合成六小只与巨型疯象，配咸鱼一拍救场！',
+    desc: '物理掉落合成大蛋仔！指尖瞄准同级高亮，24只Q版圆蛋一路合出六小只与巨型疯象，连合自动充能咸鱼拍飞救场！',
     path: 'games/track2-04-merge-24/index.html',
   },
   {
@@ -117,7 +116,7 @@ export const GAMES_CATALOG = [
     short: '追捕者别回头',
     engine: 'Canvas 2D',
     icon: '🚦',
-    desc: '按住狂奔、追捕者回头瞬间松手装睡！后期假回头鬼畜套路，30秒极速心跳街机！',
+    desc: '按住狂奔、看追捕者抖肩偷瞄瞬间松手冒烟急刹装睡！蠢萌队友伴跑+后程假回头心理战！',
     path: 'games/track2-05-red-light/index.html',
   },
   {
@@ -125,11 +124,11 @@ export const GAMES_CATALOG = [
     track: 3,
     trackName: '赛道三 · 春节限定赛道',
     hashtag: '#蛋仔闹新春 #蛋仔派对 #蛋仔百万筑梦计划',
-    title: '蛋仔跳红包：新春步步高',
-    short: '跳红包步步高',
+    title: '新春叠叠乐：蛋仔堆金砖高塔',
+    short: '新春金砖叠叠乐',
     engine: 'Canvas 2D',
-    icon: '🧧',
-    desc: '春节版涂鸦跳跃！单指踩红包、红灯笼与窜天猴爆竹火箭一路冲天，炸满屏年味烟花！',
+    icon: '🏯',
+    desc: '单指盖楼神作！祥云吊下暴富金砖、步步高年糕与六小只福星，完美贴合爆金光拓宽，歪了切边摇晃超刺激！',
     path: 'games/track3-01-redpacket-jump/index.html',
   },
   {
@@ -141,7 +140,7 @@ export const GAMES_CATALOG = [
     short: '捏敲财神蛋3D',
     engine: 'Three.js r160',
     icon: '🪙',
-    desc: '3D金箔脆皮财神蛋仔！狂敲狂捏咔嚓碎壳爆金币，蹦出六小只与蛋仔谐音新年好运签！',
+    desc: '赤金/翡翠玉/七彩欧皇3种稀有3D脆皮蛋！狂敲碎壳爆金币抽新年上上签，集齐6/6六小只解锁财神全家福大满贯！',
     path: 'games/track3-02-gold-squish-3d/index.html',
   },
   {
@@ -153,7 +152,7 @@ export const GAMES_CATALOG = [
     short: '切烟花放鞭炮',
     engine: 'Canvas 2D',
     icon: '🎆',
-    desc: '切水果手感放赛博鞭炮！划屏连切鞭炮礼花炸出蛋仔烟花与预设新年祝福大字，别切咸鱼！',
+    desc: '划屏连切鞭炮礼花炸出呆毛蛋仔烟花与新年祝福大字，迎战慢动作「巨型金蛋礼花王」疯狂连斩爆分！',
     path: 'games/track3-03-firework-slice/index.html',
   },
   {
@@ -165,7 +164,7 @@ export const GAMES_CATALOG = [
     short: '咸鱼拍亲戚炮',
     engine: 'Canvas 2D',
     icon: '💥',
-    desc: '打地鼠手感防亲戚拷问！冒出「考几分?」「妈帮存!」点一下拎咸鱼拍飞爆红包送金句卡！',
+    desc: '高速爽拍防催婚拷问！连拍3鱼击碎「七大姑终极嘴炮巨牌」爆大红包，10连击开启蛋仔双持咸鱼狂暴乱拍！',
     path: 'games/track3-04-fish-whack/index.html',
   },
   {
@@ -173,11 +172,11 @@ export const GAMES_CATALOG = [
     track: 3,
     trackName: '赛道三 · 春节限定赛道',
     hashtag: '#蛋仔闹新春 #蛋仔派对 #蛋仔百万筑梦计划',
-    title: '蛋仔接红包：狂接元宝躲咸鱼',
-    short: '接红包躲咸鱼',
+    title: '蛋仔新春推币机：暴富推金台',
+    short: '新春暴富推币机',
     engine: 'Canvas 2D',
-    icon: '🏮',
-    desc: '30秒全家老小单指接物街机！拖动奔跑六小只狂接红包元宝躲臭咸鱼，结算压岁钱总额！',
+    icon: '🎰',
+    desc: '超解压街机推币机！点击投金元宝推落满台红包、金砖与六小只盲盒球，蓄满发动「咸鱼震台」哗啦啦爆大奖！',
     path: 'games/track3-05-catch-redpacket/index.html',
   },
 ];

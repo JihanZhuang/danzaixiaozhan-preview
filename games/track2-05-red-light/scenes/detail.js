@@ -52,6 +52,8 @@ export function createDetail(progress, bridge) {
   let racers = [];
   let holding = false;
   let activePtr = null;
+  let sprintTime = 0;
+  let skidPuffs = [];
 
   // UI hitboxes
   let soundRect = { x: 0, y: 0, w: 0, h: 0 };
@@ -74,7 +76,8 @@ export function createDetail(progress, bridge) {
     const widthScale = 1 - prog * 0.24;
     const laneOffset = (r.lane - 1.5) * Math.min(82, (w - 48) / 4) * widthScale;
     const x = w * 0.5 + laneOffset + r.blastX;
-    return { x, y: y + r.blastY, scale: 1 - prog * 0.16 };
+    const skidOffY = r.skidTimer > 0 ? r.skidLagPx * Math.pow(r.skidTimer / 0.10, 2) : 0;
+    return { x, y: y + r.blastY + skidOffY, scale: 1 - prog * 0.16 };
   }
 
   function buildRacers() {
@@ -97,6 +100,9 @@ export function createDetail(progress, bridge) {
       finished: false,
       frozen: false,
       freezePose: spec.id === 'green' ? 'sleep' : (Math.random() < 0.5 ? 'sit' : 'std'),
+      skidTimer: 0,
+      skidLagPx: 0,
+      skidTilt: 0,
       sx: 1,
       sy: 1,
       blastX: 0,
@@ -147,6 +153,8 @@ export function createDetail(progress, bridge) {
     resultDelay = 0;
     holding = false;
     activePtr = null;
+    sprintTime = 0;
+    skidPuffs = [];
     light = 'green';
     lightTimer = 1.9;
     redElapsed = 0;
@@ -172,6 +180,7 @@ export function createDetail(progress, bridge) {
       resultDelay = 0.88;
       hitStop = 0.11;
       holding = false;
+      sprintTime = 0;
       audio.play('fish_slap', 0.9);
       audio.play('fail', 0.88);
       juice.addShake(18);
@@ -186,17 +195,89 @@ export function createDetail(progress, bridge) {
     }
   }
 
+  function handlePlayerStart() {
+    holding = true;
+    const pr = playerRacer();
+    if (pr) {
+      pr.sx = 0.85;
+      pr.sy = 1.2;
+      pr.skidTimer = 0;
+      pr.skidLagPx = 0;
+      pr.skidTilt = 0;
+    }
+  }
+
+  function handlePlayerStop() {
+    if (!holding && sprintTime <= 0) return;
+    holding = false;
+    const wasSprint = sprintTime;
+    sprintTime = 0;
+    const pr = playerRacer();
+    if (phase === 'playing' && pr && pr.alive && !pr.finished) {
+      pr.running = false;
+      pr.frozen = true;
+      const oldSp = racerScreenPos(pr);
+
+      if (wasSprint >= 0.45) {
+        // Purely visual/comedic 0.1s brake-skid micro-slide (never penalizes running=false freeze state!)
+        const { finishY, startY } = trackGeom();
+        const trackLen = Math.max(220, startY - finishY);
+        const slidePx = 11;
+        if (pr.progress < 0.97) {
+          pr.progress = Math.min(0.992, pr.progress + slidePx / trackLen);
+          pr.skidLagPx = slidePx;
+        } else {
+          pr.skidLagPx = 6;
+        }
+        pr.skidTimer = 0.10;
+        pr.freezePose = pr.id === 'green' ? 'sleep' : 'sit';
+        pr.skidTilt = -0.21;
+        pr.sx = 1.32;
+        pr.sy = 0.72;
+        audio.play('squish', 0.56, 1.28);
+
+        // Spawn 5 white smoke puffs right at Eggy's shoes!
+        for (let k = 0; k < 5; k++) {
+          const spread = (k - 2) * 8.5 + (Math.random() - 0.5) * 3;
+          skidPuffs.push({
+            x: oldSp.x + spread,
+            y: oldSp.y + 4 + (k % 2) * 2,
+            vx: spread * 2.5,
+            vy: 14 + Math.random() * 24,
+            r: 6.5 + (k % 2) * 2.2,
+            life: 0.36 + (k % 3) * 0.04,
+            maxLife: 0.44,
+          });
+        }
+
+        if (light === 'warn' || light === 'red') {
+          juice.ring(oldSp.x, oldSp.y - 16, 54, '#4CC9F0');
+          juice.floatText(oldSp.x, oldSp.y - 54, '💨 极限急刹!', '#4CC9F0', 22);
+        }
+      } else {
+        pr.sx = 1.26;
+        pr.sy = 0.76;
+        pr.skidTilt = 0;
+        audio.play('squish', 0.45, 1.15);
+        if (light === 'warn' || light === 'red') {
+          juice.ring(oldSp.x, oldSp.y - 16, 48, '#4CC9F0');
+          juice.floatText(oldSp.x, oldSp.y - 52, '🧊 完美定身!', '#4CC9F0', 20);
+        }
+      }
+    }
+  }
+
   function onKeyDown(e) {
     if (bridge.isDetailActive && !bridge.isDetailActive()) return;
     if (e.code === 'Space' && !e.repeat) {
       audio.unlock();
       if (phase === 'ready') phase = 'playing';
-      if (phase === 'playing') holding = true;
+      if (phase === 'playing') handlePlayerStart();
     }
   }
   function onKeyUp(e) {
     if (bridge.isDetailActive && !bridge.isDetailActive()) return;
-    if (e.code === 'Space') holding = false;
+    if (e.code === 'Space') handlePlayerStop();
   }
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
@@ -223,6 +304,7 @@ export function createDetail(progress, bridge) {
     cancel() {
       holding = false;
       activePtr = null;
+      sprintTime = 0;
     },
     pointer(type, pt) {
       if (type === 'pointerdown') {
@@ -255,30 +337,27 @@ export function createDetail(progress, bridge) {
           phase = 'playing';
         }
         if (phase === 'playing') {
-          holding = true;
           activePtr = pt.id;
-          const pr = playerRacer();
-          if (pr) { pr.sx = 0.85; pr.sy = 1.2; }
+          handlePlayerStart();
         }
       } else if ((type === 'pointerup' || type === 'pointercancel') && pt.id === activePtr) {
-        holding = false;
         activePtr = null;
-        const pr = playerRacer();
-        if (phase === 'playing' && pr && pr.alive) {
-          pr.sx = 1.26;
-          pr.sy = 0.76;
-          audio.play('squish', 0.45, 1.15);
-          if (light === 'warn' || light === 'red') {
-            const sp = racerScreenPos(pr);
-            juice.ring(sp.x, sp.y - 16, 48, '#4CC9F0');
-            juice.floatText(sp.x, sp.y - 52, '🧊 完美定身!', '#4CC9F0', 20);
-          }
-        }
+        handlePlayerStop();
       }
     },
     update(dt) {
       t += dt;
       juice.update(dt);
+
+      // Update comedic shoe brake-smoke puffs
+      for (let i = skidPuffs.length - 1; i >= 0; i--) {
+        const p = skidPuffs[i];
+        p.life -= dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.r += dt * 18;
+        if (p.life <= 0) skidPuffs.splice(i, 1);
+      }
 
       if (hitStop > 0) {
         hitStop -= dt;
@@ -291,14 +370,16 @@ export function createDetail(progress, bridge) {
       }
       if (fakeoutBanner > 0) fakeoutBanner = Math.max(0, fakeoutBanner - dt);
 
-      // Smooth hunter turn animation (0=away, 1=front facing)
-      const targetFlip = light === 'red' ? 1 : light === 'warn' ? 0.32 : 0;
-      hunterFlipAnim += (targetFlip - hunterFlipAnim) * Math.min(1, dt * 18);
+      // Smooth hunter turn animation (keep full shoulder silhouette during warn, snap fast on red!)
+      const targetFlip = light === 'red' ? 1 : light === 'warn' ? 0.12 : 0;
+      const flipRate = light === 'red' ? 24 : 18;
+      hunterFlipAnim += (targetFlip - hunterFlipAnim) * Math.min(1, dt * flipRate);
 
-      // Update blasted racers even after caught/win!
+      // Update blasted racers & visual brake-skid timer
       for (const r of racers) {
         r.sx += (1 - r.sx) * Math.min(1, dt * 12);
         r.sy += (1 - r.sy) * Math.min(1, dt * 12);
+        if (r.skidTimer > 0) r.skidTimer = Math.max(0, r.skidTimer - dt);
         if (!r.alive) {
           r.blastVy += 1100 * dt;
           r.blastX += r.blastVx * dt;
@@ -315,6 +396,7 @@ export function createDetail(progress, bridge) {
       if (timeLeft <= 0) {
         phase = 'timeout';
         holding = false;
+        sprintTime = 0;
         resultDelay = 0.25;
         audio.play('alarm', 0.7);
         audio.play('fail', 0.85);
@@ -388,6 +470,10 @@ export function createDetail(progress, bridge) {
 
         if (r.isPlayer) {
           r.running = holding;
+          if (r.running) {
+            sprintTime += dt;
+            r.skidTilt = 0;
+          }
         } else {
           if (light === 'green') {
             r.running = true;
@@ -547,24 +633,48 @@ export function createDetail(progress, bridge) {
 
       // Spotlight glow behind Hunter
       ctx.save();
-      const spotCol = light === 'red' ? 'rgba(239,68,68,0.48)' : light === 'warn' ? 'rgba(250,204,21,0.45)' : 'rgba(52,211,153,0.3)';
-      const spot = ctx.createRadialGradient(hunterCx, hunterCy, 14, hunterCx, hunterCy, hunterSize * 0.72);
+      const spotCol = light === 'red' ? 'rgba(239,68,68,0.48)' : light === 'warn' ? 'rgba(249,115,22,0.52)' : 'rgba(52,211,153,0.3)';
+      const spot = ctx.createRadialGradient(hunterCx, hunterCy, 14, hunterCx, hunterCy, hunterSize * 0.76);
       spot.addColorStop(0, spotCol);
       spot.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = spot;
       ctx.beginPath();
-      ctx.arc(hunterCx, hunterCy, hunterSize * 0.72, 0, Math.PI * 2);
+      ctx.arc(hunterCx, hunterCy, hunterSize * 0.76, 0, Math.PI * 2);
       ctx.fill();
 
-      // Hunter sprite: darkened back-turned aura during green, trembling during warn, full bright HD during red!
-      const shakeX = light === 'warn' ? Math.sin(t * 58) * 6 : 0;
+      // Physical Hunter Shoulder-Shudder Telegraph & Pulsing Yellow-Orange Warning Ring!
+      const warnProg = light === 'warn' ? (1 - Math.max(0, lightTimer) / Math.max(0.18, warnDur)) : 0;
+      if (light === 'warn') {
+        const wave = (t * 4.2) % 1;
+        ctx.save();
+        ctx.strokeStyle = `rgba(249, 115, 22, ${0.85 * (1 - wave)})`;
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.arc(hunterCx, hunterCy, hunterSize * (0.44 + wave * 0.26), 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 3.5;
+        ctx.setLineDash([10, 6]);
+        ctx.beginPath();
+        ctx.arc(hunterCx, hunterCy, hunterSize * (0.48 + Math.sin(t * 28) * 0.035 + warnProg * 0.04), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      // Hunter sprite: darkened back-turned aura during green, shoulder-shuddering + tilting + swelling during warn, full bright HD during red!
+      const shakeX = light === 'warn' ? Math.sin(t * 60) * (7 + warnProg * 5) : 0;
+      const warnTilt = light === 'warn' ? Math.sin(t * 42) * (0.14 + warnProg * 0.09) : 0;
+      const warnSwell = light === 'warn' ? (1.07 + warnProg * 0.11 + Math.sin(t * 32) * 0.035) : 1.0;
       const flipScaleX = Math.cos((1 - hunterFlipAnim) * Math.PI); // -1 facing away -> +1 facing player!
       const safeSX = Math.abs(flipScaleX) < 0.14 ? 0.14 : flipScaleX;
       const hImg = assets.getHunter(curHunterId);
       drawSprite(ctx, hImg, hunterCx + shakeX, hunterCy, hunterSize, hunterSize, {
-        scaleX: safeSX,
-        scaleY: 1,
-        alpha: light === 'green' ? 0.45 : light === 'warn' ? 0.72 : 1.0,
+        scaleX: safeSX * warnSwell,
+        scaleY: warnSwell,
+        rot: warnTilt,
+        alpha: light === 'green' ? 0.45 : light === 'warn' ? (0.88 + warnProg * 0.12) : 1.0,
       });
 
       // Glowing red eyes overlay during RED LIGHT!
@@ -586,9 +696,9 @@ export function createDetail(progress, bridge) {
         ctx.textBaseline = 'middle';
         ctx.lineWidth = 6;
         ctx.strokeStyle = '#7F1D1D';
-        ctx.strokeText('!', hunterCx + shakeX, hunterCy - hunterSize * 0.42);
+        ctx.strokeText('!', hunterCx + shakeX, hunterCy - hunterSize * 0.46);
         ctx.fillStyle = '#FACC15';
-        ctx.fillText('!', hunterCx + shakeX, hunterCy - hunterSize * 0.42);
+        ctx.fillText('!', hunterCx + shakeX, hunterCy - hunterSize * 0.46);
       }
       ctx.restore();
 
@@ -605,12 +715,32 @@ export function createDetail(progress, bridge) {
         fontSize: 15, h: 32, padX: 16,
       });
 
+      // Comedic white brake-skid smoke puffs at Eggy's shoes!
+      for (const p of skidPuffs) {
+        const a = Math.max(0, p.life / p.maxLife);
+        ctx.save();
+        ctx.globalAlpha = a * 0.85;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#E2E8F0';
+        ctx.beginPath();
+        ctx.arc(p.x + p.r * 0.25, p.y + p.r * 0.18, p.r * 0.62, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
       // 4. Draw All 4 Racers (sorted top-to-bottom by y so closer racers overlap farther ones!)
       const sortedRacers = [...racers].sort((a, b) => b.progress - a.progress);
       for (const r of sortedRacers) {
         const sp = racerScreenPos(r);
         const bounce = r.running ? Math.abs(Math.sin(r.stride)) * 10 : 0;
-        const tilt = !r.alive ? r.blastRot : (r.running ? Math.sin(r.stride) * 0.14 : 0);
+        const tilt = !r.alive
+          ? r.blastRot
+          : r.running
+            ? Math.sin(r.stride) * 0.14
+            : (r.skidTilt || 0);
 
         // Golden ring + arrow indicator for Player Eggy!
         if (r.isPlayer && r.alive) {

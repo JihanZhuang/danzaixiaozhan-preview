@@ -58,6 +58,9 @@ export function createDetail(progress, bridge) {
   const JUMP_VY = -790;
   const SPRING_VY = -1480; // ~2.2x height boost!
   const ROCKET_VY = -1180;
+  const CANNON_VY = -1560;
+  const CANNON_LOAD_DUR = 0.28;
+  const CANNON_BLAST_DUR = 1.4;
   const MAX_JUMP_H = (JUMP_VY * JUMP_VY) / (2 * GRAVITY); // ~197px
 
   let selectedEggy = progress.selectedEggy || 'yellow';
@@ -68,6 +71,7 @@ export function createDetail(progress, bridge) {
   let maxAltitude = 0;
   let highestPlatY = 0;
   let lastSafePlatY = 0;
+  let nextCannonMeters = 130;
   let hitStop = 0;
   let comboStreak = 0;
 
@@ -83,6 +87,10 @@ export function createDetail(progress, bridge) {
     flipAng: 0,
     flipping: false,
     rocketTimer: 0,
+    inCannon: null,
+    cannonLoadTimer: 0,
+    cannonTickPlayed: false,
+    cannonBlastTimer: 0,
     shield: false,
     invulnTimer: 0,
     poseTimer: 0,
@@ -91,6 +99,8 @@ export function createDetail(progress, bridge) {
 
   let platforms = [];
   let items = [];
+  let cannons = [];
+  let rainbowStars = [];
   let hazards = [];
   let brokenBits = [];
   let clouds = [];
@@ -164,19 +174,22 @@ export function createDetail(progress, bridge) {
         nextY = lastSafePlatY - MAX_JUMP_H * 0.65;
       }
 
-      const pw = Math.max(66, 86 - diff * 16);
+      const spawnCannonHere = m >= nextCannonMeters;
+      const pw = spawnCannonHere ? Math.max(82, 88 - diff * 10) : Math.max(66, 86 - diff * 16);
       const px = 14 + Math.random() * Math.max(40, w - pw - 28);
 
-      // Pick platform type
+      // Pick platform type (force sturdy solid platform when mounting a Party Cannon!)
       let type = 'solid';
-      const roll = Math.random();
-      const canCrack = consecutiveCracked < 1 && (lastSafePlatY - nextY < MAX_JUMP_H * 0.56);
-      if (roll < 0.14) {
-        type = 'spring';
-      } else if (roll < 0.14 + 0.16 + diff * 0.24) {
-        type = 'moving';
-      } else if (canCrack && roll < 0.14 + 0.16 + diff * 0.24 + 0.14 + diff * 0.12) {
-        type = 'cracked';
+      if (!spawnCannonHere) {
+        const roll = Math.random();
+        const canCrack = consecutiveCracked < 1 && (lastSafePlatY - nextY < MAX_JUMP_H * 0.56);
+        if (roll < 0.14) {
+          type = 'spring';
+        } else if (roll < 0.14 + 0.16 + diff * 0.24) {
+          type = 'moving';
+        } else if (canCrack && roll < 0.14 + 0.16 + diff * 0.24 + 0.14 + diff * 0.12) {
+          type = 'cracked';
+        }
       }
 
       const plat = {
@@ -185,7 +198,7 @@ export function createDetail(progress, bridge) {
         w: pw,
         h: 18,
         type,
-        color: PASTEL_PLATS[Math.floor(Math.random() * PASTEL_PLATS.length)],
+        color: spawnCannonHere ? '#C084FC' : PASTEL_PLATS[Math.floor(Math.random() * PASTEL_PLATS.length)],
         vx: type === 'moving' ? (Math.random() < 0.5 ? -1 : 1) * (62 + diff * 85) : 0,
         springBounce: 0,
         broken: false,
@@ -199,8 +212,20 @@ export function createDetail(progress, bridge) {
         lastSafePlatY = nextY;
       }
 
-      // Spawn power-ups above solid/moving platforms
-      if ((type === 'solid' || type === 'moving') && m > 40) {
+      // Periodically spawn Eggy Party Obstacle-Course Launch Cannons (~120m+, every ~220-280m)
+      if (spawnCannonHere) {
+        nextCannonMeters = m + 220 + Math.floor(Math.random() * 61);
+        cannons.push({
+          x: px + pw * 0.5,
+          y: nextY - 30,
+          used: false,
+          loading: false,
+          recoil: 0,
+          phase: Math.random() * Math.PI * 2,
+          aimAng: 0,
+        });
+      } else if ((type === 'solid' || type === 'moving') && m > 40) {
+        // Spawn power-ups above solid/moving platforms
         const pRoll = Math.random();
         if (pRoll < 0.048) {
           items.push({ kind: 'fish', x: px + pw * 0.5, y: nextY - 30, taken: false, bob: Math.random() * 6 });
@@ -209,8 +234,8 @@ export function createDetail(progress, bridge) {
         }
       }
 
-      // Spawn floating Q-version Eggy hazards above 220m
-      if (m > 220 && Math.random() < 0.065 + diff * 0.055) {
+      // Spawn floating Q-version Eggy hazards above 220m (keep clear of cannon platforms)
+      if (!spawnCannonHere && m > 220 && Math.random() < 0.065 + diff * 0.055) {
         const hSpec = HAZARD_TYPES[Math.floor(Math.random() * HAZARD_TYPES.length)];
         hazards.push({
           ...hSpec,
@@ -234,8 +259,11 @@ export function createDetail(progress, bridge) {
     maxAltitude = 0;
     comboStreak = 0;
     hitStop = 0;
+    nextCannonMeters = 120 + Math.floor(Math.random() * 26);
     platforms = [];
     items = [];
+    cannons = [];
+    rainbowStars = [];
     hazards = [];
     brokenBits = [];
     juice.clear();
@@ -260,6 +288,10 @@ export function createDetail(progress, bridge) {
     player.flipAng = 0;
     player.flipping = false;
     player.rocketTimer = 0;
+    player.inCannon = null;
+    player.cannonLoadTimer = 0;
+    player.cannonTickPlayed = false;
+    player.cannonBlastTimer = 0;
     player.shield = false;
     player.invulnTimer = 0;
     player.poseTimer = 0;
@@ -360,10 +392,11 @@ export function createDetail(progress, bridge) {
         lastPointerX = pt.x;
         pointerX = pt.x;
         dragAccum += Math.abs(dx);
-        if (phase === 'playing') {
-          player.x += dx * 1.25;
-          player.vx = dx * 30;
-          if (Math.abs(dx) > 1.2) player.facing = dx > 0 ? 1 : -1;
+        if (phase === 'playing' && !player.inCannon) {
+          // Ultra-responsive touch steering: direct horizontal finger delta + smooth velocity!
+          player.x += dx * 1.16;
+          player.vx = Math.max(-720, Math.min(720, player.vx * 0.35 + dx * 38));
+          if (Math.abs(dx) > 0.8) player.facing = dx > 0 ? 1 : -1;
         }
       } else if ((type === 'pointerup' || type === 'pointercancel') && pt.id === pointerId) {
         pointerActive = false;
@@ -405,6 +438,26 @@ export function createDetail(progress, bridge) {
         if (b.life <= 0) brokenBits.splice(i, 1);
       }
 
+      // Update rainbow star trail particles
+      for (let i = rainbowStars.length - 1; i >= 0; i--) {
+        const rs = rainbowStars[i];
+        rs.life -= dt;
+        rs.x += rs.vx * dt;
+        rs.y += rs.vy * dt;
+        rs.rot += rs.vr * dt;
+        if (rs.life <= 0) rainbowStars.splice(i, 1);
+      }
+
+      // Animate Party Launch Cannons (idle inviting tilt / aim-up charge / blast recoil)
+      for (const cn of cannons) {
+        if (cn.loading) {
+          cn.aimAng += (0 - cn.aimAng) * Math.min(1, dt * 24);
+        } else if (!cn.used) {
+          cn.aimAng = Math.sin(t * 3.4 + cn.phase) * 0.34;
+        }
+        if (cn.recoil > 0) cn.recoil = Math.max(0, cn.recoil - dt * 3.6);
+      }
+
       if (phase === 'gameover') return;
 
       // Idle cheerful hop on launchpad before player touches/moves
@@ -421,28 +474,39 @@ export function createDetail(progress, bridge) {
         return;
       }
 
-      // Horizontal steering (tap-hold steer + keyboard + drag inertia)
-      if (phase === 'playing') {
+      // Horizontal steering (direct drag delta + smooth target follow + tap-hold + keyboard)
+      if (phase === 'playing' && !player.inCannon) {
         let keyDir = 0;
         if (keys.left) keyDir -= 1;
         if (keys.right) keyDir += 1;
 
         if (keyDir !== 0) {
-          player.vx += (keyDir * 440 - player.vx) * Math.min(1, dt * 14);
+          player.vx += (keyDir * 470 - player.vx) * Math.min(1, dt * 16);
           player.x += player.vx * dt;
           player.facing = keyDir;
-        } else if (pointerActive && dragAccum < 12) {
-          // Gentle target steering when simply holding left/right of Eggy
-          const diffX = pointerX - player.x;
-          if (Math.abs(diffX) > 10) {
-            const steer = Math.max(-520, Math.min(520, diffX * 9));
-            player.vx += (steer - player.vx) * Math.min(1, dt * 12);
-            player.x += player.vx * dt;
-            player.facing = diffX > 0 ? 1 : -1;
+        } else if (pointerActive) {
+          if (dragAccum >= 10) {
+            // Blend direct finger delta with smooth wrap-aware target follow so single-finger swipes track effortlessly!
+            let diffX = pointerX - player.x;
+            const span = w + 44;
+            if (diffX > span * 0.5) diffX -= span;
+            else if (diffX < -span * 0.5) diffX += span;
+            player.x += diffX * Math.min(1, dt * 15);
+            player.vx *= Math.exp(-dt * 11);
+            if (Math.abs(diffX) > 6) player.facing = diffX > 0 ? 1 : -1;
+          } else {
+            // Snappy target steering when holding left/right of Eggy
+            const diffX = pointerX - player.x;
+            if (Math.abs(diffX) > 5) {
+              const steer = Math.max(-620, Math.min(620, diffX * 13));
+              player.vx += (steer - player.vx) * Math.min(1, dt * 18);
+              player.x += player.vx * dt;
+              player.facing = diffX > 0 ? 1 : -1;
+            }
           }
         } else {
-          player.vx *= Math.exp(-dt * 9.5);
-          if (!pointerActive) player.x += player.vx * dt;
+          player.vx *= Math.exp(-dt * 9.0);
+          player.x += player.vx * dt;
         }
 
         // Classic seamless screen wrap-around!
@@ -450,30 +514,118 @@ export function createDetail(progress, bridge) {
         if (player.x > w + 22) player.x = -22;
       }
 
-      // Rocket Boost Mode (Salted Fish Jet!)
-      if (player.rocketTimer > 0 && phase === 'playing') {
-        player.rocketTimer -= dt;
-        player.vy = ROCKET_VY;
-        player.sx = 0.84;
-        player.sy = 1.24;
-        player.pose = 'pose';
-        // Fiery star exhaust!
-        if (Math.random() < 0.7) {
-          juice.burst(player.x, player.y - camY + 34, 2, ['#FFD43B', '#FF595E', '#38BDF8', '#FFFFFF'], 140, 6);
+      // Check Party Cannon barrel entry & 0.28s charge -> BLAST!
+      if (phase === 'playing' && !player.inCannon) {
+        for (const cn of cannons) {
+          if (cn.used) continue;
+          if (Math.hypot(player.x - cn.x, player.y - cn.y) < 48) {
+            cn.used = true;
+            cn.loading = true;
+            player.inCannon = cn;
+            player.cannonLoadTimer = CANNON_LOAD_DUR;
+            player.cannonTickPlayed = false;
+            player.cannonBlastTimer = 0;
+            player.rocketTimer = 0;
+            player.vx = 0;
+            player.vy = 0;
+            player.flipping = false;
+            player.flipAng = 0;
+            audio.play('click', 0.85, 1.08);
+            audio.play('pop', 0.72, 0.94);
+            juice.ring(cn.x, cn.y - camY, 68, '#C084FC');
+            break;
+          }
         }
-        if (player.rocketTimer <= 0) {
-          player.vy = JUMP_VY * 0.92;
-          player.invulnTimer = 0.6;
-        }
-      } else {
-        player.vy += GRAVITY * dt;
       }
 
-      const prevFootY = player.y + 30;
-      player.y += player.vy * dt;
-      const footY = player.y + 30;
+      let prevFootY = player.y + 30;
+      let footY = prevFootY;
 
-      // Flip spin when spring-jumping!
+      if (player.inCannon && phase === 'playing') {
+        const cn = player.inCannon;
+        player.cannonLoadTimer -= dt;
+        player.x += (cn.x - player.x) * Math.min(1, dt * 28);
+        player.y += (cn.y - 6 - player.y) * Math.min(1, dt * 28);
+        if (!player.cannonTickPlayed && player.cannonLoadTimer <= CANNON_LOAD_DUR * 0.5) {
+          player.cannonTickPlayed = true;
+          audio.play('click', 0.88, 1.42);
+        }
+        if (player.cannonLoadTimer <= 0) {
+          // BLAST Eggy skyward!
+          cn.loading = false;
+          cn.recoil = 1.0;
+          player.inCannon = null;
+          player.cannonBlastTimer = CANNON_BLAST_DUR;
+          player.invulnTimer = CANNON_BLAST_DUR + 0.65;
+          player.vy = CANNON_VY;
+          player.sx = 0.72;
+          player.sy = 1.38;
+          player.pose = 'pose';
+          player.poseTimer = 1.6;
+          player.flipping = true;
+          player.flipAng = 0;
+          bonusMeters += 150;
+          comboStreak += 2;
+          audio.play('slam', 0.92, 1.06);
+          audio.play('rocket', 0.95, 1.14);
+          juice.addShake(16);
+          juice.ring(cn.x, cn.y - camY - 12, 145, '#FFD43B');
+          juice.ring(cn.x, cn.y - camY - 12, 105, '#C084FC');
+          juice.burst(cn.x, cn.y - camY - 14, 34, ['#FFD43B', '#C084FC', '#FF7EB6', '#4CC9F0', '#8CE99A', '#FFFFFF'], 430, 8.5);
+          juice.floatText(cn.x, cn.y - camY - 42, '🎪 派对大炮冲天! +150m', '#FFD43B', 26);
+        }
+      } else {
+        // Party Cannon 1.4s Invincible Skyward Blast OR Salted Fish Rocket OR Normal Gravity
+        if (player.cannonBlastTimer > 0 && phase === 'playing') {
+          player.cannonBlastTimer -= dt;
+          player.vy = CANNON_VY;
+          player.sx = 0.78;
+          player.sy = 1.30;
+          player.pose = 'pose';
+          const rainbowCols = ['#FF595E', '#FFD43B', '#8CE99A', '#4CC9F0', '#C084FC', '#FF85B8'];
+          rainbowStars.push({
+            x: player.x + (Math.random() - 0.5) * 26,
+            y: player.y + 26,
+            vx: (Math.random() - 0.5) * 75,
+            vy: 120 + Math.random() * 90,
+            r: 7 + Math.random() * 5,
+            rot: Math.random() * Math.PI * 2,
+            vr: (Math.random() - 0.5) * 12,
+            color: rainbowCols[Math.floor(Math.random() * rainbowCols.length)],
+            life: 0.46,
+            maxLife: 0.46,
+          });
+          if (Math.random() < 0.75) {
+            juice.burst(player.x, player.y - camY + 32, 2, [...rainbowCols, '#FFFFFF'], 165, 6);
+          }
+          if (player.cannonBlastTimer <= 0) {
+            player.vy = JUMP_VY * 0.96;
+            player.invulnTimer = Math.max(player.invulnTimer, 0.65);
+          }
+        } else if (player.rocketTimer > 0 && phase === 'playing') {
+          player.rocketTimer -= dt;
+          player.vy = ROCKET_VY;
+          player.sx = 0.84;
+          player.sy = 1.24;
+          player.pose = 'pose';
+          // Fiery star exhaust!
+          if (Math.random() < 0.7) {
+            juice.burst(player.x, player.y - camY + 34, 2, ['#FFD43B', '#FF595E', '#38BDF8', '#FFFFFF'], 140, 6);
+          }
+          if (player.rocketTimer <= 0) {
+            player.vy = JUMP_VY * 0.92;
+            player.invulnTimer = 0.6;
+          }
+        } else {
+          player.vy += GRAVITY * dt;
+        }
+
+        prevFootY = player.y + 30;
+        player.y += player.vy * dt;
+        footY = player.y + 30;
+      }
+
+      // Flip spin when spring-jumping or cannon-blasting!
       if (player.flipping) {
         player.flipAng += dt * Math.PI * 4.4 * player.facing;
         if (Math.abs(player.flipAng) >= Math.PI * 2) {
@@ -493,7 +645,7 @@ export function createDetail(progress, bridge) {
       }
 
       // Platform landing check (only when falling and alive!)
-      if (phase === 'playing' && player.vy > 0) {
+      if (phase === 'playing' && !player.inCannon && player.vy > 0) {
         for (const p of platforms) {
           if (p.broken) continue;
           const withinX = player.x + 20 > p.x && player.x - 20 < p.x + p.w;
@@ -510,7 +662,7 @@ export function createDetail(progress, bridge) {
               // Spawn 2 tumbling biscuit halves
               brokenBits.push(
                 { x: p.x + p.w * 0.25, y: p.y, w: p.w * 0.48, h: p.h, vx: -65, vy: -90, rot: 0, vr: -5, life: 0.9 },
-                { x: p.x + p.w * 0.75, y: p.y, w: p.w * 0.48, h: p.h, vx: 65, vy: -90, rot: 0, vr: 5, life: 0.9 }
+                { x: p.w * 0.75 + p.x, y: p.y, w: p.w * 0.48, h: p.h, vx: 65, vy: -90, rot: 0, vr: 5, life: 0.9 }
               );
               juice.burst(p.x + p.w * 0.5, p.y - camY, 10, ['#D97706', '#FDE68A', '#FFFFFF'], 180, 5);
             } else if (p.type === 'spring') {
@@ -543,7 +695,7 @@ export function createDetail(progress, bridge) {
       }
 
       // Collect official asset power-ups (Salted Fish Rocket & Headphones Shield)
-      if (phase === 'playing') {
+      if (phase === 'playing' && !player.inCannon) {
         for (const it of items) {
           if (it.taken) continue;
           const dist = Math.hypot(player.x - it.x, player.y - it.y);
@@ -573,17 +725,18 @@ export function createDetail(progress, bridge) {
           if (hz.x < 34) { hz.x = 34; hz.vx = Math.abs(hz.vx); }
           if (hz.x > w - 34) { hz.x = w - 34; hz.vx = -Math.abs(hz.vx); }
 
-          if (phase === 'playing') {
+          if (phase === 'playing' && !player.inCannon) {
             const dx = Math.abs(player.x - hz.x);
             const dy = player.y - hz.y;
             if (dx < hz.size * 0.52 && Math.abs(dy) < hz.size * 0.54) {
-              // Rocket blasts straight through OR stomping from above!
-              if (player.rocketTimer > 0 || (player.vy > 0 && dy < 8)) {
+              const boosting = player.rocketTimer > 0 || player.cannonBlastTimer > 0;
+              // Cannon / Rocket blasts straight through OR stomping from above!
+              if (boosting || (player.vy > 0 && dy < 8)) {
                 hz.alive = false;
                 hz.vy = 260;
                 bonusMeters += 100;
                 comboStreak++;
-                if (player.rocketTimer <= 0) {
+                if (!boosting) {
                   player.vy = SPRING_VY * 0.88;
                   player.flipping = true;
                   player.flipAng = 0;
@@ -638,10 +791,11 @@ export function createDetail(progress, bridge) {
       const cullY = camY + h + 120;
       platforms = platforms.filter((p) => p.y < cullY && !p.broken);
       items = items.filter((it) => it.y < cullY && !it.taken);
+      cannons = cannons.filter((cn) => cn.y < cullY || player.inCannon === cn);
       hazards = hazards.filter((hz) => hz.y < cullY);
 
       // Falling below screen ends run cleanly
-      if (player.y - camY > h + 70) {
+      if (!player.inCannon && player.y - camY > h + 70) {
         if (phase !== 'knocked') audio.play('fail', 0.8);
         phase = 'gameover';
         progress.score = maxAltitude;
@@ -853,6 +1007,121 @@ export function createDetail(progress, bridge) {
         ctx.restore();
       }
 
+      // 3b. Eggy Party Obstacle-Course Launch Cannons (🎪 派对弹射炮筒)!
+      for (const cn of cannons) {
+        const sy = cn.y - camY;
+        if (sy < -90 || sy > height + 90) continue;
+        ctx.save();
+
+        // Glowing purple-gold party aura on active/loading cannons
+        if (!cn.used || cn.loading) {
+          const rAura = cn.loading ? 46 : 36 + Math.sin(t * 6 + cn.phase) * 4;
+          const aura = ctx.createRadialGradient(cn.x, sy - 4, 6, cn.x, sy - 4, rAura);
+          aura.addColorStop(0, cn.loading ? 'rgba(254, 240, 138, 0.92)' : 'rgba(216, 180, 254, 0.72)');
+          aura.addColorStop(0.65, 'rgba(168, 85, 247, 0.32)');
+          aura.addColorStop(1, 'rgba(168, 85, 247, 0)');
+          ctx.fillStyle = aura;
+          ctx.beginPath();
+          ctx.arc(cn.x, sy - 4, rAura, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        const loadProg = cn.loading ? 1 - Math.max(0, player.cannonLoadTimer) / CANNON_LOAD_DUR : 0;
+        const swellX = 1 + loadProg * 0.28 + cn.recoil * 0.18;
+        const swellY = 1 - loadProg * 0.12 - cn.recoil * 0.24;
+
+        // Tilting purple-gold barrel pivoted near platform base
+        ctx.save();
+        ctx.translate(cn.x, sy + 16);
+        ctx.rotate(cn.aimAng);
+        ctx.scale(swellX, swellY);
+
+        // If Eggy is tucked inside the barrel, peek Eggy's cute head out of the muzzle!
+        if (cn.loading) {
+          const peekImg = assets.getEggy(selectedEggy, 'pose');
+          drawSprite(ctx, peekImg, 0, -42 + loadProg * 8, 52, 52);
+        }
+
+        // Main tapered purple barrel body
+        const bGrad = ctx.createLinearGradient(-20, 0, 20, 0);
+        bGrad.addColorStop(0, '#581C87');
+        bGrad.addColorStop(0.45, '#9333EA');
+        bGrad.addColorStop(0.8, '#C084FC');
+        bGrad.addColorStop(1, '#6B21A8');
+        ctx.fillStyle = bGrad;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-15, 2);
+        ctx.lineTo(-20, -38);
+        ctx.lineTo(20, -38);
+        ctx.lineTo(15, 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Diagonal golden party stripe on barrel
+        ctx.fillStyle = '#FFD43B';
+        roundRectPath(ctx, -17, -23, 34, 7, 3);
+        ctx.fill();
+
+        // Flared golden muzzle lip at top
+        ctx.fillStyle = '#F59E0B';
+        ctx.strokeStyle = '#FEF08A';
+        ctx.lineWidth = 2.2;
+        roundRectPath(ctx, -23, -44, 46, 9, 4.5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Cute golden star emblem on barrel chest
+        ctx.fillStyle = '#FFFBEB';
+        ctx.font = '900 13px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('★', 0, -10);
+        ctx.restore();
+
+        // Sturdy golden pedestal mount & purple wheel hub at base
+        ctx.fillStyle = '#F59E0B';
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2.2;
+        roundRectPath(ctx, cn.x - 20, sy + 14, 40, 12, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#7E22CE';
+        ctx.beginPath();
+        ctx.arc(cn.x, sy + 16, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FDE047';
+        ctx.beginPath();
+        ctx.arc(cn.x, sy + 16, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Rainbow star trail behind Eggy during Party Cannon skyward blast!
+      for (const rs of rainbowStars) {
+        const sy = rs.y - camY;
+        const a = Math.max(0, rs.life / rs.maxLife);
+        ctx.save();
+        ctx.globalAlpha = a * 0.92;
+        ctx.translate(rs.x, sy);
+        ctx.rotate(rs.rot);
+        ctx.fillStyle = rs.color;
+        ctx.beginPath();
+        for (let k = 0; k < 10; k++) {
+          const ang = (k * Math.PI) / 5 - Math.PI / 2;
+          const rad = (k % 2 === 0 ? rs.r : rs.r * 0.45) * (0.4 + a * 0.6);
+          const sx = Math.cos(ang) * rad;
+          const syPt = Math.sin(ang) * rad;
+          if (k === 0) ctx.moveTo(sx, syPt);
+          else ctx.lineTo(sx, syPt);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
       // 4. Floating Q-version Eggy Hazards
       for (const hz of hazards) {
         const sy = hz.y - camY;
@@ -874,40 +1143,54 @@ export function createDetail(progress, bridge) {
       }
 
       // 5. Player Eggy (plus wrap-around ghost on opposite edge for seamless visual wrap!)
-      const py = player.y - camY;
-      const drawOffsets = [0];
-      if (player.x < 34) drawOffsets.push(width);
-      if (player.x > width - 34) drawOffsets.push(-width);
+      if (!player.inCannon) {
+        const py = player.y - camY;
+        const drawOffsets = [0];
+        if (player.x < 34) drawOffsets.push(width);
+        if (player.x > width - 34) drawOffsets.push(-width);
 
-      const eggyPose = phase === 'knocked' ? 'sit' : player.vy > 260 ? 'sit' : player.pose;
-      const eggyImg = assets.getEggy(selectedEggy, eggyPose);
-      const tilt = player.flipping ? player.flipAng : Math.max(-0.28, Math.min(0.28, player.vx * 0.0007));
+        const eggyPose = phase === 'knocked' ? 'sit' : player.vy > 260 ? 'sit' : player.pose;
+        const eggyImg = assets.getEggy(selectedEggy, eggyPose);
+        const tilt = player.flipping ? player.flipAng : Math.max(-0.28, Math.min(0.28, player.vx * 0.0007));
 
-      for (const ox of drawOffsets) {
-        const px = player.x + ox;
-        // Rocket Salted Fish behind Eggy during boost!
-        if (player.rocketTimer > 0) {
-          const fishImg = assets.getProp('prop_fish');
-          drawSprite(ctx, fishImg, px, py + 24, 58, 58, { rot: -Math.PI * 0.5 });
+        for (const ox of drawOffsets) {
+          const px = player.x + ox;
+          // Rainbow golden aura ring around Eggy during Party Cannon skyward blast!
+          if (player.cannonBlastTimer > 0) {
+            ctx.save();
+            ctx.strokeStyle = '#FFD43B';
+            ctx.fillStyle = 'rgba(192, 132, 252, 0.28)';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.arc(px, py, 42 + Math.sin(t * 18) * 3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          }
+          // Rocket Salted Fish behind Eggy during boost!
+          if (player.rocketTimer > 0) {
+            const fishImg = assets.getProp('prop_fish');
+            drawSprite(ctx, fishImg, px, py + 24, 58, 58, { rot: -Math.PI * 0.5 });
+          }
+          // Electric Cyan Shield Bubble!
+          if (player.shield) {
+            ctx.save();
+            ctx.strokeStyle = '#4CC9F0';
+            ctx.fillStyle = 'rgba(76, 201, 240, 0.22)';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.arc(px, py, 40 + Math.sin(t * 8) * 2.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          }
+          drawSprite(ctx, eggyImg, px, py, 74, 74, {
+            scaleX: player.sx,
+            scaleY: player.sy,
+            rot: tilt,
+            flipX: player.facing < 0,
+          });
         }
-        // Electric Cyan Shield Bubble!
-        if (player.shield) {
-          ctx.save();
-          ctx.strokeStyle = '#4CC9F0';
-          ctx.fillStyle = 'rgba(76, 201, 240, 0.22)';
-          ctx.lineWidth = 3.5;
-          ctx.beginPath();
-          ctx.arc(px, py, 40 + Math.sin(t * 8) * 2.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.restore();
-        }
-        drawSprite(ctx, eggyImg, px, py, 74, 74, {
-          scaleX: player.sx,
-          scaleY: player.sy,
-          rot: tilt,
-          flipX: player.facing < 0,
-        });
       }
 
       juice.draw(ctx);
@@ -924,7 +1207,11 @@ export function createDetail(progress, bridge) {
         bg: 'rgba(15,23,42,0.76)', color: '#FFD43B', border: 'rgba(255,212,59,0.55)', fontSize: 19, h: 40, padX: 14,
       });
 
-      if (player.rocketTimer > 0) {
+      if (player.cannonBlastTimer > 0) {
+        drawBadge(ctx, width / 2, safe.top + 74, `🎪 派对大炮冲天 ${player.cannonBlastTimer.toFixed(1)}s`, {
+          bg: 'rgba(147,51,234,0.92)', color: '#FEF08A', border: '#FFD43B', fontSize: 15, h: 30,
+        });
+      } else if (player.rocketTimer > 0) {
         drawBadge(ctx, width / 2, safe.top + 74, `🐟 咸鱼喷射 ${player.rocketTimer.toFixed(1)}s`, {
           bg: 'rgba(245,158,11,0.9)', color: '#111827', fontSize: 15, h: 30,
         });

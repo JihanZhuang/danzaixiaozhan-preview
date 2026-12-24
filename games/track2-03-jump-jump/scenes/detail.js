@@ -101,8 +101,13 @@ export function createDetail(progress, bridge) {
 
   // Special block Easter-egg state
   let specialHoldTimer = 0;
+  let specialChimeStep = 0;
   let specialTriggeredBlock = null;
   let bonusFx = null; // { kind, x, y, timer, hunterId }
+
+  // Bullseye combo golden afterimages (recorded during mid-air jump when combo >= 2)
+  let jumpAfterimages = [];
+  let afterimageSampleTimer = 0;
 
   // Camera smooth target in projected screen offset
   let camX = 0, camY = 0;
@@ -199,7 +204,10 @@ export function createDetail(progress, bridge) {
     state = 'idle';
     charge = 0;
     chargeParticles = [];
+    jumpAfterimages = [];
+    afterimageSampleTimer = 0;
     specialHoldTimer = 0;
+    specialChimeStep = 0;
     specialTriggeredBlock = null;
     bonusFx = null;
     poseOverride = '';
@@ -230,6 +238,7 @@ export function createDetail(progress, bridge) {
     state = 'charging';
     charge = 0;
     specialHoldTimer = 0;
+    specialChimeStep = 0;
     audio.play('squish', 0.45, 0.9);
   }
 
@@ -257,6 +266,8 @@ export function createDetail(progress, bridge) {
     state = 'jumping';
     charge = 0;
     chargeParticles = [];
+    jumpAfterimages = [];
+    afterimageSampleTimer = 0;
     sx = 0.78;
     sy = 1.28;
     audio.play('jump', 0.78, 0.95 + Math.min(0.3, dist / 900));
@@ -278,6 +289,7 @@ export function createDetail(progress, bridge) {
   window.addEventListener('keyup', onKeyUp);
 
   function evaluateLanding() {
+    jumpAfterimages = [];
     const cur = blocks[curIdx];
     const nxt = blocks[curIdx + 1];
 
@@ -326,11 +338,17 @@ export function createDetail(progress, bridge) {
         juice.floatText(landScreen.x, landScreen.y - 46, '+1', '#FFFFFF', 24);
       }
 
+      if (nxt.special && !nxt.bonusClaimed) {
+        audio.play('click', 0.5, 1.08);
+        juice.ring(landScreen.x, landScreen.y, 70, '#FFD43B');
+      }
+
       spawnNextBlock();
       facing = blocks[curIdx + 1].dirFromPrev === 'x' ? 1 : -1;
       updateCamTarget();
       state = 'idle';
       specialHoldTimer = 0;
+      specialChimeStep = 0;
       specialTriggeredBlock = null;
       return;
     }
@@ -344,6 +362,8 @@ export function createDetail(progress, bridge) {
       rot = 0;
       audio.play('pop', 0.55, 0.85);
       state = 'idle';
+      specialHoldTimer = 0;
+      specialChimeStep = 0;
       return;
     }
 
@@ -385,31 +405,36 @@ export function createDetail(progress, bridge) {
     const sp = project(b.wx, b.wy, b.bh);
     bonusFx = { kind: b.special, wx: b.wx, wy: b.wy, wz: b.bh, timer: 1.5, hunterId: b.hunterId };
 
+    // Burst into festive celebration!
+    audio.play('win', 0.62, 1.18);
+    juice.ring(sp.x, sp.y - 16, 130, '#FFD43B');
+    juice.burst(sp.x, sp.y - 28, 26, ['#FFD43B', '#FF85B8', '#4CC9F0', '#8CE99A', '#FFFFFF'], 310, 7);
+
     if (b.special === 'pillow') {
       poseOverride = 'sleep';
       poseTimer = 1.3;
       audio.play('coin', 0.85);
       juice.burst(sp.x, sp.y - 30, 16, ['#8CE99A', '#FFFFFF', '#FFD43B'], 200, 6);
-      juice.floatText(sp.x, sp.y - 78, `💤 软枕头美梦 +${b.specialBonus}!`, '#8CE99A', 24);
+      juice.floatText(sp.x, sp.y - 84, `💤 软枕头美梦 +${b.specialBonus}!`, '#8CE99A', 24);
     } else if (b.special === 'music') {
       poseOverride = 'pose';
       poseTimer = 1.1;
       audio.play('combo', 0.9, 1.2);
       juice.ring(sp.x, sp.y, 110, '#38BDF8');
-      juice.floatText(sp.x, sp.y - 78, `🎧 电音彩蛋 +${b.specialBonus}!`, '#38BDF8', 24);
+      juice.floatText(sp.x, sp.y - 84, `🎧 电音彩蛋 +${b.specialBonus}!`, '#38BDF8', 24);
     } else if (b.special === 'fishbox') {
       poseOverride = 'pose';
       poseTimer = 1.0;
       audio.play('fish_slap', 0.78);
       audio.play('coin', 0.72, 1.1);
       juice.burst(sp.x, sp.y - 20, 20, ['#FFD43B', '#94A3B8', '#FFFFFF'], 250, 6);
-      juice.floatText(sp.x, sp.y - 78, `🐟 咸鱼盲盒 +${b.specialBonus}!`, '#FFD43B', 24);
+      juice.floatText(sp.x, sp.y - 84, `🐟 咸鱼盲盒 +${b.specialBonus}!`, '#FFD43B', 24);
     } else if (b.special === 'frame') {
       audio.play('alarm', 0.55, 1.2);
       audio.play('combo', 0.82, 1.28);
       juice.addShake(8);
       juice.ring(sp.x, sp.y - 30, 115, '#A855F7');
-      juice.floatText(sp.x, sp.y - 84, `👻 惊魂夜彩蛋 +${b.specialBonus}!`, '#E879F9', 24);
+      juice.floatText(sp.x, sp.y - 88, `👻 惊魂夜彩蛋 +${b.specialBonus}!`, '#E879F9', 24);
     }
   }
 
@@ -541,22 +566,26 @@ export function createDetail(progress, bridge) {
       void dx; void dy;
     }
 
-    // Special block glowing ring & bonus charge progress arc
+    // Special block glowing ring on block surface
     if (b.special && !b.bonusClaimed) {
       const topPos = project(b.wx, b.wy, hEff + dropOffset);
-      ctx.strokeStyle = 'rgba(255, 212, 59, 0.7)';
-      ctx.lineWidth = 2.5;
+      const pulseA = 0.58 + 0.32 * Math.sin(t * 7);
+      ctx.strokeStyle = `rgba(255, 212, 59, ${pulseA})`;
+      ctx.lineWidth = 2.8;
       ctx.beginPath();
       ctx.ellipse(topPos.x, topPos.y, hr * 0.9, hr * 0.52, 0, 0, Math.PI * 2);
       ctx.stroke();
 
-      if (b === blocks[curIdx] && state === 'idle' && specialHoldTimer > 0) {
-        const frac = Math.min(1, specialHoldTimer / 0.6);
-        ctx.strokeStyle = '#FFD43B';
-        ctx.lineWidth = 5;
-        ctx.beginPath();
-        ctx.arc(topPos.x, topPos.y - 42 * sc, 18, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
-        ctx.stroke();
+      // Subtle gift tag above upcoming unclaimed special block so player spots it ahead!
+      if (b !== blocks[curIdx] && b.dropIn <= 0.15) {
+        const bob = Math.sin(t * 5.5) * 4;
+        ctx.font = `800 ${Math.round(14 * sc)}px "PingFang SC", system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#FEF08A';
+        ctx.strokeStyle = 'rgba(15,23,42,0.78)';
+        ctx.lineWidth = 3.5;
+        ctx.strokeText('🎁 彩蛋盒', topPos.x, topPos.y - 26 * sc + bob);
+        ctx.fillText('🎁 彩蛋盒', topPos.x, topPos.y - 26 * sc + bob);
       }
     }
     ctx.restore();
@@ -659,9 +688,14 @@ export function createDetail(progress, bridge) {
         const cur = blocks[curIdx];
         if (cur) {
           pz = cur.bh - cur.depress;
-          // Special block 0.6s hold-still Easter egg bonus!
+          // Special block 0.6s hold-still Easter egg bonus with ascending click chime!
           if (cur.special && !cur.bonusClaimed) {
             specialHoldTimer += dt;
+            const step = Math.floor(specialHoldTimer / 0.14);
+            if (step > specialChimeStep && specialHoldTimer < 0.58) {
+              specialChimeStep = step;
+              audio.play('click', 0.44, 1.10 + step * 0.18);
+            }
             if (specialHoldTimer >= 0.6) {
               triggerSpecialBlock(cur);
             }
@@ -709,6 +743,16 @@ export function createDetail(progress, bridge) {
         rot = p * Math.PI * 2 * (jumpDirAxis === 'x' ? 1 : -1);
         sx += (1 - sx) * Math.min(1, dt * 10);
         sy += (1 - sy) * Math.min(1, dt * 10);
+
+        // Record last 5 mid-air positions for Bullseye Combo Golden Afterimages!
+        if (combo >= 2) {
+          afterimageSampleTimer += dt;
+          if (afterimageSampleTimer >= 0.028) {
+            afterimageSampleTimer = 0;
+            jumpAfterimages.push({ px, py, pz, rot, sx, sy, facing });
+            if (jumpAfterimages.length > 5) jumpAfterimages.shift();
+          }
+        }
 
         if (p >= 1) {
           evaluateLanding();
@@ -800,6 +844,44 @@ export function createDetail(progress, bridge) {
           ? assets.get('eggies', 'green_sleep')
           : assets.getEggy(selectedEggy, poseOverride || (state === 'charging' ? 'sit' : 'std'));
 
+        // Bullseye Combo Golden/Pastel Mid-Air Ghost Afterimages (combo >= 2)!
+        if (state === 'jumping' && combo >= 2 && jumpAfterimages.length > 0) {
+          const auraPalette = ['#FFD43B', '#FDE047', '#FF85B8', '#4CC9F0', '#FFF3BF'];
+          for (let i = 0; i < jumpAfterimages.length; i++) {
+            const g = jumpAfterimages[i];
+            const frac = (i + 1) / (jumpAfterimages.length + 1);
+            const gFoot = project(g.px, g.py, Math.max(-280, g.pz));
+            const ghostScale = 0.82 + frac * 0.16;
+            const auraCol = auraPalette[i % auraPalette.length];
+
+            ctx.save();
+            ctx.globalAlpha = frac * 0.32;
+            ctx.fillStyle = auraCol;
+            ctx.beginPath();
+            ctx.arc(gFoot.x, gFoot.y - 28 * sc, 24 * sc * ghostScale, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+
+            drawSprite(ctx, spriteImg, gFoot.x, gFoot.y + 4 * sc, 72 * sc, 72 * sc, {
+              scaleX: g.sx * ghostScale,
+              scaleY: g.sy * ghostScale,
+              rot: g.rot,
+              flipX: g.facing < 0,
+              anchorY: 0.92,
+              alpha: frac * 0.44,
+            });
+
+            // Sparkling golden trail glint on each afterimage
+            ctx.save();
+            ctx.globalAlpha = frac * 0.78;
+            ctx.fillStyle = '#FFFBEB';
+            ctx.beginPath();
+            ctx.arc(gFoot.x + (i % 2 === 0 ? -12 : 12) * sc, gFoot.y - 30 * sc, (2.2 + frac * 2.2) * sc, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+
         drawSprite(ctx, spriteImg, foot.x, foot.y + 4 * sc, 72 * sc, 72 * sc, {
           scaleX: sx,
           scaleY: sy,
@@ -818,6 +900,60 @@ export function createDetail(progress, bridge) {
         drawIsoBlock(ctx, b);
       }
       if (!eggyDrawn) drawEggy();
+
+      // Immediate Special-Block 0.6s Easter Egg Progress Ring & Floating Prompt Pill!
+      const curBlock = blocks[curIdx];
+      if (curBlock && curBlock.special && !curBlock.bonusClaimed && state === 'idle') {
+        const sc = worldScale();
+        const hEff = Math.max(18, curBlock.bh - curBlock.depress);
+        const topPos = project(curBlock.wx, curBlock.wy, hEff);
+        const frac = Math.min(1, specialHoldTimer / 0.6);
+        const ringCx = topPos.x;
+        const ringCy = topPos.y - 78 * sc;
+        const ringR = 17;
+
+        ctx.save();
+        // Dark contrast ring backing
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.74)';
+        ctx.beginPath();
+        ctx.arc(ringCx, ringCy, ringR + 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.arc(ringCx, ringCy, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Filling golden 0.6s progress ring
+        ctx.strokeStyle = '#FFD43B';
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(ringCx, ringCy, ringR, -Math.PI / 2, -Math.PI / 2 + Math.max(0.08, frac) * Math.PI * 2);
+        ctx.stroke();
+
+        ctx.font = '700 14px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🎁', ringCx, ringCy + 1);
+
+        // Crisp floating/pulsing prompt pill above the filling ring
+        const pillY = ringCy - 35 + Math.sin(t * 10) * 3;
+        const pillPulse = 1 + Math.sin(t * 11) * 0.045;
+        const clampedPillX = Math.max(96, Math.min(width - 96, ringCx));
+        ctx.translate(clampedPillX, pillY);
+        ctx.scale(pillPulse, pillPulse);
+        drawBadge(ctx, 0, 0, '🎁 稳住别动领彩蛋!', {
+          bg: 'rgba(15, 23, 42, 0.88)',
+          color: '#FEF08A',
+          border: '#FFD43B',
+          fontSize: 13.5,
+          h: 28,
+          padX: 12,
+        });
+        ctx.restore();
+      }
 
       // Special Easter-egg visual popups (hunter portrait flash, fish leap, music notes, Zzz!)
       if (bonusFx) {

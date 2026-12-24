@@ -752,6 +752,10 @@ export function createEggyStage(initialSkin = 'yellow') {
   let fishHitDone = false;
   let onFishImpact = null;
 
+  // Overload transformation state (Lv.1 Inflated, Lv.2 Dance Frenzy, Lv.3+ Golden Legend)
+  let overloadTier = 0;
+  let overloadTimer = 0;
+
   // Physics state for whole Eggy (position, bounce, fling, squash)
   const pos = new THREE.Vector3(0, 0, 0);
   const linVel = new THREE.Vector3(0, 0, 0);
@@ -776,11 +780,78 @@ export function createEggyStage(initialSkin = 'yellow') {
     faceTex.needsUpdate = true;
   }
 
+  function applyOverloadMaterial(tier) {
+    if (tier >= 3) {
+      bodyMat.emissive.set('#F59E0B');
+      bodyMat.emissiveIntensity = 0.28;
+      bodyMat.roughness = 0.14;
+      bodyMat.metalness = 0.18;
+      skinMat.emissive.set('#F59E0B');
+      skinMat.emissiveIntensity = 0.24;
+      skinMat.roughness = 0.14;
+      skinMat.metalness = 0.18;
+      rimLight.color.set('#FDE047');
+      rimLight.intensity = 3.6;
+    } else {
+      bodyMat.emissive.set('#000000');
+      bodyMat.emissiveIntensity = 0;
+      bodyMat.roughness = 0.28;
+      bodyMat.metalness = 0.02;
+      skinMat.emissive.set('#000000');
+      skinMat.emissiveIntensity = 0;
+      skinMat.roughness = 0.28;
+      skinMat.metalness = 0.02;
+      rimLight.color.set(currentSkin.rim);
+      rimLight.intensity = 2.4;
+    }
+  }
+
+  function resetLimbPose() {
+    leftArmPivot.rotation.set(0, 0, 0);
+    rightArmPivot.rotation.set(0, 0, 0);
+    leftShoe.position.set(-0.44, -1.24, 0.14);
+    leftShoe.rotation.set(Math.PI / 2, 0, 0);
+    rightShoe.position.set(0.44, -1.24, 0.14);
+    rightShoe.rotation.set(Math.PI / 2, 0, 0);
+  }
+
+  function triggerOverload(level) {
+    overloadTier = level <= 1 ? 1 : level === 2 ? 2 : 3;
+    overloadTimer = 6.0;
+    applyOverloadMaterial(overloadTier);
+    if (overloadTier === 1) {
+      scaleVelX += 4.2;
+      scaleVelY += 4.6;
+      scaleVelZ += 4.2;
+      linVel.y = Math.max(linVel.y, 3.4);
+      setExpression('surprised', 1.4);
+    } else if (overloadTier === 2) {
+      scaleVelX += 3.4;
+      scaleVelY += 4.0;
+      scaleVelZ += 3.4;
+      linVel.y = Math.max(linVel.y, 4.2);
+      setExpression('wink', 1.6);
+    } else {
+      scaleVelX += 4.0;
+      scaleVelY += 4.8;
+      scaleVelZ += 4.0;
+      linVel.y = Math.max(linVel.y, 4.5);
+      setExpression('wink', 1.8);
+    }
+  }
+
+  function clearOverload() {
+    overloadTier = 0;
+    overloadTimer = 0;
+    applyOverloadMaterial(0);
+    resetLimbPose();
+  }
+
   function setSkin(skinId) {
     currentSkin = EGGY_SKINS[skinId] || EGGY_SKINS.yellow;
     skinMat.color.set(currentSkin.body);
     shoeMat.color.set(currentSkin.shoe);
-    rimLight.color.set(currentSkin.rim);
+    rimLight.color.set(overloadTier >= 3 ? '#FDE047' : currentSkin.rim);
     if (!headphonesOn) bgColor.set(currentSkin.bgBot);
     applyFaceTexture();
     // Cute pop bounce on skin change
@@ -798,7 +869,8 @@ export function createEggyStage(initialSkin = 'yellow') {
   }
 
   // Local 3D silicone poke dent right at hitLocalPos!
-  function pokeAt(hitLocalPos, strength = 0.42) {
+  function pokeAt(hitLocalPos, strength = 0.42, opts = {}) {
+    const isMicro = Boolean(opts.micro);
     const hx = hitLocalPos.x;
     const hy = hitLocalPos.y;
     const hz = hitLocalPos.z;
@@ -807,15 +879,19 @@ export function createEggyStage(initialSkin = 'yellow') {
     const ny = hy * invLen;
     const nz = hz * invLen;
 
+    const radiusSq = isMicro ? 0.56 : 0.85;
+    const coreWidth = isMicro ? 0.09 : 0.14;
+    const rimRadius = isMicro ? 0.42 : 0.56;
+
     for (let i = 0; i < vertCount; i++) {
       const i3 = i * 3;
       const dx = basePos[i3] - hx;
       const dy = basePos[i3 + 1] - hy;
       const dz = basePos[i3 + 2] - hz;
       const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 < 0.85) {
-        const core = Math.exp(-d2 / 0.14);
-        const rim = Math.exp(-Math.pow(Math.sqrt(d2) - 0.56, 2) / 0.05) * 0.22;
+      if (d2 < radiusSq) {
+        const core = Math.exp(-d2 / coreWidth);
+        const rim = Math.exp(-Math.pow(Math.sqrt(d2) - rimRadius, 2) / 0.045) * (isMicro ? 0.3 : 0.22);
         const impulse = (-core * strength + rim * strength) * 18;
         vel[i3] += nx * impulse;
         vel[i3 + 1] += ny * impulse;
@@ -824,12 +900,20 @@ export function createEggyStage(initialSkin = 'yellow') {
     }
     vertEnergy = 1.0;
 
-    // Gentle whole-body reactive wobble away from poke
-    scaleVelX += 1.8;
-    scaleVelY -= 1.6;
-    scaleVelZ += 1.8;
-    rotVelY += hx * 2.2;
-    setExpression('surprised', 0.65);
+    if (isMicro) {
+      scaleVelX += 0.55;
+      scaleVelY -= 0.46;
+      scaleVelZ += 0.55;
+      rotVelY += hx * 0.42;
+      if (dizzyTimer <= 0) setExpression(overloadTier === 1 ? 'surprised' : 'wink', 0.32);
+    } else {
+      // Gentle whole-body reactive wobble away from poke
+      scaleVelX += 1.8;
+      scaleVelY -= 1.6;
+      scaleVelZ += 1.8;
+      rotVelY += hx * 2.2;
+      setExpression('surprised', 0.65);
+    }
   }
 
   function triggerFishSlap(impactCb) {
@@ -930,6 +1014,18 @@ export function createEggyStage(initialSkin = 'yellow') {
   function update(dt, wallCb) {
     t += dt;
 
+    // 6-second Overload Mode countdown
+    if (overloadTimer > 0) {
+      overloadTimer -= dt;
+      if (overloadTimer <= 0) {
+        clearOverload();
+      } else if (overloadTier >= 3) {
+        const pulse = 0.28 + Math.sin(t * 7.5) * 0.05;
+        bodyMat.emissiveIntensity = pulse;
+        skinMat.emissiveIntensity = pulse * 0.85;
+      }
+    }
+
     // Expression & natural blinking
     if (dizzyTimer > 0) {
       dizzyTimer -= dt;
@@ -948,6 +1044,13 @@ export function createEggyStage(initialSkin = 'yellow') {
       exprTimer -= dt;
       if (exprTimer <= 0) {
         currentExpr = headphonesOn ? 'wink' : 'happy';
+        applyFaceTexture();
+      }
+    } else if (overloadTimer > 0 && overloadTier === 1) {
+      // Lv.1 Inflated Giant Eggy alternates floating surprised / happy expression!
+      const wantExpr = Math.sin(t * 3.4) > 0.15 ? 'surprised' : 'happy';
+      if (currentExpr !== wantExpr) {
+        currentExpr = wantExpr;
         applyFaceTexture();
       }
     } else {
@@ -1037,7 +1140,8 @@ export function createEggyStage(initialSkin = 'yellow') {
     rotVelY *= Math.exp(-dt * 4.2);
     if (Math.abs(rotVelY) < 1.2) {
       // Smoothly bring rotY back to nearest multiple of 2*PI so Eggy always faces camera again!
-      const nearest = Math.round(rotY / (Math.PI * 2)) * Math.PI * 2;
+      const danceTwist = (overloadTimer > 0 && overloadTier === 2) ? Math.sin(t * 15 * 0.5) * 0.24 : 0;
+      const nearest = Math.round(rotY / (Math.PI * 2)) * Math.PI * 2 + danceTwist;
       rotY += (nearest - rotY) * Math.min(1, dt * 6.5);
     }
 
@@ -1066,12 +1170,42 @@ export function createEggyStage(initialSkin = 'yellow') {
       }
     }
 
+    // Overload active motion & plump base scale!
+    let overloadLiftY = 0;
+    let overloadTilt = 0;
+    let baseMult = 1.0;
+    if (overloadTimer > 0) {
+      if (overloadTier === 1) {
+        // Lv.1: 1.22x Inflated Giant Eggy with buoyant float & soft jelly wobble!
+        baseMult = 1.22;
+        overloadLiftY = 0.14 + Math.sin(t * 4.2) * 0.07;
+        overloadTilt = Math.sin(t * 3.2) * 0.06;
+      } else if (overloadTier === 2) {
+        // Lv.2: Energetic Dance Frenzy!
+        const dp = t * 15;
+        baseMult = 1.04;
+        overloadLiftY = Math.abs(Math.sin(dp * 0.5)) * 0.28;
+        overloadTilt = Math.sin(dp * 0.5) * 0.21;
+      } else if (overloadTier >= 3) {
+        // Lv.3+: Golden Jelly Legend!
+        baseMult = 1.09;
+        overloadLiftY = Math.abs(Math.sin(t * 5.6)) * 0.13;
+        overloadTilt = Math.sin(t * 4.4) * 0.07;
+      }
+    }
+
     // Squash & stretch spring-damper
     const kS = 140;
     const cS = 10.5;
-    let tx = targetScaleX;
-    let ty = targetScaleY;
-    let tz = targetScaleZ;
+    let tx = targetScaleX * baseMult;
+    let ty = targetScaleY * baseMult;
+    let tz = targetScaleZ * baseMult;
+    if (overloadTimer > 0 && overloadTier === 1) {
+      // Plump jelly wobble around 1.22x scale
+      tx += Math.sin(t * 9.6) * 0.045;
+      ty += Math.cos(t * 8.8) * 0.045;
+      tz += Math.sin(t * 10.2 + 1.1) * 0.045;
+    }
     if (isHolding && holdTime > 0.2) {
       // Micro-tremor tension wobble while squashed!
       const wob = Math.sin(t * 48) * 0.025 * Math.min(1, holdTime);
@@ -1088,29 +1222,60 @@ export function createEggyStage(initialSkin = 'yellow') {
     scaleVelX += ((tx - scaleX) * kS - scaleVelX * cS) * dt;
     scaleVelY += ((ty - scaleY) * kS - scaleVelY * cS) * dt;
     scaleVelZ += ((tz - scaleZ) * kS - scaleVelZ * cS) * dt;
-    scaleX = Math.max(0.36, Math.min(1.7, scaleX + scaleVelX * dt));
-    scaleY = Math.max(0.36, Math.min(1.7, scaleY + scaleVelY * dt));
-    scaleZ = Math.max(0.36, Math.min(1.7, scaleZ + scaleVelZ * dt));
+    scaleX = Math.max(0.36, Math.min(1.9, scaleX + scaleVelX * dt));
+    scaleY = Math.max(0.36, Math.min(1.9, scaleY + scaleVelY * dt));
+    scaleZ = Math.max(0.36, Math.min(1.9, scaleZ + scaleVelZ * dt));
 
     // Apply transforms
     const groundOffset = -0.34 - (1 - scaleY) * 1.12;
-    eggyRoot.position.set(pos.x, pos.y + groundOffset + discoBounceY, pos.z);
+    const totalLift = discoBounceY + overloadLiftY;
+    eggyRoot.position.set(pos.x, pos.y + groundOffset + totalLift, pos.z);
     eggyRoot.rotation.y = rotY;
-    rotZ += (discoTilt - linVel.x * 0.045 - rotZ) * Math.min(1, dt * 10);
+    rotZ += (discoTilt + overloadTilt - linVel.x * 0.045 - rotZ) * Math.min(1, dt * 10);
     eggyRoot.rotation.z = rotZ;
     squashGroup.scale.set(scaleX, scaleY, scaleZ);
 
-    // Secondary motion: floppy antenna & cheerful arms
-    antennaTiltZ += ((-linVel.x * 0.14 - rotZ * 1.8 + Math.sin(t * 3.4) * 0.08) - antennaTiltZ) * Math.min(1, dt * 12);
-    antennaTiltX += ((scaleVelY * 0.08 + Math.cos(t * 2.7) * 0.06) - antennaTiltX) * Math.min(1, dt * 12);
-    antennaPivot.rotation.set(antennaTiltX, 0, antennaTiltZ);
+    // Secondary motion: floppy antenna, arms, and dancing feet!
+    if (overloadTimer > 0 && overloadTier === 2) {
+      const dp = t * 15;
+      antennaTiltZ += ((Math.sin(dp) * 0.54 - rotZ * 1.4) - antennaTiltZ) * Math.min(1, dt * 18);
+      antennaTiltX += ((Math.cos(dp * 0.85) * 0.44) - antennaTiltX) * Math.min(1, dt * 18);
+      antennaPivot.rotation.set(antennaTiltX, 0, antennaTiltZ);
 
-    const armWave = headphonesOn ? Math.sin(beatTime) * 0.55 : Math.sin(t * 2.8) * 0.12 + Math.max(0, linVel.y * 0.1);
-    leftArmPivot.rotation.z = -armWave;
-    rightArmPivot.rotation.z = armWave;
+      leftArmPivot.rotation.z = -0.78 + Math.sin(dp) * 0.82;
+      leftArmPivot.rotation.x = Math.cos(dp * 0.7) * 0.42;
+      rightArmPivot.rotation.z = 0.78 + Math.sin(dp + 0.9) * 0.82;
+      rightArmPivot.rotation.x = -Math.cos(dp * 0.7) * 0.42;
+
+      const lKick = Math.sin(dp);
+      const rKick = Math.sin(dp + Math.PI);
+      leftShoe.position.set(-0.44, -1.24 + Math.max(0, lKick) * 0.24, 0.14 + lKick * 0.15);
+      leftShoe.rotation.x = Math.PI / 2 - lKick * 0.42;
+      rightShoe.position.set(0.44, -1.24 + Math.max(0, rKick) * 0.24, 0.14 + rKick * 0.15);
+      rightShoe.rotation.x = Math.PI / 2 - rKick * 0.42;
+    } else {
+      antennaTiltZ += ((-linVel.x * 0.14 - rotZ * 1.8 + Math.sin(t * 3.4) * 0.08) - antennaTiltZ) * Math.min(1, dt * 12);
+      antennaTiltX += ((scaleVelY * 0.08 + Math.cos(t * 2.7) * 0.06) - antennaTiltX) * Math.min(1, dt * 12);
+      antennaPivot.rotation.set(antennaTiltX, 0, antennaTiltZ);
+
+      const armWave = headphonesOn
+        ? Math.sin(beatTime) * 0.55
+        : (overloadTimer > 0 && overloadTier >= 3)
+          ? 0.42 + Math.sin(t * 9) * 0.36
+          : Math.sin(t * 2.8) * 0.12 + Math.max(0, linVel.y * 0.1);
+      leftArmPivot.rotation.set(0, 0, -armWave);
+      rightArmPivot.rotation.set(0, 0, armWave);
+
+      leftShoe.position.y += (-1.24 - leftShoe.position.y) * Math.min(1, dt * 14);
+      leftShoe.position.z += (0.14 - leftShoe.position.z) * Math.min(1, dt * 14);
+      leftShoe.rotation.x += (Math.PI / 2 - leftShoe.rotation.x) * Math.min(1, dt * 14);
+      rightShoe.position.y += (-1.24 - rightShoe.position.y) * Math.min(1, dt * 14);
+      rightShoe.position.z += (0.14 - rightShoe.position.z) * Math.min(1, dt * 14);
+      rightShoe.rotation.x += (Math.PI / 2 - rightShoe.rotation.x) * Math.min(1, dt * 14);
+    }
 
     // Ground shadow tracks Eggy X and height
-    const lift = Math.max(0, pos.y + discoBounceY + 0.35);
+    const lift = Math.max(0, pos.y + totalLift + 0.35);
     const shScale = Math.max(0.45, 1.05 - lift * 0.22) * (0.65 + scaleX * 0.35);
     shadowPlane.position.x = pos.x;
     shadowPlane.scale.set(shScale, shScale, 1);
@@ -1220,6 +1385,9 @@ export function createEggyStage(initialSkin = 'yellow') {
   return {
     scene, camera, eggyRoot, bodyMesh,
     setSkin, setExpression, pokeAt,
+    triggerOverload, clearOverload,
+    get overloadTier() { return overloadTier; },
+    get overloadTimer() { return overloadTimer; },
     buildCrispyShell, crackShell, clearShell,
     get shellRemaining() { return shellShards.filter(s => s.intact).length; },
     get headphonesOn() { return headphonesOn; },

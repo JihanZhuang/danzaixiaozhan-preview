@@ -18,6 +18,57 @@ export const FORTUNE_SLIPS = [
   { rank: '鸿运签', pun: '逢考必过蛋', sub: '思路丝滑开挂 · 学业事业双丰收' },
 ];
 
+export const PRISMATIC_FORTUNE_SLIP = {
+  rank: '特等欧皇签',
+  pun: '天选暴富锦鲤蛋',
+  sub: '2027 隐藏七彩欧气加身 · 万事暴富翻三倍!',
+};
+
+export const SHELL_RARITIES = {
+  gold: {
+    id: 'gold',
+    name: '赤金招财蛋',
+    badge: '🪙 赤金招财蛋',
+    mult: 1,
+    pitchBoost: 0,
+    borderColor: '#FFD43B',
+    bgColor: 'rgba(66, 5, 13, 0.82)',
+    textColor: '#FFD43B',
+    barStart: '#FF922B',
+    barEnd: '#FFD43B',
+    fx2D: ['#FFD43B', '#FFF3BF', '#F59E0B'],
+    fx3D: [0xffd43b, 0xfff3bf, 0xff922b],
+  },
+  jade: {
+    id: 'jade',
+    name: '翡翠玉福蛋',
+    badge: '💚 稀有·翡翠玉福蛋 ×2金币',
+    mult: 2,
+    pitchBoost: 0.18,
+    borderColor: '#34D399',
+    bgColor: 'rgba(6, 58, 42, 0.88)',
+    textColor: '#6EE7B7',
+    barStart: '#059669',
+    barEnd: '#6EE7B7',
+    fx2D: ['#10B981', '#6EE7B7', '#D1FAE5', '#FFD43B'],
+    fx3D: [0x10b981, 0x6ee7b7, 0xa7f3d0, 0xffd43b],
+  },
+  prismatic: {
+    id: 'prismatic',
+    name: '七彩欧皇蛋',
+    badge: '🌈 隐藏·七彩欧皇蛋 ×3金币!',
+    mult: 3,
+    pitchBoost: 0.28,
+    borderColor: '#F472B6',
+    bgColor: 'rgba(68, 12, 74, 0.90)',
+    textColor: '#FDE047',
+    barStart: '#F472B6',
+    barEnd: '#38BDF8',
+    fx2D: ['#F472B6', '#38BDF8', '#FDE047', '#C084FC', '#FFFFFF'],
+    fx3D: [0xf472b6, 0x38bdf8, 0xfde047, 0xc084fc],
+  },
+};
+
 function shapeEggVertex(v, scale = 1.0) {
   // Plump iconic Eggy Party silhouette: slightly narrower dome crown, chubby lower belly
   const ny = v.y; // -1..1
@@ -586,6 +637,44 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
   const dents = []; // { dir: Vector3, depth, vel }
   let t = 0;
   let intactCount = shellChunks.length;
+  let currentRarity = SHELL_RARITIES.gold;
+
+  const PRISMATIC_SHADES = [0xf472b6, 0x38bdf8, 0xfde047, 0xc084fc];
+  const JADE_SHADES = [0x10b981, 0x34d399, 0x6ee7b7];
+  const GOLD_SHADES = [0xffd740, 0xffc107, 0xffe066];
+
+  function applyShellRarity(rarityId = 'gold') {
+    currentRarity = SHELL_RARITIES[rarityId] || SHELL_RARITIES.gold;
+    for (let k = 0; k < shellChunks.length; k++) {
+      const mat = shellChunks[k].mesh.material;
+      if (currentRarity.id === 'jade') {
+        mat.color.setHex(JADE_SHADES[k % JADE_SHADES.length]);
+        mat.metalness = 0.22;
+        mat.roughness = 0.08;
+        mat.emissive.setHex(0x065f46);
+        mat.emissiveIntensity = 0.34;
+        mat.transparent = true;
+        mat.opacity = 0.90;
+      } else if (currentRarity.id === 'prismatic') {
+        mat.color.setHex(PRISMATIC_SHADES[k % PRISMATIC_SHADES.length]);
+        mat.metalness = 0.72;
+        mat.roughness = 0.14;
+        mat.emissive.setHex(PRISMATIC_SHADES[(k + 1) % PRISMATIC_SHADES.length]);
+        mat.emissiveIntensity = 0.36;
+        mat.transparent = true;
+        mat.opacity = 0.95;
+      } else {
+        mat.color.setHex(GOLD_SHADES[k % GOLD_SHADES.length]);
+        mat.metalness = 0.86;
+        mat.roughness = 0.24;
+        mat.emissive.setHex(0x7a4100);
+        mat.emissiveIntensity = 0.22;
+        mat.transparent = false;
+        mat.opacity = 1.0;
+      }
+      mat.needsUpdate = true;
+    }
+  }
 
   function setExpression(expr, duration = 0.55) {
     currentExpression = expr;
@@ -634,8 +723,8 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
     chunk.life = 1.65;
 
     const fxOrigin = worldHit || worldPos;
-    spawnCoins3D(fxOrigin, 5, 3.6);
-    spawnFirework3D(fxOrigin, 10, [0xffd43b, 0xfff3bf, 0xff922b]);
+    spawnCoins3D(fxOrigin, 4 + currentRarity.mult * 2, 3.8);
+    spawnFirework3D(fxOrigin, 11, currentRarity.fx3D);
     return true;
   }
 
@@ -711,16 +800,16 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
 
       setExpression('surprised', 0.42);
 
-      // Did we just shatter 100% of the golden shell?!
+      // Did we just shatter 100% of the shell?!
       if (intactCount === 0) {
         spring.vJumpY = 6.8;
         spring.vRotY = 15.5;
         spring.vsx = 4.0;
         spring.vsy = 5.5;
         setExpression('ecstatic', 3.5);
-        spawnCoins3D(new THREE.Vector3(0, 0.3, 0.6), 24, 5.2);
-        spawnFirework3D(new THREE.Vector3(-1.3, 1.5, -0.8), 32);
-        spawnFirework3D(new THREE.Vector3(1.3, 1.3, -0.8), 32);
+        spawnCoins3D(new THREE.Vector3(0, 0.3, 0.6), 18 + currentRarity.mult * 8, 5.4);
+        spawnFirework3D(new THREE.Vector3(-1.3, 1.5, -0.8), 32, currentRarity.fx3D);
+        spawnFirework3D(new THREE.Vector3(1.3, 1.3, -0.8), 32, currentRarity.fx3D);
         spawnFirework3D(new THREE.Vector3(0, 1.9, -1.0), 36);
         return { hit: true, cracked, shatteredAll: true, intactCount: 0, totalChunks: shellChunks.length };
       }
@@ -746,7 +835,7 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
     spawnFirework3D(new THREE.Vector3(0, 0.5, 0.8), 22, [0xffd43b, 0xfff3bf, 0x4cc9f0]);
   }
 
-  function wrapNewEgg(nextIndex) {
+  function wrapNewEgg(nextIndex, rarityId = 'gold') {
     eggyIndex = ((nextIndex ?? (eggyIndex + 1)) % EGGY_3D_PALETTE.length + EGGY_3D_PALETTE.length) % EGGY_3D_PALETTE.length;
     const pal = EGGY_3D_PALETTE[eggyIndex];
     bodyMat.map = getFaceTex(eggyIndex, 'happy');
@@ -754,7 +843,9 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
     limbMat.color.set(pal.body);
     currentExpression = 'happy';
 
-    // Reattach all 12 golden shell chunks cleanly
+    applyShellRarity(rarityId);
+
+    // Reattach all 12 shell chunks cleanly
     for (const ch of shellChunks) {
       debrisGroup.remove(ch.mesh);
       shellGroup.add(ch.mesh);
@@ -770,7 +861,7 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
     spring.vRotY = 9.0;
     spring.vsx = 3.5;
     spring.vsy = -3.5;
-    spawnFirework3D(new THREE.Vector3(0, 0.2, 0.8), 24, [0xffd43b, 0xfff3bf, 0xff922b]);
+    spawnFirework3D(new THREE.Vector3(0, 0.2, 0.8), 26, currentRarity.fx3D);
     return pal;
   }
 
@@ -888,11 +979,17 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
       bodyGeo.computeVertexNormals();
     }
 
-    // Update golden shell chunks (intact shimmer jitter + detached flying physics!)
-    const stressGlow = 0.22 + (1 - intactCount / shellChunks.length) * 0.45;
+    // Update shell chunks (intact shimmer jitter + prismatic iridescence + detached flying physics!)
+    const stressGlow = (currentRarity.id === 'gold' ? 0.22 : 0.34) + (1 - intactCount / shellChunks.length) * 0.45;
     for (const ch of shellChunks) {
       if (ch.intact) {
-        ch.mesh.material.emissiveIntensity = stressGlow + Math.sin(t * 6 + ch.mesh.userData.chunkIndex) * 0.08;
+        const idx = ch.mesh.userData.chunkIndex;
+        ch.mesh.material.emissiveIntensity = stressGlow + Math.sin(t * 6 + idx) * 0.09;
+        if (currentRarity.id === 'prismatic') {
+          const hue = ((t * 0.22 + idx * 0.083) % 1 + 1) % 1;
+          ch.mesh.material.color.setHSL(hue, 0.88, 0.68);
+          ch.mesh.material.emissive.setHSL((hue + 0.33) % 1, 0.85, 0.38);
+        }
         if (ch.jitter > 0) {
           ch.jitter = Math.max(0, ch.jitter - dt * 5);
           const j = ch.jitter * 0.045;
@@ -969,10 +1066,12 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
     hitInteract,
     slapWithFish,
     wrapNewEgg,
+    spawnCoins3D,
     spawnFirework3D,
     getIntactCount: () => intactCount,
     getTotalChunks: () => shellChunks.length,
     getCurrentPalette: () => EGGY_3D_PALETTE[eggyIndex],
+    getCurrentRarity: () => currentRarity,
     getEggyIndex: () => eggyIndex,
   };
 }

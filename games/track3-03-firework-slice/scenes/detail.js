@@ -143,6 +143,141 @@ function drawGoldLanternItem(ctx, x, y, r, rot) {
   ctx.restore();
 }
 
+function drawBossFireworkDrum(ctx, it, time, eggyImg) {
+  const { x, y, r, rot, hp, maxHp, hitFlash = 0, hitSquash = 0 } = it;
+  const sq = hitSquash > 0 ? Math.sin(hitSquash * Math.PI) * 0.16 : 0;
+
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Slow-mo radiant golden aura + spinning sunburst spokes
+  const aura = ctx.createRadialGradient(0, 0, r * 0.35, 0, 0, r * 1.75);
+  aura.addColorStop(0, 'rgba(255, 243, 191, 0.85)');
+  aura.addColorStop(0.52, 'rgba(255, 180, 0, 0.42)');
+  aura.addColorStop(1, 'rgba(255, 89, 94, 0)');
+  ctx.fillStyle = aura;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 1.75, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.rotate(time * 1.4);
+  for (let k = 0; k < 10; k++) {
+    ctx.rotate((Math.PI * 2) / 10);
+    ctx.fillStyle = 'rgba(255, 236, 153, 0.18)';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-9, -r * 1.62);
+    ctx.lineTo(9, -r * 1.62);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Drum body with elastic squash
+  ctx.save();
+  ctx.rotate(rot * 0.35);
+  ctx.scale(1 + sq, 1 - sq * 0.85);
+
+  const dg = ctx.createRadialGradient(-r * 0.28, -r * 0.28, 6, 0, 0, r);
+  dg.addColorStop(0, '#FFFDF0');
+  dg.addColorStop(0.35, '#FFD43B');
+  dg.addColorStop(0.75, '#F59E0B');
+  dg.addColorStop(1, '#B91C1C');
+  ctx.fillStyle = dg;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Royal crimson festive drum sash & gold rivets
+  ctx.fillStyle = 'rgba(185, 28, 28, 0.88)';
+  ctx.fillRect(-r * 0.94, -r * 0.26, r * 1.88, r * 0.52);
+
+  ctx.strokeStyle = '#FFF9DB';
+  ctx.lineWidth = 4.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.stroke();
+
+  for (let k = 0; k < 8; k++) {
+    const a = (Math.PI * 2 * k) / 8;
+    ctx.fillStyle = '#FFF3BF';
+    ctx.beginPath();
+    ctx.arc(Math.cos(a) * (r - 9), Math.sin(a) * (r - 9), 3.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Official Golden Eggy emblem inside Boss Drum!
+  if (eggyImg) {
+    drawSprite(ctx, eggyImg, 0, -4, r * 1.28, r * 1.28);
+  }
+
+  // Golden crown plaque on lower front of drum
+  ctx.fillStyle = '#7F0A17';
+  roundRectPath(ctx, -38, r * 0.26, 76, 22, 11);
+  ctx.fill();
+  ctx.strokeStyle = '#FFD43B';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = '#FFD43B';
+  ctx.font = '900 12px "PingFang SC", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('👑 金蛋礼花王', 0, r * 0.26 + 11);
+
+  // Glowing slash cracks as HP drops
+  const dmg = maxHp - hp;
+  if (dmg > 0) {
+    ctx.strokeStyle = '#FFF9DB';
+    ctx.lineWidth = 2.6;
+    for (let s = 0; s < dmg; s++) {
+      const ang = s * 1.15 + 0.3;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ang) * -r * 0.65, Math.sin(ang) * -r * 0.65);
+      ctx.lineTo(Math.cos(ang) * r * 0.65, Math.sin(ang) * r * 0.65);
+      ctx.stroke();
+    }
+  }
+
+  // White-gold hit flash
+  if (hitFlash > 0) {
+    ctx.globalAlpha = hitFlash * 0.72;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Circular 8-HP multi-slash ring gauge around the Boss Drum!
+  const ringR = r + 11;
+  const hpRatio = Math.max(0, hp / maxHp);
+  ctx.strokeStyle = 'rgba(20, 5, 31, 0.72)';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = hp <= 2 ? '#FF595E' : '#FDE047';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(0, 0, ringR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * hpRatio);
+  ctx.stroke();
+
+  // Prompt badge above Boss Drum
+  drawBadge(ctx, 0, -r - 26, `⚡ 狂划连斩 ${hp}/${maxHp}`, {
+    bg: 'rgba(185, 28, 28, 0.94)',
+    color: '#FEF08A',
+    border: '#FFFBEB',
+    fontSize: 13.5,
+    padX: 11,
+    h: 26,
+  });
+
+  ctx.restore();
+}
+
 export function createDetail(progress, bridge) {
   const assets = progress.assets || (progress.assets = createAssetBank());
   const audio = progress.audio || (progress.audio = createAudio());
@@ -167,6 +302,7 @@ export function createDetail(progress, bridge) {
   let combo = 0;
   let maxCombo = 0;
   let slicedCount = 0;
+  let bossesDefeated = 0;
   let selectedChip = 0;
 
   let soundRect = null;
@@ -189,6 +325,9 @@ export function createDetail(progress, bridge) {
   let eggyRecoil = 0;
   let blackPeek = { active: false, x: 195, timer: 0 };
   let frenzyAnnounced = false;
+  let boss1Spawned = false;
+  let boss2Spawned = false;
+  let bossBannerTimer = 0;
 
   function computeChips() {
     chipRects = [];
@@ -255,7 +394,6 @@ export function createDetail(progress, bridge) {
           size: big ? 4.6 : 3.6,
         });
       }
-      // Rosy blush cheek
       sparks.push({
         x, y,
         vx: side * 0.56 * sp,
@@ -283,10 +421,101 @@ export function createDetail(progress, bridge) {
     });
   }
 
+  function spawnBossTripleRingFirework(x, y) {
+    // Triple-ring Mega Eggy Sky Firework!
+    const rings = [
+      { count: 24, speed: 95, colors: ['#FFF9DB', '#FFD43B'], size: 4.0 },
+      { count: 34, speed: 165, colors: ['#FF595E', '#4CC9F0', '#FFD43B'], size: 4.8 },
+      { count: 46, speed: 240, colors: ['#FFD43B', '#FF7EB6', '#8CE99A', '#FFF3BF'], size: 5.4 },
+    ];
+    const sparks = [];
+    for (const rg of rings) {
+      for (let i = 0; i < rg.count; i++) {
+        const a = (Math.PI * 2 * i) / rg.count;
+        const rx = Math.cos(a) * (1.0 - 0.08 * Math.sin(a));
+        const ry = Math.sin(a) * 1.06;
+        sparks.push({
+          x,
+          y,
+          vx: rx * rg.speed,
+          vy: ry * rg.speed,
+          color: rg.colors[i % rg.colors.length],
+          size: rg.size,
+        });
+      }
+    }
+    // Cute giant Eggy eyes + antenna crown inside the triple ring!
+    for (const side of [-1, 1]) {
+      for (const off of [-0.14, 0, 0.14]) {
+        sparks.push({
+          x,
+          y,
+          vx: (side * 0.35 + off) * 185,
+          vy: (-0.18 - (off === 0 ? 0.09 : 0)) * 185,
+          color: '#FFFFFF',
+          size: 5.5,
+        });
+      }
+    }
+    skyFireworks.push({
+      x,
+      y,
+      sparks,
+      text: `${BLESSING_CHIPS[selectedChip]} · 礼花满贯!`,
+      big: true,
+      life: 1.85,
+      maxLife: 1.85,
+    });
+  }
+
+  function hasActiveBoss() {
+    return items.some((it) => it.type === 'boss_drum' && !it.sliced);
+  }
+
+  function spawnBossFireworkDrum() {
+    bossBannerTimer = 2.4;
+    audio.play('rocket', 0.85, 0.92);
+    audio.play('alarm', 0.72, 1.12);
+    juice.addShake(11);
+    juice.floatText(width * 0.5, height * 0.24, '🎊 巨型金蛋礼花王来袭 · 狂划连斩!', '#FFD43B', 22);
+
+    const startX = width * (0.30 + Math.random() * 0.40);
+    const startY = height - 58;
+    const slowZoneY = height * 0.58;
+    // Tuned so it enters the upper-sky 0.38x slow-mo zone with vy ~ -415 px/s,
+    // climbing smoothly to height * 0.26 and hanging in mid-sky for ~2.6s!
+    const gLower = GRAVITY * 0.78;
+    const vyAtTransition = 415;
+    const distLower = Math.max(120, startY - slowZoneY);
+    const initVy = -Math.sqrt(vyAtTransition * vyAtTransition + 2 * gLower * distLower);
+    const vx = (width * 0.5 - startX) * 0.52;
+
+    items.push({
+      type: 'boss_drum',
+      x: startX,
+      y: startY,
+      vx,
+      vy: initVy,
+      r: 62,
+      hp: 8,
+      maxHp: 8,
+      slashesDone: 0,
+      hitCooldown: 0,
+      hitFlash: 0,
+      hitSquash: 0,
+      rot: 0,
+      vrot: (Math.random() < 0.5 ? -1 : 1) * 0.85,
+      sliced: false,
+    });
+  }
+
   function spawnWave() {
     const frenzy = timeLeft <= 10;
+    const bossAlive = hasActiveBoss();
     const elapsed = GAME_DURATION - timeLeft;
-    const count = frenzy ? (3 + Math.floor(Math.random() * 3)) : (2 + Math.floor(Math.random() * (elapsed > 15 ? 3 : 2)));
+    const count = bossAlive
+      ? 1 + Math.floor(Math.random() * 2)
+      : (frenzy ? (3 + Math.floor(Math.random() * 3)) : (2 + Math.floor(Math.random() * (elapsed > 15 ? 3 : 2))));
 
     audio.play('rocket', frenzy ? 0.32 : 0.22, 0.96 + Math.random() * 0.22);
 
@@ -302,7 +531,8 @@ export function createDetail(progress, bridge) {
 
       const r = Math.random();
       let type = 'cracker';
-      if (!hasFish && !frenzy && r < 0.16 && elapsed > 3) {
+      // Never toss salted fish during Boss Drum multi-slash window so players can swipe freely!
+      if (!bossAlive && !hasFish && !frenzy && r < 0.16 && elapsed > 3) {
         type = 'fish';
         hasFish = true;
         blackPeek = { active: true, x, timer: 1.05 };
@@ -328,7 +558,88 @@ export function createDetail(progress, bridge) {
     }
   }
 
+  function hitBossDrum(it, slashAngle) {
+    if (it.sliced || it.hitCooldown > 0) return;
+    it.hitCooldown = 0.09;
+    it.hp = Math.max(0, it.hp - 1);
+    it.slashesDone++;
+    it.hitFlash = 1.0;
+    it.hitSquash = 1.0;
+    // Slight mid-air hang suspension on each rapid slash!
+    it.vy = Math.min(it.vy, 60) - 24;
+
+    if (it.hp > 0) {
+      const pts = 45;
+      score += pts;
+      slicedCount++;
+      combo++;
+      maxCombo = Math.max(maxCombo, combo);
+      eggyCheerBoost = Math.min(1.6, eggyCheerBoost + 0.42);
+
+      const pitch = Math.min(1.72, 0.96 + it.slashesDone * 0.08);
+      audio.play('slice', 0.8, pitch);
+      audio.play('combo', 0.72, pitch);
+      juice.addShake(7 + it.slashesDone * 0.8);
+      juice.burst(it.x, it.y, 16, ['#FFD43B', '#FFF9DB', '#FF595E', '#FF922B'], 300, 6.5);
+      juice.ring(it.x, it.y, 88, '#FFD43B');
+      juice.floatText(
+        it.x + (Math.random() - 0.5) * 56,
+        it.y - 32 + (Math.random() - 0.5) * 20,
+        `连斩! +${pts}`,
+        '#FFD43B',
+        25
+      );
+      return;
+    }
+
+    // 8th slash -> MASSIVE DETONATION!
+    it.sliced = true;
+    bossesDefeated++;
+    slicedCount++;
+    combo += 3;
+    maxCombo = Math.max(maxCombo, combo);
+    score += 350;
+    eggyCheerBoost = 2.0;
+
+    audio.play('slam', 0.88, 0.95);
+    audio.play('firework', 0.92, 1.0);
+    audio.play('win', 0.88, 1.04);
+
+    juice.addShake(22);
+    juice.burst(it.x, it.y, 44, ['#FFD43B', '#FFF9DB', '#FF595E', '#4CC9F0', '#FF7EB6'], 420, 8.5);
+    juice.ring(it.x, it.y, 185, '#FFD43B');
+    juice.ring(it.x, it.y, 130, '#FF595E');
+
+    const burstX = Math.max(76, Math.min(width - 76, it.x));
+    const burstY = Math.max(175, Math.min(height * 0.44, it.y));
+    spawnBossTripleRingFirework(burstX, burstY);
+
+    // Split 4 golden boss drum shell plates flying outward
+    for (let k = 0; k < 4; k++) {
+      const ang = slashAngle + (k * Math.PI) / 2;
+      halves.push({
+        type: 'lantern',
+        x: it.x + Math.cos(ang) * 18,
+        y: it.y + Math.sin(ang) * 18,
+        vx: Math.cos(ang) * 210,
+        vy: Math.sin(ang) * 190 - 90,
+        rot: ang,
+        vrot: (k % 2 === 0 ? 1 : -1) * 9,
+        r: 28,
+        side: k % 2 === 0 ? 1 : -1,
+        life: 0.95,
+      });
+    }
+
+    juice.floatText(width * 0.5, Math.max(150, burstY - 40), '💥 +350 礼花王满贯爆分!', '#FFD43B', 28);
+  }
+
   function sliceItem(it, slashAngle) {
+    if (it.type === 'boss_drum') {
+      hitBossDrum(it, slashAngle);
+      return;
+    }
+
     it.sliced = true;
 
     if (it.type === 'fish') {
@@ -424,6 +735,7 @@ export function createDetail(progress, bridge) {
     combo = 0;
     maxCombo = 0;
     slicedCount = 0;
+    bossesDefeated = 0;
     items = [];
     halves = [];
     skyFireworks = [];
@@ -434,6 +746,9 @@ export function createDetail(progress, bridge) {
     eggyCheerBoost = 0;
     eggyRecoil = 0;
     frenzyAnnounced = false;
+    boss1Spawned = false;
+    boss2Spawned = false;
+    bossBannerTimer = 0;
     blackPeek = { active: false, x: width * 0.5, timer: 0 };
     juice.clear();
   }
@@ -456,6 +771,7 @@ export function createDetail(progress, bridge) {
 
       if (eggyCheerBoost > 0) eggyCheerBoost = Math.max(0, eggyCheerBoost - dt * 2.2);
       if (eggyRecoil > 0) eggyRecoil = Math.max(0, eggyRecoil - dt * 1.8);
+      if (bossBannerTimer > 0) bossBannerTimer = Math.max(0, bossBannerTimer - dt);
       if (blackPeek.active) {
         blackPeek.timer -= dt;
         if (blackPeek.timer <= 0) blackPeek.active = false;
@@ -500,6 +816,17 @@ export function createDetail(progress, bridge) {
       if (phase !== 'play') return;
 
       timeLeft = Math.max(0, timeLeft - dt);
+
+      // Twice per 45s match (around timeLeft <= 31 and timeLeft <= 16), launch Giant Golden Eggy Boss Firework Drum!
+      if (!boss1Spawned && timeLeft <= 31) {
+        boss1Spawned = true;
+        spawnBossFireworkDrum();
+      }
+      if (!boss2Spawned && timeLeft <= 16) {
+        boss2Spawned = true;
+        spawnBossFireworkDrum();
+      }
+
       if (timeLeft <= 10 && !frenzyAnnounced) {
         frenzyAnnounced = true;
         audio.play('rocket', 0.72, 1.08);
@@ -527,6 +854,28 @@ export function createDetail(progress, bridge) {
 
       for (let i = items.length - 1; i >= 0; i--) {
         const it = items[i];
+        if (it.type === 'boss_drum') {
+          if (it.hitCooldown > 0) it.hitCooldown = Math.max(0, it.hitCooldown - dt);
+          if (it.hitFlash > 0) it.hitFlash = Math.max(0, it.hitFlash - dt * 6);
+          if (it.hitSquash > 0) it.hitSquash = Math.max(0, it.hitSquash - dt * 5);
+
+          // 0.38x slow-motion hang-time gravity near apex (upper sky) for ~2.6s majestic hang time!
+          const inSlowApex = it.y <= height * 0.58 || Math.abs(it.vy) < 250;
+          const gScale = inSlowApex ? 0.38 : 0.78;
+          it.vy += GRAVITY * gScale * dt;
+          it.x += it.vx * dt;
+          it.y += it.vy * dt;
+          it.rot += it.vrot * dt;
+
+          const pad = it.r + 14;
+          if (it.x < pad) { it.x = pad; it.vx = Math.abs(it.vx) * 0.65; }
+          if (it.x > width - pad) { it.x = width - pad; it.vx = -Math.abs(it.vx) * 0.65; }
+          if (it.sliced || it.y > height + 120) {
+            items.splice(i, 1);
+          }
+          continue;
+        }
+
         it.vy += GRAVITY * dt;
         it.x += it.vx * dt;
         it.y += it.vy * dt;
@@ -568,9 +917,10 @@ export function createDetail(progress, bridge) {
         lastPt = { x: pt.x, y: pt.y };
         bladeTrail.push({ x: pt.x, y: pt.y, life: 0.22 });
 
-        // Also allow quick tap directly on an item to slice it cleanly
+        // Quick tap directly on an item (or Boss Drum) slices / multi-slashes cleanly!
         for (const it of items) {
-          if (!it.sliced && segCircleHit(pt.x, pt.y, pt.x, pt.y, it.x, it.y, it.r + 14)) {
+          const pad = it.type === 'boss_drum' ? 18 : 14;
+          if (!it.sliced && segCircleHit(pt.x, pt.y, pt.x, pt.y, it.x, it.y, it.r + pad)) {
             sliceItem(it, -0.5);
           }
         }
@@ -589,7 +939,8 @@ export function createDetail(progress, bridge) {
           }
           const angle = Math.atan2(dy, dx);
           for (const it of items) {
-            if (!it.sliced && segCircleHit(prev.x, prev.y, pt.x, pt.y, it.x, it.y, it.r + 14)) {
+            const pad = it.type === 'boss_drum' ? 18 : 14;
+            if (!it.sliced && segCircleHit(prev.x, prev.y, pt.x, pt.y, it.x, it.y, it.r + pad)) {
               sliceItem(it, angle);
             }
           }
@@ -604,14 +955,15 @@ export function createDetail(progress, bridge) {
     draw(ctx, w, h) {
       const safe = bridge.getSafeRect();
       const frenzy = phase === 'play' && timeLeft <= 10;
+      const bossAlive = phase === 'play' && hasActiveBoss();
 
       ctx.save();
       juice.applyShake(ctx);
 
       // Festive night sky over Eggy Island
       const sky = ctx.createLinearGradient(0, 0, 0, h);
-      sky.addColorStop(0, frenzy ? '#28052A' : '#11041E');
-      sky.addColorStop(0.58, frenzy ? '#5A0C22' : '#3A071E');
+      sky.addColorStop(0, bossAlive ? '#31092B' : (frenzy ? '#28052A' : '#11041E'));
+      sky.addColorStop(0.58, bossAlive ? '#6E1023' : (frenzy ? '#5A0C22' : '#3A071E'));
       sky.addColorStop(1, '#75101E');
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, w, h);
@@ -658,7 +1010,7 @@ export function createDetail(progress, bridge) {
           ctx.globalAlpha = Math.min(1, a * 1.5);
           ctx.translate(fw.x, fw.y);
           ctx.scale(pop, pop);
-          ctx.font = `900 ${fw.big ? 40 : 31}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
+          ctx.font = `900 ${fw.big ? 34 : 30}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.lineWidth = 7;
@@ -672,7 +1024,6 @@ export function createDetail(progress, bridge) {
 
       // Eggy Island New Year Rooftops at bottom
       const roofY = h - 78;
-      // Peeking black Eggy tossing salted fish!
       if (blackPeek.active) {
         const peekProg = Math.sin(Math.min(1, blackPeek.timer / 1.05) * Math.PI);
         const px = Math.max(56, Math.min(w - 56, blackPeek.x));
@@ -724,11 +1075,14 @@ export function createDetail(progress, bridge) {
         ctx.restore();
       }
 
-      // Flying arcing items
+      // Flying arcing items + Giant Slow-Mo Boss Firework Drum!
       const fishImg = assets.getProp('prop_fish');
+      const bossEggyImg = assets.getEggy('yellow', 'pose');
       for (const it of items) {
         if (it.sliced) continue;
-        if (it.type === 'cracker') {
+        if (it.type === 'boss_drum') {
+          drawBossFireworkDrum(ctx, it, time, bossEggyImg);
+        } else if (it.type === 'cracker') {
           drawFirecrackerItem(ctx, it.x, it.y, it.r, it.rot);
         } else if (it.type === 'shell') {
           drawFireworkShellItem(ctx, it.x, it.y, it.r, it.rot);
@@ -757,14 +1111,12 @@ export function createDetail(progress, bridge) {
           const p0 = bladeTrail[i - 1];
           const p1 = bladeTrail[i];
           const frac = Math.max(0, p1.life / 0.22);
-          // Outer golden-red glow
           ctx.strokeStyle = `rgba(255, 146, 43, ${frac * 0.7})`;
           ctx.lineWidth = 14 * frac;
           ctx.beginPath();
           ctx.moveTo(p0.x, p0.y);
           ctx.lineTo(p1.x, p1.y);
           ctx.stroke();
-          // Bright white-gold core
           ctx.strokeStyle = `rgba(255, 251, 235, ${frac})`;
           ctx.lineWidth = 5.5 * frac;
           ctx.beginPath();
@@ -814,8 +1166,21 @@ export function createDetail(progress, bridge) {
       }
       ctx.restore();
 
-      // Subtle combo indicator
-      if (combo >= 3 && phase === 'play') {
+      // Boss incoming banner OR Combo indicator below blessing chips
+      if (phase === 'play' && (bossBannerTimer > 0 || bossAlive)) {
+        const pulse = 1 + Math.sin(time * 12) * 0.035;
+        ctx.save();
+        ctx.translate(w / 2, safe.top + 106);
+        ctx.scale(pulse, pulse);
+        drawBadge(ctx, 0, 0, '🎊 巨型金蛋礼花王来袭 · 狂划连斩!', {
+          bg: 'rgba(185, 28, 28, 0.92)',
+          color: '#FEF08A',
+          border: '#FFFBEB',
+          fontSize: 14,
+          h: 30,
+        });
+        ctx.restore();
+      } else if (combo >= 3 && phase === 'play') {
         drawBadge(ctx, w / 2, safe.top + 104, `⚡ 连切 ×${combo}`, {
           bg: 'rgba(220,38,38,0.78)',
           color: '#FFD43B',
@@ -826,12 +1191,13 @@ export function createDetail(progress, bridge) {
       }
 
       if (phase === 'over') {
-        const rank = score >= 1800 ? '烟花刀神' : (score >= 1000 ? '爆竹大师' : '新春烟花王');
+        const rank = score >= 2400 ? '礼花王绝世刀神' : (score >= 1500 ? '烟花刀神' : (score >= 900 ? '爆竹大师' : '新春烟花王'));
+        const bossNote = bossesDefeated > 0 ? ` · 斩爆礼花王 ${bossesDefeated} 尊` : '';
         resultBtns = drawResultCard(ctx, w, h, {
           title: '新春烟花秀圆满落幕',
           scoreText: `${score.toLocaleString()} 分`,
           badge: `🎆 ${BLESSING_CHIPS[selectedChip]} · ${rank}`,
-          subtitle: `最高连切 ×${maxCombo} · 点燃鞭炮礼花 ${slicedCount} 枚`,
+          subtitle: `最高连切 ×${maxCombo} · 点燃礼花 ${slicedCount} 次${bossNote}`,
           img: assets.getEggy('red', 'pose'),
           accent: '#FFD43B',
           btnLabel: '再来一局',

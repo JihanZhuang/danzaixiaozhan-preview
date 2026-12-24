@@ -10,12 +10,16 @@ import {
   roundRectPath,
 } from '../../../shared/canvas-ui.js';
 
-const BLESSING_PUNS = [
-  { min: 4500, badge: '🏆 万事都圆蛋 · 南天门霸主' },
-  { min: 2500, badge: '🧧 蛋愿暴富 · 财神亲点' },
-  { min: 1400, badge: '🎆 好运滚滚来 · 步步高升' },
-  { min: 650, badge: '🏮 福气满蛋 · 新春开门红' },
-  { min: 0, badge: '🐣 蛋定迎新春 · 越跳越高' },
+const BLOCK_H = 34;
+const DROP_VY = 1350;
+const PERFECT_TOLERANCE = 11;
+const MIN_OVERLAP = 6;
+
+const TOWER_TITLES = [
+  { min: 35, badge: '👑 直达南天门财神塔' },
+  { min: 22, badge: '🏯 万两黄金摩天楼' },
+  { min: 10, badge: '🧧 步步高升福星塔' },
+  { min: 0, badge: '🐣 萌新垒砖蛋' },
 ];
 
 function lerp(a, b, t) {
@@ -32,117 +36,269 @@ function lerpColor(hexA, hexB, t) {
   return `rgb(${r},${g},${bl})`;
 }
 
-function drawCloud(ctx, x, y, s, color) {
+function drawAuspiciousCloud(ctx, cx, cy, scale, glowAlpha = 0.45) {
   ctx.save();
-  ctx.fillStyle = color;
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+
+  const glow = ctx.createRadialGradient(0, 0, 6, 0, 0, 72);
+  glow.addColorStop(0, `rgba(255, 236, 153, ${glowAlpha})`);
+  glow.addColorStop(1, 'rgba(255, 212, 59, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(0, 0, 72, 0, Math.PI * 2);
+  ctx.fill();
+
+  const cg = ctx.createLinearGradient(0, -24, 0, 22);
+  cg.addColorStop(0, '#FFF9DB');
+  cg.addColorStop(0.55, '#FFD43B');
+  cg.addColorStop(1, '#D97706');
+  ctx.fillStyle = cg;
+
   const puffs = [
-    [x, y, s * 0.42],
-    [x - s * 0.36, y + s * 0.08, s * 0.3],
-    [x + s * 0.38, y + s * 0.06, s * 0.32],
-    [x + s * 0.12, y - s * 0.14, s * 0.28],
+    [0, -4, 23],
+    [-25, 2, 17],
+    [25, 2, 17],
+    [-42, 7, 12],
+    [42, 7, 12],
   ];
+  ctx.beginPath();
   for (const [px, py, pr] of puffs) {
-    ctx.beginPath();
+    ctx.moveTo(px + pr, py);
     ctx.arc(px, py, pr, 0, Math.PI * 2);
-    ctx.fill();
   }
+  ctx.fill();
+
+  ctx.strokeStyle = '#FFFBEB';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(-10, -2, 11, Math.PI * 0.9, Math.PI * 1.95);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(12, 0, 9, Math.PI * 1.1, Math.PI * 2.1);
+  ctx.stroke();
+
   ctx.restore();
 }
 
-function drawIngot(ctx, x, y, r, shimmer) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(Math.sin(shimmer * 4) * 0.08);
-  // Glow
-  const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 1.45);
-  glow.addColorStop(0, 'rgba(255,232,120,0.65)');
-  glow.addColorStop(1, 'rgba(255,212,59,0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 1.45, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Top dome
-  ctx.fillStyle = '#FFF3BF';
-  ctx.beginPath();
-  ctx.ellipse(0, -r * 0.22, r * 0.56, r * 0.42, 0, Math.PI, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#D97706';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  // Boat body
-  const bg = ctx.createLinearGradient(0, -r * 0.2, 0, r * 0.65);
-  bg.addColorStop(0, '#FFD43B');
-  bg.addColorStop(1, '#D97706');
-  ctx.fillStyle = bg;
-  ctx.beginPath();
-  ctx.moveTo(-r * 1.02, -r * 0.28);
-  ctx.quadraticCurveTo(0, r * 0.12, r * 1.02, -r * 0.28);
-  ctx.quadraticCurveTo(r * 0.85, r * 0.65, 0, r * 0.62);
-  ctx.quadraticCurveTo(-r * 0.85, r * 0.65, -r * 1.02, -r * 0.28);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = '#FFF3BF';
-  ctx.lineWidth = 1.8;
-  ctx.stroke();
-  ctx.restore();
+function getBlockStyleForFloor(floor) {
+  if (floor > 0 && floor % 5 === 0) {
+    const idx = (Math.floor(floor / 5) - 1) % EGGY_IDS.length;
+    return { kind: 'eggy_cushion', eggyId: EGGY_IDS[idx], label: '福星软垫砖' };
+  }
+  const mod = floor % 3;
+  if (mod === 1) return { kind: 'gold', eggyId: null, label: '暴富金砖' };
+  if (mod === 2) return { kind: 'niangao', eggyId: null, label: '步步高年糕' };
+  return { kind: 'redpacket', eggyId: null, label: '鸿运红包砖' };
 }
 
-function drawFuRocket(ctx, x, y, r, pulse) {
+function drawFestiveBlock(ctx, blk, screenY, time, assets) {
+  const { x, w, h, kind, eggyId, floor = 1, flash = 0, bounce = 0 } = blk;
+  const bOff = bounce > 0 ? Math.sin(bounce * Math.PI) * 5 : 0;
+  const bx = -w * 0.5;
+  const by = -h * 0.5 + bOff;
+
   ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(Math.sin(pulse * 5) * 0.12);
-  const glow = ctx.createRadialGradient(0, 0, 3, 0, 0, r * 1.65);
-  glow.addColorStop(0, 'rgba(255,95,95,0.65)');
-  glow.addColorStop(1, 'rgba(255,212,59,0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 1.65, 0, Math.PI * 2);
+  ctx.translate(x, screenY);
+  if (blk.rot) ctx.rotate(blk.rot);
+
+  // Subtle underside contact shadow
+  ctx.fillStyle = 'rgba(24, 2, 6, 0.32)';
+  roundRectPath(ctx, bx + 2, by + 4, w, h, 8);
   ctx.fill();
 
-  // Fins
-  ctx.fillStyle = '#FFD43B';
-  ctx.beginPath();
-  ctx.moveTo(-r * 0.48, r * 0.3);
-  ctx.lineTo(-r * 0.9, r * 0.82);
-  ctx.lineTo(-r * 0.35, r * 0.72);
-  ctx.closePath();
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(r * 0.48, r * 0.3);
-  ctx.lineTo(r * 0.9, r * 0.82);
-  ctx.lineTo(r * 0.35, r * 0.72);
-  ctx.closePath();
-  ctx.fill();
+  if (kind === 'gold' || kind === 'pedestal') {
+    const g = ctx.createLinearGradient(0, by, 0, by + h);
+    g.addColorStop(0, '#FFF9DB');
+    g.addColorStop(0.32, '#FFD43B');
+    g.addColorStop(0.78, '#F59E0B');
+    g.addColorStop(1, '#B45309');
+    ctx.fillStyle = g;
+    roundRectPath(ctx, bx, by, w, h, 8);
+    ctx.fill();
 
-  // Body
-  const g = ctx.createLinearGradient(-r * 0.5, 0, r * 0.5, 0);
-  g.addColorStop(0, '#D90429');
-  g.addColorStop(0.5, '#FF4D6D');
-  g.addColorStop(1, '#9B0A1A');
-  ctx.fillStyle = g;
-  roundRectPath(ctx, -r * 0.48, -r * 0.55, r * 0.96, r * 1.32, 9);
-  ctx.fill();
-  ctx.strokeStyle = '#FFD43B';
-  ctx.lineWidth = 2;
-  ctx.stroke();
+    ctx.strokeStyle = '#FFF3BF';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
 
-  // Cone
-  ctx.fillStyle = '#FFD43B';
-  ctx.beginPath();
-  ctx.moveTo(-r * 0.54, -r * 0.52);
-  ctx.lineTo(0, -r * 1.18);
-  ctx.lineTo(r * 0.54, -r * 0.52);
-  ctx.closePath();
-  ctx.fill();
+    if (w > 40) {
+      ctx.strokeStyle = 'rgba(146, 64, 14, 0.42)';
+      ctx.lineWidth = 1.4;
+      roundRectPath(ctx, bx + 6, by + 5, w - 12, h - 10, 5);
+      ctx.stroke();
 
-  // Fu badge
-  ctx.fillStyle = '#FFD43B';
-  ctx.font = `900 ${Math.round(r * 0.72)}px "PingFang SC", system-ui, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('福', 0, r * 0.12);
+      // Specular diagonal shimmer
+      const sweep = ((time * 70 + floor * 29) % (w + 60)) - 30;
+      ctx.save();
+      roundRectPath(ctx, bx, by, w, h, 8);
+      ctx.clip();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
+      ctx.beginPath();
+      ctx.moveTo(bx + sweep, by);
+      ctx.lineTo(bx + sweep + 18, by);
+      ctx.lineTo(bx + sweep + 6, by + h);
+      ctx.lineTo(bx + sweep - 12, by + h);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (w >= 54) {
+      ctx.fillStyle = '#92400E';
+      ctx.beginPath();
+      ctx.arc(0, by + h * 0.5, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FFF3BF';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+
+      ctx.fillStyle = '#FFF3BF';
+      ctx.font = '900 11px "PingFang SC", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(floor % 2 === 0 ? '福' : '發', 0, by + h * 0.5 + 0.5);
+    }
+  } else if (kind === 'niangao') {
+    const g = ctx.createLinearGradient(0, by, 0, by + h);
+    g.addColorStop(0, '#FFFDF4');
+    g.addColorStop(0.55, '#FEF08A');
+    g.addColorStop(1, '#D97706');
+    ctx.fillStyle = g;
+    roundRectPath(ctx, bx, by, w, h, 10);
+    ctx.fill();
+
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Glazed ivory top sheen
+    if (w > 28) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+      roundRectPath(ctx, bx + 7, by + 4, w - 14, h * 0.28, 5);
+      ctx.fill();
+    }
+
+    // Sweet red jujube / osmanthus dots
+    if (w >= 64) {
+      for (const ox of [-w * 0.24, 0, w * 0.24]) {
+        ctx.fillStyle = '#DC2626';
+        ctx.beginPath();
+        ctx.ellipse(ox, by + h * 0.62, 5, 3.2, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FACC15';
+        ctx.beginPath();
+        ctx.arc(ox + 6, by + h * 0.56, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (kind === 'redpacket') {
+    const g = ctx.createLinearGradient(0, by, 0, by + h);
+    g.addColorStop(0, '#F03E3E');
+    g.addColorStop(1, '#991B1B');
+    ctx.fillStyle = g;
+    roundRectPath(ctx, bx, by, w, h, 8);
+    ctx.fill();
+
+    ctx.strokeStyle = '#FFD43B';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    if (w > 42) {
+      ctx.strokeStyle = 'rgba(255, 212, 59, 0.72)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(bx + 7, by + 4);
+      ctx.lineTo(0, by + h * 0.62);
+      ctx.lineTo(bx + w - 7, by + 4);
+      ctx.stroke();
+    }
+
+    if (w >= 46) {
+      ctx.fillStyle = '#FFD43B';
+      ctx.beginPath();
+      ctx.arc(0, by + h * 0.55, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#8C0B17';
+      ctx.font = '900 10px "PingFang SC", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('福', 0, by + h * 0.55 + 0.5);
+    }
+
+    // Mini golden lantern tassels on both ends
+    if (w >= 72 && !blk.isSlice) {
+      const sway = Math.sin(time * 5 + floor) * 3.5;
+      ctx.strokeStyle = '#FFD43B';
+      ctx.lineWidth = 2;
+      for (const sx of [bx + 6, bx + w - 6]) {
+        ctx.beginPath();
+        ctx.moveTo(sx, by + h - 2);
+        ctx.lineTo(sx + sway, by + h + 10);
+        ctx.stroke();
+      }
+    }
+  } else if (kind === 'eggy_cushion') {
+    const info = EGGY_INFO[eggyId] || EGGY_INFO.yellow;
+    const g = ctx.createLinearGradient(0, by, 0, by + h);
+    g.addColorStop(0, info.light);
+    g.addColorStop(0.48, info.color);
+    g.addColorStop(1, '#D97706');
+    ctx.fillStyle = g;
+    roundRectPath(ctx, bx, by, w, h, 13);
+    ctx.fill();
+
+    ctx.strokeStyle = '#FFF9DB';
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
+
+    // Cute stitched cushion border
+    if (w > 44) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([5, 4]);
+      roundRectPath(ctx, bx + 6, by + 5, w - 12, h - 10, 9);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (w >= 78) {
+      ctx.fillStyle = '#5A0812';
+      ctx.font = '900 12px "PingFang SC", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`🥚 ${floor}F 福星垫`, 0, by + h * 0.52);
+    }
+
+    // Milestone Six-Eggy mascot cheering on the side balcony of this 5th-floor cushion!
+    if (blk.landed && assets && eggyId) {
+      const side = (Math.floor(floor / 5) % 2 === 0) ? 1 : -1;
+      const cheerBob = Math.abs(Math.sin(time * 5.5 + floor)) * 6;
+      const ex = side * (w * 0.5 + 18);
+      const ey = by + 6 - cheerBob;
+      drawSprite(ctx, assets.getEggy(eggyId, 'pose'), ex, ey, 48, 48, {
+        flipX: side > 0,
+        rot: Math.sin(time * 4 + floor) * 0.08,
+      });
+    }
+  }
+
+  // Golden Perfect Snap flash overlay + expanding wave!
+  if (flash > 0) {
+    ctx.save();
+    ctx.globalAlpha = flash * 0.82;
+    ctx.fillStyle = '#FFF9DB';
+    roundRectPath(ctx, bx - 2, by - 2, w + 4, h + 4, 10);
+    ctx.fill();
+
+    const expand = (1 - flash) * 28;
+    ctx.strokeStyle = `rgba(255, 236, 153, ${flash})`;
+    ctx.lineWidth = 3.5 * flash;
+    roundRectPath(ctx, bx - expand, by - expand * 0.38, w + expand * 2, h + expand * 0.76, 12);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   ctx.restore();
 }
 
@@ -150,17 +306,14 @@ export function createDetail(progress, bridge) {
   const assets = progress.assets || (progress.assets = createAssetBank());
   const audio = progress.audio || (progress.audio = createAudio());
 
-  const preloadSpecs = [['props', 'prop_fish']];
+  const preloadSpecs = [];
   for (const id of EGGY_IDS) {
     const poses = EGGY_INFO[id].poses;
-    preloadSpecs.push(['eggies', poses.std], ['eggies', poses.pose], ['eggies', poses.walk], ['eggies', poses.look]);
+    preloadSpecs.push(['eggies', poses.pose], ['eggies', poses.std], ['eggies', poses.walk]);
   }
   assets.preload(preloadSpecs);
 
   const juice = createJuice();
-  const GRAVITY = 1780;
-  const JUMP_VY = -790;
-  const SPRING_VY = -1240; // ~2.46x jump height!
 
   let width = 390;
   let height = 844;
@@ -170,198 +323,63 @@ export function createDetail(progress, bridge) {
   let resultBtns = { btnRect: null, extraRect: null };
   let avatarRects = [];
 
-  let phase = 'play'; // 'play' | 'over'
-  let pointerDown = false;
-  let pointerX = 195;
-  let keyLeft = false;
-  let keyRight = false;
+  let phase = 'play'; // 'play' | 'climax' | 'over'
+  let climaxTimer = 0;
+  let towerSway = 0;
 
-  const player = {
+  let baseY = 700;
+  let initBlockW = 240;
+  let cameraY = 0;
+  let targetCameraY = 0;
+
+  let floors = 0;
+  let wealth = 0;
+  let perfectStreak = 0;
+  let bestStreak = 0;
+  let totalPerfects = 0;
+
+  let stack = [];
+  let activeBlock = null;
+  let craneX = 195;
+  let fallingSlices = [];
+  let skyFireworks = [];
+
+  const topperEggy = {
     x: 195,
-    y: 620,
-    vx: 0,
-    vy: JUMP_VY,
-    facing: 1,
+    y: 650,
+    hopAnim: 0,
     squash: 0,
-    spin: 0,
-    rocketTimer: 0,
-    dizzyTimer: 0,
-    scarfWave: 0,
   };
 
-  let cameraY = 0;
-  let baseY = 660;
-  let maxClimbPx = 0;
-  let bonusMeters = 0;
-  let ingotCount = 0;
-  let streak = 0;
-  let bestStreak = 0;
-  let nextMilestone = 500;
-  let highestPlatY = 0;
-
-  let platforms = [];
-  let items = [];
-  let hazards = [];
-  let skyBursts = [];
-  let knockedFishes = [];
-
-  function getAltitude() {
-    return Math.floor(maxClimbPx / 8.5) + bonusMeters;
-  }
-
   function spawnSkyFirework(x, y, big = false) {
-    const palette = ['#FFD43B', '#FF595E', '#FFF3BF', '#FF922B', '#4CC9F0', '#FF7EB6'];
+    const palette = ['#FFD43B', '#FF595E', '#FFF3BF', '#4CC9F0', '#FF7EB6', '#8CE99A'];
     const c1 = palette[Math.floor(Math.random() * palette.length)];
-    const c2 = palette[(Math.floor(Math.random() * palette.length) + 2) % palette.length];
-    const count = big ? 28 : 16;
+    const c2 = '#FFD43B';
+    const count = big ? 30 : 18;
     const sparks = [];
     for (let i = 0; i < count; i++) {
-      const a = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.18;
-      const sp = (big ? 190 : 120) * (0.55 + Math.random() * 0.65);
-      sparks.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, color: i % 2 === 0 ? c1 : c2 });
-    }
-    skyBursts.push({ sparks, life: 0.95, maxLife: 0.95 });
-  }
-
-  function spawnPlatformAt(y, forceSolid = false) {
-    const alt = Math.max(0, Math.floor((baseY - y) / 8.5));
-    const margin = 48;
-    const pw = Math.max(76, Math.min(104, width * 0.23));
-    const x = margin + Math.random() * Math.max(40, width - margin * 2);
-
-    let type = 'redpacket';
-    if (!forceSolid) {
-      const r = Math.random();
-      const moveChance = Math.min(0.32, 0.10 + alt / 5500);
-      const breakChance = Math.min(0.26, 0.08 + alt / 6000);
-      const springChance = 0.14;
-      if (r < springChance) type = 'cracker';
-      else if (r < springChance + moveChance) type = 'lantern';
-      else if (r < springChance + moveChance + breakChance) type = 'niangao';
-    }
-
-    const plat = {
-      x,
-      y,
-      w: type === 'lantern' ? pw * 0.92 : pw,
-      h: 22,
-      type,
-      dir: Math.random() < 0.5 ? -1 : 1,
-      speed: type === 'lantern' ? 68 + Math.min(95, alt * 0.03) : 0,
-      broken: false,
-      bounceAnim: 0,
-    };
-    platforms.push(plat);
-
-    // Collectibles on or above solid/moving platforms
-    if (!forceSolid && type !== 'niangao') {
-      const roll = Math.random();
-      if (roll < 0.22) {
-        items.push({ x: plat.x, y: plat.y - 34, type: 'ingot', taken: false, phase: Math.random() * 6 });
-      } else if (roll < 0.27 && alt > 80) {
-        items.push({ x: plat.x, y: plat.y - 38, type: 'rocket', taken: false, phase: Math.random() * 6 });
-      }
-    }
-
-    // Mischievous salted fish hazard above 180m
-    if (!forceSolid && alt > 160 && Math.random() < Math.min(0.16, 0.055 + alt / 18000)) {
-      const fx = 54 + Math.random() * Math.max(40, width - 108);
-      hazards.push({
-        x: fx,
-        y: y - 48,
-        baseX: fx,
-        amp: 28 + Math.random() * 34,
-        speed: 1.8 + Math.random() * 1.4,
-        phase: Math.random() * Math.PI * 2,
-        alive: true,
+      const a = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.14;
+      const sp = (big ? 185 : 125) * (0.55 + Math.random() * 0.65);
+      sparks.push({
+        x,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        color: i % 2 === 0 ? c1 : c2,
       });
     }
+    skyFireworks.push({ sparks, life: 1.0, maxLife: 1.0 });
   }
-
-  function ensurePlatformsAbove() {
-    while (highestPlatY > cameraY - 220) {
-      const alt = Math.max(0, Math.floor((baseY - highestPlatY) / 8.5));
-      const minGap = 62 + Math.min(26, alt * 0.01);
-      const maxGap = 94 + Math.min(44, alt * 0.014);
-      const gap = minGap + Math.random() * (maxGap - minGap);
-      highestPlatY -= gap;
-      // Avoid 2 niangao in a row making an impossible gap
-      const prev = platforms[platforms.length - 1];
-      const forceSolid = prev && prev.type === 'niangao';
-      spawnPlatformAt(highestPlatY, forceSolid);
-    }
-  }
-
-  function resetGame() {
-    phase = 'play';
-    cameraY = 0;
-    baseY = height - 115;
-    maxClimbPx = 0;
-    bonusMeters = 0;
-    ingotCount = 0;
-    streak = 0;
-    bestStreak = 0;
-    nextMilestone = 500;
-    platforms = [];
-    items = [];
-    hazards = [];
-    skyBursts = [];
-    knockedFishes = [];
-    juice.clear();
-
-    player.x = width * 0.5;
-    player.y = baseY - 46;
-    player.vx = 0;
-    player.vy = JUMP_VY;
-    player.facing = 1;
-    player.squash = 0.22;
-    player.spin = 0;
-    player.rocketTimer = 0;
-    player.dizzyTimer = 0;
-    pointerX = width * 0.5;
-
-    // Wide safe festive launchpad at bottom
-    platforms.push({
-      x: width * 0.5,
-      y: baseY,
-      w: Math.min(width - 48, 220),
-      h: 26,
-      type: 'redpacket',
-      dir: 1,
-      speed: 0,
-      broken: false,
-      bounceAnim: 0,
-    });
-    highestPlatY = baseY;
-    // First couple of platforms guaranteed forgiving
-    for (let i = 1; i <= 3; i++) {
-      highestPlatY -= 72;
-      spawnPlatformAt(highestPlatY, true);
-    }
-    ensurePlatformsAbove();
-  }
-
-  function onKeyDown(e) {
-    if (bridge.isDetailActive && !bridge.isDetailActive()) return;
-    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keyLeft = true;
-    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keyRight = true;
-  }
-  function onKeyUp(e) {
-    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keyLeft = false;
-    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keyRight = false;
-  }
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
 
   function computeAvatarRects() {
     avatarRects = [];
     const safe = bridge.getSafeRect();
     const count = EGGY_IDS.length;
-    const size = Math.min(46, Math.floor((safe.width - 20) / count) - 6);
+    const size = Math.min(44, Math.floor((safe.width - 24) / count) - 6);
     const gap = 8;
     const totalW = count * size + (count - 1) * gap;
     const startX = (width - totalW) / 2;
-    const y = safe.bottom - size - 10;
+    const y = safe.bottom - size - 8;
     for (let i = 0; i < count; i++) {
       avatarRects.push({
         id: EGGY_IDS[i],
@@ -373,217 +391,433 @@ export function createDetail(progress, bridge) {
     }
   }
 
-  function drawFestiveBackground(ctx, w, h, alt) {
-    // 0m: crimson midnight -> 1800m: warm festive twilight -> 4000m+: heavenly golden sunrise
-    const stage1 = Math.min(1, alt / 1800);
-    const stage2 = Math.min(1, Math.max(0, (alt - 1600) / 2600));
+  function spawnNextActiveBlock() {
+    const top = stack[stack.length - 1];
+    const nextFloor = floors + 1;
+    const style = getBlockStyleForFloor(nextFloor);
+    const dir = nextFloor % 2 === 1 ? 1 : -1;
+    const halfW = top.w * 0.5;
+    const minX = Math.max(24, halfW + 10);
+    const maxX = Math.min(width - 24, width - halfW - 10);
+    const spawnX = dir > 0 ? minX : maxX;
+    const targetY = top.y - BLOCK_H;
+    const hoverY = targetY - 124;
 
-    const topC = stage2 > 0
-      ? lerpColor('#2D0936', '#9A1C28', stage2)
-      : lerpColor('#2A040B', '#2D0936', stage1);
-    const midC = stage2 > 0
-      ? lerpColor('#8C1222', '#EA580C', stage2)
-      : lerpColor('#7A0A17', '#8C1222', stage1);
-    const botC = stage2 > 0
-      ? lerpColor('#C92A2A', '#FDE047', stage2)
-      : lerpColor('#B41524', '#C92A2A', stage1);
+    // Smooth speed ramp + occasional fun rhythm variation wave!
+    const baseSpeed = Math.min(420, 178 + nextFloor * 7.2);
+    const rhythmMode = nextFloor >= 6 && nextFloor % 4 === 2;
+
+    activeBlock = {
+      floor: nextFloor,
+      kind: style.kind,
+      eggyId: style.eggyId,
+      label: style.label,
+      x: minX < maxX ? spawnX : width * 0.5,
+      y: hoverY,
+      targetY,
+      w: top.w,
+      h: BLOCK_H,
+      dir,
+      baseSpeed,
+      rhythmMode,
+      rhythmPhase: 0,
+      state: 'swing', // 'swing' | 'drop'
+      vy: 0,
+      flash: 0,
+      bounce: 0,
+      landed: false,
+    };
+    craneX = activeBlock.x;
+
+    // Keep the active landing zone comfortably framed around height * 0.56
+    targetCameraY = Math.min(0, targetY - height * 0.56);
+  }
+
+  function resetGame() {
+    phase = 'play';
+    climaxTimer = 0;
+    towerSway = 0;
+    floors = 0;
+    wealth = 0;
+    perfectStreak = 0;
+    bestStreak = 0;
+    totalPerfects = 0;
+    fallingSlices = [];
+    skyFireworks = [];
+    juice.clear();
+
+    const safe = bridge.getSafeRect();
+    baseY = safe.bottom - 108;
+    initBlockW = Math.round(width * 0.62);
+
+    stack = [
+      {
+        floor: 0,
+        kind: 'pedestal',
+        eggyId: null,
+        x: width * 0.5,
+        y: baseY - BLOCK_H * 0.5,
+        w: initBlockW,
+        h: BLOCK_H,
+        flash: 0,
+        bounce: 0,
+        landed: true,
+      },
+    ];
+
+    cameraY = 0;
+    targetCameraY = 0;
+    topperEggy.x = width * 0.5;
+    topperEggy.y = stack[0].y - BLOCK_H * 0.5;
+    topperEggy.hopAnim = 0;
+    topperEggy.squash = 0.3;
+
+    spawnNextActiveBlock();
+  }
+
+  function dropCurrentBlock() {
+    if (phase !== 'play' || !activeBlock || activeBlock.state !== 'swing') return;
+    activeBlock.state = 'drop';
+    activeBlock.vy = DROP_VY;
+    audio.play('click', 0.55, 1.12);
+  }
+
+  function resolveBlockLanding() {
+    const blk = activeBlock;
+    const prev = stack[stack.length - 1];
+    blk.y = blk.targetY;
+
+    const dx = blk.x - prev.x;
+    const prevLeft = prev.x - prev.w * 0.5;
+    const prevRight = prev.x + prev.w * 0.5;
+    const curLeft = blk.x - blk.w * 0.5;
+    const curRight = blk.x + blk.w * 0.5;
+    const leftEdge = Math.max(prevLeft, curLeft);
+    const rightEdge = Math.min(prevRight, curRight);
+    const overlap = rightEdge - leftEdge;
+    const screenY = blk.y - cameraY;
+
+    // 1. Complete Miss -> Tip & tumble past the tower!
+    if (overlap <= MIN_OVERLAP) {
+      const side = dx >= 0 ? 1 : -1;
+      fallingSlices.push({
+        x: blk.x,
+        y: blk.y,
+        w: blk.w,
+        h: blk.h,
+        kind: blk.kind,
+        eggyId: blk.eggyId,
+        floor: blk.floor,
+        vx: side * 145,
+        vy: 220,
+        rot: 0,
+        vrot: side * 5.6,
+        life: 1.5,
+        isSlice: true,
+      });
+      activeBlock = null;
+      phase = 'climax';
+      climaxTimer = 0.82;
+      towerSway = 1.0;
+      progress.score = floors;
+      audio.play('fail', 0.82);
+      audio.play('boing', 0.72, 0.88);
+      juice.addShake(16);
+      juice.burst(blk.x, screenY, 20, ['#FF595E', '#FFD43B', '#FFF3BF'], 280, 6.5);
+      juice.floatText(blk.x, screenY - 22, '💫 哎呀踏空啦!', '#FF7EB6', 26);
+      return;
+    }
+
+    let finalX = prev.x;
+    let finalW = prev.w;
+    let isPerfect = Math.abs(dx) <= PERFECT_TOLERANCE;
+
+    if (isPerfect) {
+      // 2. Perfect Snap! Flush 100% alignment
+      perfectStreak++;
+      totalPerfects++;
+      bestStreak = Math.max(bestStreak, perfectStreak);
+      finalX = prev.x;
+      finalW = blk.w;
+
+      // At perfectStreak >= 3, expand slab width by +12px (up to initBlockW) & launch sky fireworks!
+      let expanded = false;
+      if (perfectStreak >= 3 && finalW < initBlockW) {
+        finalW = Math.min(initBlockW, finalW + 12);
+        expanded = true;
+      }
+
+      const pitch = Math.min(1.72, 0.96 + perfectStreak * 0.08);
+      audio.play('combo', 0.82, pitch);
+      audio.play('coin', 0.78, Math.min(1.65, 1.0 + perfectStreak * 0.06));
+      juice.addShake(expanded ? 11 : 7);
+      juice.ring(finalX, screenY, expanded ? 125 : 95, '#FFD43B');
+      juice.burst(finalX, screenY, expanded ? 26 : 18, ['#FFD43B', '#FFF9DB', '#FF922B', '#FF595E'], 310, 6.5);
+
+      if (perfectStreak >= 3) {
+        spawnSkyFirework(width * (0.24 + Math.random() * 0.52), height * 0.24, true);
+        juice.floatText(
+          finalX,
+          screenY - 28,
+          expanded ? `✨ 完美贴合 ×${perfectStreak} · 金砖拓宽+12!` : `✨ 完美贴合 ×${perfectStreak}!`,
+          '#FFD43B',
+          24
+        );
+      } else {
+        juice.floatText(finalX, screenY - 26, `✨ 完美贴合 ×${perfectStreak}!`, '#FFF3BF', 23);
+      }
+
+      wealth += (200 + (floors + 1) * 30) * (1 + Math.min(4, Math.floor(perfectStreak / 2)));
+    } else {
+      // 3. Partial Overlap -> Chop overhanging left or right slice cleanly!
+      perfectStreak = 0;
+      finalX = (leftEdge + rightEdge) * 0.5;
+      finalW = overlap;
+
+      const cutW = blk.w - overlap;
+      const side = dx > 0 ? 1 : -1;
+      const cutX = dx > 0 ? rightEdge + cutW * 0.5 : leftEdge - cutW * 0.5;
+
+      fallingSlices.push({
+        x: cutX,
+        y: blk.y,
+        w: Math.max(6, cutW),
+        h: blk.h,
+        kind: blk.kind,
+        eggyId: blk.eggyId,
+        floor: blk.floor,
+        vx: side * (115 + Math.random() * 65),
+        vy: -75,
+        rot: 0,
+        vrot: side * (4.6 + Math.random() * 3.0),
+        life: 1.35,
+        isSlice: true,
+      });
+
+      audio.play('slam', 0.65, 1.04);
+      audio.play('crack', 0.72, 1.08);
+      audio.play('slice', 0.58, 1.15);
+      juice.addShake(6);
+      juice.burst( dx > 0 ? rightEdge : leftEdge, screenY, 12, ['#FFD43B', '#FFF3BF', '#F59E0B'], 220, 5);
+      wealth += 108 + (floors + 1) * 16;
+    }
+
+    floors++;
+
+    // Every 5th Floor: Special Bouncy Lucky Eggy Cushion Block milestone reward (+18px width)!
+    if (blk.kind === 'eggy_cushion') {
+      const beforeW = finalW;
+      finalW = Math.min(initBlockW, finalW + 18);
+      const gainedW = Math.round(finalW - beforeW);
+      const mascotInfo = EGGY_INFO[blk.eggyId] || EGGY_INFO.yellow;
+      audio.play('giggle', 0.8, 1.06);
+      audio.play('firework', 0.82);
+      spawnSkyFirework(width * 0.28, height * 0.26, true);
+      spawnSkyFirework(width * 0.72, height * 0.22, true);
+      juice.addShake(10);
+      juice.floatText(
+        finalX,
+        screenY - 54,
+        gainedW > 0 ? `🎉 ${floors}层 ${mascotInfo.name}助阵 · 金砖拓宽+${gainedW}!` : `🎉 ${floors}层 ${mascotInfo.name}满宽暴富+¥500!`,
+        '#FFD43B',
+        22
+      );
+      wealth += 500;
+    }
+
+    const landedBlock = {
+      floor: floors,
+      kind: blk.kind,
+      eggyId: blk.eggyId,
+      x: finalX,
+      y: blk.y,
+      w: finalW,
+      h: BLOCK_H,
+      flash: isPerfect ? 1.0 : 0.28,
+      bounce: 1.0,
+      landed: true,
+    };
+    stack.push(landedBlock);
+
+    // Keep stack memory bounded while preserving visible blocks
+    if (stack.length > 48) {
+      stack.shift();
+    }
+
+    // Hero Eggy hops joyfully onto the new top slab!
+    topperEggy.x = finalX;
+    topperEggy.y = landedBlock.y - BLOCK_H * 0.5;
+    topperEggy.hopAnim = 1.0;
+    topperEggy.squash = 1.0;
+
+    spawnNextActiveBlock();
+  }
+
+  function onKeyDown(e) {
+    if (bridge.isDetailActive && !bridge.isDetailActive()) return;
+    if (e.code === 'Space' || e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      audio.unlock();
+      if (phase === 'play') dropCurrentBlock();
+      else if (phase === 'over') resetGame();
+    }
+  }
+  window.addEventListener('keydown', onKeyDown);
+
+  function drawSkyAndScenery(ctx, w, h) {
+    // Stage 0 (0..12 floors): Festive Lantern Courtyard
+    // Stage 1 (12..26 floors): Starry Firework Night
+    // Stage 2 (26+ floors): Golden Heavenly Sunrise Palace!
+    const s1 = Math.min(1, floors / 13);
+    const s2 = Math.min(1, Math.max(0, (floors - 13) / 15));
+
+    const topC = s2 > 0
+      ? lerpColor('#14082E', '#9A1C28', s2)
+      : lerpColor('#3A050D', '#14082E', s1);
+    const midC = s2 > 0
+      ? lerpColor('#4C0D2E', '#D97706', s2)
+      : lerpColor('#7F0A17', '#4C0D2E', s1);
+    const botC = s2 > 0
+      ? lerpColor('#8C1327', '#FDE047', s2)
+      : lerpColor('#B91C1C', '#8C1327', s1);
 
     const grad = ctx.createLinearGradient(0, 0, 0, h);
     grad.addColorStop(0, topC);
-    grad.addColorStop(0.55, midC);
+    grad.addColorStop(0.56, midC);
     grad.addColorStop(1, botC);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // Heavenly sun glow when climbing high
-    if (stage2 > 0.05) {
+    // Heavenly Golden Sunrise Palace halo + pagoda silhouette at high floors!
+    if (s2 > 0.04) {
       ctx.save();
-      ctx.globalAlpha = stage2 * 0.55;
-      const sg = ctx.createRadialGradient(w * 0.5, h * 0.32, 16, w * 0.5, h * 0.32, w * 0.65);
-      sg.addColorStop(0, '#FEF08A');
-      sg.addColorStop(0.5, '#F59E0B');
-      sg.addColorStop(1, 'rgba(245,158,11,0)');
+      ctx.globalAlpha = s2 * 0.65;
+      const sunY = h * 0.28;
+      const sg = ctx.createRadialGradient(w * 0.5, sunY, 12, w * 0.5, sunY, w * 0.72);
+      sg.addColorStop(0, '#FFF9DB');
+      sg.addColorStop(0.42, '#F59E0B');
+      sg.addColorStop(1, 'rgba(245, 158, 11, 0)');
       ctx.fillStyle = sg;
       ctx.fillRect(0, 0, w, h);
+
+      // Rotating heavenly sunbeams
+      ctx.translate(w * 0.5, sunY);
+      ctx.rotate(time * 0.08);
+      for (let i = 0; i < 12; i++) {
+        ctx.rotate((Math.PI * 2) / 12);
+        ctx.fillStyle = 'rgba(255, 243, 191, 0.09)';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(-22, -w);
+        ctx.lineTo(22, -w);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Distant South Heaven Gate (南天门) palace silhouette
+      ctx.save();
+      ctx.globalAlpha = Math.min(0.32, s2 * 0.36);
+      const gateY = h * 0.34;
+      ctx.fillStyle = '#FFD43B';
+      ctx.beginPath();
+      ctx.moveTo(w * 0.16, gateY);
+      ctx.quadraticCurveTo(w * 0.5, gateY - 36, w * 0.84, gateY);
+      ctx.lineTo(w * 0.76, gateY + 14);
+      ctx.lineTo(w * 0.24, gateY + 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillRect(w * 0.28, gateY + 14, 16, 48);
+      ctx.fillRect(w * 0.72 - 16, gateY + 14, 16, 48);
       ctx.restore();
     }
 
-    // Parallax stars / gold sparkles
+    // Twinkling stars (strongest during Starry Firework Night!)
+    const starAlpha = 0.25 + Math.sin(s1 * Math.PI * 0.5) * 0.65 * (1 - s2 * 0.5);
     ctx.save();
     for (let i = 0; i < 26; i++) {
       const sx = (i * 89.3 + 23) % w;
-      const sy = ((i * 137.5 - cameraY * 0.16) % (h + 60) + (h + 60)) % (h + 60) - 30;
-      const tw = 0.35 + 0.65 * Math.abs(Math.sin(time * 2.2 + i));
-      ctx.fillStyle = `rgba(255, 236, 153, ${0.22 + tw * 0.42})`;
+      const sy = ((i * 131.7 - cameraY * 0.14) % (h + 50) + (h + 50)) % (h + 50) - 25;
+      const tw = 0.35 + 0.65 * Math.abs(Math.sin(time * 2.4 + i));
+      ctx.fillStyle = `rgba(255, 243, 191, ${starAlpha * tw})`;
       ctx.beginPath();
-      ctx.arc(sx, sy, 1.5 + (i % 3), 0, Math.PI * 2);
+      ctx.arc(sx, sy, 1.4 + (i % 3) * 0.7, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Parallax auspicious golden clouds
-    for (let i = 0; i < 6; i++) {
-      const cx = ((i * 123 + time * (i % 2 === 0 ? 10 : -8)) % (w + 140) + (w + 140)) % (w + 140) - 70;
-      const cy = ((i * 190 - cameraY * 0.28) % (h + 180) + (h + 180)) % (h + 180) - 90;
-      drawCloud(ctx, cx, cy, 48 + (i % 3) * 16, stage2 > 0.3 ? 'rgba(255,243,191,0.2)' : 'rgba(255,212,59,0.12)');
+    // Parallax drifting auspicious clouds
+    for (let i = 0; i < 5; i++) {
+      const cx = ((i * 137 + time * (i % 2 === 0 ? 11 : -9)) % (w + 150) + (w + 150)) % (w + 150) - 75;
+      const cy = ((i * 210 - cameraY * 0.26) % (h + 190) + (h + 190)) % (h + 190) - 95;
+      drawAuspiciousCloud(ctx, cx, cy, 0.58 + (i % 3) * 0.15, 0.14);
     }
-
-    // Distant heavenly palace pagoda eaves silhouette at higher altitude
-    if (alt > 400) {
-      const alpha = Math.min(0.24, (alt - 400) / 3000);
-      const py = h * 0.72 + ((cameraY * 0.08) % 120);
-      ctx.fillStyle = `rgba(255,212,59,${alpha})`;
-      ctx.beginPath();
-      ctx.moveTo(w * 0.18, py);
-      ctx.quadraticCurveTo(w * 0.5, py - 38, w * 0.82, py);
-      ctx.lineTo(w * 0.74, py + 18);
-      ctx.lineTo(w * 0.26, py + 18);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillRect(w * 0.34, py + 18, w * 0.32, 42);
-    }
-
-    // Festive golden corner ornaments
-    ctx.strokeStyle = 'rgba(255,212,59,0.32)';
-    ctx.lineWidth = 2;
-    const m = 10;
-    const L = 24;
-    ctx.beginPath();
-    ctx.moveTo(m, m + L); ctx.lineTo(m, m); ctx.lineTo(m + L, m);
-    ctx.moveTo(w - m - L, m); ctx.lineTo(w - m, m); ctx.lineTo(w - m, m + L);
-    ctx.moveTo(m, h - m - L); ctx.lineTo(m, h - m); ctx.lineTo(m + L, h - m);
-    ctx.moveTo(w - m - L, h - m); ctx.lineTo(w - m, h - m); ctx.lineTo(w - m, h - m - L);
-    ctx.stroke();
     ctx.restore();
   }
 
-  function drawPlatform(ctx, p) {
-    const sy = p.y - cameraY;
-    if (sy < -60 || sy > height + 60) return;
-    const bounceOff = p.bounceAnim > 0 ? Math.sin(p.bounceAnim * Math.PI) * 7 : 0;
-    const x = p.x - p.w / 2;
-    const y = sy - p.h / 2 + bounceOff;
+  function drawImperialFoundation(ctx, w, h) {
+    const groundTop = baseY - cameraY;
+    if (groundTop > h + 160) return;
 
     ctx.save();
-    if (p.type === 'redpacket') {
-      const grad = ctx.createLinearGradient(x, y, x, y + p.h);
-      grad.addColorStop(0, '#F03E3E');
-      grad.addColorStop(1, '#9B0A1A');
-      ctx.fillStyle = grad;
-      roundRectPath(ctx, x, y, p.w, p.h, 9);
-      ctx.fill();
-      ctx.strokeStyle = '#FFD43B';
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
+    // Courtyard wall & lantern eaves silhouette behind pedestal
+    ctx.fillStyle = 'rgba(42, 3, 9, 0.65)';
+    ctx.fillRect(0, groundTop + 18, w, h - groundTop + 180);
 
-      ctx.beginPath();
-      ctx.moveTo(x + 4, y + 3);
-      ctx.lineTo(p.x, y + p.h * 0.65);
-      ctx.lineTo(x + p.w - 4, y + 3);
-      ctx.strokeStyle = 'rgba(255,212,59,0.75)';
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
+    // Imperial crimson & carved gold steps under Floor 0
+    const step1W = Math.min(w - 28, initBlockW + 44);
+    const step2W = Math.min(w - 10, initBlockW + 86);
 
-      ctx.fillStyle = '#FFD43B';
-      ctx.beginPath();
-      ctx.arc(p.x, y + p.h * 0.56, 6, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (p.type === 'lantern') {
-      // Glowing swinging lantern platform
-      const g = ctx.createLinearGradient(x, y, x, y + p.h);
-      g.addColorStop(0, '#FF6B6B');
-      g.addColorStop(0.5, '#E03131');
-      g.addColorStop(1, '#991B1B');
-      ctx.fillStyle = g;
-      roundRectPath(ctx, x, y - 2, p.w, p.h + 4, 13);
-      ctx.fill();
-      ctx.strokeStyle = '#FFD43B';
-      ctx.lineWidth = 2.4;
-      ctx.stroke();
+    const g1 = ctx.createLinearGradient(0, groundTop, 0, groundTop + 26);
+    g1.addColorStop(0, '#991B1B');
+    g1.addColorStop(1, '#580610');
+    ctx.fillStyle = g1;
+    roundRectPath(ctx, w * 0.5 - step1W * 0.5, groundTop, step1W, 24, 6);
+    ctx.fill();
+    ctx.strokeStyle = '#FFD43B';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
 
-      // Ribbed lantern lines
-      ctx.strokeStyle = 'rgba(255,212,59,0.45)';
-      ctx.lineWidth = 1.4;
-      for (const frac of [0.25, 0.5, 0.75]) {
-        ctx.beginPath();
-        ctx.moveTo(x + p.w * frac, y - 1);
-        ctx.lineTo(x + p.w * frac, y + p.h + 1);
-        ctx.stroke();
-      }
-      // Swaying gold tassel underneath
-      const sway = Math.sin(time * 6 + p.x * 0.05) * 6;
-      ctx.strokeStyle = '#FFD43B';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(p.x, y + p.h + 2);
-      ctx.lineTo(p.x + sway, y + p.h + 16);
-      ctx.stroke();
-    } else if (p.type === 'cracker') {
-      // Red-gold base + bouncy coiled spring + firecracker rocket
-      const g = ctx.createLinearGradient(x, y, x, y + p.h);
-      g.addColorStop(0, '#FF922B');
-      g.addColorStop(1, '#C92A2A');
-      ctx.fillStyle = g;
-      roundRectPath(ctx, x, y, p.w, p.h, 9);
-      ctx.fill();
-      ctx.strokeStyle = '#FFF3BF';
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
+    const g2 = ctx.createLinearGradient(0, groundTop + 22, 0, groundTop + 56);
+    g2.addColorStop(0, '#7F0A17');
+    g2.addColorStop(1, '#3B040B');
+    ctx.fillStyle = g2;
+    roundRectPath(ctx, w * 0.5 - step2W * 0.5, groundTop + 22, step2W, 34, 8);
+    ctx.fill();
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 2;
+    ctx.stroke();
 
-      // Coiled spring & mini firework cone on top
-      const spH = 11 + bounceOff * 0.7;
-      ctx.strokeStyle = '#FFD43B';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(p.x - 10, y);
-      ctx.lineTo(p.x + 10, y - spH * 0.33);
-      ctx.lineTo(p.x - 10, y - spH * 0.66);
-      ctx.lineTo(p.x + 10, y - spH);
-      ctx.stroke();
+    // Plaque inscription on imperial pedestal
+    ctx.fillStyle = '#FFD43B';
+    ctx.font = '900 13px "PingFang SC", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('🏯 紫禁招财金阶 · 步步高升', w * 0.5, groundTop + 12);
 
-      ctx.fillStyle = '#EF233C';
-      roundRectPath(ctx, p.x - 14, y - spH - 12, 28, 12, 4);
-      ctx.fill();
-      ctx.strokeStyle = '#FFD43B';
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-      ctx.fillStyle = '#FFD43B';
-      ctx.font = '900 11px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('🧨', p.x, y - spH - 6);
-    } else if (p.type === 'niangao') {
-      // Crispy golden-white rice cake slab
-      const g = ctx.createLinearGradient(x, y, x, y + p.h);
-      g.addColorStop(0, '#FFFBEB');
-      g.addColorStop(0.65, '#FDE68A');
-      g.addColorStop(1, '#D97706');
-      ctx.fillStyle = g;
-      roundRectPath(ctx, x, y, p.w, p.h, 11);
-      ctx.fill();
-      ctx.strokeStyle = '#92400E';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+    // Cheering / peeking Official Eggy spectators flanking the foundation!
+    const hopL = Math.abs(Math.sin(time * 4.8)) * 8;
+    const hopR = Math.abs(Math.sin(time * 4.8 + 1.4)) * 8;
+    const leftX = Math.max(30, w * 0.5 - initBlockW * 0.5 - 32);
+    const rightX = Math.min(w - 30, w * 0.5 + initBlockW * 0.5 + 32);
+    drawSprite(ctx, assets.getEggy('pink', 'pose'), leftX, groundTop - 8 - hopL, 62, 62, {
+      rot: Math.sin(time * 3.5) * 0.08,
+    });
+    drawSprite(ctx, assets.getEggy('red', 'pose'), rightX, groundTop - 8 - hopR, 64, 64, {
+      flipX: true,
+      rot: -Math.sin(time * 3.5) * 0.08,
+    });
 
-      // Subtle crack lines indicating fragile 1-bounce
-      ctx.strokeStyle = 'rgba(146,64,14,0.55)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(p.x - 6, y + 2);
-      ctx.lineTo(p.x + 2, y + p.h * 0.55);
-      ctx.lineTo(p.x - 4, y + p.h - 2);
-      ctx.stroke();
-    }
     ctx.restore();
   }
 
   return {
     playable() { return true; },
     layout(w, h) {
-      const firstInit = platforms.length === 0;
+      const first = stack.length === 0;
       width = w;
       height = h;
       computeAvatarRects();
-      if (firstInit) resetGame();
+      if (first) resetGame();
     },
     restart() {
       resetGame();
@@ -592,12 +826,18 @@ export function createDetail(progress, bridge) {
       time += dt;
       juice.update(dt);
 
-      // Update background sky fireworks
-      for (let i = skyBursts.length - 1; i >= 0; i--) {
-        const b = skyBursts[i];
-        b.life -= dt;
-        if (b.life <= 0) { skyBursts.splice(i, 1); continue; }
-        for (const s of b.sparks) {
+      // Smooth camera scroll upward
+      cameraY += (targetCameraY - cameraY) * Math.min(1, dt * 7.2);
+
+      // Sky fireworks update
+      for (let i = skyFireworks.length - 1; i >= 0; i--) {
+        const fw = skyFireworks[i];
+        fw.life -= dt;
+        if (fw.life <= 0) {
+          skyFireworks.splice(i, 1);
+          continue;
+        }
+        for (const s of fw.sparks) {
           s.x += s.vx * dt;
           s.y += s.vy * dt;
           s.vy += 120 * dt;
@@ -605,449 +845,310 @@ export function createDetail(progress, bridge) {
         }
       }
 
-      // Knocked flying salted fishes
-      for (let i = knockedFishes.length - 1; i >= 0; i--) {
-        const kf = knockedFishes[i];
-        kf.life -= dt;
-        if (kf.life <= 0) { knockedFishes.splice(i, 1); continue; }
-        kf.x += kf.vx * dt;
-        kf.y += kf.vy * dt;
-        kf.vy += 900 * dt;
-        kf.rot += kf.vrot * dt;
-      }
-
-      if (phase !== 'play') return;
-
-      player.squash = Math.max(0, player.squash - dt * 3.8);
-      player.scarfWave += dt * 11;
-      if (player.spin > 0) {
-        player.spin = Math.max(0, player.spin - dt * 11);
-      }
-      if (player.dizzyTimer > 0) {
-        player.dizzyTimer = Math.max(0, player.dizzyTimer - dt);
-      }
-
-      // Horizontal steering (drag follow + keyboard support)
-      let targetVx = player.vx * 0.88;
-      if (pointerDown) {
-        const dx = pointerX - player.x;
-        targetVx = Math.max(-540, Math.min(540, dx * 10.5));
-      } else if (keyLeft || keyRight) {
-        targetVx = (keyRight ? 1 : -1) * 400;
-      }
-      if (player.dizzyTimer > 0) {
-        targetVx *= 0.45;
-      }
-      player.vx = lerp(player.vx, targetVx, Math.min(1, dt * 16));
-      if (Math.abs(player.vx) > 20) {
-        player.facing = player.vx > 0 ? 1 : -1;
-      }
-
-      // Vertical physics (Rocket mode vs normal gravity)
-      const prevY = player.y;
-      if (player.rocketTimer > 0) {
-        player.rocketTimer = Math.max(0, player.rocketTimer - dt);
-        player.vy = -1080;
-        if (Math.random() < 0.75) {
-          juice.burst(player.x + (Math.random() - 0.5) * 16, player.y - cameraY + 34, 2, ['#FFD43B', '#FF595E', '#FFF3BF'], 120, 5);
+      // Update chopped / missed tumbling block slices
+      for (let i = fallingSlices.length - 1; i >= 0; i--) {
+        const sl = fallingSlices[i];
+        sl.life -= dt;
+        if (sl.life <= 0) {
+          fallingSlices.splice(i, 1);
+          continue;
         }
-      } else {
-        player.vy += GRAVITY * dt;
+        sl.vy += 1420 * dt;
+        sl.x += sl.vx * dt;
+        sl.y += sl.vy * dt;
+        sl.rot += sl.vrot * dt;
       }
 
-      player.x += player.vx * dt;
-      player.y += player.vy * dt;
-
-      // Seamless horizontal edge wrap-around
-      if (player.x < -24) player.x = width + 24;
-      if (player.x > width + 24) player.x = -24;
-
-      // Moving platforms
-      for (const p of platforms) {
-        if (p.bounceAnim > 0) p.bounceAnim = Math.max(0, p.bounceAnim - dt * 5);
-        if (p.type === 'lantern' && !p.broken) {
-          p.x += p.dir * p.speed * dt;
-          const half = p.w * 0.5 + 12;
-          if (p.x < half) { p.x = half; p.dir = 1; }
-          if (p.x > width - half) { p.x = width - half; p.dir = -1; }
-        }
+      // Animate landed blocks flash & bounce
+      for (const b of stack) {
+        if (b.flash > 0) b.flash = Math.max(0, b.flash - dt * 2.8);
+        if (b.bounce > 0) b.bounce = Math.max(0, b.bounce - dt * 5.2);
       }
 
-      // Platform landing check (only when falling and not in rocket mode)
-      if (player.vy > 0 && player.rocketTimer <= 0) {
-        const feetPrev = prevY + 34;
-        const feetNow = player.y + 34;
-        for (const p of platforms) {
-          if (p.broken) continue;
-          const topY = p.y - p.h * 0.5;
-          if (
-            feetPrev <= topY + 12 &&
-            feetNow >= topY - 4 &&
-            Math.abs(player.x - p.x) <= p.w * 0.5 + 22
-          ) {
-            player.y = topY - 34;
-            player.squash = 1;
-            p.bounceAnim = 1;
-            streak++;
-            bestStreak = Math.max(bestStreak, streak);
+      // Topper Eggy hop & squash
+      if (topperEggy.hopAnim > 0) topperEggy.hopAnim = Math.max(0, topperEggy.hopAnim - dt * 3.8);
+      if (topperEggy.squash > 0) topperEggy.squash = Math.max(0, topperEggy.squash - dt * 4.2);
 
-            if (p.type === 'cracker') {
-              player.vy = SPRING_VY;
-              player.spin = Math.PI * 2;
-              audio.play('rocket', 0.72, 1.05);
-              audio.play('firework', 0.65);
-              juice.addShake(11);
-              juice.burst(p.x, topY - cameraY, 24, ['#FFD43B', '#FF595E', '#FFF3BF', '#FF922B'], 340, 7);
-              juice.ring(p.x, topY - cameraY, 95, '#FFD43B');
-              juice.floatText(p.x, topY - cameraY - 26, '🧨 窜天猴起飞!', '#FFD43B', 24);
-              spawnSkyFirework(p.x, Math.max(90, topY - cameraY - 120), true);
-            } else if (p.type === 'niangao') {
-              player.vy = JUMP_VY;
-              p.broken = true;
-              audio.play('crack', 0.75);
-              juice.burst(p.x, topY - cameraY, 16, ['#FFFBEB', '#FDE68A', '#F59E0B'], 220, 6);
-              juice.floatText(p.x, topY - cameraY - 20, '咔嚓!', '#FFF3BF', 20);
-            } else {
-              player.vy = JUMP_VY;
-              audio.play('jump', 0.58, 0.96 + Math.min(0.3, streak * 0.015));
-              juice.burst(p.x, topY - cameraY, 8, ['#FFD43B', '#FF6B6B'], 150, 4.5);
-            }
-            break;
+      if (phase === 'climax') {
+        climaxTimer -= dt;
+        towerSway = Math.max(0, towerSway - dt * 0.9);
+        if (climaxTimer <= 0) {
+          phase = 'over';
+          if (floors >= 10) {
+            audio.play('win', 0.8);
+            spawnSkyFirework(width * 0.28, height * 0.25, true);
+            spawnSkyFirework(width * 0.72, height * 0.22, true);
           }
         }
+        return;
       }
 
-      // Collectibles
-      for (const it of items) {
-        if (it.taken) continue;
-        it.phase += dt * 3;
-        const dx = player.x - it.x;
-        const dy = player.y - it.y;
-        if (dx * dx + dy * dy < 44 * 44) {
-          it.taken = true;
-          const sy = it.y - cameraY;
-          if (it.type === 'ingot') {
-            bonusMeters += 88;
-            ingotCount++;
-            audio.play('coin', 0.78, 1.0 + Math.min(0.25, ingotCount * 0.02));
-            juice.burst(it.x, sy, 14, ['#FFD43B', '#FFF3BF', '#F59E0B'], 240, 6);
-            juice.floatText(it.x, sy - 16, '🪙 +88m', '#FFD43B', 24);
-          } else if (it.type === 'rocket') {
-            player.rocketTimer = 2.0;
-            player.dizzyTimer = 0;
-            audio.play('rocket', 0.88, 1.0);
-            audio.play('firework', 0.72);
-            juice.addShake(12);
-            juice.burst(it.x, sy, 26, ['#FF595E', '#FFD43B', '#FFF3BF'], 350, 7);
-            juice.ring(it.x, sy, 110, '#FF595E');
-            juice.floatText(it.x, sy - 24, '🧧 福字火箭冲刺!', '#FFD43B', 26);
-            spawnSkyFirework(width * 0.5, height * 0.25, true);
-          }
+      if (phase !== 'play' || !activeBlock) return;
+
+      if (activeBlock.state === 'swing') {
+        activeBlock.rhythmPhase += dt;
+        const rhythmFactor = activeBlock.rhythmMode
+          ? 1 + 0.26 * Math.sin(activeBlock.rhythmPhase * 5.4)
+          : 1;
+        const spd = activeBlock.baseSpeed * rhythmFactor;
+        activeBlock.x += activeBlock.dir * spd * dt;
+
+        const halfW = activeBlock.w * 0.5;
+        const minX = Math.max(22, halfW + 8);
+        const maxX = Math.min(width - 22, width - halfW - 8);
+        if (minX >= maxX) {
+          activeBlock.x = width * 0.5;
+        } else if (activeBlock.x <= minX) {
+          activeBlock.x = minX;
+          activeBlock.dir = 1;
+        } else if (activeBlock.x >= maxX) {
+          activeBlock.x = maxX;
+          activeBlock.dir = -1;
         }
-      }
-
-      // Hazards (Salted Fish)
-      for (const hz of hazards) {
-        if (!hz.alive) continue;
-        hz.phase += dt * hz.speed;
-        hz.x = hz.baseX + Math.sin(hz.phase) * hz.amp;
-        const dx = player.x - hz.x;
-        const dy = player.y - hz.y;
-        if (dx * dx + dy * dy < 40 * 40) {
-          const sy = hz.y - cameraY;
-          if (player.rocketTimer > 0 || (player.vy > 0 && player.y < hz.y - 6)) {
-            // Stomp or smash fish!
-            hz.alive = false;
-            bonusMeters += 120;
-            if (player.rocketTimer <= 0) {
-              player.vy = JUMP_VY * 1.15;
-              player.squash = 1;
-            }
-            audio.play('fish_slap', 0.82);
-            juice.addShake(9);
-            juice.burst(hz.x, sy, 18, ['#FFD43B', '#4CC9F0', '#FFFFFF'], 280, 6);
-            juice.floatText(hz.x, sy - 22, '踩飞咸鱼! +120m', '#FFD43B', 23);
-            knockedFishes.push({
-              x: hz.x, y: sy, vx: (Math.random() < 0.5 ? -1 : 1) * 260, vy: -320, rot: 0, vrot: 14, life: 1.0,
-            });
-          } else if (player.dizzyTimer <= 0) {
-            // Side/bottom bonk!
-            hz.alive = false;
-            player.dizzyTimer = 0.55;
-            player.vy = Math.max(player.vy, 160);
-            player.vx = (player.x < hz.x ? -1 : 1) * 260;
-            streak = 0;
-            audio.play('fish_slap', 0.85, 0.82);
-            juice.addShake(14);
-            juice.burst(hz.x, sy, 14, ['#A3E635', '#FDE047', '#FFFFFF'], 210, 6);
-            juice.floatText(hz.x, sy - 16, '🐟 哎哟好臭!', '#BEF264', 24);
-          }
-        }
-      }
-
-      // Camera follows peak height
-      const targetCam = player.y - height * 0.42;
-      if (targetCam < cameraY) {
-        cameraY = targetCam;
-      }
-      const climbNow = Math.max(0, baseY - player.y);
-      if (climbNow > maxClimbPx) maxClimbPx = climbNow;
-
-      // Altitude milestone fireworks
-      const alt = getAltitude();
-      if (alt >= nextMilestone) {
-        audio.play('combo', 0.72);
-        spawnSkyFirework(width * 0.3, height * 0.24, true);
-        spawnSkyFirework(width * 0.7, height * 0.28, true);
-        juice.floatText(width * 0.5, height * 0.28, `🎆 突破 ${nextMilestone} 米!`, '#FFD43B', 28);
-        nextMilestone += nextMilestone < 2000 ? 500 : 1000;
-      }
-
-      ensurePlatformsAbove();
-
-      // Cull old below-screen entities
-      const cullY = cameraY + height + 120;
-      platforms = platforms.filter((p) => p.y < cullY && !p.broken);
-      items = items.filter((it) => it.y < cullY && !it.taken);
-      hazards = hazards.filter((hz) => hz.y < cullY && hz.alive);
-
-      // Fall check -> Game over
-      if (player.y - cameraY > height + 65) {
-        phase = 'over';
-        progress.score = alt;
-        audio.play(alt >= 600 ? 'win' : 'fail', 0.75);
-        if (alt >= 600) {
-          spawnSkyFirework(width * 0.28, height * 0.24, true);
-          spawnSkyFirework(width * 0.72, height * 0.22, true);
+        craneX = activeBlock.x;
+      } else if (activeBlock.state === 'drop') {
+        activeBlock.y += activeBlock.vy * dt;
+        if (activeBlock.y >= activeBlock.targetY) {
+          resolveBlockLanding();
         }
       }
     },
     pointer(type, pt) {
-      if (type === 'pointerdown') {
-        audio.unlock();
-        if (soundRect && hitRect(pt, soundRect)) {
-          audio.toggleMute();
-          audio.play('click', 0.6);
-          return;
-        }
-        if (phase === 'over') {
-          if (resultBtns.btnRect && hitRect(pt, resultBtns.btnRect)) {
-            audio.play('click', 0.7);
-            resetGame();
-            return;
-          }
-          if (resultBtns.extraRect && hitRect(pt, resultBtns.extraRect)) {
-            const idx = EGGY_IDS.indexOf(progress.selectedEggy || 'yellow');
-            progress.selectedEggy = EGGY_IDS[(idx + 1) % EGGY_IDS.length];
-            audio.play('pop', 0.7);
-            resetGame();
-            return;
-          }
-          return;
-        }
-        // Quick Eggy character picker near launchpad (altitude < 50m)
-        if (getAltitude() < 50) {
-          for (const ar of avatarRects) {
-            if (hitRect(pt, ar)) {
-              progress.selectedEggy = ar.id;
-              player.squash = 0.85;
-              audio.play('pop', 0.75);
-              juice.burst(ar.x + ar.w / 2, ar.y + ar.h / 2, 12, ['#FFD43B', '#FFFFFF'], 180, 5);
-              juice.floatText(width * 0.5, ar.y - 16, `${EGGY_INFO[ar.id].name} 出战!`, '#FFD43B', 22);
-              return;
-            }
-          }
-        }
-        pointerDown = true;
-        pointerX = pt.x;
-      } else if (type === 'pointermove') {
-        if (pointerDown) pointerX = pt.x;
-      } else if (type === 'pointerup' || type === 'pointercancel') {
-        pointerDown = false;
+      if (type !== 'pointerdown') return;
+      audio.unlock();
+      if (soundRect && hitRect(pt, soundRect)) {
+        audio.toggleMute();
+        audio.play('click', 0.6);
+        return;
       }
+      if (phase === 'over') {
+        if (resultBtns.btnRect && hitRect(pt, resultBtns.btnRect)) {
+          audio.play('click', 0.7);
+          resetGame();
+          return;
+        }
+        if (resultBtns.extraRect && hitRect(pt, resultBtns.extraRect)) {
+          const idx = EGGY_IDS.indexOf(progress.selectedEggy || 'yellow');
+          progress.selectedEggy = EGGY_IDS[(idx + 1) % EGGY_IDS.length];
+          audio.play('pop', 0.72);
+          resetGame();
+          return;
+        }
+        return;
+      }
+      if (phase !== 'play') return;
+
+      // 6-Eggy mascot picker chips before Floor 2!
+      if (floors < 2) {
+        for (const ar of avatarRects) {
+          if (hitRect(pt, ar)) {
+            progress.selectedEggy = ar.id;
+            topperEggy.squash = 1.0;
+            topperEggy.hopAnim = 0.8;
+            audio.play('pop', 0.75);
+            juice.burst(ar.x + ar.w / 2, ar.y + ar.h / 2, 12, ['#FFD43B', '#FFF3BF'], 190, 5);
+            juice.floatText(width * 0.5, ar.y - 16, `${EGGY_INFO[ar.id].name} 坐镇塔顶!`, '#FFD43B', 21);
+            return;
+          }
+        }
+      }
+
+      // One-tap anywhere drops the swinging block!
+      dropCurrentBlock();
     },
     draw(ctx, w, h) {
-      const alt = getAltitude();
       const safe = bridge.getSafeRect();
+      const eggyId = progress.selectedEggy || 'yellow';
 
       ctx.save();
       juice.applyShake(ctx);
-      drawFestiveBackground(ctx, w, h, alt);
+      drawSkyAndScenery(ctx, w, h);
 
       // Sky fireworks
-      for (const b of skyBursts) {
-        const a = Math.max(0, b.life / b.maxLife);
+      for (const fw of skyFireworks) {
+        const a = Math.max(0, fw.life / fw.maxLife);
         ctx.save();
         ctx.globalAlpha = a;
-        for (const s of b.sparks) {
+        for (const s of fw.sparks) {
           ctx.fillStyle = s.color;
           ctx.beginPath();
-          ctx.arc(s.x, s.y, 2.5 + a * 2.5, 0, Math.PI * 2);
+          ctx.arc(s.x, s.y, 2.6 + a * 2.4, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.restore();
       }
 
-      // Platforms
-      for (const p of platforms) drawPlatform(ctx, p);
+      drawImperialFoundation(ctx, w, h);
 
-      // Collectibles
-      for (const it of items) {
-        if (it.taken) continue;
-        const sy = it.y - cameraY + Math.sin(it.phase) * 5;
-        if (sy < -50 || sy > h + 50) continue;
-        if (it.type === 'ingot') drawIngot(ctx, it.x, sy, 18, it.phase);
-        else drawFuRocket(ctx, it.x, sy, 20, it.phase);
+      // Tower stack (with subtle climax sway if missed!)
+      ctx.save();
+      if (towerSway > 0.01) {
+        const swayAngle = Math.sin(time * 20) * towerSway * 0.032;
+        const pivotY = Math.min(h, baseY - cameraY);
+        ctx.translate(w * 0.5, pivotY);
+        ctx.rotate(swayAngle);
+        ctx.translate(-w * 0.5, -pivotY);
       }
 
-      // Salted fish hazards
-      const fishImg = assets.getProp('prop_fish');
-      for (const hz of hazards) {
-        if (!hz.alive) continue;
-        const sy = hz.y - cameraY;
-        if (sy < -60 || sy > h + 60) continue;
+      for (const blk of stack) {
+        const sy = blk.y - cameraY;
+        if (sy < -80 || sy > h + 80) continue;
+        drawFestiveBlock(ctx, blk, sy, time, assets);
+      }
+
+      // Subtle golden target alignment ticks above the top landed block
+      if (phase === 'play' && activeBlock && stack.length > 0) {
+        const top = stack[stack.length - 1];
+        const topEdgeY = top.y - BLOCK_H * 0.5 - cameraY;
+        const aligned = Math.abs(activeBlock.x - top.x) <= PERFECT_TOLERANCE;
         ctx.save();
-        ctx.strokeStyle = 'rgba(190,242,100,0.55)';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.arc(hz.x, sy, 28 + Math.sin(time * 8) * 3, 0, Math.PI * 2);
-        ctx.stroke();
-        drawSprite(ctx, fishImg, hz.x, sy, 66, 66, {
-          rot: Math.sin(hz.phase * 1.6) * 0.25,
-          flipX: Math.cos(hz.phase) < 0,
-        });
+        ctx.strokeStyle = aligned ? 'rgba(255, 249, 219, 0.92)' : 'rgba(255, 212, 59, 0.35)';
+        ctx.lineWidth = aligned ? 3 : 1.6;
+        ctx.setLineDash([5, 5]);
+        for (const edgeX of [top.x - top.w * 0.5, top.x + top.w * 0.5]) {
+          ctx.beginPath();
+          ctx.moveTo(edgeX, topEdgeY - 4);
+          ctx.lineTo(edgeX, topEdgeY - 98);
+          ctx.stroke();
+        }
         ctx.restore();
       }
 
-      // Knocked flying fishes
-      for (const kf of knockedFishes) {
-        drawSprite(ctx, fishImg, kf.x, kf.y, 62, 62, { rot: kf.rot, alpha: Math.min(1, kf.life * 1.5) });
-      }
+      // Cheering Hero Eggy standing atop the highest landed block (steps aside cleanly while slab drops!)
+      if (stack.length > 0) {
+        const top = stack[stack.length - 1];
+        const dropping = activeBlock && activeBlock.state === 'drop';
+        const hopY = Math.sin(topperEggy.hopAnim * Math.PI) * 26 + Math.abs(Math.sin(time * 4.2)) * 4;
+        const sq = Math.sin(topperEggy.squash * Math.PI) * 0.22;
+        const heroScreenX = dropping ? top.x + (top.w * 0.5 + 24) : top.x;
+        const heroScreenY = top.y - BLOCK_H * 0.5 - cameraY - 26 - hopY;
 
-      // Player Eggy
-      const py = player.y - cameraY;
-      const eggyId = progress.selectedEggy || 'yellow';
-      const pose = player.rocketTimer > 0 ? 'pose' : (player.vy < 0 ? 'walk' : 'look');
-      const eggyImg = assets.getEggy(eggyId, pose);
-      const sq = Math.sin(player.squash * Math.PI) * 0.24;
-
-      ctx.save();
-      ctx.translate(player.x, py);
-
-      // Rocket backpack & flame
-      if (player.rocketTimer > 0) {
-        const flameH = 38 + Math.random() * 24;
-        const fg = ctx.createLinearGradient(0, 12, 0, 20 + flameH);
-        fg.addColorStop(0, '#FFF3BF');
-        fg.addColorStop(0.5, '#FF922B');
-        fg.addColorStop(1, 'rgba(239,35,60,0)');
-        ctx.fillStyle = fg;
-        ctx.beginPath();
-        ctx.moveTo(-14, 24);
-        ctx.lineTo(0, 26 + flameH);
-        ctx.lineTo(14, 24);
-        ctx.closePath();
-        ctx.fill();
-
-        // Shield glow ring
-        ctx.strokeStyle = 'rgba(255,212,59,0.75)';
-        ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.arc(0, 0, 44 + Math.sin(time * 18) * 3, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      // Festive red-gold scarf tail trailing
-      ctx.strokeStyle = '#EF233C';
-      ctx.lineWidth = 7;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-player.facing * 12, 12);
-      ctx.quadraticCurveTo(
-        -player.facing * 28,
-        16 + Math.sin(player.scarfWave) * 7,
-        -player.facing * 38,
-        24 + Math.cos(player.scarfWave) * 6
-      );
-      ctx.stroke();
-      ctx.strokeStyle = '#FFD43B';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      // Golden festive halo above Eggy
-      ctx.strokeStyle = '#FFD43B';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.ellipse(0, -38, 18, 6, 0, 0, Math.PI * 2);
-      ctx.stroke();
-
-      const tilt = Math.max(-0.22, Math.min(0.22, player.vx / 1400)) + player.spin;
-      drawSprite(ctx, eggyImg, 0, 0, 82, 82, {
-        scaleX: 1 + sq,
-        scaleY: 1 - sq * 0.78,
-        rot: tilt,
-        flipX: player.facing < 0,
-      });
-
-      // Dizzy stars when bonked
-      if (player.dizzyTimer > 0) {
-        ctx.fillStyle = '#FEF08A';
-        ctx.font = '700 18px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        for (let k = 0; k < 3; k++) {
-          const a = time * 10 + (k * Math.PI * 2) / 3;
-          ctx.fillText('✦', Math.cos(a) * 24, -44 + Math.sin(a) * 7);
-        }
+        drawSprite(ctx, assets.getEggy(eggyId, perfectStreak >= 2 ? 'pose' : 'walk'), heroScreenX, heroScreenY, 64, 64, {
+          scaleX: 1 + sq,
+          scaleY: 1 - sq * 0.8,
+          rot: Math.sin(time * 3.5) * 0.06,
+        });
       }
       ctx.restore();
+
+      // Chopped / missed falling slices
+      for (const sl of fallingSlices) {
+        const sy = sl.y - cameraY;
+        if (sy > h + 120) continue;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, sl.life * 1.4));
+        drawFestiveBlock(ctx, sl, sy, time, null);
+        ctx.restore();
+      }
+
+      // Swinging Auspicious Golden Cloud Crane & Active Block!
+      if (activeBlock) {
+        const top = stack[stack.length - 1];
+        const cloudScreenY = (top.y - BLOCK_H - 176) - cameraY;
+        const blkScreenY = activeBlock.y - cameraY;
+
+        if (activeBlock.state === 'swing') {
+          // Braided golden crane cords suspending the slab
+          ctx.save();
+          ctx.strokeStyle = '#FFD43B';
+          ctx.lineWidth = 2.4;
+          const cordOff = Math.min(48, activeBlock.w * 0.32);
+          ctx.beginPath();
+          ctx.moveTo(craneX - 18, cloudScreenY + 12);
+          ctx.lineTo(activeBlock.x - cordOff, blkScreenY - BLOCK_H * 0.5);
+          ctx.moveTo(craneX + 18, cloudScreenY + 12);
+          ctx.lineTo(activeBlock.x + cordOff, blkScreenY - BLOCK_H * 0.5);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        drawAuspiciousCloud(ctx, craneX, cloudScreenY, 0.92, 0.52);
+        drawFestiveBlock(ctx, activeBlock, blkScreenY, time, null);
+
+        // Milestone 5th-floor preview callout tag on the swinging cushion!
+        if (activeBlock.kind === 'eggy_cushion' && activeBlock.state === 'swing') {
+          drawBadge(ctx, activeBlock.x, blkScreenY - 34, '🥚 福星蛋仔垫 · 拓宽+18!', {
+            bg: 'rgba(185, 28, 28, 0.9)',
+            color: '#FFD43B',
+            border: '#FFF3BF',
+            fontSize: 12,
+            padX: 10,
+            h: 24,
+          });
+        }
+      }
 
       juice.draw(ctx);
       ctx.restore();
 
-      // Subtle top HUD gradient scrim so scrolling golden platforms never clash with HUD counters
-      const hudScrim = ctx.createLinearGradient(0, 0, 0, safe.top + 62);
-      hudScrim.addColorStop(0, 'rgba(32, 3, 9, 0.72)');
+      // Top HUD Scrim
+      const hudScrim = ctx.createLinearGradient(0, 0, 0, safe.top + 70);
+      hudScrim.addColorStop(0, 'rgba(32, 3, 9, 0.76)');
       hudScrim.addColorStop(1, 'rgba(32, 3, 9, 0)');
       ctx.fillStyle = hudScrim;
-      ctx.fillRect(0, 0, w, safe.top + 62);
+      ctx.fillRect(0, 0, w, safe.top + 70);
 
-      // Top HUD
-      drawBadge(ctx, safe.left + 86, safe.top + 22, `🧧 ${alt.toLocaleString()} 米`, {
-        bg: 'rgba(66,5,13,0.78)',
+      // Top HUD Badges: Floor count + Wealth / Perfect streak + Sound button
+      drawBadge(ctx, safe.left + 76, safe.top + 22, `🏯 ${floors} 层`, {
+        bg: 'rgba(66, 5, 13, 0.84)',
         color: '#FFD43B',
         border: '#FFD43B',
         fontSize: 19,
         h: 38,
       });
-      if (ingotCount > 0) {
-        drawBadge(ctx, safe.left + 196, safe.top + 22, `🪙 ${ingotCount}`, {
-          bg: 'rgba(66,5,13,0.72)',
-          color: '#FFF3BF',
-          border: 'rgba(255,212,59,0.55)',
-          fontSize: 15,
-          h: 32,
-        });
-      }
+
+      drawBadge(ctx, w * 0.5 + 18, safe.top + 22, `🪙 ¥${wealth.toLocaleString()}`, {
+        bg: 'rgba(66, 5, 13, 0.76)',
+        color: '#FFF3BF',
+        border: 'rgba(255, 212, 59, 0.55)',
+        fontSize: 16,
+        h: 34,
+      });
+
       soundRect = drawSoundButton(ctx, safe.right - 22, safe.top + 22, audio.muted);
 
-      // Character picker strip near start (altitude < 50m)
-      if (phase === 'play' && alt < 50) {
+      // Streak / Next Milestone status pill under top HUD
+      if (phase === 'play') {
+        if (perfectStreak >= 2) {
+          const streakLabel = perfectStreak >= 3
+            ? `🔥 完美贴合 ×${perfectStreak} · 连击拓宽金砖中!`
+            : `✨ 完美贴合 ×${perfectStreak} · 再来1次触发拓宽!`;
+          drawBadge(ctx, w * 0.5, safe.top + 62, streakLabel, {
+            bg: 'rgba(217, 119, 6, 0.9)',
+            color: '#FFFBEB',
+            border: '#FFF3BF',
+            fontSize: 13.5,
+            h: 28,
+          });
+        } else if (floors === 0) {
+          drawBadge(ctx, w * 0.5, safe.top + 62, '👆 看准金砖对齐 · 单指点屏幕任意处落下!', {
+            bg: 'rgba(58, 5, 11, 0.74)',
+            color: '#FFF3BF',
+            border: 'rgba(255, 212, 59, 0.5)',
+            fontSize: 13,
+            h: 28,
+          });
+        }
+      }
+
+      // 6-Eggy mascot picker chips before Floor 2!
+      if (phase === 'play' && floors < 2) {
         ctx.save();
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#FFF3BF';
-        ctx.font = '800 14px "PingFang SC", system-ui, sans-serif';
         const firstAr = avatarRects[0];
         if (firstAr) {
-          ctx.fillText('👆 左右滑动踩红包冲天 · 点下方切换蛋仔', w / 2, firstAr.y - 14);
+          ctx.fillStyle = '#FFF3BF';
+          ctx.font = '800 13.5px "PingFang SC", system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('点选你的塔顶镇楼福星蛋仔 · 每5层奖励拓宽!', w * 0.5, firstAr.y - 12);
         }
         for (const ar of avatarRects) {
-          const selected = (progress.selectedEggy || 'yellow') === ar.id;
-          ctx.fillStyle = selected ? 'rgba(255,212,59,0.92)' : 'rgba(66,5,13,0.68)';
+          const selected = eggyId === ar.id;
+          ctx.fillStyle = selected ? 'rgba(255, 212, 59, 0.94)' : 'rgba(58, 5, 11, 0.74)';
           ctx.beginPath();
           ctx.arc(ar.x + ar.w / 2, ar.y + ar.h / 2, ar.w / 2, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = selected ? '#FFFFFF' : 'rgba(255,212,59,0.55)';
-          ctx.lineWidth = selected ? 3 : 1.5;
+          ctx.strokeStyle = selected ? '#FFFFFF' : 'rgba(255, 212, 59, 0.55)';
+          ctx.lineWidth = selected ? 2.8 : 1.5;
           ctx.stroke();
           drawSprite(ctx, assets.getEggy(ar.id, 'pose'), ar.x + ar.w / 2, ar.y + ar.h / 2, ar.w * 0.85, ar.h * 0.85);
         }
@@ -1056,23 +1157,19 @@ export function createDetail(progress, bridge) {
 
       // Game Over Result Card
       if (phase === 'over') {
-        const pun = BLESSING_PUNS.find((b) => alt >= b.min) || BLESSING_PUNS[BLESSING_PUNS.length - 1];
+        const tier = TOWER_TITLES.find((t) => floors >= t.min) || TOWER_TITLES[TOWER_TITLES.length - 1];
         resultBtns = drawResultCard(ctx, w, h, {
-          title: '2027 步步高升',
-          scoreText: `冲上 ${alt.toLocaleString()} 米`,
-          badge: pun.badge,
-          subtitle: `收下金元宝 ×${ingotCount} · 最高连弹 ×${bestStreak}`,
+          title: '新春暴富金塔战报',
+          scoreText: `堆高 ${floors} 层`,
+          badge: tier.badge,
+          subtitle: `累计财运 ¥${wealth.toLocaleString()} · 完美贴合 ${totalPerfects} 次 (最高×${bestStreak})`,
           img: assets.getEggy(eggyId, 'pose'),
           accent: '#FFD43B',
           btnLabel: '再来一局',
-          extraBtnLabel: '换只蛋仔再冲',
+          extraBtnLabel: '换只蛋仔继续堆',
         });
       }
     },
-    cancel() {
-      pointerDown = false;
-      keyLeft = false;
-      keyRight = false;
-    },
+    cancel() {},
   };
 }

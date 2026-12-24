@@ -1,5 +1,5 @@
 import { createAudio } from '../../../shared/audio.js';
-import { createAssetBank, HUNTERS, SURVIVORS } from '../../../shared/assets.js';
+import { createAssetBank, EGGY_INFO, HUNTERS, SURVIVORS } from '../../../shared/assets.js';
 import {
   roundRectPath,
   hitRect,
@@ -10,38 +10,8 @@ import {
   drawResultCard,
 } from '../../../shared/canvas-ui.js';
 
-// Map all 12 Hunters into 4 crisp visual archetype families with signature orbiting gimmicks
-const HUNTER_META = {
-  heather:  { family: 'medical', propIcon: '💉', gimmick: '巨型针筒', fx: 'heal' },
-  peggy:    { family: 'medical', propIcon: '🕯️', gimmick: '暗黑毒烛', fx: 'heal' },
-  liwen:    { family: 'medical', propIcon: '☠️', gimmick: '诡谲毒雾', fx: 'heal' },
-  belinda:  { family: 'arcane',  propIcon: '🖼️', gimmick: '浮空画框', fx: 'magic' },
-  stella:   { family: 'arcane',  propIcon: '🎭', gimmick: '幻影假面', fx: 'magic' },
-  dorothy:  { family: 'arcane',  propIcon: '🌹', gimmick: '暗红幻境', fx: 'magic' },
-  clown:    { family: 'heavy',   propIcon: '🪚', gimmick: '旋转电锯', fx: 'boom' },
-  eileen:   { family: 'heavy',   propIcon: '⚡', gimmick: '高压警鞭', fx: 'boom' },
-  shenzhao: { family: 'heavy',   propIcon: '🔥', gimmick: '烈焰重锤', fx: 'boom' },
-  catgirl:  { family: 'wild',    propIcon: '🐈‍⬛', gimmick: '影爪黑猫', fx: 'chase' },
-  elephant: { family: 'wild',    propIcon: '🎪', gimmick: '马戏巨球', fx: 'chase' },
-  raymond:  { family: 'wild',    propIcon: '🌀', gimmick: '发光长袖', fx: 'chase' },
-};
-
-// Map all 24 official Chibi Survivors cleanly across the 4 families (6 each)
-const FAMILY_SURVIVORS = {
-  medical: ['doctor', 'scientist', 'alchemist', 'butler', 'noble', 'yila'],
-  arcane:  ['medium', 'magician', 'lanci', 'singer', 'dancer', 'coachman'],
-  heavy:   ['bomber', 'boxer', 'hunter_s', 'soldier', 'miner', 'binus'],
-  wild:    ['tamer', 'waterghost', 'captain', 'newsboy', 'gambler', 'beggar'],
-};
-
-const FAMILY_STYLE = {
-  medical: { color: '#10B981', name: '解毒救治' },
-  arcane:  { color: '#A855F7', name: '灵异破幻' },
-  heavy:   { color: '#F59E0B', name: '硬核爆破' },
-  wild:    { color: '#38BDF8', name: '驯兽控场' },
-};
-
-const TRAPPED_EGGIES = ['yellow', 'pink', 'blue', 'red'];
+const HERO_CHOICES = ['yellow', 'pink', 'blue', 'red'];
+const PATROL_POOL = ['clown', 'stella', 'eileen', 'catgirl', 'elephant', 'heather'];
 
 function shuffle(arr) {
   const a = arr.slice();
@@ -52,8 +22,15 @@ function shuffle(arr) {
   return a;
 }
 
-function survivorById(id) {
-  return SURVIVORS.find((s) => s.id === id) || SURVIVORS[0];
+function normAngle(a) {
+  let r = a;
+  while (r > Math.PI) r -= Math.PI * 2;
+  while (r < -Math.PI) r += Math.PI * 2;
+  return r;
+}
+
+function lerpAngle(a, b, k) {
+  return a + normAngle(b - a) * k;
 }
 
 function hunterById(id) {
@@ -65,639 +42,1262 @@ export function createDetail(progress, bridge) {
   const assets = progress._assets || (progress._assets = createAssetBank());
   const juice = createJuice();
 
-  // Preload all 12 Hunters, all 24 Survivors, and Eggy rescue poses
-  const preloadSpecs = [
-    ...HUNTERS.map((h) => ['hunters', h.id]),
+  assets.preload([
     ...SURVIVORS.map((s) => ['survivors', s.id]),
-    ['eggies', 'yellow_look'], ['eggies', 'yellow_pose'], ['eggies', 'yellow_sit'],
-    ['eggies', 'pink_look'], ['eggies', 'pink_pose'], ['eggies', 'pink_sit'],
-    ['eggies', 'blue_look'], ['eggies', 'blue_pose'],
-    ['eggies', 'red_std'], ['eggies', 'red_cheer'],
-  ];
-  assets.preload(preloadSpecs);
+    ...PATROL_POOL.map((id) => ['hunters', id]),
+    ['eggies', 'yellow_walk'], ['eggies', 'yellow_pose'], ['eggies', 'yellow_sit'], ['eggies', 'yellow_std'],
+    ['eggies', 'pink_walk'], ['eggies', 'pink_pose'], ['eggies', 'pink_sit'], ['eggies', 'pink_std'],
+    ['eggies', 'blue_walk'], ['eggies', 'blue_pose'], ['eggies', 'blue_sit'], ['eggies', 'blue_std'],
+    ['eggies', 'red_run1'], ['eggies', 'red_cheer'], ['eggies', 'red_sit'], ['eggies', 'red_std'],
+    ['props', 'prop_fish'], ['props', 'prop_headphones'],
+  ]);
 
   let W = 390;
   let H = 844;
   let t = 0;
 
-  let rounds = [];
-  let roundIdx = 0;
-  const TOTAL_ROUNDS = 4;
-  const PICK_DURATION = 5.5;
-  const DUEL_DURATION = 1.65;
-
-  let phase = 'pick'; // 'pick' | 'duel' | 'result'
+  const RUN_DURATION = 45.0;
+  let phase = 'play'; // 'play' | 'caught' | 'result'
   let phaseTimer = 0;
-  let timeLeft = PICK_DURATION;
+  let elapsed = 0;
+  let timeLeft = RUN_DURATION;
 
-  let score = 0;
-  let rescuedCount = 0;
-  let selectedIdx = -1;
-  let selectedSurv = null;
-  let duelWon = false;
-  let clashTriggered = false;
-  let freezeTimer = 0;
-  let lastWinSurvId = 'bomber';
-  let lastHunterId = 'heather';
-
-  // Layout hitboxes
+  // Courtyard playfield bounds
+  let bounds = { left: 24, right: 366, top: 132, bottom: 800 };
+  let gateRect = { x: 120, y: 92, w: 150, h: 44 };
+  let heroChipRects = [];
   let soundRect = null;
-  let badgeCircles = []; // { cx, cy, r, rect }
   let resultBtnRect = null;
 
-  function buildRun() {
-    const pickedHunters = shuffle(HUNTERS).slice(0, TOTAL_ROUNDS);
-    const usedSurvivors = new Set();
+  // Hero Eggy & Snake Trail
+  let heroEggyId = HERO_CHOICES.includes(progress.selectedEggy) ? progress.selectedEggy : 'yellow';
+  let hero = { x: 195, y: 520, angle: -Math.PI * 0.5, speed: 0 };
+  let pathHistory = [];
+  let snakeTail = []; // [{ id, info, pop }]
 
-    rounds = pickedHunters.map((h, i) => {
-      const meta = HUNTER_META[h.id];
-      const family = meta.family;
-      const samePool = shuffle(FAMILY_SURVIVORS[family]);
-      const winId = samePool.find((id) => !usedSurvivors.has(id)) || samePool[0];
-      usedSurvivors.add(winId);
+  // Touch & Keyboard steering
+  let pointerActive = false;
+  let pointerId = null;
+  let dragOrigin = { x: 0, y: 0 };
+  let dragCurr = { x: 0, y: 0 };
+  let hasSteered = false;
+  const keys = { up: false, down: false, left: false, right: false };
 
-      // Build 3 crisp cue icons from this family ALWAYS including winId's icon
-      const extraCueIds = samePool.filter((id) => id !== winId).slice(0, 2);
-      const cueIcons = shuffle([winId, ...extraCueIds]).map((id) => survivorById(id).icon);
+  // World entities
+  let survivorDeck = [];
+  let fieldSurvivors = []; // [{ id, info, x, y, phase }]
+  let hunters = []; // [{ id, x, y, angle, tx, ty, speed, detect }]
+  let respawnTimers = []; // [seconds]
+  let flyingHunters = []; // [{ id, x, y, vx, vy, rot, life }]
+  let scatteredAnims = []; // [{ id, x, y, vx, vy, life }]
+  let gateDives = []; // [{ id, x, y, tx, ty, p }]
+  let pickups = []; // [{ type: 'prop_fish' | 'prop_headphones', x, y, life }]
 
-      // Pick 2 wrong distractors from other families
-      const otherFamilies = Object.keys(FAMILY_SURVIVORS).filter((f) => f !== family);
-      const otherPool = shuffle(otherFamilies.flatMap((f) => FAMILY_SURVIVORS[f]));
-      const wrong1 = otherPool.find((id) => !usedSurvivors.has(id)) || otherPool[0];
-      usedSurvivors.add(wrong1);
-      const wrong2 = otherPool.find((id) => !usedSurvivors.has(id) && id !== wrong1) || otherPool[1];
-      usedSurvivors.add(wrong2);
+  // Buffs, stats & endings
+  let hearts = 3;
+  let score = 0;
+  let invulnTimer = 0;
+  let fishTimer = 0;
+  let speedTimer = 0;
+  let pickupSpawnTimer = 4.2;
+  let thirdHunterSpawned = false;
+  let gateOpen = false;
+  let redFlash = 0;
+  let lastKillerId = 'clown';
 
-      const options = shuffle([
-        { id: winId, isCounter: true },
-        { id: wrong1, isCounter: false },
-        { id: wrong2, isCounter: false },
-      ]).map((o) => ({ ...o, info: survivorById(o.id) }));
+  let totalBanked = 0;
+  let maxBatchBanked = 0;
+  let hunterKos = 0;
+  const uniqueBanked = new Set();
 
-      return {
-        hunter: h,
-        meta,
-        family,
-        eggyId: TRAPPED_EGGIES[i % TRAPPED_EGGIES.length],
-        cueIcons,
-        options,
-      };
+  function onKeyDown(e) {
+    if (!bridge.isDetailActive?.()) return;
+    if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') keys.up = true;
+    if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') keys.down = true;
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
+  }
+
+  function onKeyUp(e) {
+    if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') keys.up = false;
+    if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') keys.down = false;
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+  }
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+  }
+
+  function updateLayoutBounds(w, h) {
+    W = w;
+    H = h;
+    const safe = bridge.getSafeRect();
+    const gateW = 156;
+    gateRect = {
+      x: w * 0.5 - gateW * 0.5,
+      y: safe.top + 52,
+      w: gateW,
+      h: 44,
+    };
+    bounds = {
+      left: safe.left + 16,
+      right: safe.right - 16,
+      top: gateRect.y + gateRect.h + 10,
+      bottom: safe.bottom - 18,
+    };
+
+    const chipSize = 52;
+    const chipGap = 12;
+    const totalChipW = HERO_CHOICES.length * chipSize + (HERO_CHOICES.length - 1) * chipGap;
+    const chipStartX = w * 0.5 - totalChipW * 0.5;
+    const chipY = safe.bottom - chipSize - 16;
+    heroChipRects = HERO_CHOICES.map((id, idx) => ({
+      id,
+      x: chipStartX + idx * (chipSize + chipGap),
+      y: chipY,
+      w: chipSize,
+      h: chipSize,
+    }));
+  }
+
+  function nextSurvivorInfo() {
+    if (survivorDeck.length === 0) {
+      survivorDeck = shuffle(SURVIVORS);
+    }
+    return survivorDeck.pop();
+  }
+
+  function randomSafePoint(minDistHero = 95, minDistHunter = 80) {
+    const pad = 26;
+    const x0 = bounds.left + pad;
+    const x1 = Math.max(x0 + 20, bounds.right - pad);
+    const y0 = bounds.top + pad + 18;
+    const y1 = Math.max(y0 + 40, bounds.bottom - pad - 30);
+
+    for (let tries = 0; tries < 24; tries++) {
+      const rx = x0 + Math.random() * (x1 - x0);
+      const ry = y0 + Math.random() * (y1 - y0);
+      if (Math.hypot(rx - hero.x, ry - hero.y) < minDistHero) continue;
+      let bad = false;
+      for (const hu of hunters) {
+        if (Math.hypot(rx - hu.x, ry - hu.y) < minDistHunter) { bad = true; break; }
+      }
+      for (const fs of fieldSurvivors) {
+        if (Math.hypot(rx - fs.x, ry - fs.y) < 48) { bad = true; break; }
+      }
+      if (!bad) return { x: rx, y: ry };
+    }
+    return {
+      x: x0 + Math.random() * (x1 - x0),
+      y: y0 + Math.random() * (y1 - y0),
+    };
+  }
+
+  function spawnFieldSurvivorsToQuota(quota = 5) {
+    while (fieldSurvivors.length < quota) {
+      const info = nextSurvivorInfo();
+      const pt = randomSafePoint(85, 65);
+      fieldSurvivors.push({
+        id: info.id,
+        info,
+        x: pt.x,
+        y: pt.y,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  function pickHunterWaypoint() {
+    const pad = 34;
+    const x0 = bounds.left + pad;
+    const x1 = Math.max(x0 + 20, bounds.right - pad);
+    const y0 = bounds.top + pad + 16;
+    const y1 = Math.max(y0 + 40, bounds.bottom - pad - 24);
+    return {
+      x: x0 + Math.random() * (x1 - x0),
+      y: y0 + Math.random() * (y1 - y0),
+    };
+  }
+
+  function spawnHunter(preferredId, cornerIdx = 0) {
+    const usedIds = new Set(hunters.map((h) => h.id));
+    const id = preferredId && !usedIds.has(preferredId)
+      ? preferredId
+      : (PATROL_POOL.find((hid) => !usedIds.has(hid)) || PATROL_POOL[cornerIdx % PATROL_POOL.length]);
+
+    const corners = [
+      { x: bounds.left + 38, y: bounds.top + 48 },
+      { x: bounds.right - 38, y: bounds.top + 48 },
+      { x: bounds.left + 38, y: bounds.bottom - 68 },
+      { x: bounds.right - 38, y: bounds.bottom - 68 },
+    ];
+    // Choose corner farthest from Hero Eggy so spawns are always 100% fair!
+    let best = corners[cornerIdx % corners.length];
+    let bestDist = -1;
+    for (const c of corners) {
+      const d = Math.hypot(c.x - hero.x, c.y - hero.y);
+      if (d > bestDist) {
+        bestDist = d;
+        best = c;
+      }
+    }
+    const wp = pickHunterWaypoint();
+    hunters.push({
+      id,
+      x: best.x,
+      y: best.y,
+      angle: Math.atan2(wp.y - best.y, wp.x - best.x),
+      tx: wp.x,
+      ty: wp.y,
+      speed: 78 + hunters.length * 6,
+      detect: 0,
     });
+  }
 
-    roundIdx = 0;
+  function resetPathHistory() {
+    pathHistory = [];
+    for (let i = 0; i < 80; i++) {
+      pathHistory.push({ x: hero.x, y: hero.y + i * 4 });
+    }
+  }
+
+  function samplePathAtDistance(targetDist) {
+    if (pathHistory.length === 0) return { x: hero.x, y: hero.y };
+    let acc = 0;
+    let prev = { x: hero.x, y: hero.y };
+    for (let i = 0; i < pathHistory.length; i++) {
+      const cur = pathHistory[i];
+      const seg = Math.hypot(cur.x - prev.x, cur.y - prev.y);
+      if (acc + seg >= targetDist && seg > 0.001) {
+        const f = (targetDist - acc) / seg;
+        return {
+          x: prev.x + (cur.x - prev.x) * f,
+          y: prev.y + (cur.y - prev.y) * f,
+        };
+      }
+      acc += seg;
+      prev = cur;
+    }
+    return pathHistory[pathHistory.length - 1];
+  }
+
+  function buildRun() {
+    updateLayoutBounds(W, H);
+    phase = 'play';
+    phaseTimer = 0;
+    elapsed = 0;
+    timeLeft = RUN_DURATION;
+
+    hero = {
+      x: W * 0.5,
+      y: bounds.top + (bounds.bottom - bounds.top) * 0.62,
+      angle: -Math.PI * 0.5,
+      speed: 0,
+    };
+    resetPathHistory();
+    snakeTail = [];
+
+    pointerActive = false;
+    pointerId = null;
+    hasSteered = false;
+    keys.up = false;
+    keys.down = false;
+    keys.left = false;
+    keys.right = false;
+
+    survivorDeck = shuffle(SURVIVORS);
+    fieldSurvivors = [];
+    hunters = [];
+    respawnTimers = [];
+    flyingHunters = [];
+    scatteredAnims = [];
+    gateDives = [];
+    pickups = [];
+
+    hearts = 3;
     score = 0;
-    rescuedCount = 0;
-    selectedIdx = -1;
-    selectedSurv = null;
-    duelWon = false;
-    clashTriggered = false;
-    freezeTimer = 0;
-    lastWinSurvId = 'bomber';
-    lastHunterId = rounds[0].hunter.id;
+    invulnTimer = 2.4;
+    fishTimer = 0;
+    speedTimer = 0;
+    pickupSpawnTimer = 3.2;
+    thirdHunterSpawned = false;
+    gateOpen = false;
+    redFlash = 0;
+    lastKillerId = 'clown';
+
+    totalBanked = 0;
+    maxBatchBanked = 0;
+    hunterKos = 0;
+    uniqueBanked.clear();
     juice.clear();
-    startRound();
+
+    // Start with 2 patrolling Hunters (clown & stella) + 6 stranded Q-Chibi Survivors!
+    spawnHunter('clown', 0);
+    spawnHunter('stella', 1);
+    spawnFieldSurvivorsToQuota(6);
   }
 
-  function startRound() {
-    phase = 'pick';
-    phaseTimer = 0;
-    timeLeft = roundIdx === 0 ? PICK_DURATION + 1.5 : PICK_DURATION;
-    selectedIdx = -1;
-    selectedSurv = null;
-    duelWon = false;
-    clashTriggered = false;
-    lastHunterId = rounds[roundIdx].hunter.id;
-    audio.play('alarm', 0.45, 1.0 + roundIdx * 0.05);
+  function spawnPickup() {
+    if (pickups.length >= 2) return;
+    const pt = randomSafePoint(65, 50);
+    const hasFish = pickups.some((p) => p.type === 'prop_fish');
+    const type = !hasFish && Math.random() < 0.65 ? 'prop_fish' : 'prop_headphones';
+    pickups.push({
+      type,
+      x: pt.x,
+      y: pt.y,
+      life: 13.0,
+    });
   }
 
-  function launchSurvivor(idx) {
-    if (phase !== 'pick') return;
-    const rd = rounds[roundIdx];
-    const opt = idx >= 0 ? rd.options[idx] : null;
-    selectedIdx = idx;
-    selectedSurv = opt;
-    duelWon = !!(opt && opt.isCounter);
-    phase = 'duel';
-    phaseTimer = 0;
-    clashTriggered = false;
-    audio.play('jump', 0.75, 1.15);
+  function bankSquadAtGate() {
+    const n = snakeTail.length;
+    if (n <= 0) return;
+    const pts = 180 * n + n * n * 25;
+    score += pts;
+    totalBanked += n;
+    maxBatchBanked = Math.max(maxBatchBanked, n);
 
-    if (duelWon) {
-      rescuedCount++;
-      lastWinSurvId = opt.id;
-      const pts = 260 + Math.round(timeLeft * 35);
-      score += pts;
+    const gx = gateRect.x + gateRect.w * 0.5;
+    const gy = gateRect.y + gateRect.h * 0.5;
+
+    snakeTail.forEach((member, idx) => {
+      uniqueBanked.add(member.id);
+      const pos = samplePathAtDistance((idx + 1) * 28);
+      gateDives.push({
+        id: member.id,
+        x: pos.x,
+        y: pos.y,
+        tx: gx + (Math.random() - 0.5) * 34,
+        ty: gy,
+        p: -idx * 0.06,
+      });
+    });
+    snakeTail = [];
+
+    audio.play('win', 0.85, 1.08);
+    audio.play('firework', 0.78, 1.05);
+    juice.addShake(12);
+    juice.burst(gx, gy + 16, 34, ['#FFD43B', '#38BDF8', '#FF7EB6', '#8CE99A'], 340, 8);
+    juice.ring(gx, gy + 16, 130, '#FFD43B');
+    juice.floatText(W * 0.5, gy + 44, `⛩️ ${n}人撤离成功! +${pts}`, '#FFD43B', 25);
+  }
+
+  function handleHeroHit(hu) {
+    lastKillerId = hu.id;
+    hearts = Math.max(0, hearts - 1);
+    invulnTimer = 2.4;
+    hu.detect = 0;
+    redFlash = 0.82;
+    audio.play('slam', 0.88, 0.96);
+    audio.play('alarm', 0.78, 1.12);
+    juice.addShake(20);
+    juice.burst(hero.x, hero.y, 24, ['#EF4444', '#FFD43B', '#FFFFFF'], 300, 7);
+
+    // Scatter up to 2 tail survivors on hit if squad has tail
+    if (snakeTail.length > 0 && hearts > 0) {
+      const lost = Math.min(2, snakeTail.length);
+      for (let k = 0; k < lost; k++) {
+        const popped = snakeTail.pop();
+        const ang = Math.random() * Math.PI * 2;
+        scatteredAnims.push({
+          id: popped.id,
+          x: hero.x,
+          y: hero.y,
+          vx: Math.cos(ang) * 180,
+          vy: Math.sin(ang) * 180 - 60,
+          life: 0.75,
+        });
+      }
+      juice.floatText(hero.x, hero.y - 36, `💥 被发现了! 吓散${lost}名队友!`, '#FF595E', 22);
+    } else {
+      juice.floatText(hero.x, hero.y - 36, '💥 被追捕撞到! -1❤️', '#FF595E', 23);
+    }
+
+    if (hearts <= 0) {
+      phase = 'caught';
+      phaseTimer = 0;
+      pointerActive = false;
+      audio.play('fail', 0.85, 0.92);
+    } else {
+      // Knock Hunter back & turn 180° toward farthest corner so they NEVER camp or double-hit!
+      const awayAng = Math.atan2(hu.y - hero.y, hu.x - hero.x);
+      hu.x = Math.max(bounds.left + 26, Math.min(bounds.right - 26, hu.x + Math.cos(awayAng) * 72));
+      hu.y = Math.max(bounds.top + 26, Math.min(bounds.bottom - 26, hu.y + Math.sin(awayAng) * 72));
+      hu.angle = awayAng;
+      const corners = [
+        { x: bounds.left + 38, y: bounds.top + 48 },
+        { x: bounds.right - 38, y: bounds.top + 48 },
+        { x: bounds.left + 38, y: bounds.bottom - 68 },
+        { x: bounds.right - 38, y: bounds.bottom - 68 },
+      ];
+      let farCorner = corners[0];
+      let farD = -1;
+      for (const c of corners) {
+        const d = Math.hypot(c.x - hero.x, c.y - hero.y);
+        if (d > farD) { farD = d; farCorner = c; }
+      }
+      hu.tx = farCorner.x;
+      hu.ty = farCorner.y;
     }
   }
 
   function computeEnding() {
-    if (rescuedCount === TOTAL_ROUNDS) {
+    if (hearts <= 0) {
+      const hInfo = hunterById(lastKillerId);
       return {
-        title: '神级救场小队',
-        badge: '🏆 4/4 全员完美克制救出',
-        subtitle: '24只逃生者听你调遣 · 追捕者集体破防!',
-        img: assets.getSurvivor(lastWinSurvId),
+        title: '🧸 庄园迷路小蛋仔',
+        badge: `被 ${hInfo.short} 抓去当玩偶 · 已救 ${totalBanked} 人`,
+        subtitle: '避开红色扇形视野 · 捡咸鱼可反杀追捕者!',
+        img: assets.getHunter(lastKillerId),
+        accent: '#FF595E',
+      };
+    }
+    if (uniqueBanked.size >= 16 || totalBanked >= 18) {
+      return {
+        title: '🏆 24人全员神级救世主',
+        badge: `⛩️ 成功护送 ${totalBanked} 名逃生者冲出庄园!`,
+        subtitle: `最长单波 ${maxBatchBanked} 人长蛇 · 反杀追捕 ${hunterKos} 次`,
+        img: assets.getEggy(heroEggyId, 'pose'),
         accent: '#FFD43B',
       };
     }
-    if (rescuedCount >= 3) {
+    if (hunterKos >= 2) {
       return {
-        title: '惊魂夜金牌指挥',
-        badge: `✨ 成功救出 ${rescuedCount}/4 只蛋仔`,
-        subtitle: '克制搭配超丝滑 · 差一步大满贯!',
-        img: assets.getEggy('red', 'pose'),
-        accent: '#4CC9F0',
+        title: '🐟 咸鱼反杀庄园霸主',
+        badge: `🐟 咸鱼大风车撞飞追捕 ${hunterKos} 次!`,
+        subtitle: `成功救出 ${totalBanked} 人 · 追捕者见你绕着走!`,
+        img: assets.getProp('prop_fish'),
+        accent: '#FFD43B',
       };
     }
-    if (rescuedCount >= 1) {
+    if (maxBatchBanked >= 5 || totalBanked >= 6) {
       return {
-        title: '反向带飞',
-        badge: `🤣 救出 ${rescuedCount}/4 · 队友先飞了`,
-        subtitle: '派错逃生者现场爆笑翻车!',
-        img: assets.getEggy('pink', 'sit'),
-        accent: '#FF7EB6',
+        title: '🐍 贪吃蛇极限逃脱王',
+        badge: `🐍 最长 ${maxBatchBanked} 人长队冲门 · 共救 ${totalBanked} 人`,
+        subtitle: '手电走位丝滑 · 惊魂庄园金牌领队!',
+        img: assets.getSurvivor('bomber'),
+        accent: '#38BDF8',
+      };
+    }
+    if (totalBanked >= 1) {
+      return {
+        title: '🔦 惊魂夜提灯救生员',
+        badge: `✨ 平安护送 ${totalBanked} 名逃生者出逃`,
+        subtitle: '攒够4人即可开门 · 队伍越长冲门分数翻倍!',
+        img: assets.getSurvivor('doctor'),
+        accent: '#8CE99A',
       };
     }
     return {
-      title: '全员变玩偶',
-      badge: '🧸 0/4 救场失败 · 集体打包',
-      subtitle: '记得看追捕者头上的克星图标哦!',
-      img: assets.getHunter(lastHunterId),
-      accent: '#FF595E',
+      title: '🧸 庄园迷路小蛋仔',
+      badge: '⏰ 大门落锁 · 还没把队友送进逃生门',
+      subtitle: '救起4人或最后12秒记得冲向顶部金色大门!',
+      img: assets.getEggy(heroEggyId, 'sit'),
+      accent: '#FF7EB6',
     };
   }
 
   function layout(w, h) {
-    W = w;
-    H = h;
-    const safe = bridge.getSafeRect();
-    const gap = safe.width >= 340 ? 14 : 8;
-    const diameter = Math.max(92, Math.min(112, Math.floor((safe.width - gap * 2) / 3)));
-    const r = diameter / 2;
-    const totalW = diameter * 3 + gap * 2;
-    const startX = (w - totalW) / 2 + r;
-    const cy = safe.bottom - r - 42;
-
-    badgeCircles = [0, 1, 2].map((i) => {
-      const cx = startX + i * (diameter + gap);
-      return {
-        cx,
-        cy,
-        r,
-        rect: { x: cx - r - 4, y: cy - r - 4, w: diameter + 8, h: diameter + 38 },
-      };
-    });
+    const prevW = W;
+    const prevH = H;
+    updateLayoutBounds(w, h);
+    if (prevW > 0 && prevH > 0) {
+      hero.x = Math.max(bounds.left + 18, Math.min(bounds.right - 18, hero.x));
+      hero.y = Math.max(bounds.top + 18, Math.min(bounds.bottom - 18, hero.y));
+    }
   }
 
   function update(dt) {
     t += dt;
+    redFlash = Math.max(0, redFlash - dt * 2.2);
     juice.update(dt);
 
-    if (freezeTimer > 0) {
-      freezeTimer -= dt;
+    if (phase === 'caught') {
+      phaseTimer += dt;
+      if (phaseTimer >= 1.2) {
+        phase = 'result';
+        phaseTimer = 0;
+      }
       return;
     }
+    if (phase !== 'play') return;
 
-    if (phase === 'pick') {
-      phaseTimer += dt;
-      timeLeft -= dt;
-      if (timeLeft <= 0) {
-        timeLeft = 0;
-        launchSurvivor(-1);
+    if (hasSteered) {
+      elapsed += dt;
+    }
+    timeLeft = Math.max(0, RUN_DURATION - elapsed);
+    invulnTimer = Math.max(0, invulnTimer - dt);
+    fishTimer = Math.max(0, fishTimer - dt);
+    speedTimer = Math.max(0, speedTimer - dt);
+
+    // Spawn 3rd patrolling Hunter at 22s!
+    if (!thirdHunterSpawned && elapsed >= 22.0) {
+      thirdHunterSpawned = true;
+      spawnHunter('eileen', 2);
+      audio.play('alarm', 0.65, 1.05);
+      juice.floatText(W * 0.5, bounds.top + 40, '⚠️ 追捕者增援出没!', '#FF595E', 23);
+    }
+
+    // Respawn knocked-out Hunters
+    for (let i = respawnTimers.length - 1; i >= 0; i--) {
+      respawnTimers[i] -= dt;
+      if (respawnTimers[i] <= 0) {
+        respawnTimers.splice(i, 1);
+        spawnHunter(null, Math.floor(Math.random() * 4));
       }
-    } else if (phase === 'duel') {
-      phaseTimer += dt;
-      const p = Math.min(1, phaseTimer / DUEL_DURATION);
-      const rd = rounds[roundIdx];
+    }
 
-      if (!clashTriggered && p >= 0.34) {
-        clashTriggered = true;
-        const hx = W * 0.60;
-        const hy = H * 0.36;
-        if (duelWon) {
-          const fx = rd.meta.fx;
-          freezeTimer = 0.07;
-          juice.addShake(20);
-          if (fx === 'boom') {
-            audio.play('slam', 0.82, 1.0);
-            audio.play('firework', 0.85, 1.0);
-            audio.play('giggle', 0.55, 1.08);
-            juice.burst(hx, hy, 34, ['#F59E0B', '#EF4444', '#FFD43B', '#FFFFFF'], 380, 9);
-            juice.ring(hx, hy, 145, '#F59E0B');
-            juice.floatText(W * 0.5, hy - 55, '💥 爆破救场!', '#FFD43B', 30);
-          } else if (fx === 'heal') {
-            audio.play('combo', 0.85, 1.15);
-            audio.play('giggle', 0.65, 1.1);
-            juice.burst(hx, hy, 30, ['#10B981', '#34D399', '#FEF08A', '#FFFFFF'], 320, 8);
-            juice.ring(hx, hy, 140, '#10B981');
-            juice.floatText(W * 0.5, hy - 55, '💉 毒雾净化!', '#34D399', 30);
-          } else if (fx === 'magic') {
-            audio.play('combo', 0.85, 1.25);
-            audio.play('firework', 0.65, 1.2);
-            audio.play('giggle', 0.55, 1.15);
-            juice.burst(hx, hy, 32, ['#A855F7', '#F472B6', '#FFD43B', '#FFFFFF'], 340, 8);
-            juice.ring(hx, hy, 145, '#C084FC');
-            juice.floatText(W * 0.5, hy - 55, '🎩 魔术变没啦!', '#E879F9', 30);
-          } else {
-            audio.play('boing', 0.85, 1.15);
-            audio.play('combo', 0.8, 1.1);
-            audio.play('giggle', 0.55, 1.06);
-            juice.burst(hx, hy, 30, ['#38BDF8', '#FFD43B', '#FFFFFF', '#FB7185'], 340, 8);
-            juice.ring(hx, hy, 140, '#38BDF8');
-            juice.floatText(W * 0.5, hy - 55, '🦁 追着赶跑!', '#38BDF8', 30);
-          }
+    // Spawn power-ups (prop_fish & prop_headphones)
+    pickupSpawnTimer -= dt;
+    if (pickupSpawnTimer <= 0) {
+      pickupSpawnTimer = 6.2;
+      spawnPickup();
+    }
+    for (let i = pickups.length - 1; i >= 0; i--) {
+      pickups[i].life -= dt;
+      if (pickups[i].life <= 0) pickups.splice(i, 1);
+    }
+
+    // Escape Gate opening check (4+ squad OR final 12s!)
+    const shouldOpen = snakeTail.length >= 4 || timeLeft <= 12.0;
+    if (shouldOpen && !gateOpen) {
+      gateOpen = true;
+      audio.play('firework', 0.72, 1.15);
+      audio.play('coin', 0.72, 1.2);
+      juice.ring(gateRect.x + gateRect.w * 0.5, gateRect.y + gateRect.h * 0.5, 110, '#FFD43B');
+      juice.floatText(W * 0.5, gateRect.y + 62, '⛩️ 逃生大门已开! 可冲门或继续连救!', '#FFD43B', 20);
+    } else if (!shouldOpen) {
+      gateOpen = false;
+    }
+
+    // --- Hero Steering & Movement ---
+    let inputX = 0;
+    let inputY = 0;
+    let activeInput = false;
+
+    if (keys.left) inputX -= 1;
+    if (keys.right) inputX += 1;
+    if (keys.up) inputY -= 1;
+    if (keys.down) inputY += 1;
+
+    if (inputX !== 0 || inputY !== 0) {
+      activeInput = true;
+      hasSteered = true;
+    } else if (pointerActive) {
+      // Direct finger-target pursuit when finger is far from Eggy, or floating joystick when dragging subtly!
+      const toFingerX = dragCurr.x - hero.x;
+      const toFingerY = (dragCurr.y - 18) - hero.y;
+      const toFingerDist = Math.hypot(toFingerX, toFingerY);
+      const dx = dragCurr.x - dragOrigin.x;
+      const dy = dragCurr.y - dragOrigin.y;
+      const dragDist = Math.hypot(dx, dy);
+      if (dragDist > 14) {
+        inputX = dx / dragDist;
+        inputY = dy / dragDist;
+        activeInput = true;
+        hasSteered = true;
+        if (dragDist > 52) {
+          dragOrigin.x = dragCurr.x - inputX * 52;
+          dragOrigin.y = dragCurr.y - inputY * 52;
+        }
+      } else if (toFingerDist > 14) {
+        inputX = toFingerX / toFingerDist;
+        inputY = toFingerY / toFingerDist;
+        activeInput = true;
+        hasSteered = true;
+      }
+    }
+
+    const maxSpeed = (speedTimer > 0 ? 268 : 212) * (fishTimer > 0 ? 1.1 : 1);
+
+    if (activeInput) {
+      const targetAngle = Math.atan2(inputY, inputX);
+      hero.angle = lerpAngle(hero.angle, targetAngle, Math.min(1, dt * 18));
+      hero.speed = maxSpeed;
+    } else {
+      // Lifting thumb stops cleanly for stealth positioning!
+      hero.speed = 0;
+    }
+
+    if (hero.speed > 0) {
+      hero.x += Math.cos(hero.angle) * hero.speed * dt;
+      hero.y += Math.sin(hero.angle) * hero.speed * dt;
+
+      // Keep inside courtyard walls (allow reaching top Escape Gate alcove when gateOpen!)
+      const r = 18;
+      if (hero.x < bounds.left + r) {
+        hero.x = bounds.left + r;
+      } else if (hero.x > bounds.right - r) {
+        hero.x = bounds.right - r;
+      }
+
+      const inGateCorridor = gateOpen && Math.abs(hero.x - W * 0.5) < gateRect.w * 0.45;
+      const minTop = inGateCorridor ? gateRect.y + 16 : bounds.top + r;
+      if (hero.y < minTop) hero.y = minTop;
+      if (hero.y > bounds.bottom - r) hero.y = bounds.bottom - r;
+
+      // Record path breadcrumb every 4px moved so snake spacing stays crisp!
+      const headPt = pathHistory[0];
+      if (!headPt || Math.hypot(hero.x - headPt.x, hero.y - headPt.y) >= 4) {
+        pathHistory.unshift({ x: hero.x, y: hero.y });
+        if (pathHistory.length > 900) pathHistory.pop();
+      }
+    }
+
+    // Check Escape Gate banking!
+    if (gateOpen && snakeTail.length > 0) {
+      const gx = gateRect.x + gateRect.w * 0.5;
+      const gy = gateRect.y + gateRect.h;
+      if (Math.abs(hero.x - gx) < gateRect.w * 0.48 && hero.y <= gy + 22) {
+        bankSquadAtGate();
+        spawnFieldSurvivorsToQuota(6);
+      }
+    }
+
+    // Check rescuing stranded Q-Chibi Survivors (plus headphones magnet pull!)
+    const magnetRadius = speedTimer > 0 ? 168 : 0;
+    for (let i = fieldSurvivors.length - 1; i >= 0; i--) {
+      const fs = fieldSurvivors[i];
+      const dist = Math.hypot(fs.x - hero.x, fs.y - hero.y);
+      if (magnetRadius > 0 && dist < magnetRadius && dist > 26) {
+        const pull = 310 * dt;
+        fs.x += ((hero.x - fs.x) / dist) * pull;
+        fs.y += ((hero.y - fs.y) / dist) * pull;
+      }
+      if (dist <= 44) {
+        fieldSurvivors.splice(i, 1);
+        snakeTail.push({ id: fs.id, info: fs.info, pop: 1.0 });
+        score += 90;
+        audio.play('pop', 0.78, 1.0 + Math.min(0.45, snakeTail.length * 0.04));
+        audio.play('coin', 0.62, 1.05 + Math.min(0.4, snakeTail.length * 0.03));
+        if (snakeTail.length % 3 === 0) audio.play('giggle', 0.6, 1.1);
+        juice.burst(fs.x, fs.y, 14, ['#FFD43B', '#38BDF8', '#FFFFFF'], 210, 6);
+        juice.ring(fs.x, fs.y, 64, '#FFD43B');
+        juice.floatText(fs.x, fs.y - 22, `${fs.info.icon}${fs.info.name}入队! +90`, '#FEF08A', 19);
+        spawnFieldSurvivorsToQuota(6);
+      }
+    }
+
+    for (const m of snakeTail) {
+      m.pop = Math.max(0, m.pop - dt * 3.5);
+    }
+
+    // Check grabbing Power-ups
+    for (let i = pickups.length - 1; i >= 0; i--) {
+      const pk = pickups[i];
+      if (Math.hypot(pk.x - hero.x, pk.y - hero.y) <= 44) {
+        pickups.splice(i, 1);
+        if (pk.type === 'prop_fish') {
+          fishTimer = 4.5;
+          audio.play('rocket', 0.82, 1.05);
+          audio.play('combo', 0.78, 1.15);
+          juice.burst(pk.x, pk.y, 22, ['#FFD43B', '#F97316', '#FFFFFF'], 280, 7);
+          juice.floatText(hero.x, hero.y - 34, '🐟 咸鱼大风车! 撞飞追捕!', '#FFD43B', 22);
         } else {
-          // Slapstick bounce-off fail!
-          freezeTimer = 0.06;
-          audio.play('slam', 0.72, 0.82);
-          audio.play('boing', 0.82, 0.72);
-          audio.play('fail', 0.78, 0.95);
-          juice.addShake(18);
-          juice.burst(hx, hy, 22, ['#FF595E', '#FCA5A5', '#FFFFFF'], 300, 7);
-          juice.ring(hx, hy, 110, '#FF595E');
-          juice.floatText(W * 0.5, hy - 50, selectedSurv ? '克制失败! 弹飞!' : '超时没救到!', '#FF595E', 28);
+          speedTimer = 4.5;
+          audio.play('combo', 0.82, 1.2);
+          audio.play('boing', 0.72, 1.25);
+          juice.burst(pk.x, pk.y, 22, ['#38BDF8', '#E879F9', '#FFFFFF'], 280, 7);
+          juice.floatText(hero.x, hero.y - 34, '🎧 电音疾跑 · 磁铁吸人!', '#38BDF8', 22);
         }
       }
+    }
 
-      if (phaseTimer >= DUEL_DURATION) {
-        if (roundIdx >= TOTAL_ROUNDS - 1) {
-          phase = 'result';
-          phaseTimer = 0;
-          if (rescuedCount >= 3) {
-            audio.play('win', 0.85);
-            audio.play('firework', 0.75);
-            juice.burst(W * 0.5, H * 0.3, 38, ['#FFD43B', '#FF7EB6', '#4CC9F0', '#8CE99A'], 350, 8);
-          } else {
-            audio.play('fail', 0.8, 0.95);
+    // Update Patrolling Hunters & Red Vision Cones
+    const coneLen = 96;
+    const coneHalfAng = 0.36;
+
+    for (let i = hunters.length - 1; i >= 0; i--) {
+      const hu = hunters[i];
+      const dxw = hu.tx - hu.x;
+      const dyw = hu.ty - hu.y;
+      const dw = Math.hypot(dxw, dyw);
+      if (dw < 20) {
+        const wp = pickHunterWaypoint();
+        hu.tx = wp.x;
+        hu.ty = wp.y;
+      } else {
+        const desiredAng = Math.atan2(dyw, dxw);
+        hu.angle = lerpAngle(hu.angle, desiredAng, Math.min(1, dt * 3.4));
+        hu.x += Math.cos(hu.angle) * hu.speed * dt;
+        hu.y += Math.sin(hu.angle) * hu.speed * dt;
+      }
+
+      const dHero = Math.hypot(hero.x - hu.x, hero.y - hu.y);
+
+      // Salted Fish Whirlwind Counter-Kill!
+      if (fishTimer > 0 && dHero <= 58) {
+        hunters.splice(i, 1);
+        respawnTimers.push(3.5);
+        hunterKos++;
+        score += 350;
+        const outAng = Math.atan2(hu.y - hero.y, hu.x - hero.x);
+        flyingHunters.push({
+          id: hu.id,
+          x: hu.x,
+          y: hu.y,
+          vx: Math.cos(outAng) * 520,
+          vy: Math.sin(outAng) * 520 - 180,
+          rot: 0,
+          life: 0.9,
+        });
+        audio.play('fish_slap', 0.92, 1.02);
+        audio.play('slam', 0.85, 1.08);
+        juice.addShake(20);
+        juice.burst(hu.x, hu.y, 28, ['#FFD43B', '#4CC9F0', '#FF7EB6', '#FFFFFF'], 360, 8);
+        juice.ring(hu.x, hu.y, 120, '#FFD43B');
+        juice.floatText(hu.x, hu.y - 26, '🐟 +350 反杀追捕者!', '#FFD43B', 24);
+        continue;
+      }
+
+      if (invulnTimer <= 0 && fishTimer <= 0 && hasSteered) {
+        const angToHero = Math.atan2(hero.y - hu.y, hero.x - hu.x);
+        const inCone = dHero <= coneLen && Math.abs(normAngle(angToHero - hu.angle)) <= coneHalfAng;
+        if (dHero <= 26) {
+          handleHeroHit(hu);
+          if (phase !== 'play') return;
+        } else if (inCone) {
+          hu.detect += dt;
+          if (hu.detect >= 0.50) {
+            handleHeroHit(hu);
+            if (phase !== 'play') return;
           }
         } else {
-          roundIdx++;
-          startRound();
+          hu.detect = Math.max(0, hu.detect - dt * 2.5);
         }
+      } else {
+        hu.detect = 0;
+      }
+    }
+
+    // Update flying KO'd Hunters, scattered chibi anims, and gate dives
+    for (let i = flyingHunters.length - 1; i >= 0; i--) {
+      const fh = flyingHunters[i];
+      fh.life -= dt;
+      if (fh.life <= 0) { flyingHunters.splice(i, 1); continue; }
+      fh.x += fh.vx * dt;
+      fh.y += fh.vy * dt;
+      fh.rot += 15 * dt;
+    }
+
+    for (let i = scatteredAnims.length - 1; i >= 0; i--) {
+      const sc = scatteredAnims[i];
+      sc.life -= dt;
+      if (sc.life <= 0) { scatteredAnims.splice(i, 1); continue; }
+      sc.x += sc.vx * dt;
+      sc.y += sc.vy * dt;
+      sc.vy += 260 * dt;
+    }
+
+    for (let i = gateDives.length - 1; i >= 0; i--) {
+      const gd = gateDives[i];
+      gd.p += dt * 2.4;
+      if (gd.p >= 1) gateDives.splice(i, 1);
+    }
+
+    // End of 45s courtyard countdown!
+    if (timeLeft <= 0) {
+      if (snakeTail.length > 0) {
+        // Give partial scramble rescue credit if carrying a tail at whistle!
+        const carryBonus = snakeTail.length * 90;
+        score += carryBonus;
+        totalBanked += snakeTail.length;
+        maxBatchBanked = Math.max(maxBatchBanked, snakeTail.length);
+        snakeTail.forEach((m) => uniqueBanked.add(m.id));
+        snakeTail = [];
+      }
+      phase = 'result';
+      phaseTimer = 0;
+      pointerActive = false;
+      if (totalBanked > 0) {
+        audio.play('win', 0.85);
+        audio.play('firework', 0.78);
+        juice.burst(W * 0.5, H * 0.32, 38, ['#FFD43B', '#38BDF8', '#FF7EB6', '#8CE99A'], 350, 8);
+      } else {
+        audio.play('fail', 0.8, 0.95);
       }
     }
   }
 
   function pointer(type, pt) {
-    if (type !== 'pointerdown') return;
-    audio.unlock();
-    if (soundRect && hitRect(pt, soundRect)) {
-      audio.toggleMute();
-      if (!audio.muted) audio.play('click', 0.6);
-      return;
-    }
-    if (phase === 'result') {
-      if (resultBtnRect && hitRect(pt, resultBtnRect)) {
-        audio.play('click', 0.7, 1.1);
-        restart();
+    if (type === 'pointerdown') {
+      audio.unlock();
+      if (soundRect && hitRect(pt, soundRect)) {
+        audio.toggleMute();
+        if (!audio.muted) audio.play('click', 0.6);
+        return;
       }
-      return;
-    }
-    if (phase === 'pick') {
-      for (let i = 0; i < badgeCircles.length; i++) {
-        if (hitRect(pt, badgeCircles[i].rect)) {
-          launchSurvivor(i);
-          return;
+      if (phase === 'result') {
+        if (resultBtnRect && hitRect(pt, resultBtnRect)) {
+          audio.play('click', 0.7, 1.1);
+          restart();
         }
+        return;
+      }
+      if (phase === 'play') {
+        // Allow tapping the 4 Hero Eggy chips before starting to steer!
+        if (!hasSteered) {
+          for (const chip of heroChipRects) {
+            if (hitRect(pt, chip)) {
+              heroEggyId = chip.id;
+              progress.selectedEggy = chip.id;
+              audio.play('pop', 0.75, 1.15);
+              juice.ring(chip.x + chip.w * 0.5, chip.y + chip.h * 0.5, 46, '#FFD43B');
+              return;
+            }
+          }
+        }
+        pointerActive = true;
+        pointerId = pt.id;
+        dragOrigin = { x: pt.x, y: pt.y };
+        dragCurr = { x: pt.x, y: pt.y };
+      }
+    } else if (type === 'pointermove') {
+      if (pointerActive && (pointerId === null || pt.id === pointerId)) {
+        dragCurr = { x: pt.x, y: pt.y };
+      }
+    } else if (type === 'pointerup' || type === 'pointercancel') {
+      if (pointerId === null || pt.id === pointerId) {
+        pointerActive = false;
+        pointerId = null;
       }
     }
   }
 
-  function drawArena(ctx, w, h, rd) {
-    const famStyle = FAMILY_STYLE[rd.family];
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, '#0f0a21');
-    grad.addColorStop(0.48, '#221342');
-    grad.addColorStop(1, '#100b1e');
-    ctx.fillStyle = grad;
+  function drawCourtyard(ctx, w, h) {
+    // Deep midnight haunted manor courtyard background
+    const bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, '#070a1c');
+    bg.addColorStop(0.5, '#121836');
+    bg.addColorStop(1, '#090c1e');
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
-    // Comic-book rotating radial spotlight rays in top arena
+    // Inner stone courtyard floor
     ctx.save();
-    ctx.translate(w * 0.5, h * 0.35);
-    ctx.rotate(t * 0.18);
-    for (let i = 0; i < 10; i++) {
-      ctx.rotate((Math.PI * 2) / 10);
-      ctx.fillStyle = 'rgba(255,255,255,0.035)';
+    const padX = bounds.left - 6;
+    const padY = bounds.top - 6;
+    const pw = bounds.right - bounds.left + 12;
+    const ph = bounds.bottom - bounds.top + 12;
+
+    ctx.fillStyle = '#151c38';
+    roundRectPath(ctx, padX, padY, pw, ph, 20);
+    ctx.fill();
+
+    // Tiled cobblestone pattern
+    ctx.save();
+    roundRectPath(ctx, padX, padY, pw, ph, 20);
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)';
+    ctx.lineWidth = 1.5;
+    const step = 44;
+    for (let x = padX; x <= padX + pw; x += step) {
       ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(-22, -h * 0.55);
-      ctx.lineTo(22, -h * 0.55);
-      ctx.closePath();
-      ctx.fill();
+      ctx.moveTo(x, padY);
+      ctx.lineTo(x, padY + ph);
+      ctx.stroke();
+    }
+    for (let y = padY; y <= padY + ph; y += step) {
+      ctx.beginPath();
+      ctx.moveTo(padX, y);
+      ctx.lineTo(padX + pw, y);
+      ctx.stroke();
     }
     ctx.restore();
 
-    // Spotlight stage floor ellipse
-    ctx.save();
-    const stageY = h * 0.49;
-    const floorGrad = ctx.createRadialGradient(w * 0.5, stageY, 20, w * 0.5, stageY, w * 0.48);
-    floorGrad.addColorStop(0, `${famStyle.color}44`);
-    floorGrad.addColorStop(1, 'rgba(15,23,42,0)');
-    ctx.fillStyle = floorGrad;
-    ctx.beginPath();
-    ctx.ellipse(w * 0.5, stageY, w * 0.46, 48, 0, 0, Math.PI * 2);
+    // Stone courtyard border wall (with open notch at top-center for Escape Gate!)
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 5;
+    roundRectPath(ctx, padX, padY, pw, ph, 20);
+    ctx.stroke();
+
+    // Grand Escape Gate at Top-Center!
+    const gx = gateRect.x;
+    const gy = gateRect.y;
+    const gw = gateRect.w;
+    const gh = gateRect.h;
+    const gcx = gx + gw * 0.5;
+    const gcy = gy + gh * 0.5;
+
+    if (gateOpen) {
+      // Glowing golden escape beam!
+      const beam = ctx.createRadialGradient(gcx, gcy + 10, 8, gcx, gcy + 24, 110);
+      beam.addColorStop(0, 'rgba(250, 204, 21, 0.52)');
+      beam.addColorStop(1, 'rgba(250, 204, 21, 0)');
+      ctx.fillStyle = beam;
+      ctx.beginPath();
+      ctx.arc(gcx, gcy + 18, 110, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = gateOpen ? '#422006' : '#1E293B';
+    roundRectPath(ctx, gx, gy, gw, gh, 14);
     ctx.fill();
+    ctx.strokeStyle = gateOpen ? '#FFD43B' : '#64748B';
+    ctx.lineWidth = gateOpen ? 3.5 : 2.5;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (gateOpen) {
+      ctx.fillStyle = '#FEF08A';
+      ctx.font = '900 15px "PingFang SC", system-ui, sans-serif';
+      const multPreview = snakeTail.length > 0 ? `冲门得+${180 * snakeTail.length + snakeTail.length * snakeTail.length * 25}` : '⛩️ 逃生大门已开!';
+      ctx.fillText(`⛩️ ${multPreview}`, gcx, gcy);
+    } else {
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = '800 13px "PingFang SC", system-ui, sans-serif';
+      ctx.fillText(`🔒 救够4人开门 (${snakeTail.length}/4)`, gcx, gcy);
+    }
     ctx.restore();
   }
 
-  function drawTopStage(ctx, w, h, rd) {
-    const safe = bridge.getSafeRect();
-    const stageY = h * 0.38;
-    const p = phase === 'duel' ? Math.min(1, phaseTimer / DUEL_DURATION) : 0;
-    const hitP = Math.max(0, (p - 0.34) / 0.66);
+  function drawEntities(ctx) {
+    // 1. Hero Warm Golden Flashlight Cone & Ambient Lantern Circle
+    ctx.save();
+    ctx.translate(hero.x, hero.y);
+    ctx.rotate(hero.angle);
+    const coneGrad = ctx.createLinearGradient(0, 0, 158, 0);
+    coneGrad.addColorStop(0, 'rgba(254, 240, 138, 0.50)');
+    coneGrad.addColorStop(0.6, 'rgba(250, 204, 21, 0.18)');
+    coneGrad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+    ctx.fillStyle = coneGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(158, -58);
+    ctx.lineTo(158, 58);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
 
-    // --- 1. Trapped Eggy in floating purple danger bubble (left side) ---
-    let eggyX = w * 0.23;
-    let eggyY = stageY - 12 + Math.sin(t * 3.8) * 10;
-    let eggyPose = 'look';
-    let showBubble = true;
-    if (phase === 'duel' && duelWon && hitP > 0) {
-      showBubble = false;
-      eggyPose = 'pose';
-      eggyY = stageY + 14 - Math.abs(Math.sin(hitP * Math.PI * 3)) * 34;
-    }
+    const lantern = ctx.createRadialGradient(hero.x, hero.y, 8, hero.x, hero.y, 70);
+    lantern.addColorStop(0, 'rgba(255, 212, 59, 0.26)');
+    lantern.addColorStop(1, 'rgba(255, 212, 59, 0)');
+    ctx.fillStyle = lantern;
+    ctx.beginPath();
+    ctx.arc(hero.x, hero.y, 70, 0, Math.PI * 2);
+    ctx.fill();
 
-    drawSprite(ctx, assets.getEggy(rd.eggyId, eggyPose), eggyX, eggyY, 108, 108, {
-      rot: showBubble ? Math.sin(t * 5) * 0.14 : 0,
-      shadow: !showBubble,
-    });
-
-    if (showBubble) {
+    // 2. Power-up Capsules on Map (prop_fish & prop_headphones)
+    for (const pk of pickups) {
+      const isFish = pk.type === 'prop_fish';
+      const col = isFish ? '#FFD43B' : '#38BDF8';
+      const bob = Math.sin(t * 6 + pk.x) * 4;
       ctx.save();
-      const bGrad = ctx.createRadialGradient(eggyX - 18, eggyY - 18, 10, eggyX, eggyY, 64);
-      bGrad.addColorStop(0, 'rgba(255,255,255,0.34)');
-      bGrad.addColorStop(0.7, 'rgba(168,85,247,0.22)');
-      bGrad.addColorStop(1, 'rgba(244,63,94,0.52)');
-      ctx.fillStyle = bGrad;
+      ctx.fillStyle = isFish ? 'rgba(250, 204, 21, 0.24)' : 'rgba(56, 189, 248, 0.24)';
       ctx.beginPath();
-      ctx.arc(eggyX, eggyY, 62 + Math.sin(t * 6) * 2.5, 0, Math.PI * 2);
+      ctx.arc(pk.x, pk.y + bob, 26 + Math.sin(t * 8) * 2, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.5;
       ctx.stroke();
-
-      // Tiny SOS bubble icon
-      ctx.fillStyle = '#FEF08A';
-      ctx.font = '900 15px "PingFang SC", system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('救命!', eggyX, eggyY - 72);
+      drawSprite(ctx, assets.getProp(pk.type), pk.x, pk.y + bob, 44, 44, { rot: Math.sin(t * 4) * 0.2 });
+      drawBadge(ctx, pk.x, pk.y + 30 + bob, isFish ? '🐟反杀风车' : '🎧加速吸铁', {
+        bg: 'rgba(15,23,42,0.88)',
+        color: col,
+        border: col,
+        fontSize: 10,
+        h: 19,
+        padX: 6,
+      });
       ctx.restore();
     }
 
-    // --- 2. Big Animated Hunter (right-center) ---
-    let hunterX = w * 0.66;
-    let hunterY = stageY + Math.sin(t * 3.2) * 8;
-    let hunterRot = Math.sin(t * 2.8) * 0.05;
-    let hunterScale = 1;
-    let hunterAlpha = 1;
+    // 3. Stranded Q-Chibi Survivors waiting for rescue!
+    for (const fs of fieldSurvivors) {
+      const tremble = Math.sin(t * 18 + fs.phase) * 2.2;
+      const ringR = 23 + Math.sin(t * 6 + fs.phase) * 2.5;
+      ctx.save();
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.16)';
+      ctx.beginPath();
+      ctx.arc(fs.x, fs.y + 4, ringR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FFD43B';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
 
-    if (phase === 'duel' && hitP > 0) {
-      if (duelWon) {
-        if (rd.meta.fx === 'boom') {
-          hunterX = w * 0.66 + hitP * w * 0.8;
-          hunterY = stageY - hitP * 280;
-          hunterRot = hitP * 16;
-          hunterScale = Math.max(0.2, 1 - hitP * 0.7);
-        } else if (rd.meta.fx === 'heal') {
-          hunterScale = Math.max(0.25, 1 - hitP * 0.75);
-          hunterRot = Math.sin(hitP * 26) * 0.35;
-          hunterAlpha = Math.max(0.15, 1 - hitP * 0.85);
-        } else if (rd.meta.fx === 'magic') {
-          hunterRot = hitP * 18;
-          hunterScale = Math.max(0.05, 1 - hitP * 0.95);
-          hunterAlpha = Math.max(0, 1 - hitP);
-        } else {
-          // Comical chase-out
-          hunterX = w * 0.66 + hitP * w * 0.95;
-          hunterY = stageY - Math.abs(Math.sin(hitP * Math.PI * 6)) * 24;
-          hunterRot = 0.2;
-        }
+      drawSprite(ctx, assets.getSurvivor(fs.id), fs.x + tremble, fs.y, 50, 50, { shadow: true });
+
+      // Cute trembling SOS / icon bubble
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      roundRectPath(ctx, fs.x - 24, fs.y - 40, 48, 18, 9);
+      ctx.fill();
+      ctx.fillStyle = '#FEF08A';
+      ctx.font = '800 10px "PingFang SC", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${fs.info.icon}救命`, fs.x, fs.y - 31);
+      ctx.restore();
+    }
+
+    // 4. Patrolling Hunters & Translucent Crimson Vision Cones!
+    const coneLen = 96;
+    const coneHalf = 0.36;
+    for (const hu of hunters) {
+      ctx.save();
+      // Crimson vision sector cone
+      ctx.translate(hu.x, hu.y);
+      ctx.rotate(hu.angle);
+      const coneAlpha = fishTimer > 0 ? 0.14 : (hu.detect > 0.02 ? 0.50 : 0.30);
+      const vGrad = ctx.createRadialGradient(0, 0, 8, 0, 0, coneLen);
+      vGrad.addColorStop(0, `rgba(239, 68, 68, ${coneAlpha + 0.16})`);
+      vGrad.addColorStop(1, 'rgba(239, 68, 68, 0.04)');
+      ctx.fillStyle = vGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, coneLen, -coneHalf, coneHalf);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = fishTimer > 0 ? 'rgba(148,163,184,0.35)' : 'rgba(248, 113, 113, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+
+      const hInfo = hunterById(hu.id);
+      const flip = Math.cos(hu.angle) < -0.15;
+      drawSprite(ctx, assets.getHunter(hu.id), hu.x, hu.y - 6, 76, 84, {
+        flipX: flip,
+        alpha: fishTimer > 0 ? 0.82 : 1,
+        shadow: true,
+      });
+
+      if (fishTimer > 0) {
+        drawBadge(ctx, hu.x, hu.y - 48, '😱 可撞飞!', {
+          bg: 'rgba(250, 204, 21, 0.92)',
+          color: '#111827',
+          border: '#FFFFFF',
+          fontSize: 11,
+          h: 20,
+          padX: 6,
+        });
+      } else if (hu.detect > 0.02) {
+        drawBadge(ctx, hu.x, hu.y - 48, '❗发现!', {
+          bg: '#DC2626',
+          color: '#FFFFFF',
+          border: '#FEF08A',
+          fontSize: 11,
+          h: 20,
+          padX: 6,
+        });
       } else {
-        // Hunter laughs victoriously!
-        hunterScale = 1.08 + Math.sin(hitP * Math.PI * 4) * 0.08;
+        ctx.save();
+        ctx.fillStyle = 'rgba(15,23,42,0.75)';
+        roundRectPath(ctx, hu.x - 22, hu.y - 52, 44, 16, 8);
+        ctx.fill();
+        ctx.fillStyle = '#FCA5A5';
+        ctx.font = '800 10px "PingFang SC", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(hInfo.short, hu.x, hu.y - 44);
+        ctx.restore();
       }
     }
 
-    drawSprite(ctx, assets.getHunter(rd.hunter.id), hunterX, hunterY, 215, 235, {
-      rot: hunterRot,
-      scaleX: hunterScale,
-      scaleY: hunterScale,
-      alpha: hunterAlpha,
+    // Flying KO'd Hunters
+    for (const fh of flyingHunters) {
+      drawSprite(ctx, assets.getHunter(fh.id), fh.x, fh.y, 76, 84, { rot: fh.rot });
+    }
+
+    // Gate cheering dive animations
+    for (const gd of gateDives) {
+      if (gd.p < 0) continue;
+      const p = Math.min(1, gd.p);
+      const dx = gd.x + (gd.tx - gd.x) * p;
+      const dy = gd.y + (gd.ty - gd.y) * p - Math.sin(p * Math.PI) * 34;
+      drawSprite(ctx, assets.getSurvivor(gd.id), dx, dy, 46 * (1 - p * 0.5), 46 * (1 - p * 0.5));
+    }
+
+    // Scattered survivor animations on hit
+    for (const sc of scatteredAnims) {
+      drawSprite(ctx, assets.getSurvivor(sc.id), sc.x, sc.y, 44, 44, {
+        rot: (0.75 - sc.life) * 10,
+        alpha: Math.max(0, sc.life / 0.75),
+      });
+    }
+
+    // 5. Rescued Snake Conga-Line Trail (drawn back-to-front!)
+    for (let i = snakeTail.length - 1; i >= 0; i--) {
+      const m = snakeTail[i];
+      const pt = samplePathAtDistance((i + 1) * 28);
+      const hopY = Math.abs(Math.sin(t * 11 - i * 0.85)) * 4;
+      const popScale = 1 + m.pop * 0.35;
+
+      ctx.save();
+      ctx.fillStyle = gateOpen ? 'rgba(250, 204, 21, 0.25)' : 'rgba(56, 189, 248, 0.22)';
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y + 4, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = gateOpen ? '#FFD43B' : '#38BDF8';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      drawSprite(ctx, assets.getSurvivor(m.id), pt.x, pt.y - hopY, 44, 44, {
+        scaleX: popScale,
+        scaleY: popScale,
+      });
+      ctx.restore();
+    }
+
+    // 6. Hero Eggy + Active Power-up Auras (Salted Fish Whirlwind / Headphones Speed Magnet)
+    if (speedTimer > 0) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.arc(hero.x, hero.y, 42 + Math.sin(t * 12) * 4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (fishTimer > 0) {
+      ctx.save();
+      ctx.strokeStyle = '#FFD43B';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(hero.x, hero.y, 50, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let k = 0; k < 3; k++) {
+        const ang = t * 11 + (k * Math.PI * 2) / 3;
+        drawSprite(
+          ctx,
+          assets.getProp('prop_fish'),
+          hero.x + Math.cos(ang) * 48,
+          hero.y + Math.sin(ang) * 48,
+          44,
+          44,
+          { rot: ang + 1.57 },
+        );
+      }
+      ctx.restore();
+    }
+
+    const blinkAlpha = invulnTimer > 0 && Math.floor(t * 16) % 2 === 0 ? 0.42 : 1;
+    const heroPose = phase === 'caught' ? 'sit' : (hero.speed > 20 ? 'walk' : 'std');
+    const heroFlip = Math.cos(hero.angle) < -0.2;
+    drawSprite(ctx, assets.getEggy(heroEggyId, heroPose), hero.x, hero.y - 4, 62, 62, {
+      flipX: heroFlip,
+      alpha: blinkAlpha,
       shadow: true,
     });
 
-    // Orbiting Hunter Gimmick Icon (syringe / frame / saw / cat / etc.)
-    if (phase === 'pick' || !duelWon) {
-      const gx = hunterX + Math.cos(t * 3.6) * 76;
-      const gy = hunterY - 46 + Math.sin(t * 3.6) * 26;
-      ctx.save();
-      ctx.translate(gx, gy);
-      ctx.rotate(Math.sin(t * 7) * 0.35);
-      ctx.font = '900 40px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(rd.meta.propIcon, 0, 0);
-      ctx.restore();
+    if (speedTimer > 0) {
+      drawSprite(ctx, assets.getProp('prop_headphones'), hero.x, hero.y - 24, 42, 42);
     }
 
-    // Visual Matchup Cue Pill (clear tactical hint without spoiling the exact button emoji!)
-    const famStyle = FAMILY_STYLE[rd.family];
-    const cueY = Math.max(safe.top + 78, stageY - 126);
-    drawBadge(ctx, w * 0.5, cueY, `${rd.hunter.short} · ${rd.meta.propIcon}${rd.meta.gimmick} · 需【${famStyle.name}】`, {
-      bg: 'rgba(15,23,42,0.88)',
-      color: '#FFFFFF',
-      border: famStyle.color,
-      fontSize: 15,
-      h: 36,
-      padX: 14,
-    });
-
-    // --- 3. Launching Chibi Survivor Clash Animation ---
-    if (phase === 'duel' && selectedSurv && selectedIdx >= 0) {
-      const startCircle = badgeCircles[selectedIdx];
-      const sx0 = startCircle.cx;
-      const sy0 = startCircle.cy;
-      const targetX = w * 0.60;
-      const targetY = stageY + 6;
-      let sx = targetX;
-      let sy = targetY;
-      let sRot = 0;
-      let sScale = 1.2;
-
-      if (p < 0.34) {
-        const fp = p / 0.34;
-        sx = sx0 + (targetX - sx0) * fp;
-        sy = sy0 + (targetY - sy0) * fp - Math.sin(fp * Math.PI) * 90;
-        sRot = fp * 12;
-        sScale = 0.9 + fp * 0.45;
-      } else if (duelWon) {
-        if (rd.meta.fx === 'chase') {
-          sx = targetX + hitP * w * 0.85 - 50;
-          sy = stageY - Math.abs(Math.sin(hitP * Math.PI * 5)) * 22;
-        } else {
-          sx = w * 0.44;
-          sy = stageY + 12 - Math.abs(Math.sin(hitP * Math.PI * 2)) * 24;
-          sScale = 1.25;
-        }
-        // Healing beam visual
-        if (rd.meta.fx === 'heal') {
-          ctx.save();
-          ctx.strokeStyle = 'rgba(52, 211, 153, 0.85)';
-          ctx.lineWidth = 18 * (1 - hitP * 0.6);
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(sx + 20, sy);
-          ctx.lineTo(hunterX, hunterY);
-          ctx.stroke();
-          ctx.restore();
-        }
-        // Magic ring burst
-        if (rd.meta.fx === 'magic') {
-          ctx.save();
-          ctx.strokeStyle = '#E879F9';
-          ctx.lineWidth = 5;
-          ctx.setLineDash([12, 8]);
-          ctx.beginPath();
-          ctx.arc(hunterX, hunterY, 45 + hitP * 60, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
-        }
-      } else {
-        // Bounced comically backward!
-        sx = targetX - hitP * w * 0.65;
-        sy = targetY + hitP * 170 - Math.sin(hitP * Math.PI) * 140;
-        sRot = -hitP * 14;
-      }
-
-      drawSprite(ctx, assets.getSurvivor(selectedSurv.id), sx, sy, 112, 112, {
-        rot: sRot,
-        scaleX: sScale,
-        scaleY: sScale,
-        shadow: true,
+    // Live Squad Length Pill above Hero Eggy
+    if (snakeTail.length > 0) {
+      drawBadge(ctx, hero.x, hero.y - 42, `🐍 ${snakeTail.length}人队`, {
+        bg: gateOpen ? 'rgba(161, 98, 7, 0.92)' : 'rgba(15, 23, 42, 0.86)',
+        color: gateOpen ? '#FEF08A' : '#38BDF8',
+        border: gateOpen ? '#FFD43B' : '#38BDF8',
+        fontSize: 11,
+        h: 21,
+        padX: 7,
       });
+    }
+
+    // Subtle floating virtual joystick indicator when dragging
+    if (pointerActive && Math.hypot(dragCurr.x - dragOrigin.x, dragCurr.y - dragOrigin.y) > 10) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(dragOrigin.x, dragOrigin.y, 34, 0, Math.PI * 2);
+      ctx.stroke();
+      const dx = dragCurr.x - dragOrigin.x;
+      const dy = dragCurr.y - dragOrigin.y;
+      const d = Math.hypot(dx, dy);
+      const kx = dragOrigin.x + (dx / d) * Math.min(30, d);
+      const ky = dragOrigin.y + (dy / d) * Math.min(30, d);
+      ctx.fillStyle = 'rgba(255, 212, 59, 0.52)';
+      ctx.beginPath();
+      ctx.arc(kx, ky, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
   }
 
-  function drawSurvivorBadges(ctx, w, h, rd) {
-    if (phase === 'result') return;
-    const topY = badgeCircles[0].cy - badgeCircles[0].r;
+  function drawStartHeroChips(ctx, w) {
+    if (phase !== 'play' || hasSteered) return;
+    ctx.save();
 
-    // Timer bar & ultra-short prompt above circular badges
-    const barW = Math.min(w - 40, 332);
-    const barX = (w - barW) / 2;
-    const barY = topY - 38;
-    const ratio = phase === 'pick' ? Math.max(0, Math.min(1, timeLeft / (roundIdx === 0 ? PICK_DURATION + 1.5 : PICK_DURATION))) : 0;
-
-    drawBadge(ctx, w / 2, barY - 22, phase === 'pick' ? `👇 派谁克制?  ${timeLeft.toFixed(1)}s` : (duelWon ? '✨ 克制成功!' : '💥 翻车啦!'), {
-      bg: 'rgba(15,23,42,0.86)',
-      color: phase === 'pick' && timeLeft < 1.8 ? '#FF595E' : '#FFD43B',
-      border: phase === 'pick' && timeLeft < 1.8 ? '#FF595E' : 'rgba(255,212,59,0.55)',
-      fontSize: 16,
-      h: 32,
+    drawBadge(ctx, w * 0.5, heroChipRects[0].y - 18, '👆 拖屏打手电救人 · 点头像可换领队蛋', {
+      bg: 'rgba(15, 23, 42, 0.88)',
+      color: '#FEF08A',
+      border: 'rgba(255, 212, 59, 0.5)',
+      fontSize: 12,
+      h: 26,
+      padX: 10,
     });
 
-    ctx.save();
-    ctx.fillStyle = 'rgba(15,23,42,0.85)';
-    roundRectPath(ctx, barX, barY, barW, 14, 7);
-    ctx.fill();
-    if (ratio > 0.01) {
-      ctx.fillStyle = ratio > 0.4 ? '#22C55E' : (ratio > 0.2 ? '#FACC15' : '#EF4444');
-      roundRectPath(ctx, barX + 2, barY + 2, (barW - 4) * ratio, 10, 5);
+    for (const chip of heroChipRects) {
+      const info = EGGY_INFO[chip.id];
+      const active = heroEggyId === chip.id;
+      ctx.fillStyle = active ? 'rgba(250, 204, 21, 0.30)' : 'rgba(15, 23, 42, 0.82)';
+      roundRectPath(ctx, chip.x, chip.y, chip.w, chip.h, 16);
       ctx.fill();
+      ctx.strokeStyle = active ? '#FFD43B' : 'rgba(255,255,255,0.28)';
+      ctx.lineWidth = active ? 3 : 1.8;
+      ctx.stroke();
+      drawSprite(ctx, assets.getEggy(chip.id, 'pose'), chip.x + chip.w * 0.5, chip.y + chip.h * 0.5 + 2, 42, 42);
+      if (active && info) {
+        ctx.fillStyle = '#FFD43B';
+        ctx.beginPath();
+        ctx.arc(chip.x + chip.w - 8, chip.y + 8, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
-
-    // 3 Huge Circular Chibi Survivor Badges
-    rd.options.forEach((opt, i) => {
-      const c = badgeCircles[i];
-      const isSelected = selectedIdx === i;
-      const isInteractive = phase === 'pick';
-      const bob = isInteractive ? Math.sin(t * 6 + i * 1.6) * 3 : 0;
-
-      ctx.save();
-      ctx.globalAlpha = isInteractive || isSelected ? 1 : 0.35;
-
-      // Drop shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.42)';
-      ctx.beginPath();
-      ctx.arc(c.cx, c.cy + 6 + bob, c.r, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Glowing circular medallion
-      const bg = ctx.createRadialGradient(c.cx, c.cy - c.r * 0.3 + bob, 8, c.cx, c.cy + bob, c.r);
-      if (isSelected) {
-        bg.addColorStop(0, duelWon ? '#FEF08A' : '#FCA5A5');
-        bg.addColorStop(1, duelWon ? '#F59E0B' : '#DC2626');
-      } else {
-        bg.addColorStop(0, '#3B2869');
-        bg.addColorStop(1, '#1A1335');
-      }
-      ctx.fillStyle = bg;
-      ctx.beginPath();
-      ctx.arc(c.cx, c.cy + bob, c.r, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = isSelected ? '#FFFFFF' : '#FFD43B';
-      ctx.lineWidth = isSelected ? 4.5 : 3;
-      ctx.stroke();
-
-      // Official Chibi Survivor Sprite clipped inside medallion
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(c.cx, c.cy + bob, c.r - 4, 0, Math.PI * 2);
-      ctx.clip();
-      drawSprite(ctx, assets.getSurvivor(opt.id), c.cx, c.cy + 4 + bob, c.r * 1.85, c.r * 1.85);
-      ctx.restore();
-
-      // Crisp role icon pill pinned neatly at bottom of circle
-      drawBadge(ctx, c.cx, c.cy + c.r + 12 + bob * 0.4, `${opt.info.icon}${opt.info.name}`, {
-        bg: 'rgba(15,23,42,0.92)',
-        color: '#FFFFFF',
-        border: isSelected ? '#FFD43B' : 'rgba(255,255,255,0.35)',
-        fontSize: 15,
-        h: 30,
-        padX: 10,
-      });
-      ctx.restore();
-    });
   }
 
   function drawHud(ctx, w) {
     const safe = bridge.getSafeRect();
-    const y = safe.top + 24;
+    const y = safe.top + 22;
 
-    drawBadge(ctx, safe.left + 44, y, `第${roundIdx + 1}/4波`, {
-      bg: 'rgba(15,23,42,0.8)',
-      color: '#FFD43B',
-      border: 'rgba(255,212,59,0.5)',
+    const urgent = timeLeft <= 10;
+    drawBadge(ctx, safe.left + 46, y, `⏱️ ${Math.ceil(timeLeft)}s`, {
+      bg: urgent ? 'rgba(127,29,29,0.9)' : 'rgba(15,23,42,0.82)',
+      color: urgent ? '#FCA5A5' : '#FFD43B',
+      border: urgent ? '#EF4444' : 'rgba(255,212,59,0.5)',
       fontSize: 15,
       h: 32,
-      padX: 12,
+      padX: 11,
     });
 
-    drawBadge(ctx, w * 0.5, y, `救出 ${rescuedCount}/${TOTAL_ROUNDS}  ·  ${score}分`, {
-      bg: 'rgba(15,23,42,0.8)',
+    const heartsStr = '❤️'.repeat(hearts) + '🖤'.repeat(3 - hearts);
+    drawBadge(ctx, w * 0.5, y, `${heartsStr} · 撤离${totalBanked} · ${score}分`, {
+      bg: 'rgba(15,23,42,0.82)',
       color: '#FFFFFF',
       border: 'rgba(255,255,255,0.22)',
-      fontSize: 15,
+      fontSize: 13,
       h: 32,
-      padX: 14,
+      padX: 11,
     });
 
     soundRect = drawSoundButton(ctx, safe.right - 26, y, audio.muted);
   }
 
   function draw(ctx, w, h) {
-    const rd = rounds[roundIdx] || rounds[0];
     ctx.save();
     juice.applyShake(ctx);
-    drawArena(ctx, w, h, rd);
-    drawTopStage(ctx, w, h, rd);
+    drawCourtyard(ctx, w, h);
+    drawEntities(ctx);
     juice.draw(ctx);
     ctx.restore();
 
-    drawSurvivorBadges(ctx, w, h, rd);
+    if (redFlash > 0.01) {
+      ctx.fillStyle = `rgba(239, 68, 68, ${redFlash * 0.42})`;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    drawStartHeroChips(ctx, w);
     drawHud(ctx, w);
 
     if (phase === 'result') {
@@ -721,7 +1321,14 @@ export function createDetail(progress, bridge) {
     buildRun();
   }
 
-  function cancel() {}
+  function cancel() {
+    pointerActive = false;
+    pointerId = null;
+    keys.up = false;
+    keys.down = false;
+    keys.left = false;
+    keys.right = false;
+  }
 
   buildRun();
 

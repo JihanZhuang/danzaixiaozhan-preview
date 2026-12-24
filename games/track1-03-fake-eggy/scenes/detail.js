@@ -1,5 +1,5 @@
 import { createAudio } from '../../../shared/audio.js';
-import { createAssetBank, EGGY_INFO, HUNTERS } from '../../../shared/assets.js';
+import { createAssetBank, HUNTERS } from '../../../shared/assets.js';
 import {
   roundRectPath,
   hitRect,
@@ -12,23 +12,30 @@ import {
 } from '../../../shared/canvas-ui.js';
 
 const REAL_PROFILES = [
-  { eggyId: 'green', pose: 'sleep', prop: null, name: '蛋小绿' },
-  { eggyId: 'blue', pose: 'std', prop: 'prop_headphones', name: '蛋小蓝' },
-  { eggyId: 'yellow', pose: 'std', prop: 'prop_fish', name: '蛋小黄' },
-  { eggyId: 'black', pose: 'std', prop: null, name: '蛋小黑' },
-  { eggyId: 'red', pose: 'std', prop: null, name: '蛋小红' },
-  { eggyId: 'pink', pose: 'std', prop: null, name: '蛋小粉' },
-  { eggyId: 'yellow', pose: 'pose', prop: 'prop_headphones', name: '蛋小黄' },
-  { eggyId: 'pink', pose: 'pose', prop: 'prop_fish', name: '蛋小粉' },
+  { eggyId: 'green', pose: 'sleep', prop: null, name: '蛋小绿', poseLabel: '睡姿' },
+  { eggyId: 'blue', pose: 'std', prop: 'prop_headphones', name: '蛋小蓝', poseLabel: '站姿' },
+  { eggyId: 'yellow', pose: 'pose', prop: 'prop_fish', name: '蛋小黄', poseLabel: '欢呼' },
+  { eggyId: 'black', pose: 'sit', prop: null, name: '蛋小黑', poseLabel: '坐姿' },
+  { eggyId: 'red', pose: 'pose', prop: null, name: '蛋小红', poseLabel: '欢呼' },
+  { eggyId: 'pink', pose: 'sit', prop: 'prop_fish', name: '蛋小粉', poseLabel: '坐姿' },
+  { eggyId: 'yellow', pose: 'sit', prop: 'prop_headphones', name: '蛋小黄', poseLabel: '坐姿' },
+  { eggyId: 'pink', pose: 'pose', prop: null, name: '蛋小粉', poseLabel: '欢呼' },
+  { eggyId: 'blue', pose: 'pose', prop: 'prop_fish', name: '蛋小蓝', poseLabel: '欢呼' },
+  { eggyId: 'black', pose: 'pose', prop: 'prop_headphones', name: '蛋小黑', poseLabel: '欢呼' },
 ];
 
-const IMPOSTOR_TELLS = [
-  'hunter_peek',
-  'demon_eyes',
-  'upside_glitch',
-  'shadow_horns',
-  'color_glitch',
-];
+const EARLY_OBVIOUS_TELLS = ['hunter_peek', 'upside_glitch', 'color_glitch'];
+const LATE_SUBTLE_TELLS = ['wrong_prop', 'wrong_pose', 'blink_demon', 'creepy_double_shadow'];
+
+const TELL_CALLOUTS = {
+  wrong_prop: '拿错道具啦!',
+  wrong_pose: '姿势不对劲!',
+  blink_demon: '露红眼破绽!',
+  creepy_double_shadow: '背后有鬼影!',
+  hunter_peek: '背后藏追捕!',
+  upside_glitch: '倒立穿帮啦!',
+  color_glitch: '颜色不对劲!',
+};
 
 const IMPOSTOR_HUNTERS = ['belinda', 'stella', 'clown', 'catgirl', 'heather', 'eileen'];
 
@@ -45,13 +52,25 @@ function hunterById(id) {
   return HUNTERS.find((h) => h.id === id) || HUNTERS[0];
 }
 
+function pickWrongPose(pose) {
+  if (pose === 'sleep') return 'std';
+  if (pose === 'sit') return 'pose';
+  return 'sit';
+}
+
+function pickWrongProp(prop, seed) {
+  if (prop === 'prop_fish') return 'prop_headphones';
+  if (prop === 'prop_headphones') return 'prop_fish';
+  return seed % 2 === 0 ? 'prop_fish' : 'prop_headphones';
+}
+
 export function createDetail(progress, bridge) {
   const audio = progress._audio || (progress._audio = createAudio());
   const assets = progress._assets || (progress._assets = createAssetBank());
   const juice = createJuice();
 
   assets.preload([
-    ['eggies', 'green_sleep'], ['eggies', 'green_happy'], ['eggies', 'green_sit'],
+    ['eggies', 'green_sleep'], ['eggies', 'green_tpose'], ['eggies', 'green_pose'], ['eggies', 'green_sit'],
     ['eggies', 'blue_std'], ['eggies', 'blue_pose'], ['eggies', 'blue_sit'],
     ['eggies', 'yellow_std'], ['eggies', 'yellow_pose'], ['eggies', 'yellow_sit'],
     ['eggies', 'black_std'], ['eggies', 'black_pose'], ['eggies', 'black_sit'],
@@ -69,9 +88,9 @@ export function createDetail(progress, bridge) {
   let visitors = [];
   let visitorIdx = 0;
   const TOTAL_VISITORS = 8;
-  const INSPECT_DURATION = 6.0;
+  const INSPECT_DURATION = 6.2;
   const WALK_DURATION = 0.38;
-  const RESOLVE_DURATION = 1.25;
+  const RESOLVE_DURATION = 1.32;
 
   let phase = 'walkin'; // 'walkin' | 'inspect' | 'resolve' | 'result'
   let phaseTimer = 0;
@@ -81,8 +100,10 @@ export function createDetail(progress, bridge) {
   let score = 0;
   let correctCount = 0;
   let caughtImpostors = 0;
+  let subtleCaught = 0;
   let streak = 0;
   let lastAction = ''; // 'let_ok' | 'block_ok' | 'let_bad' | 'block_bad' | 'timeout'
+  let lastRevealText = '';
   let killerHunterId = 'clown';
   let redFlash = 0;
   let pressedBtn = '';
@@ -94,27 +115,60 @@ export function createDetail(progress, bridge) {
   let resultBtnRect = null;
 
   function buildVisitors() {
-    const profiles = shuffle(REAL_PROFILES);
-    // Guarantee balanced ~50% real (4) and ~50% impostor (4), randomized order
-    const flags = shuffle([true, true, true, true, false, false, false, false]);
-    const tells = shuffle(IMPOSTOR_TELLS.concat(IMPOSTOR_TELLS));
+    const profiles = shuffle(REAL_PROFILES).slice(0, TOTAL_VISITORS);
+    // Visitors 1-3: at least 1 real & 1 obvious fake; Visitors 4-8: 3 subtle fakes + 2 reals (total 4 real + 4 fake, or 5 fake!)
+    // Keep exact 4 real + 4 fake: 1 obvious fake in rounds 1-3, and 3 subtle fakes in rounds 4-8 (or 2 obvious + 2/3 subtle)
+    const earlyFakeCount = Math.random() < 0.5 ? 1 : 2;
+    const lateFakeCount = 4 - earlyFakeCount; // 3 or 2 subtle fakes in rounds 4-8!
+    const earlyFlags = shuffle(earlyFakeCount === 1 ? [true, false, false] : [true, true, false]);
+    const lateBase = Array.from({ length: 5 }, (_, k) => k < lateFakeCount);
+    const lateFlags = shuffle(lateBase);
+    const flags = [...earlyFlags, ...lateFlags];
+
+    const earlyTells = shuffle(EARLY_OBVIOUS_TELLS);
+    const lateTells = shuffle(LATE_SUBTLE_TELLS);
     const hunters = shuffle(IMPOSTOR_HUNTERS.concat(IMPOSTOR_HUNTERS));
 
-    visitors = profiles.slice(0, TOTAL_VISITORS).map((prof, i) => {
+    let earlyFakePtr = 0;
+    let lateFakePtr = 0;
+
+    visitors = profiles.map((prof, i) => {
       const isFake = flags[i];
-      const tell = tells[i];
       const hunterId = hunters[i];
-      let fakeEggyId = prof.eggyId;
-      if (isFake && tell === 'color_glitch') {
-        const altIds = ['yellow', 'pink', 'blue', 'black', 'red'].filter((id) => id !== prof.eggyId);
-        fakeEggyId = altIds[i % altIds.length];
+      let tell = 'wrong_prop';
+      if (isFake) {
+        if (i < 3) {
+          tell = earlyTells[earlyFakePtr % earlyTells.length];
+          earlyFakePtr++;
+        } else {
+          tell = lateTells[lateFakePtr % lateTells.length];
+          lateFakePtr++;
+        }
       }
+
+      let showEggyId = prof.eggyId;
+      let showPose = prof.pose;
+      let showProp = prof.prop;
+
+      if (isFake) {
+        if (tell === 'color_glitch') {
+          const altIds = ['yellow', 'pink', 'blue', 'black', 'red', 'green'].filter((id) => id !== prof.eggyId);
+          showEggyId = altIds[i % altIds.length];
+        } else if (tell === 'wrong_pose') {
+          showPose = pickWrongPose(prof.pose);
+        } else if (tell === 'wrong_prop') {
+          showProp = pickWrongProp(prof.prop, i);
+        }
+      }
+
       return {
         ref: prof,
         isFake,
         tell,
         hunterId,
-        fakeEggyId,
+        showEggyId,
+        showPose,
+        showProp,
       };
     });
   }
@@ -126,8 +180,10 @@ export function createDetail(progress, bridge) {
     score = 0;
     correctCount = 0;
     caughtImpostors = 0;
+    subtleCaught = 0;
     streak = 0;
     lastAction = '';
+    lastRevealText = '';
     killerHunterId = 'belinda';
     redFlash = 0;
     pressedBtn = '';
@@ -140,6 +196,7 @@ export function createDetail(progress, bridge) {
     phaseTimer = 0;
     timeLeft = INSPECT_DURATION;
     lastAction = '';
+    lastRevealText = '';
     audio.play('pop', 0.45, 0.9 + (visitorIdx % 3) * 0.1);
   }
 
@@ -149,10 +206,12 @@ export function createDetail(progress, bridge) {
     phase = 'resolve';
     phaseTimer = 0;
     pressedBtn = '';
+    const callout = TELL_CALLOUTS[v.tell] || '伪装破绽!';
 
     if (action === 'allow') {
       if (!v.isFake) {
         lastAction = 'let_ok';
+        lastRevealText = '真蛋室友 ✓';
         correctCount++;
         streak++;
         const pts = 120 + streak * 25 + Math.round(timeLeft * 12);
@@ -163,6 +222,7 @@ export function createDetail(progress, bridge) {
         juice.floatText(W * 0.5, H * 0.42, `真蛋放行! +${pts}`, '#8CE99A', 26);
       } else {
         lastAction = 'let_bad';
+        lastRevealText = callout;
         hearts = Math.max(0, hearts - 1);
         streak = 0;
         killerHunterId = v.hunterId;
@@ -171,24 +231,27 @@ export function createDetail(progress, bridge) {
         audio.play('fail', 0.82, 0.95);
         juice.addShake(24);
         juice.burst(W * 0.5, H * 0.5, 28, ['#EF4444', '#A855F7', '#FFFFFF'], 340, 8);
-        juice.floatText(W * 0.5, H * 0.38, '内鬼冲进来啦!', '#FF595E', 30);
+        juice.floatText(W * 0.5, H * 0.38, `放进内鬼 · ${callout}`, '#FF595E', 26);
       }
     } else if (action === 'block') {
       if (v.isFake) {
         lastAction = 'block_ok';
+        lastRevealText = callout;
         correctCount++;
         caughtImpostors++;
+        if (visitorIdx >= 3) subtleCaught++;
         streak++;
-        const pts = 160 + streak * 30 + Math.round(timeLeft * 15);
+        const pts = 170 + streak * 30 + Math.round(timeLeft * 15);
         score += pts;
         audio.play('slam', 0.88, 1.0);
-        audio.play('combo', 0.72, 1.0 + Math.min(0.35, streak * 0.06));
+        audio.play('combo', 0.74, 1.0 + Math.min(0.35, streak * 0.06));
         juice.addShake(16);
         juice.burst(W * 0.5, H * 0.52, 26, ['#FFD43B', '#38BDF8', '#FF7EB6', '#FFFFFF'], 310, 7);
         juice.ring(W * 0.5, H * 0.52, 125, '#FFD43B');
-        juice.floatText(W * 0.5, H * 0.40, `抓到假蛋! +${pts}`, '#FFD43B', 28);
+        juice.floatText(W * 0.5, H * 0.40, `${callout} +${pts}`, '#FFD43B', 26);
       } else {
         lastAction = 'block_bad';
+        lastRevealText = '人家是真蛋!';
         hearts = Math.max(0, hearts - 1);
         streak = 0;
         audio.play('boing', 0.85, 0.75);
@@ -199,12 +262,13 @@ export function createDetail(progress, bridge) {
       }
     } else {
       lastAction = 'timeout';
+      lastRevealText = v.isFake ? callout : '发呆超时!';
       hearts = Math.max(0, hearts - 1);
       streak = 0;
       if (v.isFake) killerHunterId = v.hunterId;
       audio.play('fail', 0.75, 0.9);
       juice.addShake(14);
-      juice.floatText(W * 0.5, H * 0.42, '发呆超时!', '#FF595E', 28);
+      juice.floatText(W * 0.5, H * 0.42, v.isFake ? `超时 · ${callout}` : '发呆超时!', '#FF595E', 26);
     }
   }
 
@@ -214,33 +278,33 @@ export function createDetail(progress, bridge) {
       return {
         title: '宿舍沦陷',
         badge: `🚨 ${hInfo.short} 混进宿舍开派对`,
-        subtitle: `识破 ${correctCount}/${TOTAL_VISITORS} 位 · 下次看清背后的眼睛!`,
+        subtitle: `识破 ${correctCount}/${TOTAL_VISITORS} 位 · 留意道具/姿势/红眼/鬼影!`,
         img: assets.getHunter(killerHunterId),
         accent: '#FF595E',
       };
     }
     if (correctCount === TOTAL_VISITORS) {
       return {
-        title: '午夜门神',
-        badge: `🏆 8/8 全对 · 零放过内鬼`,
-        subtitle: `抓获 ${caughtImpostors} 只假蛋仔 · 宿舍今晚超安全!`,
+        title: '👑 午夜神探门神',
+        badge: '🏆 8/8 全对 · 细节破绽零漏网',
+        subtitle: `连高阶伪装都瞒不过你 · 揪出 ${caughtImpostors} 只假蛋!`,
         img: assets.getEggy('black', 'pose'),
         accent: '#FFD43B',
       };
     }
     if (correctCount >= 6) {
       return {
-        title: '火眼金睛',
-        badge: `👁️ 识破 ${correctCount}/${TOTAL_VISITORS} 位访客`,
-        subtitle: `抓住 ${caughtImpostors} 个伪装者 · 靠谱宿管蛋!`,
+        title: '👁️ 火眼金睛宿管',
+        badge: `识破 ${correctCount}/${TOTAL_VISITORS} 位 · 破获高阶伪装 ${subtleCaught} 次`,
+        subtitle: `抓住 ${caughtImpostors} 个伪装者 · 靠谱门神蛋!`,
         img: assets.getEggy('blue', 'pose'),
         accent: '#4CC9F0',
       };
     }
     return {
-      title: '迷糊宿管蛋',
-      badge: `💤 识破 ${correctCount}/${TOTAL_VISITORS} 位访客`,
-      subtitle: '差点把追捕者当室友放进来!',
+      title: '💤 迷糊宿管蛋',
+      badge: `识破 ${correctCount}/${TOTAL_VISITORS} 位访客`,
+      subtitle: '差点把伪装追捕者当室友放进来!',
       img: assets.getEggy('green', 'sleep'),
       accent: '#8CE99A',
     };
@@ -252,7 +316,7 @@ export function createDetail(progress, bridge) {
     const safe = bridge.getSafeRect();
     const gap = 12;
     const btnW = Math.max(138, Math.min(176, Math.floor((safe.width - gap) / 2)));
-    const btnH = Math.max(76, Math.min(90, Math.floor(h * 0.105)));
+    const btnH = Math.max(76, Math.min(88, Math.floor(h * 0.104)));
     const totalW = btnW * 2 + gap;
     const sx = (w - totalW) / 2;
     const by = safe.bottom - btnH - 14;
@@ -333,55 +397,143 @@ export function createDetail(progress, bridge) {
   }
 
   function drawRefCard(ctx, w, safe, v) {
-    const cardW = Math.min(w - 36, 268);
-    const cardH = 82;
+    const cardW = Math.min(w - 26, 326);
+    const cardH = 88;
     const cx = (w - cardW) / 2;
-    const cy = safe.top + 54;
+    const cy = safe.top + 50;
 
     ctx.save();
-    // Polaroid style ID card
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.93)';
     roundRectPath(ctx, cx, cy, cardW, cardH, 18);
     ctx.fill();
     ctx.strokeStyle = '#38BDF8';
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    // Small crisp photo frame on right of card
-    const photoX = cx + cardW - 46;
-    const photoY = cy + cardH / 2;
+    // 1. Reference Eggy Photo Box (right-middle)
+    const photoW = 68;
+    const propBoxW = 68;
+    const propBoxX = cx + cardW - propBoxW - 10;
+    const photoX = propBoxX - photoW - 8;
+
     ctx.fillStyle = '#E0F2FE';
-    roundRectPath(ctx, photoX - 34, cy + 8, 68, cardH - 16, 12);
+    roundRectPath(ctx, photoX, cy + 9, photoW, cardH - 18, 12);
     ctx.fill();
-    drawSprite(ctx, assets.getEggy(v.ref.eggyId, v.ref.pose), photoX, photoY + 2, 58, 58);
-    if (v.ref.prop) {
-      drawSprite(ctx, assets.getProp(v.ref.prop), photoX + 20, photoY - 12, 34, 34, { rot: -0.2 });
+    ctx.strokeStyle = '#7DD3FC';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    drawSprite(ctx, assets.getEggy(v.ref.eggyId, v.ref.pose), photoX + photoW / 2, cy + cardH / 2 + 2, 58, 58);
+
+    // 2. Dedicated Fair Prop Badge Box right next to Reference Eggy Thumbnail!
+    const hasProp = !!v.ref.prop;
+    ctx.fillStyle = hasProp ? 'rgba(250, 204, 21, 0.18)' : 'rgba(51, 65, 85, 0.55)';
+    roundRectPath(ctx, propBoxX, cy + 9, propBoxW, cardH - 18, 12);
+    ctx.fill();
+    ctx.strokeStyle = hasProp ? '#FFD43B' : 'rgba(148, 163, 184, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (hasProp) {
+      drawSprite(ctx, assets.getProp(v.ref.prop), propBoxX + propBoxW / 2, cy + 34, 42, 42);
+      ctx.fillStyle = '#FEF08A';
+      ctx.font = '900 11px "PingFang SC", system-ui, sans-serif';
+      ctx.fillText(v.ref.prop === 'prop_fish' ? '🐟持咸鱼' : '🎧戴耳机', propBoxX + propBoxW / 2, cy + cardH - 19);
+    } else {
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = '800 18px system-ui, sans-serif';
+      ctx.fillText('∅', propBoxX + propBoxW / 2, cy + 33);
+      ctx.font = '800 11px "PingFang SC", system-ui, sans-serif';
+      ctx.fillText('无手持物', propBoxX + propBoxW / 2, cy + cardH - 19);
     }
 
-    // Short visual label on left
-    ctx.fillStyle = '#38BDF8';
-    ctx.font = '900 13px "PingFang SC", system-ui, sans-serif';
+    // 3. Left ID text + Pose & Prop summary
     ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('📸 真蛋仔参考图', cx + 16, cy + 24);
+    ctx.fillStyle = '#38BDF8';
+    ctx.font = '900 12px "PingFang SC", system-ui, sans-serif';
+    const stageTag = visitorIdx >= 3 ? '🔍高阶查房' : '📸真蛋参考图';
+    ctx.fillText(stageTag, cx + 14, cy + 21);
 
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = '900 21px "PingFang SC", system-ui, sans-serif';
-    const propIcon = v.ref.prop === 'prop_fish' ? ' +🐟' : (v.ref.prop === 'prop_headphones' ? ' +🎧' : '');
-    ctx.fillText(`${v.ref.name}${propIcon}`, cx + 16, cy + 54);
-    ctx.restore();
+    ctx.font = '900 20px "PingFang SC", system-ui, sans-serif';
+    ctx.fillText(v.ref.name, cx + 14, cy + 46);
 
+    const propSummary = v.ref.prop === 'prop_fish'
+      ? '持咸鱼'
+      : (v.ref.prop === 'prop_headphones' ? '戴耳机' : '无手持物');
+    ctx.fillStyle = '#CBD5E1';
+    ctx.font = '700 12px "PingFang SC", system-ui, sans-serif';
+    ctx.fillText(`姿态:${v.ref.poseLabel} · ${propSummary}`, cx + 14, cy + 69);
+
+    ctx.restore();
     return cy + cardH;
+  }
+
+  function drawCreepyWallShadow(ctx, vx, vy) {
+    // Dark purple clawed Hunter silhouette shadow projected on the wall behind Eggy, subtly waving!
+    const sway = Math.sin(t * 3.4) * 11;
+    const armWave = Math.sin(t * 5.2) * 14;
+    const sx = vx + 24 + sway;
+    const sy = vy - 18;
+
+    ctx.save();
+    // Soft eerie dark-violet shadow aura
+    const aura = ctx.createRadialGradient(sx, sy - 10, 12, sx, sy - 10, 96);
+    aura.addColorStop(0, 'rgba(88, 28, 135, 0.55)');
+    aura.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(sx, sy - 10, 96, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tall horned/hooded Hunter silhouette body on wall
+    ctx.fillStyle = 'rgba(18, 7, 36, 0.82)';
+    ctx.strokeStyle = 'rgba(168, 85, 247, 0.45)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(sx - 44, sy + 72);
+    ctx.quadraticCurveTo(sx - 52, sy - 10, sx - 26, sy - 52);
+    // Left horn / ear
+    ctx.lineTo(sx - 38, sy - 92);
+    ctx.lineTo(sx - 10, sy - 66);
+    ctx.quadraticCurveTo(sx, sy - 72, sx + 12, sy - 66);
+    // Right horn / ear
+    ctx.lineTo(sx + 42, sy - 94);
+    ctx.lineTo(sx + 28, sy - 52);
+    ctx.quadraticCurveTo(sx + 54, sy - 10, sx + 44, sy + 72);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Waving clawed shadow arms extending left & right!
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(18, 7, 36, 0.86)';
+    ctx.lineWidth = 11;
+    // Right clawed arm
+    ctx.beginPath();
+    ctx.moveTo(sx + 32, sy - 14);
+    ctx.quadraticCurveTo(sx + 72, sy - 34 + armWave, sx + 86, sy - 58 + armWave);
+    ctx.stroke();
+    // Three sharp shadow claws
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = 'rgba(168, 85, 247, 0.62)';
+    for (let c = -1; c <= 1; c++) {
+      ctx.beginPath();
+      ctx.moveTo(sx + 84, sy - 56 + armWave);
+      ctx.lineTo(sx + 96 + c * 5, sy - 74 + armWave + Math.abs(c) * 4);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function drawDormDoorAndVisitor(ctx, w, h, topBound, bottomBound, v) {
     const doorW = Math.min(w - 32, 326);
-    const doorH = Math.max(240, bottomBound - topBound - 34);
+    const doorH = Math.max(236, bottomBound - topBound - 30);
     const dx = (w - doorW) / 2;
-    const dy = topBound + 14;
+    const dy = topBound + 12;
 
     ctx.save();
-    // Outer metallic dorm door frame
     const frameGrad = ctx.createLinearGradient(dx, dy, dx, dy + doorH);
     frameGrad.addColorStop(0, '#334155');
     frameGrad.addColorStop(1, '#1E293B');
@@ -392,7 +544,6 @@ export function createDetail(progress, bridge) {
     ctx.lineWidth = 4;
     ctx.stroke();
 
-    // Door security lamp (top center of door)
     const lampColor = phase === 'resolve'
       ? (lastAction.endsWith('ok') ? '#22C55E' : '#EF4444')
       : (timeLeft < 2.0 ? '#EF4444' : '#FACC15');
@@ -401,40 +552,36 @@ export function createDetail(progress, bridge) {
     ctx.arc(w / 2, dy + 16, 7, 0, Math.PI * 2);
     ctx.fill();
 
-    // Peephole / Observation Glass Window
     const winPad = 18;
     const wx = dx + winPad;
-    const wy = dy + 32;
+    const wy = dy + 30;
     const ww = doorW - winPad * 2;
-    const wh = doorH - 54;
+    const wh = doorH - 52;
 
     ctx.save();
     roundRectPath(ctx, wx, wy, ww, wh, 18);
     ctx.clip();
 
-    // Window backdrop (spooky midnight hallway outside dorm)
+    // Hallway wall backdrop inside window
     const hallGrad = ctx.createLinearGradient(wx, wy, wx, wy + wh);
     if (phase === 'resolve' && lastAction === 'let_ok') {
       hallGrad.addColorStop(0, '#FEF08A');
       hallGrad.addColorStop(1, '#F59E0B');
-    } else if (v.isFake && (v.tell === 'demon_eyes' || v.tell === 'shadow_horns')) {
-      hallGrad.addColorStop(0, '#1E1035');
-      hallGrad.addColorStop(1, '#0F071F');
     } else {
-      hallGrad.addColorStop(0, '#172554');
+      hallGrad.addColorStop(0, '#1E293B');
+      hallGrad.addColorStop(0.68, '#172554');
       hallGrad.addColorStop(1, '#0F172A');
     }
     ctx.fillStyle = hallGrad;
     ctx.fillRect(wx, wy, ww, wh);
 
-    // Subtle hallway moonlight beam
-    const moon = ctx.createRadialGradient(w / 2, wy + wh * 0.3, 15, w / 2, wy + wh * 0.45, ww * 0.65);
-    moon.addColorStop(0, 'rgba(147, 197, 253, 0.24)');
+    // Subtle illuminated wall spotlight so shadows on the back wall are crisp & readable!
+    const moon = ctx.createRadialGradient(w / 2, wy + wh * 0.42, 18, w / 2, wy + wh * 0.46, ww * 0.68);
+    moon.addColorStop(0, 'rgba(186, 230, 253, 0.28)');
     moon.addColorStop(1, 'rgba(15, 23, 42, 0)');
     ctx.fillStyle = moon;
     ctx.fillRect(wx, wy, ww, wh);
 
-    // Visitor positioning
     const walkP = phase === 'walkin' ? Math.min(1, phaseTimer / WALK_DURATION) : 1;
     const easeWalk = 1 - Math.pow(1 - walkP, 3);
     const resP = phase === 'resolve' ? Math.min(1, phaseTimer / RESOLVE_DURATION) : 0;
@@ -444,7 +591,7 @@ export function createDetail(progress, bridge) {
     let vScaleX = 1;
     let vScaleY = 1;
     let vRot = 0;
-    let vPose = v.ref.pose;
+    let vPose = v.showPose;
 
     if (phase === 'resolve') {
       if (lastAction === 'let_ok') {
@@ -464,56 +611,31 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // --- IMPOSTOR VISUAL TELLS (PURE VISUAL, ZERO TEXT!) ---
+    // Blink demon cycle: 100% normal for 0.65s, flashes crimson slit-eyes + twitching shadow for 0.30s every 0.95s!
+    const blinkCycle = phaseTimer % 0.95;
+    const demonBlinkActive = v.isFake && v.tell === 'blink_demon' && (
+      (phase === 'inspect' && blinkCycle >= 0.65) || phase === 'resolve'
+    );
+
+    // --- BACKGROUND TELLS ---
     if (v.isFake && !(phase === 'resolve' && lastAction === 'let_bad')) {
       if (v.tell === 'hunter_peek') {
-        // Real Hunter peeking out cleanly inside the glass window behind Eggy's shoulder!
         const peekOffset = Math.sin(t * 3.8) * 10;
         drawSprite(ctx, assets.getHunter(v.hunterId), vx + 54 + peekOffset, vy - 14, 138, 156, {
           rot: 0.12,
           alpha: 0.94,
         });
-      } else if (v.tell === 'shadow_horns') {
-        // Giant menacing horned shadow looming right behind the Eggy
-        ctx.save();
-        ctx.fillStyle = 'rgba(139, 92, 246, 0.36)';
-        ctx.beginPath();
-        ctx.arc(vx, vy - 12, 84 + Math.sin(t * 8) * 5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#090414';
-        ctx.beginPath();
-        ctx.moveTo(vx - 54, vy - 40);
-        ctx.lineTo(vx - 74, vy - 108);
-        ctx.lineTo(vx - 18, vy - 62);
-        ctx.lineTo(vx + 18, vy - 62);
-        ctx.lineTo(vx + 74, vy - 108);
-        ctx.lineTo(vx + 54, vy - 40);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-      } else if (v.tell === 'demon_eyes') {
-        // Swirling dark purple smoke clouds rising behind Eggy
-        ctx.save();
-        for (let i = 0; i < 6; i++) {
-          const sx = vx + Math.sin(t * 2.5 + i * 1.1) * 62;
-          const sy = vy + 30 - ((t * 55 + i * 28) % 130);
-          ctx.fillStyle = 'rgba(168, 85, 247, 0.38)';
-          ctx.beginPath();
-          ctx.arc(sx, sy, 18 + (i % 3) * 6, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
+      } else if (v.tell === 'creepy_double_shadow') {
+        drawCreepyWallShadow(ctx, vx, vy);
       } else if (v.tell === 'upside_glitch') {
-        // Upside-down / glitching silhouette + ghost echo
         vScaleY = -1;
         vRot = Math.sin(t * 16) * 0.12;
         const jx = Math.sin(t * 40) * 8;
-        drawSprite(ctx, assets.getEggy(v.fakeEggyId, vPose), vx + jx + 12, vy, 154, 154, {
+        drawSprite(ctx, assets.getEggy(v.showEggyId, vPose), vx + jx + 12, vy, 154, 154, {
           scaleY: -1,
           alpha: 0.35,
         });
       } else if (v.tell === 'color_glitch') {
-        // Wrong Eggy color + eerie glitch aura ring!
         ctx.save();
         ctx.strokeStyle = 'rgba(239, 68, 68, 0.72)';
         ctx.lineWidth = 4;
@@ -522,47 +644,63 @@ export function createDetail(progress, bridge) {
         ctx.arc(vx, vy, 78 + Math.sin(t * 10) * 4, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
+      } else if (demonBlinkActive) {
+        // Twitching jagged shadow spike beneath Eggy during the 0.30s demon blink!
+        ctx.save();
+        ctx.fillStyle = 'rgba(127, 29, 29, 0.55)';
+        ctx.beginPath();
+        ctx.ellipse(vx + Math.sin(t * 65) * 8, vy + 66, 68, 16, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
+    } else if (!v.isFake) {
+      // Soft normal round wall/floor shadow behind genuine Eggy
+      ctx.save();
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(vx + 10, vy + 8, 56, 58, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
 
-    // Draw the Visitor Eggy (unless Hunter already busted through!)
+    // Draw Visitor Eggy (unless Hunter already busted through on let_bad!)
     const showHunterJumpIn = phase === 'resolve' && lastAction === 'let_bad';
     if (!showHunterJumpIn) {
-      const spriteEggyId = v.isFake && v.tell === 'color_glitch' ? v.fakeEggyId : v.ref.eggyId;
-      drawSprite(ctx, assets.getEggy(spriteEggyId, vPose), vx, vy, 158, 158, {
+      drawSprite(ctx, assets.getEggy(v.showEggyId, vPose), vx, vy, 156, 156, {
         scaleX: vScaleX,
         scaleY: vScaleY,
         rot: vRot,
         shadow: vScaleY > 0,
       });
 
-      // Draw prop if real (or if fake with non-prop tell)
-      if (v.ref.prop && !(v.isFake && v.tell === 'shadow_horns')) {
-        drawSprite(ctx, assets.getProp(v.ref.prop), vx + 46, vy - 26, 72, 72, {
-          rot: Math.sin(t * 5) * 0.15,
+      // Draw visitor's held prop (either real prop or impostor's wrong_prop!)
+      if (v.showProp) {
+        const px = vx + 50;
+        const py = vy - 24;
+        drawSprite(ctx, assets.getProp(v.showProp), px, py, 74, 74, {
+          rot: Math.sin(t * 5) * 0.14,
         });
       }
 
-      // Overlay glowing crimson demon eyes for 'demon_eyes' & 'shadow_horns'
-      if (v.isFake && (v.tell === 'demon_eyes' || v.tell === 'shadow_horns')) {
-        const eyeGlow = 0.65 + 0.35 * Math.sin(t * 14);
+      // Sinister crimson slit-eyes during blink_demon flash!
+      if (demonBlinkActive) {
         ctx.save();
-        ctx.fillStyle = `rgba(239, 68, 68, ${eyeGlow})`;
+        ctx.fillStyle = '#EF4444';
         ctx.shadowColor = '#EF4444';
         ctx.shadowBlur = 16;
         ctx.beginPath();
-        ctx.ellipse(vx - 17, vy - 18, 9, 5, 0.2, 0, Math.PI * 2);
-        ctx.ellipse(vx + 17, vy - 18, 9, 5, -0.2, 0, Math.PI * 2);
+        ctx.ellipse(vx - 17, vy - 16, 10, 5.5, 0.18, 0, Math.PI * 2);
+        ctx.ellipse(vx + 17, vy - 16, 10, 5.5, -0.18, 0, Math.PI * 2);
         ctx.fill();
+        // Vertical crimson/gold demon pupils
         ctx.fillStyle = '#FEF08A';
         ctx.beginPath();
-        ctx.arc(vx - 17, vy - 18, 3, 0, Math.PI * 2);
-        ctx.arc(vx + 17, vy - 18, 3, 0, Math.PI * 2);
+        ctx.ellipse(vx - 17, vy - 16, 2.2, 5, 0, 0, Math.PI * 2);
+        ctx.ellipse(vx + 17, vy - 16, 2.2, 5, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
 
-      // Glitch scanlines for 'upside_glitch' or 'color_glitch'
       if (v.isFake && (v.tell === 'upside_glitch' || v.tell === 'color_glitch')) {
         ctx.save();
         for (let g = 0; g < 5; g++) {
@@ -573,23 +711,31 @@ export function createDetail(progress, bridge) {
         ctx.restore();
       }
     } else {
-      // GIANT Hunter busts right through the doorway!
       const jp = Math.min(1, resP * 2.2);
       const hScale = 0.75 + jp * 0.72;
-      drawSprite(ctx, assets.getHunter(v.hunterId), w / 2, wy + wh * 0.52, 235, 255, {
+      drawSprite(ctx, assets.getHunter(v.hunterId), w / 2, wy + wh * 0.54, 230, 250, {
         scaleX: hScale,
         scaleY: hScale,
         rot: Math.sin(t * 24) * 0.08,
       });
+      if (lastRevealText) {
+        drawBadge(ctx, w / 2, wy + 30, `⚠️ 漏看破绽：${lastRevealText}`, {
+          bg: 'rgba(127,29,29,0.94)',
+          color: '#FEF08A',
+          border: '#EF4444',
+          fontSize: 15,
+          h: 32,
+          padX: 12,
+        });
+      }
     }
 
-    // Security Shutter Slam Animation when player taps 🚨 拉闸拦截!
+    // Security Shutter Slam Animation on block!
     if (phase === 'resolve' && (lastAction === 'block_ok' || lastAction === 'block_bad')) {
       const slamP = Math.min(1, resP / 0.24);
       const shutterH = wh * (0.86 * slamP);
       ctx.fillStyle = '#1E293B';
       ctx.fillRect(wx, wy, ww, shutterH);
-      // Yellow-black hazard stripes at bottom lip of shutter
       ctx.fillStyle = '#FACC15';
       ctx.fillRect(wx, wy + shutterH - 28, ww, 28);
       ctx.fillStyle = '#111827';
@@ -602,24 +748,23 @@ export function createDetail(progress, bridge) {
         ctx.closePath();
         ctx.fill();
       }
-      // Show caught Hunter popping dizzy icon above shutter!
       if (lastAction === 'block_ok' && slamP >= 0.9) {
-        drawSprite(ctx, assets.getHunter(v.hunterId), w / 2, wy + shutterH * 0.44, 120, 120, {
+        drawSprite(ctx, assets.getHunter(v.hunterId), w / 2, wy + shutterH * 0.42, 118, 118, {
           rot: Math.sin(t * 14) * 0.18,
           alpha: 0.92,
         });
-        drawBadge(ctx, w / 2, wy + shutterH - 54, '🚨 伪装识破!', {
-          bg: 'rgba(15,23,42,0.9)',
+        drawBadge(ctx, w / 2, wy + shutterH - 54, `🚨 ${lastRevealText}`, {
+          bg: 'rgba(15,23,42,0.94)',
           color: '#FFD43B',
           border: '#FFD43B',
           fontSize: 16,
-          h: 32,
+          h: 34,
+          padX: 14,
         });
       }
     }
 
-    // Subtle glass reflection diagonal
-    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
     ctx.beginPath();
     ctx.moveTo(wx + 20, wy);
     ctx.lineTo(wx + 85, wy);
@@ -628,15 +773,13 @@ export function createDetail(progress, bridge) {
     ctx.closePath();
     ctx.fill();
 
-    ctx.restore(); // end clip
+    ctx.restore(); // end window clip
 
-    // Glass frame border
     ctx.strokeStyle = phase === 'inspect' && timeLeft < 2 ? '#EF4444' : '#94A3B8';
     ctx.lineWidth = 4;
     roundRectPath(ctx, wx, wy, ww, wh, 18);
     ctx.stroke();
 
-    // Timer progress strip right under window
     const barY = dy + doorH - 13;
     const ratio = phase === 'inspect' ? Math.max(0, timeLeft / INSPECT_DURATION) : 0;
     ctx.fillStyle = 'rgba(15,23,42,0.8)';
@@ -652,7 +795,7 @@ export function createDetail(progress, bridge) {
 
   function drawHud(ctx, w) {
     const safe = bridge.getSafeRect();
-    const y = safe.top + 24;
+    const y = safe.top + 23;
 
     drawBadge(ctx, safe.left + 44, y, `${visitorIdx + 1}/${TOTAL_VISITORS}`, {
       bg: 'rgba(15,23,42,0.8)',
@@ -683,7 +826,6 @@ export function createDetail(progress, bridge) {
     ctx.save();
     juice.applyShake(ctx);
 
-    // Midnight dorm booth background
     const bg = ctx.createLinearGradient(0, 0, 0, h);
     bg.addColorStop(0, '#0a1020');
     bg.addColorStop(0.5, '#131d36');
@@ -692,9 +834,8 @@ export function createDetail(progress, bridge) {
     ctx.fillRect(0, 0, w, h);
 
     const refBottom = drawRefCard(ctx, w, safe, v);
-    drawDormDoorAndVisitor(ctx, w, h, refBottom, allowRect.y - 12, v);
+    drawDormDoorAndVisitor(ctx, w, h, refBottom, allowRect.y - 10, v);
 
-    // 2 Huge Arcade Buttons at bottom
     if (phase !== 'result') {
       const enabled = phase === 'inspect';
       ctx.save();
