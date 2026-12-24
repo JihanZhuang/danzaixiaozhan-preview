@@ -24,14 +24,14 @@ const ITEM_SPECS = {
     color: '#FFD43B',
   },
   gold_giant: {
-    label: '暴富大元宝',
+    label: '鸿运大元宝',
     value: 888,
     r: 33,
-    reelSpeed: 165,
+    reelSpeed: 215,
     color: '#FFD43B',
   },
   red_packet: {
-    label: '极速大红包',
+    label: '极速大福袋',
     value: 520,
     r: 23,
     reelSpeed: 560,
@@ -45,7 +45,7 @@ const ITEM_SPECS = {
     color: '#FF922B',
   },
   blind_box: {
-    label: '六小只福袋',
+    label: '六小只盲盒',
     value: 388,
     r: 25,
     reelSpeed: 315,
@@ -55,28 +55,28 @@ const ITEM_SPECS = {
     label: '拦路顽石',
     value: 48,
     r: 23,
-    reelSpeed: 125,
+    reelSpeed: 195,
     color: '#94A3B8',
   },
   jade_ruyi: {
     label: '翡翠玉如意',
     value: 1288,
     r: 27,
-    reelSpeed: 265,
+    reelSpeed: 280,
     color: '#34D399',
   },
   dragon_pearl: {
     label: '龙宫夜明珠',
     value: 1888,
     r: 28,
-    reelSpeed: 285,
+    reelSpeed: 295,
     color: '#38BDF8',
   },
   treasure_bowl: {
     label: '镇海聚宝盆',
     value: 2888,
     r: 35,
-    reelSpeed: 205,
+    reelSpeed: 235,
     color: '#FDE047',
   },
 };
@@ -149,7 +149,7 @@ function drawTreasureItem(ctx, it, t) {
     ctx.arc(-r * 0.24, -r * 0.3, 3.2, 0, Math.PI * 2);
     ctx.fill();
   } else if (type === 'gold_giant') {
-    // Giant radiant Chinese Gold Ingot (巨型暴富金元宝)
+    // Giant radiant Chinese Gold Ingot (巨型鸿运金元宝)
     const aura = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.5);
     aura.addColorStop(0, 'rgba(255, 224, 102, 0.52)');
     aura.addColorStop(1, 'rgba(255, 180, 0, 0)');
@@ -188,7 +188,7 @@ function drawTreasureItem(ctx, it, t) {
     ctx.font = '900 14px "PingFang SC", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('暴富', 0, r * 0.25);
+    ctx.fillText('招财', 0, r * 0.25);
   } else if (type === 'red_packet') {
     ctx.rotate(Math.sin(t * 3 + it.seed) * 0.08);
     const rg = ctx.createLinearGradient(-r, -r, r, r);
@@ -261,7 +261,7 @@ function drawTreasureItem(ctx, it, t) {
     ctx.textBaseline = 'middle';
     ctx.fillText('爆', 0, -1);
   } else if (type === 'blind_box') {
-    // 六小只福袋盲盒 (🥚)
+    // 六小只盲盒 (🥚)
     ctx.rotate(Math.sin(t * 4.2 + it.seed) * 0.1);
     const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, r * 1.45);
     aura.addColorStop(0, 'rgba(255, 126, 182, 0.55)');
@@ -312,7 +312,7 @@ function drawTreasureItem(ctx, it, t) {
     ctx.lineWidth = 1.8;
     ctx.stroke();
   } else if (type === 'jade_ruyi') {
-    // 💚 翡翠玉如意 (+¥1,288)
+    // 💚 翡翠玉如意 (+1,288 福分)
     const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, r * 1.55);
     aura.addColorStop(0, 'rgba(52, 211, 153, 0.65)');
     aura.addColorStop(1, 'rgba(16, 185, 129, 0)');
@@ -348,7 +348,7 @@ function drawTreasureItem(ctx, it, t) {
     ctx.lineWidth = 2;
     ctx.stroke();
   } else if (type === 'dragon_pearl') {
-    // 💎 龙宫夜明珠 (+¥1,888)
+    // 💎 龙宫夜明珠 (+1,888 福分)
     const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, r * 1.65);
     aura.addColorStop(0, 'rgba(56, 189, 248, 0.78)');
     aura.addColorStop(0.55, 'rgba(14, 165, 233, 0.28)');
@@ -381,7 +381,7 @@ function drawTreasureItem(ctx, it, t) {
     ctx.lineWidth = 2;
     ctx.stroke();
   } else if (type === 'treasure_bowl') {
-    // 👑 镇海聚宝盆 (+¥2,888 + 满屏金币暴击)
+    // 👑 镇海聚宝盆 (+2,888 福分)
     const aura = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.75);
     aura.addColorStop(0, 'rgba(254, 240, 138, 0.85)');
     aura.addColorStop(0.5, 'rgba(244, 114, 182, 0.35)');
@@ -667,14 +667,14 @@ export function createDetail(progress, bridge) {
       spawnItem('jade_ruyi', 0.26, 0.75, true);
       spawnItem('jade_ruyi', 0.44, 0.88, true);
       audio.play('combo', 0.8, 1.12);
-      juice.floatText(width * 0.5, mineTop + 26, '💚 宝库升级 · 翡翠玉如意(+¥1288)现世!', '#6EE7B7', 20);
+      juice.floatText(width * 0.5, mineTop + 26, '💚 宝库升级 · 翡翠玉如意(+1288福分)现世!', '#6EE7B7', 20);
     }
     if (tierUnlocked < 2 && wealth >= 3200) {
       tierUnlocked = 2;
       spawnItem('dragon_pearl', 0.30, 0.82, true);
       spawnItem('jade_ruyi', 0.22, 0.70, true);
       audio.play('combo', 0.85, 1.24);
-      juice.floatText(width * 0.5, mineTop + 26, '💎 龙宫宝藏 · 夜明珠(+¥1888)出世!', '#7DD3FC', 21);
+      juice.floatText(width * 0.5, mineTop + 26, '💎 龙宫宝藏 · 夜明珠(+1888福分)出世!', '#7DD3FC', 21);
     }
     if (tierUnlocked < 3 && wealth >= 6500) {
       tierUnlocked = 3;
@@ -682,7 +682,7 @@ export function createDetail(progress, bridge) {
       spawnItem('dragon_pearl', 0.25, 0.74, true);
       audio.play('win', 0.86, 1.06);
       juice.addShake(10);
-      juice.floatText(width * 0.5, mineTop + 26, '👑 终极神宝 · 镇海聚宝盆(+¥2888)降临!', '#FDE047', 21);
+      juice.floatText(width * 0.5, mineTop + 26, '👑 终极神宝 · 镇海聚宝盆(+2888福分)降临!', '#FDE047', 21);
     }
   }
 
@@ -744,11 +744,9 @@ export function createDetail(progress, bridge) {
         if (other.type === 'tnt_barrel') {
           secondaryBarrels.push(other);
         } else if (other.type === 'rock') {
-          // Blasts away heavy rocks into dust!
           juice.burst(other.x, other.y, 12, ['#94A3B8', '#CBD5E1', '#FFD43B'], 220, 5.5);
           blastedBonus += 88;
         } else {
-          // Auto-collects surrounding gold/treasures!
           collectedCount++;
           blastedBonus += other.value;
           spawnCoinFountain(other.x, other.y, 9);
@@ -763,8 +761,8 @@ export function createDetail(progress, bridge) {
     }
 
     const msg = collectedCount > 0
-      ? `💥 连环炸矿! 秒收${collectedCount}宝 +¥${blastedBonus}`
-      : `💥 爆竹轰石! +¥${blastedBonus}`;
+      ? `💥 连环炸矿! 秒收${collectedCount}宝 +${blastedBonus}福分`
+      : `💥 爆竹轰石! +${blastedBonus}福分`;
     awardWealth(blastedBonus, barrel.x, barrel.y, msg, '#FFD43B', 16);
 
     for (let k = 0; k < secondaryBarrels.length; k++) {
@@ -787,7 +785,7 @@ export function createDetail(progress, bridge) {
       const hy = pivotY + Math.cos(claw.angle) * claw.len;
       juice.burst(hx, hy, 22, ['#38BDF8', '#FFD43B', '#FFF3BF'], 320, 6.5);
       juice.ring(hx, hy, 96, '#38BDF8');
-      juice.floatText(width * 0.5, deckY + 46, '🐟 咸鱼神力秒拉! +¥188暴击!', '#7DD3FC', 23);
+      juice.floatText(width * 0.5, deckY + 46, '🐟 咸鱼神力秒拉! +188福分暴击!', '#7DD3FC', 23);
       return true;
     }
     if (!fishArmed) {
@@ -834,7 +832,7 @@ export function createDetail(progress, bridge) {
         );
       } else {
         audio.play('win', 0.82);
-        awardWealth(1088 + fishBonus, pivotX, deckY + 18, '🥚 六小只满编暴击 +¥1,088!', '#FFD43B', 18);
+        awardWealth(1088 + fishBonus, pivotX, deckY + 18, '🥚 六小只满编暴击 +1,088福分!', '#FFD43B', 18);
       }
     } else if (it.type === 'treasure_bowl') {
       audio.play('win', 0.90, 1.04);
@@ -847,7 +845,7 @@ export function createDetail(progress, bridge) {
         it.value + fishBonus,
         pivotX,
         deckY + 26,
-        `👑 镇海聚宝盆满贯! +¥${(it.value + fishBonus).toLocaleString()}`,
+        `👑 镇海聚宝盆满贯! +${(it.value + fishBonus).toLocaleString()}福分`,
         '#FDE047',
         32
       );
@@ -861,13 +859,13 @@ export function createDetail(progress, bridge) {
         it.value + fishBonus,
         pivotX,
         deckY + 20,
-        `✨ ${it.label} +¥${(it.value + fishBonus).toLocaleString()}!`,
+        `✨ ${it.label} +${(it.value + fishBonus).toLocaleString()}福分!`,
         col,
         20
       );
     } else if (it.type === 'rock') {
       audio.play('crack', 0.65, 0.85);
-      awardWealth(it.value + fishBonus, pivotX, deckY + 18, `🪨 +¥${it.value + fishBonus}`, '#CBD5E1', 4);
+      awardWealth(it.value + fishBonus, pivotX, deckY + 18, `🪨 +${it.value + fishBonus}福分`, '#CBD5E1', 4);
     } else {
       audio.play('coin', 0.85, it.type === 'gold_giant' ? 0.96 : 1.12);
       if (it.type === 'gold_giant') {
@@ -879,7 +877,7 @@ export function createDetail(progress, bridge) {
         it.value + fishBonus,
         pivotX,
         deckY + 20,
-        `💰 +¥${(it.value + fishBonus).toLocaleString()}`,
+        `🪙 +${(it.value + fishBonus).toLocaleString()}福分`,
         '#FFD43B',
         it.type === 'gold_giant' ? 20 : 12
       );
@@ -893,8 +891,15 @@ export function createDetail(progress, bridge) {
       claw.state = 'shoot';
       claw.bufferedTap = false;
       audio.play('jump', 0.66, 1.18);
-    } else if (claw.state === 'reel' && claw.len <= claw.minLen + 26) {
-      claw.bufferedTap = true;
+    } else if (claw.state === 'reel') {
+      if (claw.len <= claw.minLen + 26) {
+        claw.bufferedTap = true;
+      } else if (claw.hooked && !claw.supersonic) {
+        // Active Tap-to-Yank boost while reeling heavy treasures so player is never stuck waiting!
+        claw.len = Math.max(claw.minLen, claw.len - 24);
+        audio.play('pop', 0.38, 1.18);
+        juice.ring(pivotX, pivotY + 8, 32, '#FFD43B');
+      }
     }
   }
 
@@ -1043,7 +1048,7 @@ export function createDetail(progress, bridge) {
           } else {
             claw.hooked = caught;
             claw.state = 'reel';
-            audio.play('pop', 0.72, caught.reelSpeed < 220 ? 0.86 : 1.12);
+            audio.play('pop', 0.72, caught.reelSpeed < 240 ? 0.86 : 1.12);
             juice.ring(caught.x, caught.y, caught.r * 1.8, '#FFD43B');
             if (fishArmed && fishCharge >= 3) {
               activateSupersonicYank();
@@ -1096,7 +1101,7 @@ export function createDetail(progress, bridge) {
         return;
       }
 
-      // Tap anywhere on the minefield / stage launches the claw!
+      // Tap anywhere on the minefield launches claw (or yanks rope faster during heavy reel!)
       launchClaw();
     },
     draw(ctx, w, h) {
@@ -1282,7 +1287,7 @@ export function createDetail(progress, bridge) {
         });
       }
 
-      // First-second intuitive tap prompt before first grab
+      // First-second intuitive tap prompt OR heavy-reel tap-to-yank prompt
       if (grabsCount === 0 && claw.state === 'swing' && time < 5.5) {
         drawBadge(ctx, w * 0.5, deckY + 38, '👆 看准虚线 · 点矿洞任意处放钩!', {
           bg: 'rgba(20, 6, 4, 0.78)',
@@ -1290,6 +1295,14 @@ export function createDetail(progress, bridge) {
           border: 'rgba(255,212,59,0.65)',
           fontSize: 13,
           h: 26,
+        });
+      } else if (claw.state === 'reel' && claw.hooked && !claw.supersonic && claw.hooked.reelSpeed <= 240 && claw.len > claw.minLen + 55) {
+        drawBadge(ctx, w * 0.5, deckY + 38, '👆 连点屏幕帮蛋仔使劲拉快点!', {
+          bg: 'rgba(20, 6, 4, 0.82)',
+          color: '#FDE047',
+          border: 'rgba(255,212,59,0.65)',
+          fontSize: 12.5,
+          h: 25,
         });
       }
 
@@ -1312,24 +1325,24 @@ export function createDetail(progress, bridge) {
       juice.draw(ctx);
       ctx.restore();
 
-      // 7. Clean Single-Row Top HUD
+      // 7. Clean Single-Row Top HUD (pure in-game 福分 — zero currency symbols!)
       const popScale = 1 + Math.sin(wealthPop * Math.PI) * 0.12;
       ctx.save();
-      ctx.translate(safe.left + 78, safe.top + 20);
+      ctx.translate(safe.left + 84, safe.top + 20);
       ctx.scale(popScale, popScale);
-      drawBadge(ctx, 0, 0, `💰 ¥${wealth.toLocaleString()}`, {
+      drawBadge(ctx, 0, 0, `🪙 ${wealth.toLocaleString()} 福分`, {
         bg: 'rgba(43, 9, 8, 0.84)',
         color: '#FFD43B',
         border: '#FFD43B',
-        fontSize: 17,
-        padX: 14,
+        fontSize: 16,
+        padX: 13,
         h: 34,
       });
       ctx.restore();
 
       drawBadge(
         ctx,
-        w * 0.5 + 32,
+        w * 0.5 + 36,
         safe.top + 20,
         frenzy ? `🔥 ${Math.ceil(timeLeft)}s 冲刺` : `⏱ ${Math.ceil(timeLeft)}s`,
         {
@@ -1372,11 +1385,11 @@ export function createDetail(progress, bridge) {
       // 9. End-of-Match Festive Result Card
       if (phase === 'over') {
         const rank = wealth >= 8800
-          ? '掌管矿脉的财神爷'
+          ? '掌管宝库的福星蛋'
           : (wealth >= 5200 ? '黄金大矿王' : (wealth >= 2600 ? '招财掘金高手' : '新春淘金小蛋'));
         resultBtns = drawResultCard(ctx, w, h, {
           title: '黄金大抓钩 · 满载归航',
-          scoreText: `¥${wealth.toLocaleString()}`,
+          scoreText: `${wealth.toLocaleString()} 福分`,
           badge: `🪝 ${rank}`,
           subtitle: `共抓宝 ${grabsCount} 次 · 解救六小只帮手 ${crew.length}/5 只`,
           img: assets.getEggy('yellow', 'pose'),

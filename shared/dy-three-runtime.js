@@ -239,18 +239,50 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
     progress._audio?.unlock?.();
   }
 
+  const activePointers = new Set();
+
+  function releasePointer(ev, fallbackType = 'pointercancel') {
+    const pid = ev?.pointerId ?? 0;
+    if (!activePointers.has(pid) && activePointers.size === 0) return;
+    activePointers.delete(pid);
+    if (!state.visible || !state.active) return;
+    const pt = ev && typeof ev.clientX === 'number'
+      ? pointFromEvent(ev)
+      : { x: state.width * 0.5, y: state.height * 0.5, ndcX: 0, ndcY: 0, id: pid };
+    state.active.pointer?.(fallbackType, pt, ev);
+  }
+
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
     canvas.addEventListener(type, (ev) => {
       if (!state.visible || !state.active) return;
+      const pid = ev.pointerId ?? 0;
       if (type === 'pointerdown') {
+        activePointers.add(pid);
         unlockAudioFromGesture();
         if (canvas.setPointerCapture) {
           try { canvas.setPointerCapture(ev.pointerId); } catch (_) {}
         }
+      } else if (type === 'pointerup' || type === 'pointercancel') {
+        activePointers.delete(pid);
       }
       state.active.pointer?.(type, pointFromEvent(ev), ev);
     }, { passive: false });
   }
+  canvas.addEventListener('lostpointercapture', (ev) => {
+    releasePointer(ev, 'pointerup');
+  });
+  window.addEventListener('pointerup', (ev) => {
+    if (ev.target !== canvas) releasePointer(ev, 'pointerup');
+  });
+  window.addEventListener('pointercancel', (ev) => {
+    if (ev.target !== canvas) releasePointer(ev, 'pointercancel');
+  });
+  window.addEventListener('blur', () => {
+    if (activePointers.size > 0) {
+      activePointers.clear();
+      state.active?.cancel?.();
+    }
+  });
   canvas.addEventListener('touchstart', (e) => {
     unlockAudioFromGesture();
     e.preventDefault();

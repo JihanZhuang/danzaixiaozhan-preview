@@ -982,7 +982,7 @@ export function createDetail(progress, bridge) {
       ctx.font = `900 ${Math.max(10, Math.round(14 * s))}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('¥', ix, iy - 15 * s + bob);
+      ctx.fillText('★', ix, iy - 15 * s + bob);
     } else if (it.kind === 'barrel') {
       // Rolling wooden barrel hazard (-2)
       ctx.translate(ix, iy - 16 * s);

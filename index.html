@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <link rel="icon" href="./favicon.ico">
-  <title>蛋仔派对 × 抖音小站 · 15款竖屏小游戏试玩预览台</title>
+  <title>蛋仔派对 × 抖音小站 · 16款竖屏小游戏试玩预览台</title>
   <style>
     :root {
       --bg: #0b1020;
@@ -399,15 +399,15 @@
     <aside class="sidebar" id="sidebar">
       <div class="brand">
         <div>
-          <h1>🥚 蛋仔小站 · 15款竖屏游戏</h1>
+          <h1 id="brandHeading">🥚 蛋仔小站 · 16款竖屏游戏</h1>
           <p>纯单机 · 无持久化 · 抖音小站合规（PNG + 44.1kHz MP3 + 单Canvas + Three.js r160）</p>
         </div>
         <button class="drawer-close" id="btnCloseDrawer" aria-label="关闭游戏列表">✕</button>
       </div>
       <div class="tabs" id="tabs">
-        <button class="tab active" data-track="all">全部(15)</button>
+        <button class="tab active" data-track="all">全部(16)</button>
         <button class="tab" data-track="1">赛道一(5)</button>
-        <button class="tab" data-track="2">赛道二(5)</button>
+        <button class="tab" data-track="2">赛道二(6)</button>
         <button class="tab" data-track="3">赛道三(5)</button>
       </div>
       <div class="list" id="gameList"></div>
@@ -423,7 +423,7 @@
         <div class="actions">
           <button class="btn" id="btnScene" title="切换抖音Feed单点首屏与详情页完整版">Feed</button>
           <button class="btn primary" id="btnRestart">重开</button>
-          <a class="btn" id="btnDirect" href="./games/track2-01-squish-3d/index.html?scene=detail" target="_blank" rel="noopener" title="新标签单页全屏打开">全屏↗</a>
+          <a class="btn" id="btnDirect" href="./games/track2-06-elegance-rhythm/index.html?scene=detail" target="_blank" rel="noopener" title="新标签单页全屏打开">全屏↗</a>
         </div>
       </div>
 
@@ -450,6 +450,21 @@
     const backdrop = document.getElementById('drawerBackdrop');
     const btnOpenDrawer = document.getElementById('btnOpenDrawer');
     const btnCloseDrawer = document.getElementById('btnCloseDrawer');
+    const brandHeading = document.getElementById('brandHeading');
+
+    // Dynamically sync game counts across header, title, and track tabs
+    if (brandHeading) brandHeading.textContent = `🥚 蛋仔小站 · ${GAMES_CATALOG.length}款竖屏游戏`;
+    document.title = `蛋仔派对 × 抖音小站 · ${GAMES_CATALOG.length}款竖屏小游戏试玩预览台`;
+    for (const tabBtn of tabsEl.querySelectorAll('.tab')) {
+      const tk = tabBtn.dataset.track;
+      if (tk === 'all') {
+        tabBtn.textContent = `全部(${GAMES_CATALOG.length})`;
+      } else {
+        const cnt = GAMES_CATALOG.filter(g => String(g.track) === tk).length;
+        const cn = tk === '1' ? '一' : (tk === '2' ? '二' : '三');
+        tabBtn.textContent = `赛道${cn}(${cnt})`;
+      }
+    }
 
     const isMobile = () => window.matchMedia('(max-width: 860px)').matches;
     const params = new URLSearchParams(window.location.search);
@@ -457,7 +472,7 @@
 
     let filterTrack = 'all';
     let currentGame = GAMES_CATALOG.find(g => g.id === initialId)
-      || GAMES_CATALOG.find(g => g.id === 'track2-01-squish-3d')
+      || GAMES_CATALOG.find(g => g.id === 'track2-06-elegance-rhythm')
       || GAMES_CATALOG[0];
     let currentScene = params.get('scene') === 'feed' ? 'feed' : 'detail';
 

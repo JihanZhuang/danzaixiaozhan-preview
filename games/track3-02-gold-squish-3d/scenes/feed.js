@@ -7,7 +7,7 @@ import {
 } from '../../../shared/canvas-ui.js';
 import { createFortuneEggyStage } from '../fortune-eggy-3d.js';
 
-const FEED_LUCKY_WORDS = ['财运+88!', '水逆退散!', '年终翻倍!', '逢考必过!', '桃花朵朵!', '暴击×2!'];
+const FEED_LUCKY_WORDS = ['福气+88!', '水逆退散!', '欧气翻倍!', '逢考必过!', '桃花朵朵!', '暴击×2!'];
 
 export function createFeed(progress, bridge) {
   const audio = progress.audio || (progress.audio = createAudio());
@@ -84,7 +84,7 @@ export function createFeed(progress, bridge) {
       ctx.fillStyle = '#FFD43B';
       ctx.fillText('敲财神金蛋 3D', w / 2, safe.top + 30);
 
-      drawBadge(ctx, w / 2, safe.top + 68, '🔮 三层破壳聚欧气 · 摇神签接红包雨!', {
+      drawBadge(ctx, w / 2, safe.top + 68, '🔮 三层破壳聚欧气 · 摇神签接福袋雨!', {
         bg: 'rgba(58,5,11,0.68)',
         color: '#FFF3BF',
         border: '#FFD43B',

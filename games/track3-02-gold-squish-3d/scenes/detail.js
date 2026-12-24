@@ -19,19 +19,19 @@ import {
 } from '../fortune-eggy-3d.js';
 
 const LUCKY_WORDS = [
-  '财运+88!',
+  '福气+88!',
   '水逆退散!',
-  '年终翻倍!',
+  '欧气翻倍!',
   '桃花朵朵!',
   '逢考必过!',
   '暴击×2!',
-  '八方来财!',
+  '八方纳福!',
   '好运连连!',
 ];
 
 const REEL_CANDIDATES = [
-  '【上上吉签】暴富不蛋疼',
-  '【八方暴富签】金蛋滚滚来',
+  '【上上吉签】鸿运滚滚来',
+  '【八方鸿运签】金蛋送福来',
   '【天选锦鲤签】十连必出金',
   '🌟【SSR欧皇神签·万事胜意】',
   '【上上吉签】逢考必过蛋',
@@ -82,10 +82,10 @@ function drawFloatingRedPacket(ctx, rp, t) {
   ctx.textBaseline = 'middle';
   ctx.fillText('福', 0, -2.5);
 
-  // Mini cue text
+  // Mini cue text (pure festive blessing — zero cash inducement!)
   ctx.fillStyle = '#FFF9DB';
   ctx.font = '800 9px "PingFang SC", system-ui, sans-serif';
-  ctx.fillText('点我领钱', 0, 14);
+  ctx.fillText('点我接福', 0, 14);
   ctx.restore();
 }
 
@@ -121,7 +121,7 @@ export function createDetail(progress, bridge) {
   let activeCritPct = 100;
   let fortunePop = 0;
 
-  // 8 Drifting Red Packets (🧧 点我领压岁钱)
+  // 8 Drifting Blessing Pouches (🧧 点我接福)
   const redPackets = [];
 
   let pointerDown = false;
@@ -198,17 +198,17 @@ export function createDetail(progress, bridge) {
     const minX = safe.left + 32;
     const maxX = safe.right - 32;
     const spanX = Math.max(120, maxX - minX);
-    const startTop = safe.top + 84;
-    const maxBottom = Math.max(startTop + 220, newEggBtn.y - 90);
+    const startTop = safe.top + 96;
+    const maxBottom = Math.max(startTop + 210, newEggBtn.y - 90);
     const travelDist = maxBottom - startTop;
 
-    // 8 floating Red Packets arranged in 2 staggered waves across 4 balanced lanes (~4.5s drift!)
+    // 8 floating Blessing Pouches arranged in 2 staggered waves strictly below the top HUD bar!
     for (let i = 0; i < 8; i++) {
       const col = i % 4;
       const row = Math.floor(i / 4);
       const laneX = minX + ((col + 0.5) / 4) * spanX + (row === 1 ? (col % 2 === 0 ? 12 : -12) : 0);
-      const initY = startTop + row * -62 - (col % 2) * 24;
-      const speed = Math.max(52, (travelDist + 70) / 4.5);
+      const initY = startTop + (col % 2) * 18;
+      const speed = Math.max(52, (travelDist + 40) / 4.2);
       redPackets.push({
         baseX: Math.max(minX, Math.min(maxX, laneX)),
         x: Math.max(minX, Math.min(maxX, laneX)),
@@ -216,8 +216,9 @@ export function createDetail(progress, bridge) {
         vy: speed * (0.92 + (i % 3) * 0.08),
         swayAmp: 11 + (i % 3) * 4,
         phase: i * 1.15,
+        delay: row * 0.85 + (col % 2) * 0.14,
         life: 4.8,
-        popIn: 0.1,
+        popIn: 0.05,
       });
     }
   }
@@ -266,7 +267,7 @@ export function createDetail(progress, bridge) {
     juice.addShake(15);
     juice.burst(width * 0.5, height * 0.45, 34, rarity.fx2D.concat(['#FF595E', '#38BDF8']), 360, 8);
     juice.ring(width * 0.5, height * 0.46, 150, '#FFD43B');
-    juice.floatText(width * 0.5, height * 0.30, '💥 灵丹破境! 摇神签+漫天红包雨!', '#FFD43B', 23);
+    juice.floatText(width * 0.5, height * 0.30, '💥 灵丹破境! 摇神签+漫天福袋雨!', '#FFD43B', 23);
   }
 
   function lockInRolledFortune() {
@@ -434,10 +435,14 @@ export function createDetail(progress, bridge) {
         }
       }
 
-      // Update drifting clickable Red Packets (4.5s)
-      const maxPacketY = newEggBtn.y - 14;
+      // Update drifting clickable Blessing Pouches (4.5s)
+      const maxPacketY = newEggBtn.y - 82;
       for (let i = redPackets.length - 1; i >= 0; i--) {
         const rp = redPackets[i];
+        if (rp.delay > 0) {
+          rp.delay -= dt;
+          continue;
+        }
         rp.life -= dt;
         rp.popIn = Math.min(1, rp.popIn + dt * 4.5);
         rp.y += rp.vy * dt;
@@ -478,9 +483,10 @@ export function createDetail(progress, bridge) {
           return;
         }
 
-        // Check falling Red Packets first so tapping them pops immediately!
+        // Check falling Blessing Pouches first so tapping them pops immediately!
         for (let i = redPackets.length - 1; i >= 0; i--) {
           const rp = redPackets[i];
+          if (rp.delay > 0) continue;
           if (Math.abs(pt.x - rp.x) <= 30 && Math.abs(pt.y - rp.y) <= 34) {
             popRedPacketAt(i);
             return;
@@ -508,8 +514,8 @@ export function createDetail(progress, bridge) {
           juice.burst(width * 0.5, height * 0.46, 24, rarity.fx2D, 310, 7);
           juice.ring(width * 0.5, height * 0.46, 110, rarity.borderColor);
           const callout = rarityId === 'prismatic'
-            ? '🌈 刷出七彩欧皇金蛋 ×3财运!'
-            : (rarityId === 'jade' ? '💚 刷出翡翠灵玉金蛋 ×2财运!' : '🪙 新金蛋已备好 · 层层敲出神签!');
+            ? '🌈 刷出七彩欧皇金蛋 ×3福气!'
+            : (rarityId === 'jade' ? '💚 刷出翡翠灵玉金蛋 ×2福气!' : '🪙 新金蛋已备好 · 层层敲出神签!');
           juice.floatText(width * 0.5, height * 0.32, callout, rarity.textColor, 21);
           return;
         }
@@ -533,7 +539,7 @@ export function createDetail(progress, bridge) {
           } else if (fishRes.advancedTo === 'aura_charge') {
             juice.floatText(width * 0.5, height * 0.32, `🐟 咸鱼助威! 欧气飙至 ${fishRes.critPct}%!`, '#FDE047', 22);
           } else {
-            juice.floatText(width * 0.5, height * 0.32, `🐟 咸鱼送福! +${gain}🪙`, '#FFD43B', 24);
+            juice.floatText(width * 0.5, height * 0.32, `🐟 咸鱼送福! +${gain}福气`, '#FFD43B', 24);
           }
           return;
         }
@@ -545,9 +551,10 @@ export function createDetail(progress, bridge) {
         if (res.hit) handleStageInteraction(pt, res);
       } else if (type === 'pointermove') {
         if (!pointerDown) return;
-        // Swipe-pop falling red packets effortlessly too!
+        // Swipe-pop falling blessing pouches effortlessly too!
         for (let i = redPackets.length - 1; i >= 0; i--) {
           const rp = redPackets[i];
+          if (rp.delay > 0) continue;
           if (Math.abs(pt.x - rp.x) <= 28 && Math.abs(pt.y - rp.y) <= 32) {
             popRedPacketAt(i);
             return;
@@ -578,7 +585,7 @@ export function createDetail(progress, bridge) {
       ctx.save();
 
       // 1. ULTRA-SLIM TOP HUD (Row 1 at safe.top + 18, Row 2 at safe.top + 51 — NEVER exceeding safe.top + 66!)
-      drawBadge(ctx, safe.left + 74, safe.top + 18, `🪙 财运 ${coins.toLocaleString()}`, {
+      drawBadge(ctx, safe.left + 76, safe.top + 18, `✨ 福气 ${coins.toLocaleString()}`, {
         bg: 'rgba(58, 5, 11, 0.82)',
         color: '#FFD43B',
         border: '#FFD43B',
@@ -637,14 +644,14 @@ export function createDetail(progress, bridge) {
         fillStart = '#DC2626';
         fillEnd = '#F59E0B';
         barBorder = '#FFD43B';
-        stageText = `🧧 戳飘落红包领压岁钱 (${redPackets.length}个) · 随意揉捏财神蛋!`;
+        stageText = `🧧 戳飘落福袋接福气 (${redPackets.length}个) · 随意揉捏财神蛋!`;
       } else {
         fillRatio = unlockedSet.size / EGGY_3D_PALETTE.length;
         fillStart = '#D97706';
         fillEnd = '#FFD43B';
         barBorder = '#FFD43B';
         stageText = grandFinaleUnlocked
-          ? '👑 6/6财神大满贯 · 全场永久×2财运加成!'
+          ? '👑 6/6财神大满贯 · 全场永久×2福气加成!'
           : `✨ ${pal.name}送福中 · 可随意揉捏或再敲新金蛋!`;
       }
 
@@ -670,8 +677,9 @@ export function createDetail(progress, bridge) {
       ctx.textBaseline = 'middle';
       ctx.fillText(stageText, w * 0.5, barY + barH * 0.5 + 0.5, barW - 18);
 
-      // 2. FALLING CLICKABLE RED PACKETS RAIN (Layer 3 Celebration)
+      // 2. FALLING CLICKABLE BLESSING POUCHES (strictly between top HUD and bottom scroll!)
       for (let i = 0; i < redPackets.length; i++) {
+        if (redPackets[i].delay > 0) continue;
         drawFloatingRedPacket(ctx, redPackets[i], t);
       }
 

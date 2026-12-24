@@ -252,7 +252,7 @@ export function createFeed(progress, bridge) {
       spawnCoinBurst(pt.x, pt.y - 10);
       juice.burst(pt.x, pt.y, 16, ['#FFD43B', '#FFF3BF', '#FF595E', '#34D399'], 260, 6.5);
       juice.ring(pt.x, pt.y, 80, '#FFD43B');
-      juice.floatText(pt.x, pt.y - 24, '🪝 暴富大元宝!', '#FFD43B', 25);
+      juice.floatText(pt.x, pt.y - 24, '🪝 鸿运大元宝!', '#FFD43B', 25);
     },
     draw(ctx, w, h) {
       const safe = bridge.getSafeRect();

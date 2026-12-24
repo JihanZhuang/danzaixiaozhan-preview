@@ -12,12 +12,13 @@ import {
 
 const HERO_POOL = ['yellow', 'red', 'pink', 'blue'];
 const BOSS_ROTATION = ['clown', 'eileen', 'catgirl', 'elephant'];
-const RING_GAP = 56;
+const RING_GAP = 112;
+const MAX_VISIBLE_RINGS = 4; // Active ring + 2 upcoming + 1 soft-faded horizon ring (zero 12-layer clutter!)
 const MAX_HEARTS = 3;
-const FEVER_REQ = 10;
-const FEVER_DURATION = 3.0;
+const FEVER_REQ = 9;
+const FEVER_DURATION = 3.2;
 
-// 4 Flashy Neon Tower Color Chapters (shifts every 20-Floor Boss!)
+// 4 Flashy Neon Tower Color Chapters (shifts every 15-Floor Boss!)
 const CHAPTER_PALETTES = [
   {
     bgTop: '#090d22',
@@ -102,15 +103,15 @@ export function createDetail(progress, bridge) {
   let layoutReady = false;
   let t = 0;
 
-  // Responsive 2.5D Tower Metrics
+  // Responsive 2.5D Tower Metrics (centered in natural hand-eye focal zone!)
   let cx = 195;
-  let anchorY = 250;
-  let colHalfW = 33;
-  let ringRx = 136;
-  let ringRy = 41;
-  let innerRx = 36;
-  let innerRy = 11;
-  const RING_DEPTH = 13;
+  let anchorY = 320;
+  let colHalfW = 35;
+  let ringRx = 148;
+  let ringRy = 50;
+  let innerRx = 39;
+  let innerRy = 13;
+  const RING_DEPTH = 18;
 
   // Game State: 'play' | 'ko' | 'result'
   let phase = 'play';
@@ -125,16 +126,22 @@ export function createDetail(progress, bridge) {
   let nextFloorToGen = 1;
   let activeChapter = 0;
 
-  // Eggy vertical physics & Fever state
+  // Eggy vertical physics, tactile thumb-spin & Fever state
   let eggyWorldY = RING_GAP;
   let camWorldY = RING_GAP;
   let bounceCycle = 0; // 0..1 parabolic hop
   let holding = false;
+  let smashing = false;
+  let steerHoldDelay = 0;
   let holdPointerId = null;
   let keyHolding = false;
+  let keySpinDir = 0;
+  let lastPtX = 195;
+  let touchX = 195;
+  let manualSpinVel = 0;
   let hasHeldEver = false;
   let smashStreak = 0;
-  let feverCharge = 0; // 0..10 continuous rings -> 3.0s Golden Invincible Meteor!
+  let feverCharge = 0; // 0..9 continuous rings -> 3.2s Golden Invincible Meteor!
   let feverTimer = 0;
   let graceTimer = 0;
   let redFlash = 0;
@@ -157,15 +164,25 @@ export function createDetail(progress, bridge) {
       if (phase === 'play' && graceTimer <= 0) {
         keyHolding = true;
         holding = true;
+        smashing = true;
         hasHeldEver = true;
       }
+    } else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+      keySpinDir = 1;
+    } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+      keySpinDir = -1;
     }
   }
 
   function onKeyUp(e) {
     if (e.key === ' ' || e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
       keyHolding = false;
-      if (holdPointerId === null) holding = false;
+      if (holdPointerId === null) {
+        holding = false;
+        smashing = false;
+      }
+    } else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A' || e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+      keySpinDir = 0;
     }
   }
 
@@ -177,42 +194,44 @@ export function createDetail(progress, bridge) {
   function computeTowerMetrics() {
     const safe = bridge.getSafeRect();
     cx = W * 0.5;
-    anchorY = safe.top + Math.round(clamp((safe.bottom - safe.top) * 0.34, 195, 255));
-    ringRx = Math.round(clamp(W * 0.355, 118, 152));
-    ringRy = Math.round(ringRx * 0.30);
-    colHalfW = Math.round(clamp(ringRx * 0.245, 28, 36));
+    // Place active ring & Eggy right in the central hand-eye focal zone (~46% height)!
+    anchorY = safe.top + Math.round(clamp((safe.bottom - safe.top) * 0.46, 255, 345));
+    ringRx = Math.round(clamp(W * 0.39, 130, 166));
+    ringRy = Math.round(ringRx * 0.34);
+    colHalfW = Math.round(clamp(ringRx * 0.24, 30, 38));
     innerRx = colHalfW + 3;
-    innerRy = Math.round(innerRx * 0.30);
+    innerRy = Math.round(innerRx * 0.34);
+    if (!holding) touchX = cx;
   }
 
   function generateNextRing() {
     const floorNum = nextFloorToGen++;
     const worldY = floorNum * RING_GAP;
-    const chapter = Math.floor((floorNum - 1) / 20) % CHAPTER_PALETTES.length;
+    const chapter = Math.floor((floorNum - 1) / 15) % CHAPTER_PALETTES.length;
 
-    // Boss Floor every 20 rings: 20 小丑, 40 艾琳, 60 猫女, 80+ 疯象·莫比!
+    // Boss Floor every 15 rings: 15 小丑, 30 艾琳, 45 猫女, 60+ 疯象·莫比!
     let bossId = null;
-    if (floorNum % 20 === 0) {
-      const bossIdx = Math.min(BOSS_ROTATION.length - 1, Math.floor(floorNum / 20) - 1);
-      bossId = floorNum >= 100
-        ? BOSS_ROTATION[(Math.floor(floorNum / 20) - 1) % BOSS_ROTATION.length]
+    if (floorNum % 15 === 0) {
+      const bossIdx = Math.min(BOSS_ROTATION.length - 1, Math.floor(floorNum / 15) - 1);
+      bossId = floorNum >= 75
+        ? BOSS_ROTATION[(Math.floor(floorNum / 15) - 1) % BOSS_ROTATION.length]
         : BOSS_ROTATION[bossIdx];
     }
 
-    const nSectors = floorNum < 20 ? 6 : (floorNum < 50 ? 7 : 8);
+    const nSectors = floorNum < 15 ? 6 : (floorNum < 40 ? 7 : 8);
     const traps = new Array(nSectors).fill(false);
 
-    // Floors 1..3 & Boss Floors have 0 trap sectors; Floors 4+ have 1-2 dark-crimson spiked trap sectors!
-    if (floorNum > 3 && !bossId) {
+    // Floors 1..2 & Boss Floors have 0 trap sectors; Floors 3+ have 1-2 dark-crimson spiked trap sectors!
+    if (floorNum > 2 && !bossId) {
       const firstTrap = (floorNum * 5) % nSectors;
       traps[firstTrap] = true;
-      if (floorNum >= 12 && (floorNum % 3 !== 0)) {
+      if (floorNum >= 10 && (floorNum % 3 !== 0)) {
         const secondOffset = Math.floor(nSectors * 0.5);
         traps[(firstTrap + secondOffset) % nSectors] = true;
       }
     }
 
-    const baseSpd = 1.38 + Math.min(1.05, floorNum * 0.012);
+    const baseSpd = 1.18 + Math.min(0.95, floorNum * 0.012);
     const dir = floorNum % 2 === 0 ? 1 : -1;
 
     rings.push({
@@ -228,7 +247,7 @@ export function createDetail(progress, bridge) {
   }
 
   function ensureRingsAhead() {
-    while (rings.length < 14) {
+    while (rings.length < 8) {
       generateNextRing();
     }
   }
@@ -259,8 +278,13 @@ export function createDetail(progress, bridge) {
     camWorldY = eggyWorldY;
     bounceCycle = 0.25;
     holding = false;
+    smashing = false;
+    steerHoldDelay = 0;
     holdPointerId = null;
     keyHolding = false;
+    keySpinDir = 0;
+    touchX = cx;
+    manualSpinVel = 0;
     hasHeldEver = false;
     smashStreak = 0;
     feverCharge = 0;
@@ -334,6 +358,8 @@ export function createDetail(progress, bridge) {
       smashStreak = 0;
       feverCharge = 0;
       holding = false;
+      smashing = false;
+      steerHoldDelay = 0;
       holdPointerId = null;
       keyHolding = false;
       graceTimer = 1.0;
@@ -376,7 +402,7 @@ export function createDetail(progress, bridge) {
     }
 
     if (topRing.bossId) {
-      // 20-Floor BOSS RING OBLITERATED!
+      // 15-Floor BOSS RING OBLITERATED!
       bossesBlasted++;
       score += 600;
       if (hearts < MAX_HEARTS) hearts++;
@@ -410,12 +436,12 @@ export function createDetail(progress, bridge) {
       const trapBonus = isFever && hitTrap ? 35 : 0;
       score += 25 + Math.min(85, smashStreak * 8) + trapBonus;
       juice.addShake(isFever ? 7 : 4);
-      if (smashStreak % 5 === 0) {
-        juice.floatText(cx + (smashStreak % 10 === 0 ? -36 : 36), frontY - 18, `🔥${smashStreak}连砸!`, '#FEF08A', 20);
+      if (smashStreak % 4 === 0) {
+        juice.floatText(cx + (smashStreak % 8 === 0 ? -42 : 42), frontY - 20, `🔥${smashStreak}连砸!`, '#FEF08A', 21);
       }
     }
 
-    // Charge 10-Ring Continuous Smash Fever Ring!
+    // Charge Continuous Smash Fever Ring!
     if (feverTimer <= 0) {
       feverCharge++;
       if (feverCharge >= FEVER_REQ) {
@@ -426,7 +452,7 @@ export function createDetail(progress, bridge) {
         audio.play('rocket', 0.9, 1.06);
         audio.play('combo', 0.88, 1.2);
         juice.addShake(16);
-        juice.ring(cx, frontY, 120, '#FFD43B');
+        juice.ring(cx, frontY, 128, '#FFD43B');
         juice.floatText(cx, anchorY - 66, '🔥 黄金无敌陨石! 无视陷阱!', '#FFD43B', 23);
       }
     }
@@ -436,7 +462,7 @@ export function createDetail(progress, bridge) {
   }
 
   function computeEnding() {
-    if (floorsCleared >= 60) {
+    if (floorsCleared >= 45) {
       return {
         title: '👑 千层塔咸鱼战神',
         badge: `☄️ 狂砸 ${floorsCleared} 层 · 轰飞 ${bossesBlasted} 大Boss!`,
@@ -445,11 +471,11 @@ export function createDetail(progress, bridge) {
         accent: '#FFD43B',
       };
     }
-    if (floorsCleared >= 20) {
+    if (floorsCleared >= 15) {
       return {
         title: '🔥 黄金陨石破塔王',
         badge: `💥 砸穿 ${floorsCleared} 层 · 连击 ${maxStreak} 层!`,
-        subtitle: '连砸10层触发黄金无敌陨石，连黑红尖刺也能一路碾碎!',
+        subtitle: '连砸9层触发黄金无敌陨石，连黑红尖刺也能一路碾碎!',
         img: assets.getProp('prop_fish'),
         accent: '#38BDF8',
       };
@@ -457,7 +483,7 @@ export function createDetail(progress, bridge) {
     return {
       title: '🥚 惊魂电梯试炼生',
       badge: `✨ 突破 ${floorsCleared} 层 · ${score} 分`,
-      subtitle: '看到黑红⚡尖刺松手停一下，转过去再按住狂砸!',
+      subtitle: '左右滑屏把彩色安全区转到蛋仔脚下，按住一路狂砸!',
       img: assets.getHunter('clown'),
       accent: '#FF595E',
     };
@@ -471,6 +497,13 @@ export function createDetail(progress, bridge) {
     if (!layoutReady) {
       layoutReady = true;
       buildRun();
+    }
+  }
+
+  function rotateVisibleRings(deltaRad) {
+    const cnt = Math.min(rings.length, MAX_VISIBLE_RINGS + 2);
+    for (let i = 0; i < cnt; i++) {
+      rings[i].rot = (rings[i].rot + deltaRad) % (Math.PI * 2);
     }
   }
 
@@ -510,10 +543,19 @@ export function createDetail(progress, bridge) {
       bf.rot += bf.vrot * dt;
     }
 
-    // Rotate visible rings smoothly
-    const rotCount = Math.min(rings.length, 12);
+    // Rotate ONLY the focused rings + apply smooth tactile thumb-flick momentum!
+    if (keySpinDir !== 0) {
+      rotateVisibleRings(keySpinDir * 3.1 * dt);
+    }
+    if (Math.abs(manualSpinVel) > 0.02) {
+      rotateVisibleRings(manualSpinVel * dt);
+      manualSpinVel *= Math.exp(-9.5 * dt);
+    }
+    const rotCount = Math.min(rings.length, MAX_VISIBLE_RINGS + 2);
+    // While player actively steers horizontally before smashing, gently damp auto-spin so thumb control feels 1:1!
+    const autoSpinScale = (holding && !smashing) ? 0.35 : 1.0;
     for (let i = 0; i < rotCount; i++) {
-      rings[i].rot = (rings[i].rot + rings[i].rotSpeed * dt) % (Math.PI * 2);
+      rings[i].rot = (rings[i].rot + rings[i].rotSpeed * autoSpinScale * dt) % (Math.PI * 2);
     }
 
     if (phase === 'ko') {
@@ -534,26 +576,33 @@ export function createDetail(progress, bridge) {
       feverTimer = Math.max(0, feverTimer - dt);
     }
 
-    const activeSmash = holding && graceTimer <= 0;
+    if (holding && !smashing && graceTimer <= 0) {
+      steerHoldDelay -= dt;
+      if (steerHoldDelay <= 0) {
+        smashing = true;
+      }
+    }
+
+    const activeSmash = holding && smashing && graceTimer <= 0;
     const topTargetY = rings.length > 0 ? rings[0].worldY : eggyWorldY;
 
     if (activeSmash) {
-      // Hold-to-Smash Salted-Fish Meteor Descent! (1.65x speed in Fever!)
-      const smashSpeed = (feverTimer > 0 ? 1.65 : 1.0) * 495;
+      // Hold-to-Smash Salted-Fish Meteor Descent! (scaled to RING_GAP = 112 for ~7.2 rings/s!)
+      const smashSpeed = (feverTimer > 0 ? 1.65 : 1.0) * 810;
       fishSpin += (feverTimer > 0 ? 24 : 16) * dt;
       bounceCycle = 0;
       eggyWorldY += smashSpeed * dt;
 
       // Smash every ring crossed during this frame
-      while (rings.length > 0 && eggyWorldY >= rings[0].worldY && phase === 'play' && holding && graceTimer <= 0) {
+      while (rings.length > 0 && eggyWorldY >= rings[0].worldY && phase === 'play' && holding && smashing && graceTimer <= 0) {
         handleSmashTopRing();
       }
     } else {
-      // Happily bouncing in place on top ring while waiting out danger sectors!
+      // Happily bouncing in place on top ring while rotating safe wedges under Eggy!
       eggyWorldY = topTargetY;
       smashStreak = 0;
       if (feverTimer <= 0 && feverCharge > 0) {
-        feverCharge = Math.max(0, feverCharge - dt * 4.2);
+        feverCharge = Math.max(0, feverCharge - dt * 3.8);
       }
       const prevBounce = bounceCycle;
       bounceCycle += dt * (graceTimer > 0 ? 2.0 : 2.55);
@@ -562,6 +611,9 @@ export function createDetail(progress, bridge) {
         if (hasHeldEver || prevBounce < 1) {
           audio.play('boing', 0.32, 1.15);
         }
+      }
+      if (!holding) {
+        touchX += (cx - touchX) * Math.min(1, dt * 10);
       }
     }
 
@@ -588,13 +640,38 @@ export function createDetail(progress, bridge) {
       if (phase === 'play') {
         holding = true;
         holdPointerId = pt.id;
+        lastPtX = pt.x;
+        touchX = pt.x;
         hasHeldEver = true;
-        graceTimer = 0; // Fresh press immediately lets player resume smashing!
+        graceTimer = 0;
+        // If front wedge right under Eggy is currently a trap, give 0.14s steer window so player can swipe it away;
+        // if front wedge is safe, ignite smash in 0.04s (instant tactile punch)!
+        const dangerRightNow = rings.length > 0 && feverTimer <= 0 && isFrontSectorTrap(rings[0]);
+        smashing = false;
+        steerHoldDelay = dangerRightNow ? 0.15 : 0.04;
+      }
+    } else if (type === 'pointermove') {
+      if (holding && phase === 'play' && (holdPointerId === null || pt.id === holdPointerId)) {
+        const dx = pt.x - lastPtX;
+        lastPtX = pt.x;
+        touchX = pt.x;
+        if (Math.abs(dx) > 0.4) {
+          // 1:1 physical carousel drag: front wedge moves directly with player's thumb!
+          rotateVisibleRings(-dx * 0.0138);
+          manualSpinVel = clamp(-dx * 0.34, -5.2, 5.2);
+          // While actively swiping horizontally before diving, hold off plunge until swipe settles!
+          if (!smashing && Math.abs(dx) > 4.2) {
+            steerHoldDelay = Math.max(steerHoldDelay, 0.12);
+          }
+        }
       }
     } else if (type === 'pointerup' || type === 'pointercancel') {
       if (holdPointerId === null || pt.id === holdPointerId) {
         holdPointerId = null;
-        if (!keyHolding) holding = false;
+        if (!keyHolding) {
+          holding = false;
+          smashing = false;
+        }
       }
     }
   }
@@ -623,8 +700,8 @@ export function createDetail(progress, bridge) {
 
     ctx.strokeStyle = isTrap
       ? '#EF4444'
-      : (isBossRing ? '#FEF08A' : 'rgba(255, 255, 255, 0.36)');
-    ctx.lineWidth = isTrap ? 2.2 : 1.3;
+      : (isBossRing ? '#FEF08A' : 'rgba(255, 255, 255, 0.42)');
+    ctx.lineWidth = isTrap ? 2.4 : 1.5;
     ctx.stroke();
 
     // Spiked Hazard Teeth & ⚡ Icon on Dark-Crimson Trap Wedges!
@@ -641,20 +718,26 @@ export function createDetail(progress, bridge) {
         const px = cx + Math.cos(sa) * midRx;
         const py = ringY + Math.sin(sa) * midRy;
         ctx.beginPath();
-        ctx.moveTo(px - 4.5, py + 1);
-        ctx.lineTo(px, py - 10);
-        ctx.lineTo(px + 4.5, py + 1);
+        ctx.moveTo(px - 5, py + 1);
+        ctx.lineTo(px, py - 12);
+        ctx.lineTo(px + 5, py + 1);
         ctx.closePath();
         ctx.fill();
       }
 
       if (sinMid > 0.15) {
-        ctx.font = '700 13px system-ui, sans-serif';
+        ctx.font = '700 14px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('⚡', sx, sy + 1);
       }
     }
+  }
+
+  function getRingDepthAlpha(idx) {
+    if (idx <= 1) return 1.0;
+    if (idx === 2) return 0.86;
+    return 0.38;
   }
 
   function drawTowerAndRings(ctx, w, h) {
@@ -670,15 +753,20 @@ export function createDetail(progress, bridge) {
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, w, h);
 
-    // Determine visible rings on screen
+    // Strictly cap visible rings to MAX_VISIBLE_RINGS (4 bold, well-spaced rings — zero clutter!)
     let maxVisIdx = -1;
-    for (let i = 0; i < rings.length; i++) {
+    const cap = Math.min(rings.length, MAX_VISIBLE_RINGS);
+    for (let i = 0; i < cap; i++) {
       const sy = anchorY + (rings[i].worldY - camWorldY);
-      if (sy - ringRy > h + 40) break;
+      if (sy - ringRy > h + 30) break;
       maxVisIdx = i;
     }
 
-    // --- PASS 1: Back Halves of Visible Rings (behind Central Column!) ---
+    const lastRingY = maxVisIdx >= 0
+      ? Math.min(h, anchorY + (rings[maxVisIdx].worldY - camWorldY) + 78)
+      : h;
+
+    // --- PASS 1: Back Halves of the 4 Focused Rings (behind Central Column!) ---
     for (let i = maxVisIdx; i >= 0; i--) {
       const r = rings[i];
       const ryScreen = anchorY + (r.worldY - camWorldY);
@@ -686,6 +774,8 @@ export function createDetail(progress, bridge) {
       const rPal = CHAPTER_PALETTES[r.chapter % CHAPTER_PALETTES.length];
       const step = (Math.PI * 2) / r.nSectors;
 
+      ctx.save();
+      ctx.globalAlpha = getRingDepthAlpha(i);
       for (let k = 0; k < r.nSectors; k++) {
         const a0 = r.rot + k * step + 0.028;
         const a1 = r.rot + (k + 1) * step - 0.028;
@@ -697,33 +787,31 @@ export function createDetail(progress, bridge) {
           drawWedge(ctx, ryScreen, a0, a1, topCol, sideCol, isTrap, !!r.bossId);
         }
       }
+      ctx.restore();
     }
 
-    // --- PASS 2: Central Haunted-Castle Stone Elevator Column ---
+    // --- PASS 2: Central Haunted-Castle Stone Elevator Column (fades cleanly into abyss below 4th ring!) ---
     ctx.save();
     ctx.fillStyle = pal.pillar;
-    ctx.fillRect(cx - colHalfW, 0, colHalfW * 2, h);
+    ctx.fillRect(cx - colHalfW, 0, colHalfW * 2, lastRingY);
 
-    // 3D cylindrical left highlight & right shadow bands (zero gradient alloc!)
     ctx.fillStyle = pal.pillarHi;
-    ctx.fillRect(cx - colHalfW + 5, 0, 11, h);
+    ctx.fillRect(cx - colHalfW + 5, 0, 11, lastRingY);
     ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
-    ctx.fillRect(cx + colHalfW - 10, 0, 10, h);
+    ctx.fillRect(cx + colHalfW - 10, 0, 10, lastRingY);
 
-    // Scrolling stone courses & glowing haunted elevator windows!
     const brickStep = 56;
     const offset = -(camWorldY % brickStep);
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
     ctx.lineWidth = 1.5;
-    for (let y = offset; y < h + brickStep; y += brickStep) {
+    for (let y = offset; y < lastRingY; y += brickStep) {
       ctx.beginPath();
       ctx.moveTo(cx - colHalfW, y);
       ctx.lineTo(cx + colHalfW, y);
       ctx.stroke();
 
-      // Glowing arched gothic window every 2 courses
       const courseNum = Math.round((y - offset + camWorldY) / brickStep);
-      if (courseNum % 2 === 0) {
+      if (courseNum % 2 === 0 && y + 38 < lastRingY) {
         ctx.fillStyle = feverTimer > 0 ? 'rgba(253, 224, 71, 0.35)' : 'rgba(56, 189, 248, 0.16)';
         roundRectPath(ctx, cx - 8, y + 14, 16, 24, 8);
         ctx.fill();
@@ -734,13 +822,22 @@ export function createDetail(progress, bridge) {
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(cx - colHalfW, 0);
-    ctx.lineTo(cx - colHalfW, h);
+    ctx.lineTo(cx - colHalfW, lastRingY);
     ctx.moveTo(cx + colHalfW, 0);
-    ctx.lineTo(cx + colHalfW, h);
+    ctx.lineTo(cx + colHalfW, lastRingY);
     ctx.stroke();
+
+    // Soft abyss fade cap at bottom of visible column so lower thumb area looks sleek & uncluttered
+    if (lastRingY < h) {
+      const fadeG = ctx.createLinearGradient(0, lastRingY - 70, 0, lastRingY + 8);
+      fadeG.addColorStop(0, 'rgba(10, 14, 36, 0)');
+      fadeG.addColorStop(1, pal.bgBot);
+      ctx.fillStyle = fadeG;
+      ctx.fillRect(cx - colHalfW - 4, lastRingY - 70, colHalfW * 2 + 8, 80);
+    }
     ctx.restore();
 
-    // --- PASS 3: Front Halves of Visible Rings + Perched 20-Floor Bosses! ---
+    // --- PASS 3: Front Halves of the 4 Focused Rings + Perched 15-Floor Bosses! ---
     for (let i = maxVisIdx; i >= 0; i--) {
       const r = rings[i];
       const ryScreen = anchorY + (r.worldY - camWorldY);
@@ -748,6 +845,8 @@ export function createDetail(progress, bridge) {
       const rPal = CHAPTER_PALETTES[r.chapter % CHAPTER_PALETTES.length];
       const step = (Math.PI * 2) / r.nSectors;
 
+      ctx.save();
+      ctx.globalAlpha = getRingDepthAlpha(i);
       for (let k = 0; k < r.nSectors; k++) {
         const a0 = r.rot + k * step + 0.028;
         const a1 = r.rot + (k + 1) * step - 0.028;
@@ -760,23 +859,23 @@ export function createDetail(progress, bridge) {
         }
       }
 
-      // Draw Boss Hunter standing on every 20th Golden Boss Ring!
       if (r.bossId) {
-        const bossY = ryScreen + (ringRy + innerRy) * 0.5 - 24;
-        const bx = cx + Math.sin(t * 4 + r.floorNum) * 26;
-        drawSprite(ctx, assets.getHunter(r.bossId), bx, bossY, 84, 92, {
+        const bossY = ryScreen + (ringRy + innerRy) * 0.5 - 26;
+        const bx = cx + Math.sin(t * 4 + r.floorNum) * 28;
+        drawSprite(ctx, assets.getHunter(r.bossId), bx, bossY, 88, 96, {
           rot: Math.sin(t * 7) * 0.07,
           shadow: true,
         });
-        drawBadge(ctx, bx, bossY - 50, `👑 ${r.floorNum}层·${hunterShort(r.bossId)} +600`, {
+        drawBadge(ctx, bx, bossY - 52, `👑 ${r.floorNum}层·${hunterShort(r.bossId)} +600`, {
           bg: 'rgba(127, 29, 29, 0.92)',
           color: '#FEF08A',
           border: '#FFD43B',
-          fontSize: 11,
+          fontSize: 11.5,
           h: 22,
           padX: 8,
         });
       }
+      ctx.restore();
     }
 
     // --- PASS 4: Shattered Flying 2.5D Wedge Pieces & Sky-Blasted Bosses ---
@@ -797,55 +896,98 @@ export function createDetail(progress, bridge) {
 
     for (let i = 0; i < bossFlys.length; i++) {
       const bf = bossFlys[i];
-      drawSprite(ctx, assets.getHunter(bf.id), bf.x, bf.y, 92, 102, {
+      drawSprite(ctx, assets.getHunter(bf.id), bf.x, bf.y, 94, 104, {
         rot: bf.rot,
       });
     }
   }
 
   function drawHeroMeteor(ctx, w, h) {
-    const activeSmash = holding && graceTimer <= 0 && phase === 'play';
+    const activeSmash = holding && smashing && graceTimer <= 0 && phase === 'play';
     const isFever = feverTimer > 0;
     const frontOffsetY = (ringRy + innerRy) * 0.5;
-    const baseScreenY = anchorY + (eggyWorldY - camWorldY) + frontOffsetY - 24;
-    const hopOffset = activeSmash ? 0 : Math.sin(bounceCycle * Math.PI) * (graceTimer > 0 ? 62 : 42);
+    const topRingFrontY = rings.length > 0
+      ? anchorY + (rings[0].worldY - camWorldY) + frontOffsetY
+      : anchorY + frontOffsetY;
+    const baseScreenY = anchorY + (eggyWorldY - camWorldY) + frontOffsetY - 27;
+    const hopOffset = activeSmash ? 0 : Math.sin(bounceCycle * Math.PI) * (graceTimer > 0 ? 64 : 46);
     const ey = baseScreenY - hopOffset;
 
     ctx.save();
 
-    // Target Landing Spot Crosshair on top ring front wedge!
+    // 1. Tactile Hand-Eye Target Reticle + Direct Vertical Sightline Beam on Active Ring #1!
     if (rings.length > 0 && phase === 'play') {
-      const topScreenY = anchorY + (rings[0].worldY - camWorldY) + frontOffsetY;
       const dangerUnder = !isFever && isFrontSectorTrap(rings[0]);
-      ctx.strokeStyle = dangerUnder ? '#EF4444' : '#FEF08A';
-      ctx.lineWidth = 2.5;
+      const reticleColor = isFever ? '#FDE047' : (dangerUnder ? '#EF4444' : '#38BDF8');
+
+      // Vertical laser guide linking airborne Eggy straight to its exact landing spot on Ring #1
+      ctx.strokeStyle = dangerUnder ? 'rgba(239, 68, 68, 0.45)' : 'rgba(254, 240, 138, 0.42)';
+      ctx.lineWidth = activeSmash ? 4 : 2.2;
+      ctx.setLineDash(activeSmash ? [] : [5, 5]);
       ctx.beginPath();
-      ctx.ellipse(cx, topScreenY, 18, 7, 0, 0, Math.PI * 2);
+      ctx.moveTo(cx, ey + 18);
+      ctx.lineTo(cx, topRingFrontY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Pulsing landing bullseye right on the front wedge
+      const pulseR = 22 + Math.sin(t * 10) * 2.5;
+      ctx.fillStyle = dangerUnder ? 'rgba(239, 68, 68, 0.25)' : 'rgba(250, 204, 21, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(cx, topRingFrontY, pulseR, pulseR * 0.42, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = reticleColor;
+      ctx.lineWidth = 2.8;
+      ctx.stroke();
+
+      // Tactile Curved Thumb-Turn Dial Arc right under Active Ring #1 (locks hand action & visual focus together!)
+      const dialY = topRingFrontY + RING_DEPTH + 18;
+      const trackHalfW = ringRx * 0.72;
+      ctx.strokeStyle = holding ? 'rgba(56, 189, 248, 0.55)' : 'rgba(255, 255, 255, 0.20)';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - trackHalfW, dialY - 6);
+      ctx.quadraticCurveTo(cx, dialY + 10, cx + trackHalfW, dialY - 6);
+      ctx.stroke();
+
+      // Live glowing thumb puck mirroring player's horizontal finger position right under Ring #1!
+      const demoSway = !hasHeldEver ? Math.sin(t * 2.8) * 44 : 0;
+      const normX = clamp(((holding ? touchX : cx + demoSway) - cx) / (ringRx * 0.9), -1, 1);
+      const puckX = cx + normX * trackHalfW;
+      const puckY = dialY - 6 + (1 - normX * normX) * 8;
+
+      ctx.fillStyle = activeSmash ? '#FDE047' : (dangerUnder ? '#FB7185' : '#38BDF8');
+      ctx.beginPath();
+      ctx.arc(puckX, puckY, holding ? 9 : 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2;
       ctx.stroke();
     }
 
-    // Vertical Meteor Comet Flame Tail while smashing downward!
+    // 2. Vertical Meteor Comet Flame Tail while smashing downward!
     if (activeSmash || isFever) {
-      const tailH = isFever ? 128 : 86;
-      ctx.fillStyle = isFever ? 'rgba(250, 204, 21, 0.36)' : 'rgba(56, 189, 248, 0.28)';
+      const tailH = isFever ? 136 : 92;
+      ctx.fillStyle = isFever ? 'rgba(250, 204, 21, 0.38)' : 'rgba(56, 189, 248, 0.30)';
       ctx.beginPath();
-      ctx.moveTo(cx - 24, ey);
+      ctx.moveTo(cx - 26, ey);
       ctx.lineTo(cx, ey - tailH);
-      ctx.lineTo(cx + 24, ey);
+      ctx.lineTo(cx + 26, ey);
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = isFever ? 'rgba(254, 240, 138, 0.58)' : 'rgba(186, 230, 253, 0.45)';
+      ctx.fillStyle = isFever ? 'rgba(254, 240, 138, 0.60)' : 'rgba(186, 230, 253, 0.48)';
       ctx.beginPath();
-      ctx.moveTo(cx - 13, ey);
+      ctx.moveTo(cx - 14, ey);
       ctx.lineTo(cx, ey - tailH * 0.7);
-      ctx.lineTo(cx + 13, ey);
+      ctx.lineTo(cx + 14, ey);
       ctx.closePath();
       ctx.fill();
     }
 
-    // Circular 🔥 黄金无敌陨石环 around Eggy (fills 0..10 on continuous smash, blazes gold in Fever!)
-    const ringR = 40;
+    // 3. Circular 🔥 黄金无敌陨石环 around Eggy
+    const ringR = 44;
     if (isFever) {
       const remFrac = clamp(feverTimer / FEVER_DURATION, 0, 1);
       ctx.fillStyle = 'rgba(250, 204, 21, 0.24)';
@@ -873,7 +1015,7 @@ export function createDetail(progress, bridge) {
       ctx.stroke();
     }
 
-    // Squash-and-stretch on idle bounce vs taut meteor spin when holding!
+    // 4. Hero Eggy Sprite (scaled up to 76x76 for clear central presence!)
     let scaleX = 1;
     let scaleY = 1;
     if (!activeSmash && bounceCycle < 0.14) {
@@ -887,7 +1029,7 @@ export function createDetail(progress, bridge) {
 
     const pose = phase === 'ko' ? 'sit' : (activeSmash && heroId === 'red' ? 'angry' : 'pose');
     const blinkAlpha = graceTimer > 0 && Math.floor(t * 16) % 2 === 0 ? 0.55 : 1;
-    drawSprite(ctx, assets.getEggy(heroId, pose), cx, ey, 68, 68, {
+    drawSprite(ctx, assets.getEggy(heroId, pose), cx, ey, 76, 76, {
       scaleX,
       scaleY,
       rot: activeSmash ? Math.sin(t * 28) * 0.14 : 0,
@@ -903,47 +1045,37 @@ export function createDetail(progress, bridge) {
         drawSprite(
           ctx,
           assets.getProp('prop_fish'),
-          cx + Math.cos(ang) * 38,
-          ey + Math.sin(ang) * 18,
-          44,
-          44,
+          cx + Math.cos(ang) * 42,
+          ey + Math.sin(ang) * 20,
+          46,
+          46,
           { rot: ang + 1.2 },
         );
       }
     }
     ctx.restore();
 
-    // 0.2s Animated Press-and-Hold Finger Cue before first hold!
+    // 5. Right-at-Focus Finger Cue before first hold (docked cleanly under the active ring, not disconnected!)
+    const safe = bridge.getSafeRect();
     if (phase === 'play' && !hasHeldEver) {
-      const safe = bridge.getSafeRect();
-      const gy = Math.min(safe.bottom - 74, h * 0.77);
-      const pressScale = 0.86 + (Math.sin(t * 4.5) * 0.5 + 0.5) * 0.24;
-
+      const cueY = Math.min(safe.bottom - 38, topRingFrontY + 62);
+      const swayX = cx + Math.sin(t * 2.8) * 32;
       ctx.save();
-      ctx.fillStyle = 'rgba(255, 212, 59, 0.28)';
-      ctx.beginPath();
-      ctx.arc(cx, gy, 26 * pressScale, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#FFD43B';
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-
-      ctx.font = '700 24px system-ui, sans-serif';
+      ctx.font = '700 22px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('👆', cx, gy + 3);
+      ctx.fillText('👆', swayX, cueY - 22);
 
-      drawBadge(ctx, cx, gy + 44, '按住变咸鱼陨石狂砸 · 遇黑红⚡松手停!', {
-        bg: 'rgba(15, 23, 42, 0.88)',
+      drawBadge(ctx, cx, cueY + 6, '◀ 左右滑转盘躲尖刺 · 按住变陨石狂砸 ▶', {
+        bg: 'rgba(15, 23, 42, 0.90)',
         color: '#FEF08A',
-        border: 'rgba(255, 212, 59, 0.55)',
+        border: 'rgba(255, 212, 59, 0.65)',
         fontSize: 13,
         h: 28,
         padX: 12,
       });
       ctx.restore();
     } else if (isFever && phase === 'play') {
-      const safe = bridge.getSafeRect();
       drawBadge(ctx, cx, safe.bottom - 24, `🔥 黄金无敌陨石 ${feverTimer.toFixed(1)}s · 陷阱全碾碎!`, {
         bg: 'rgba(161, 98, 7, 0.92)',
         color: '#FEF08A',
@@ -963,7 +1095,7 @@ export function createDetail(progress, bridge) {
     // 1. Floor & Next Boss Progress Pill (Left)
     const floorW = 86;
     const floorX = safe.left;
-    const bossProg = (floorsCleared % 20) / 20;
+    const bossProg = (floorsCleared % 15) / 15;
 
     ctx.save();
     ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
@@ -973,7 +1105,7 @@ export function createDetail(progress, bridge) {
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Mini 20-floor Boss progress bar inside floor pill
+    // Mini 15-floor Boss progress bar inside floor pill
     ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
     roundRectPath(ctx, floorX + 10, y + pillH * 0.5 - 7, floorW - 20, 4, 2);
     ctx.fill();
@@ -1072,8 +1204,10 @@ export function createDetail(progress, bridge) {
 
   function cancel() {
     holding = false;
+    smashing = false;
     holdPointerId = null;
     keyHolding = false;
+    keySpinDir = 0;
   }
 
   return {

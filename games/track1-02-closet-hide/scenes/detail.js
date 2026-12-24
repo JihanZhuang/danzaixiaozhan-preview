@@ -249,9 +249,9 @@ export function createDetail(progress, bridge) {
     arenaRight = safe.right - 8;
     arenaTop = safe.top + 52;
     slingX = W * 0.5;
-    slingY = safe.bottom - 122;
+    slingY = safe.bottom - 140;
     // Leave ample room between castle floor ledge and Golden Slingshot on all aspect ratios!
-    floorY = Math.round(clamp(arenaTop + (slingY - arenaTop) * 0.67, arenaTop + 215, slingY - 108));
+    floorY = Math.round(clamp(arenaTop + (slingY - arenaTop) * 0.66, arenaTop + 205, slingY - 108));
     const sx = Math.min(1.06, (arenaRight - arenaLeft) / 316);
     ledgeHalfW = 140 * sx;
   }
@@ -605,6 +605,8 @@ export function createDetail(progress, bridge) {
       r: 20,
       rot: 0,
       fishAura: false,
+      ledgeBounces: 0,
+      stallTime: 0,
     });
 
     pouchX = slingX;
@@ -682,6 +684,8 @@ export function createDetail(progress, bridge) {
           r: 17,
           rot: 0,
           fishAura: false,
+          ledgeBounces: lead.ledgeBounces || 0,
+          stallTime: 0,
         });
       }
 
@@ -701,6 +705,7 @@ export function createDetail(progress, bridge) {
     // Blocks topple/fall when their support underneath shatters!
     for (let i = blocks.length - 1; i >= 0; i--) {
       const b = blocks[i];
+      if (!b) continue;
       if (b.flash > 0) b.flash -= dt;
 
       let supportY = Infinity;
@@ -730,6 +735,8 @@ export function createDetail(progress, bridge) {
             detonateTnt(tn);
           }
         }
+        // Guard against swap-and-pop mutation from detonateTnt()
+        if (i >= blocks.length || blocks[i] !== b) continue;
 
         if (b.y >= supportY) {
           const impactVy = b.vy;
@@ -745,7 +752,7 @@ export function createDetail(progress, bridge) {
         b.vy = 0;
       }
 
-      if (b.y > H + 80) {
+      if (i < blocks.length && blocks[i] === b && b.y > H + 80) {
         blocks[i] = blocks[blocks.length - 1];
         blocks.pop();
       }
@@ -754,6 +761,7 @@ export function createDetail(progress, bridge) {
     // Perched Hunters fall when their platform collapses!
     for (let i = hunters.length - 1; i >= 0; i--) {
       const hu = hunters[i];
+      if (!hu) continue;
       if (hu.flash > 0) hu.flash -= dt;
 
       let supportY = Infinity;
@@ -780,7 +788,7 @@ export function createDetail(progress, bridge) {
             break;
           }
         }
-        if (i >= hunters.length) continue;
+        if (i >= hunters.length || hunters[i] !== hu) continue;
 
         if (hu.y >= supportY) {
           const impactVy = hu.vy;
@@ -796,10 +804,20 @@ export function createDetail(progress, bridge) {
         hu.vy = 0;
       }
 
-      if (hu.y > H + 40) {
+      if (i < hunters.length && hunters[i] === hu && hu.y > H + 40) {
         damageHunter(i, 3, 120, -260);
       }
     }
+  }
+
+  function retireFlyingEggy(idx, withPuff = false) {
+    const eg = flyingEggies[idx];
+    if (eg && withPuff) {
+      juice.burst(eg.x, eg.y, 8, ['#FFD43B', '#38BDF8', '#FFFFFF'], 135, 4);
+      audio.play('pop', 0.36, 1.22);
+    }
+    flyingEggies[idx] = flyingEggies[flyingEggies.length - 1];
+    flyingEggies.pop();
   }
 
   function stepFlyingEggies(dt) {
@@ -834,16 +852,23 @@ export function createDetail(progress, bridge) {
           audio.play('boing', 0.52, 1.28);
         }
 
-        // Bounce off stone castle foundation ledge top!
+        // Bounce off stone castle foundation ledge top (retire cleanly once spent instead of vibrating for 4s!)
         if (
           eg.vy > 0 &&
           eg.x >= slingX - ledgeHalfW - 8 &&
           eg.x <= slingX + ledgeHalfW + 8 &&
           eg.y + eg.r >= floorY &&
-          eg.y - eg.r < floorY + 14
+          eg.y - eg.r < floorY + 16
         ) {
+          eg.ledgeBounces = (eg.ledgeBounces || 0) + 1;
+          const nextVy = Math.abs(eg.vy) * 0.68;
+          eg.vx *= 0.86;
+          if (eg.ledgeBounces >= 2 || nextVy < 180) {
+            retireFlyingEggy(i, true);
+            continue;
+          }
           eg.y = floorY - eg.r;
-          eg.vy = -Math.abs(eg.vy) * 0.72;
+          eg.vy = -nextVy;
           audio.play('pop', 0.45, 1.05);
         }
 
@@ -862,6 +887,8 @@ export function createDetail(progress, bridge) {
             const boosted = clamp(curSpeed * 1.35, 580, 940);
             eg.vx = nx * boosted;
             eg.vy = ny * boosted;
+            eg.ledgeBounces = 0;
+            eg.stallTime = 0;
             sp.pulse = 1.0;
             score += 35;
             audio.play('boing', 0.85, 1.28);
@@ -899,14 +926,38 @@ export function createDetail(progress, bridge) {
               // Plow cleanly through shattered ice with slight momentum tax!
               eg.vx *= 0.82;
               eg.vy *= 0.82;
+            } else if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) {
+              // Center penetrated inside AABB: eject out nearest unobstructed face (never wedge into floorY!)
+              const dL = eg.x - left;
+              const dR = right - eg.x;
+              const dT = eg.y - top;
+              const dB = (bot + eg.r + 4 >= floorY) ? 1e9 : (bot - eg.y);
+              const minFace = Math.min(dL, dR, dT, dB);
+              if (minFace === dL) {
+                eg.x = left - eg.r - 1.5;
+                eg.vx = -Math.max(180, Math.abs(eg.vx) * 0.80);
+              } else if (minFace === dR) {
+                eg.x = right + eg.r + 1.5;
+                eg.vx = Math.max(180, Math.abs(eg.vx) * 0.80);
+              } else if (minFace === dB) {
+                eg.y = bot + eg.r + 1.5;
+                eg.vy = Math.max(180, Math.abs(eg.vy) * 0.80);
+              } else {
+                eg.y = top - eg.r - 1.5;
+                eg.vy = -Math.max(210, Math.abs(eg.vy) * 0.80);
+              }
             } else {
               // Crisp pinball reflection off solid wood / surviving block!
-              if (Math.abs(dx) > Math.abs(dy)) {
-                eg.x = dx >= 0 ? right + eg.r + 1 : left - eg.r - 1;
-                eg.vx = (dx >= 0 ? 1 : -1) * Math.max(160, Math.abs(eg.vx) * 0.80);
+              const wouldWedgeFloor = dy >= 0 && (bot + eg.r + 4 >= floorY);
+              if (Math.abs(dx) > Math.abs(dy) || (wouldWedgeFloor && Math.abs(dx) > 1.5)) {
+                eg.x = dx >= 0 ? right + eg.r + 1.5 : left - eg.r - 1.5;
+                eg.vx = (dx >= 0 ? 1 : -1) * Math.max(175, Math.abs(eg.vx) * 0.80);
+              } else if (wouldWedgeFloor) {
+                eg.y = top - eg.r - 1.5;
+                eg.vy = -Math.max(210, Math.abs(eg.vy) * 0.80);
               } else {
-                eg.y = dy >= 0 ? bot + eg.r + 1 : top - eg.r - 1;
-                eg.vy = (dy >= 0 ? 1 : -1) * Math.max(160, Math.abs(eg.vy) * 0.80);
+                eg.y = dy >= 0 ? bot + eg.r + 1.5 : top - eg.r - 1.5;
+                eg.vy = (dy >= 0 ? 1 : -1) * Math.max(175, Math.abs(eg.vy) * 0.80);
               }
             }
             break;
@@ -930,14 +981,20 @@ export function createDetail(progress, bridge) {
             const sp = Math.max(360, Math.hypot(eg.vx, eg.vy) * 0.82);
             eg.vx = nx * sp;
             eg.vy = ny * sp;
+            eg.stallTime = 0;
             break;
           }
         }
 
-        // Remove Eggy once it drops below screen bottom (or flight timeout)
-        if (eg.y - eg.r > safe.bottom + 36 || flightElapsed > 4.3) {
-          flyingEggies[i] = flyingEggies[flyingEggies.length - 1];
-          flyingEggies.pop();
+        // Low-speed stall detector & crisp flight timeout so player never waits on a slow ball!
+        if (flightElapsed > 0.55 && Math.hypot(eg.vx, eg.vy) < 125) {
+          eg.stallTime = (eg.stallTime || 0) + sdt;
+        } else {
+          eg.stallTime = 0;
+        }
+
+        if (eg.y - eg.r > safe.bottom + 36 || eg.stallTime > 0.24 || flightElapsed > 2.65) {
+          retireFlyingEggy(i, eg.y - eg.r <= safe.bottom + 36);
         }
       }
     }
@@ -1085,12 +1142,18 @@ export function createDetail(progress, bridge) {
         juice.floatText(W * 0.5, H * 0.36, `🎉 第${stageIdx + 1}关全灭${bonusTxt}`, '#FFD43B', 24);
         return;
       }
-      // Wait briefly for any falling blocks or chain TNTs to settle
+      // Wait briefly for any falling blocks or chain TNTs to settle (with hard 0.82s failsafe!)
       let anyChainFuse = false;
       for (let i = 0; i < tnts.length; i++) {
-        if (!tnts[i].exploded && tnts[i].fuseTimer >= 0) anyChainFuse = true;
+        if (!tnts[i].exploded && tnts[i].fuseTimer >= 0) {
+          if (stateTimer >= 0.78) {
+            detonateTnt(tnts[i]);
+          } else {
+            anyChainFuse = true;
+          }
+        }
       }
-      if (!anyChainFuse && stateTimer >= 0.48) {
+      if ((!anyChainFuse && stateTimer >= 0.34) || stateTimer >= 0.82) {
         if (shotsLeft > 0) {
           state = 'aim';
           loadNextEggy();
@@ -1136,7 +1199,16 @@ export function createDetail(progress, bridge) {
         return;
       }
       if (state === 'flying') {
-        triggerMidAirSkill();
+        if (!skillUsed) {
+          triggerMidAirSkill();
+        } else if (flightElapsed >= 0.55 && flyingEggies.length > 0) {
+          // Player already triggered skill and tapped again -> recall spent balls immediately so next shot loads right away!
+          for (let i = flyingEggies.length - 1; i >= 0; i--) {
+            retireFlyingEggy(i, true);
+          }
+          state = 'settling';
+          stateTimer = 0.24;
+        }
         return;
       }
       if (state === 'aim') {
@@ -1597,6 +1669,15 @@ export function createDetail(progress, bridge) {
         border: '#38BDF8',
         fontSize: 13,
         h: 28,
+        padX: 12,
+      });
+    } else if (state === 'flying' && skillUsed && flightElapsed > 0.75 && flyingEggies.length > 0 && shotsLeft > 0) {
+      drawBadge(ctx, w * 0.5, safe.bottom - 22, '👆 点屏立即装填下一发!', {
+        bg: 'rgba(15, 23, 42, 0.86)',
+        color: '#BAE6FD',
+        border: 'rgba(56, 189, 248, 0.45)',
+        fontSize: 12.5,
+        h: 26,
         padX: 12,
       });
     }

@@ -106,19 +106,19 @@ export function createFeed(progress, bridge) {
       ctx.fillRect(0, 0, w, h);
 
       const cx = w * 0.5;
-      const topRingY = safe.top + 245;
-      const rx = Math.min(134, w * 0.345);
-      const ry = rx * 0.30;
-      const colHalfW = 32;
+      const topRingY = safe.top + 250;
+      const rx = Math.min(144, w * 0.37);
+      const ry = rx * 0.33;
+      const colHalfW = 34;
       const irx = colHalfW + 3;
-      const iry = irx * 0.30;
+      const iry = irx * 0.33;
 
-      // Pass 1: Back wedges of 4 stacked 2.5D rings
-      for (let r = 3; r >= 0; r--) {
-        const ryPos = topRingY + r * 52;
-        const rot = t * (r % 2 === 0 ? 1.5 : -1.3) + r * 0.8;
+      // Pass 1: Back wedges of 3 bold, well-spaced 2.5D rings
+      for (let r = 2; r >= 0; r--) {
+        const ryPos = topRingY + r * 86;
+        const rot = t * (r % 2 === 0 ? 1.4 : -1.2) + r * 0.8;
         const pal = RING_COLORS[r % RING_COLORS.length];
-        const n = 7;
+        const n = 6;
         const step = (Math.PI * 2) / n;
         for (let k = 0; k < n; k++) {
           const a0 = rot + k * step + 0.03;
@@ -126,7 +126,7 @@ export function createFeed(progress, bridge) {
           if (Math.sin((a0 + a1) * 0.5) < 0) {
             const trap = k === 0 && r > 0;
             drawPreviewWedge(
-              ctx, cx, ryPos, rx, ry, irx, iry, a0, a1, 12,
+              ctx, cx, ryPos, rx, ry, irx, iry, a0, a1, 16,
               trap ? '#1F0910' : pal.top,
               trap ? '#7F1D1D' : pal.side,
               trap,
@@ -137,19 +137,19 @@ export function createFeed(progress, bridge) {
 
       // Pass 2: Central Haunted Castle Column
       ctx.fillStyle = '#1E293B';
-      ctx.fillRect(cx - colHalfW, safe.top + 115, colHalfW * 2, ctaRect.y - safe.top - 110);
+      ctx.fillRect(cx - colHalfW, safe.top + 125, colHalfW * 2, ctaRect.y - safe.top - 125);
       ctx.fillStyle = '#334155';
-      ctx.fillRect(cx - colHalfW + 5, safe.top + 115, 10, ctaRect.y - safe.top - 110);
+      ctx.fillRect(cx - colHalfW + 5, safe.top + 125, 10, ctaRect.y - safe.top - 125);
       ctx.strokeStyle = '#475569';
       ctx.lineWidth = 2;
-      ctx.strokeRect(cx - colHalfW, safe.top + 115, colHalfW * 2, ctaRect.y - safe.top - 110);
+      ctx.strokeRect(cx - colHalfW, safe.top + 125, colHalfW * 2, ctaRect.y - safe.top - 125);
 
-      // Pass 3: Front wedges of 4 stacked 2.5D rings
-      for (let r = 3; r >= 0; r--) {
-        const ryPos = topRingY + r * 52;
-        const rot = t * (r % 2 === 0 ? 1.5 : -1.3) + r * 0.8;
+      // Pass 3: Front wedges of 3 bold, well-spaced 2.5D rings
+      for (let r = 2; r >= 0; r--) {
+        const ryPos = topRingY + r * 86;
+        const rot = t * (r % 2 === 0 ? 1.4 : -1.2) + r * 0.8;
         const pal = RING_COLORS[r % RING_COLORS.length];
-        const n = 7;
+        const n = 6;
         const step = (Math.PI * 2) / n;
         for (let k = 0; k < n; k++) {
           const a0 = rot + k * step + 0.03;
@@ -157,7 +157,7 @@ export function createFeed(progress, bridge) {
           if (Math.sin((a0 + a1) * 0.5) >= 0) {
             const trap = k === 0 && r > 0;
             drawPreviewWedge(
-              ctx, cx, ryPos, rx, ry, irx, iry, a0, a1, 12,
+              ctx, cx, ryPos, rx, ry, irx, iry, a0, a1, 16,
               trap ? '#1F0910' : pal.top,
               trap ? '#991B1B' : pal.side,
               trap,
@@ -204,7 +204,7 @@ export function createFeed(progress, bridge) {
       ctx.fillStyle = '#FFFFFF';
       ctx.fillText('惊魂电梯：一指砸穿千层塔', cx, safe.top + 32, w - 24);
 
-      drawBadge(ctx, cx, safe.top + 74, '🔥 按住变咸鱼陨石 · 连砸千层轰飞Boss!', {
+      drawBadge(ctx, cx, safe.top + 74, '🔥 滑屏转塔躲尖刺 · 按住变陨石砸飞Boss!', {
         bg: 'rgba(15, 23, 42, 0.84)',
         color: '#FFD43B',
         border: 'rgba(255, 212, 59, 0.48)',

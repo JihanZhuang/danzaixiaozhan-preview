@@ -15,7 +15,7 @@ const GAME_DURATION = 45;
 
 const GROWTH_TIERS = [
   { lv: 1, minR: 22, nextR: 34, zoom: 1.00, name: '糯米汤圆小蛋', shortName: '汤圆小蛋', accent: '#4ADE80' },
-  { lv: 2, minR: 34, nextR: 50, zoom: 0.85, name: '招财红包胖蛋', shortName: '红包胖蛋', accent: '#FFD43B' },
+  { lv: 2, minR: 34, nextR: 50, zoom: 0.85, name: '招财福袋胖蛋', shortName: '福袋胖蛋', accent: '#FFD43B' },
   { lv: 3, minR: 50, nextR: 74, zoom: 0.70, name: '威风醒狮巨蛋', shortName: '醒狮巨蛋', accent: '#FB7185' },
   { lv: 4, minR: 74, nextR: 106, zoom: 0.58, name: '金甲战神巨蛋', shortName: '金甲战神', accent: '#FDE047' },
   { lv: 5, minR: 106, nextR: 155, zoom: 0.48, name: '遮天财神巨无霸', shortName: '财神巨无霸', accent: '#F472B6' },

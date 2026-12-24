@@ -1114,7 +1114,7 @@ export function createDetail(progress, bridge) {
           title: '新春打年兽 · 凯旋战报',
           scoreText: `${score.toLocaleString()} 分`,
           badge: `🧨 Lv.${fireLv} ${tierSpec.name} · ${rank}`,
-          subtitle: `击爆红包球 ${poppedOrbs} 个 · 轰飞年兽首领 ${bossesDefeated} 尊`,
+          subtitle: `击爆福袋球 ${poppedOrbs} 个 · 轰飞年兽首领 ${bossesDefeated} 尊`,
           img: assets.getEggy('red', 'pose'),
           accent: '#FFD43B',
           btnLabel: '再轰一局年兽!',
