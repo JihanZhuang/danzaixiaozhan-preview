@@ -20,11 +20,11 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
   const queryScene = urlParams.get('scene');
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(2, Math.max(1, window.devicePixelRatio || 1)));
+  renderer.setPixelRatio(Math.min(1.5, Math.max(1, window.devicePixelRatio || 1)));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.autoClear = false;
 
-  // Offscreen 2D HUD canvas -> WebGL orthographic overlay (avoids h5.canvas-context-conflict)
+  // Offscreen 2D HUD canvas -> WebGL orthographic overlay (avoids h5.canvas-context-conflict & BC-05 positive near)
   const hudCanvas = document.createElement('canvas');
   const hudCtx = hudCanvas.getContext('2d');
   let hudTex = new THREE.CanvasTexture(hudCanvas);
@@ -34,7 +34,8 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
   hudTex.generateMipmaps = false;
 
   const hudScene = new THREE.Scene();
-  const hudCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 10);
+  const hudCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 5);
+  hudCam.position.z = 1;
   const hudMat = new THREE.MeshBasicMaterial({ map: hudTex, transparent: true, depthTest: false, depthWrite: false });
   const hudQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), hudMat);
   hudScene.add(hudQuad);
@@ -50,7 +51,7 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
     uiScale: 1,
     width: window.innerWidth || 390,
     height: window.innerHeight || 844,
-    dpr: Math.min(2, Math.max(1, window.devicePixelRatio || 1)),
+    dpr: Math.min(1.5, Math.max(1, window.devicePixelRatio || 1)),
     snapshot: null,
     active: null,
     feed: null,
@@ -59,6 +60,8 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
     readySent: false,
     rafId: null,
     lastTime: 0,
+    hudDirty: true,
+    lastHudAt: 0,
   };
 
   const progress = { selectedEggy: 'yellow', squishes: 0, feedTaps: 0 };
@@ -156,7 +159,7 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
     state.uiScale = uiScale;
     state.width = rw / uiScale;
     state.height = rh / uiScale;
-    state.dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+    state.dpr = Math.min(1.5, Math.max(1, window.devicePixelRatio || 1));
     renderer.setPixelRatio(state.dpr);
     renderer.setSize(rw, rh, false);
     renderer.setViewport(0, 0, rw, rh);
@@ -176,6 +179,7 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
     }
     const eff = state.dpr * uiScale;
     hudCtx.setTransform(eff, 0, 0, eff, 0, 0);
+    state.hudDirty = true;
     state.active?.layout?.(state.width, state.height, bridge);
   }
 
@@ -208,6 +212,8 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
       hudCtx.clearRect(0, 0, state.width, state.height);
       state.active.drawHUD?.(hudCtx, state.width, state.height, bridge);
       hudTex.needsUpdate = true;
+      state.hudDirty = false;
+      state.lastHudAt = performance.now();
       renderer.clearDepth();
       renderer.render(hudScene, hudCam);
       if (!state.readySent) {
@@ -248,11 +254,15 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
       renderer.clear();
       state.active.render3D?.(renderer);
 
-      const eff = state.dpr * state.uiScale;
-      hudCtx.setTransform(eff, 0, 0, eff, 0, 0);
-      hudCtx.clearRect(0, 0, state.width, state.height);
-      state.active.drawHUD?.(hudCtx, state.width, state.height, bridge);
-      hudTex.needsUpdate = true;
+      if (state.hudDirty || now - state.lastHudAt >= 66) {
+        const eff = state.dpr * state.uiScale;
+        hudCtx.setTransform(eff, 0, 0, eff, 0, 0);
+        hudCtx.clearRect(0, 0, state.width, state.height);
+        state.active.drawHUD?.(hudCtx, state.width, state.height, bridge);
+        hudTex.needsUpdate = true;
+        state.hudDirty = false;
+        state.lastHudAt = now;
+      }
 
       renderer.clearDepth();
       renderer.render(hudScene, hudCam);
@@ -294,6 +304,7 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
     const pt = ev && typeof ev.clientX === 'number'
       ? pointFromEvent(ev)
       : { x: state.width * 0.5, y: state.height * 0.5, ndcX: 0, ndcY: 0, id: pid };
+    state.hudDirty = true;
     state.active.pointer?.(fallbackType, pt, ev);
   }
 
@@ -304,11 +315,13 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
       if (type === 'pointerdown') {
         activePointers.add(pid);
         unlockAudioFromGesture();
+        state.hudDirty = true;
         if (canvas.setPointerCapture) {
           try { canvas.setPointerCapture(ev.pointerId); } catch (_) {}
         }
       } else if (type === 'pointerup' || type === 'pointercancel') {
         activePointers.delete(pid);
+        state.hudDirty = true;
       }
       state.active.pointer?.(type, pointFromEvent(ev), ev);
     }, { passive: false });
@@ -342,11 +355,17 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
       syncScene();
       startLoop();
     } else if (data.type === 'restart-game') {
+      state.hudDirty = true;
       state.active?.restart?.();
     }
   });
 
-  window.addEventListener('resize', resizeAll);
+  window.addEventListener('resize', () => {
+    if (hasRealDy && typeof window.dy.refreshSafeArea === 'function') {
+      try { state.snapshot = window.dy.refreshSafeArea(); } catch (_) {}
+    }
+    resizeAll();
+  });
 
   if (hasRealDy) {
     let sub = null;
