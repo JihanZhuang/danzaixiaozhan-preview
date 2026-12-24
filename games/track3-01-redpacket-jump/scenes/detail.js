@@ -523,6 +523,20 @@ export function createDetail(progress, bridge) {
   let skillBtn = { x: 0, y: 0, w: 236, h: 48 };
   let resultBtns = { btnRect: null, extraRect: null };
 
+  let heavyCatchCount = 0;
+  let yankSurge = 0;
+  let yankTapsOnCurrent = 0;
+  const bgCache = {
+    ctx: null,
+    key: '',
+    skyNormal: null,
+    skyFrenzy: null,
+    mineG: null,
+    coneBase: null,
+    coneRich: null,
+    beamG: null,
+  };
+
   const claw = {
     state: 'swing', // 'swing' | 'shoot' | 'reel'
     swingPhase: 0,
@@ -607,8 +621,20 @@ export function createDetail(progress, bridge) {
 
   function populateInitialVault() {
     items.length = 0;
+    // Guarantee an instant center-arc treasure so frame-1 aiming ray locks onto loot right away!
+    const centerSpec = ITEM_SPECS.gold_giant;
+    items.push({
+      type: 'gold_giant',
+      x: Math.max(centerSpec.r + 24, Math.min(width - centerSpec.r - 24, pivotX + 16)),
+      y: mineTop + (mineBottom - mineTop) * 0.44,
+      r: centerSpec.r,
+      value: centerSpec.value,
+      reelSpeed: centerSpec.reelSpeed,
+      label: centerSpec.label,
+      seed: 0.8,
+      popIn: 1,
+    });
     // Balanced, rich starting layout with instant juicy targets!
-    spawnItem('gold_giant', 0.36, 0.78);
     spawnItem('gold_giant', 0.52, 0.90);
     spawnItem('blind_box', 0.22, 0.58);
     spawnItem('blind_box', 0.45, 0.84);
@@ -895,10 +921,16 @@ export function createDetail(progress, bridge) {
       if (claw.len <= claw.minLen + 26) {
         claw.bufferedTap = true;
       } else if (claw.hooked && !claw.supersonic) {
-        // Active Tap-to-Yank boost while reeling heavy treasures so player is never stuck waiting!
-        claw.len = Math.max(claw.minLen, claw.len - 24);
-        audio.play('pop', 0.38, 1.18);
-        juice.ring(pivotX, pivotY + 8, 32, '#FFD43B');
+        // Active Tap-to-Yank boost while reeling heavy treasures: crisp pull surge + golden spark!
+        claw.len = Math.max(claw.minLen, claw.len - 28);
+        yankSurge = 1.0;
+        yankTapsOnCurrent++;
+        const hx = pivotX + Math.sin(claw.angle) * claw.len;
+        const hy = pivotY + Math.cos(claw.angle) * claw.len;
+        audio.play('pop', 0.46, 1.18 + Math.min(0.24, yankTapsOnCurrent * 0.03));
+        juice.burst(hx, hy, 8, ['#FFD43B', '#FFFBEB', '#FDE047'], 195, 4.6);
+        juice.ring(hx, hy, 36, '#FFD43B');
+        juice.ring(pivotX, pivotY + 8, 28, '#FFD43B');
       }
     }
   }
@@ -915,9 +947,13 @@ export function createDetail(progress, bridge) {
       const proj = dx * sx + dy * sy;
       if (proj <= claw.minLen) continue;
       const perp = Math.abs(dx * sy - dy * sx);
-      if (perp <= it.r + 8 && proj < bestDist) {
-        bestDist = proj;
-        best = it;
+      const hitR = it.r + 9;
+      if (perp <= hitR) {
+        const entryDist = proj - Math.sqrt(Math.max(0, hitR * hitR - perp * perp));
+        if (entryDist < bestDist) {
+          bestDist = entryDist;
+          best = it;
+        }
       }
     }
     return best;
@@ -935,6 +971,9 @@ export function createDetail(progress, bridge) {
     fishCharge = 2;
     fishArmed = false;
     fishSlapAnim = 0;
+    heavyCatchCount = 0;
+    yankSurge = 0;
+    yankTapsOnCurrent = 0;
     claw.state = 'swing';
     claw.swingPhase = 0;
     claw.angle = 0;
@@ -970,6 +1009,7 @@ export function createDetail(progress, bridge) {
       juice.update(dt);
       if (wealthPop > 0) wealthPop = Math.max(0, wealthPop - dt * 3.5);
       if (fishSlapAnim > 0) fishSlapAnim = Math.max(0, fishSlapAnim - dt * 2.6);
+      if (yankSurge > 0) yankSurge = Math.max(0, yankSurge - dt * 5.2);
 
       // Animate spawned treasure pop-in
       for (let i = 0; i < items.length; i++) {
@@ -1048,6 +1088,11 @@ export function createDetail(progress, bridge) {
           } else {
             claw.hooked = caught;
             claw.state = 'reel';
+            yankTapsOnCurrent = 0;
+            yankSurge = 0;
+            if (caught.reelSpeed <= 300) {
+              heavyCatchCount++;
+            }
             audio.play('pop', 0.72, caught.reelSpeed < 240 ? 0.86 : 1.12);
             juice.ring(caught.x, caught.y, caught.r * 1.8, '#FFD43B');
             if (fishArmed && fishCharge >= 3) {
@@ -1064,7 +1109,7 @@ export function createDetail(progress, bridge) {
       } else if (claw.state === 'reel') {
         let baseSpd = 760;
         if (claw.hooked) {
-          baseSpd = claw.hooked.reelSpeed * crewMult;
+          baseSpd = claw.hooked.reelSpeed * crewMult + yankSurge * 250;
         }
         if (claw.supersonic) {
           baseSpd = 1780;
@@ -1111,26 +1156,54 @@ export function createDetail(progress, bridge) {
       ctx.save();
       juice.applyShake(ctx);
 
+      // 60fps Gradient Cache (keyed by w|h and layout anchors)
+      const cacheKey = `${w}|${h}|${deckY}|${mineTop}|${mineBottom}`;
+      if (bgCache.ctx !== ctx || bgCache.key !== cacheKey) {
+        bgCache.ctx = ctx;
+        bgCache.key = cacheKey;
+
+        const sn = ctx.createLinearGradient(0, 0, 0, deckY);
+        sn.addColorStop(0, '#43050F');
+        sn.addColorStop(1, '#8F0E1E');
+        bgCache.skyNormal = sn;
+
+        const sf = ctx.createLinearGradient(0, 0, 0, deckY);
+        sf.addColorStop(0, '#690818');
+        sf.addColorStop(1, '#8F0E1E');
+        bgCache.skyFrenzy = sf;
+
+        const mg = ctx.createLinearGradient(0, deckY, 0, h);
+        mg.addColorStop(0, '#4A1D05');
+        mg.addColorStop(0.38, '#2D1003');
+        mg.addColorStop(1, '#160602');
+        bgCache.mineG = mg;
+
+        const cb = ctx.createRadialGradient(pivotX, deckY + 18, 12, pivotX, (mineTop + mineBottom) * 0.5, w * 0.72);
+        cb.addColorStop(0, 'rgba(255, 212, 59, 0.20)');
+        cb.addColorStop(1, 'rgba(255, 212, 59, 0)');
+        bgCache.coneBase = cb;
+
+        const cr = ctx.createRadialGradient(pivotX, deckY + 18, 12, pivotX, (mineTop + mineBottom) * 0.5, w * 0.72);
+        cr.addColorStop(0, 'rgba(255, 224, 102, 0.28)');
+        cr.addColorStop(1, 'rgba(255, 212, 59, 0)');
+        bgCache.coneRich = cr;
+
+        const bg = ctx.createLinearGradient(0, deckY - 8, 0, deckY + 10);
+        bg.addColorStop(0, '#DC2626');
+        bg.addColorStop(1, '#7F0A17');
+        bgCache.beamG = bg;
+      }
+
       // 1. Upper Festive Palace Horizon Sky (0 .. deckY)
-      const skyG = ctx.createLinearGradient(0, 0, 0, deckY);
-      skyG.addColorStop(0, frenzy ? '#690818' : '#43050F');
-      skyG.addColorStop(1, '#8F0E1E');
-      ctx.fillStyle = skyG;
+      ctx.fillStyle = frenzy ? bgCache.skyFrenzy : bgCache.skyNormal;
       ctx.fillRect(0, 0, w, deckY);
 
       // 2. Subterranean Golden Treasure Vault Background (deckY .. h)
-      const mineG = ctx.createLinearGradient(0, deckY, 0, h);
-      mineG.addColorStop(0, '#4A1D05');
-      mineG.addColorStop(0.38, '#2D1003');
-      mineG.addColorStop(1, '#160602');
-      ctx.fillStyle = mineG;
+      ctx.fillStyle = bgCache.mineG;
       ctx.fillRect(0, deckY, w, h - deckY);
 
       // Subtle geological golden ore strata & ambient gold dust
-      const lightCone = ctx.createRadialGradient(pivotX, deckY + 18, 12, pivotX, (mineTop + mineBottom) * 0.5, w * 0.72);
-      lightCone.addColorStop(0, tierUnlocked >= 2 ? 'rgba(255, 224, 102, 0.28)' : 'rgba(255, 212, 59, 0.20)');
-      lightCone.addColorStop(1, 'rgba(255, 212, 59, 0)');
-      ctx.fillStyle = lightCone;
+      ctx.fillStyle = tierUnlocked >= 2 ? bgCache.coneRich : bgCache.coneBase;
       ctx.fillRect(0, deckY, w, h - deckY);
 
       for (let i = 0; i < 16; i++) {
@@ -1183,10 +1256,7 @@ export function createDetail(progress, bridge) {
       drawCaishenCrown(ctx, heroX, deckY - 56 - heroHop, 0.56);
 
       // Ornate Crimson-Gold Boat Deck Beam
-      const beamG = ctx.createLinearGradient(0, deckY - 8, 0, deckY + 10);
-      beamG.addColorStop(0, '#DC2626');
-      beamG.addColorStop(1, '#7F0A17');
-      ctx.fillStyle = beamG;
+      ctx.fillStyle = bgCache.beamG;
       roundRectPath(ctx, 10, deckY - 7, w - 20, 15, 7.5);
       ctx.fill();
       ctx.strokeStyle = '#FFD43B';
@@ -1221,16 +1291,22 @@ export function createDetail(progress, bridge) {
       // 5. Dotted Aim Sightline (while swinging) + Braided Golden Rope + Claw + Hooked Treasure
       const clawX = pivotX + Math.sin(claw.angle) * claw.len;
       const clawY = pivotY + Math.cos(claw.angle) * claw.len;
+      let lockedTreasure = null;
 
       if (claw.state === 'swing' && phase === 'play') {
         const aimed = findAimedItem();
+        const isTreasure = aimed && aimed.type !== 'rock';
+        if (isTreasure) lockedTreasure = aimed;
+
         const aimDist = aimed
           ? Math.hypot(aimed.x - pivotX, aimed.y - pivotY) - aimed.r * 0.4
           : Math.min(255, (mineBottom - pivotY) * 0.82);
 
         ctx.save();
-        ctx.strokeStyle = aimed ? 'rgba(255, 224, 102, 0.82)' : 'rgba(255, 243, 191, 0.36)';
-        ctx.lineWidth = aimed ? 2.6 : 2.0;
+        ctx.strokeStyle = isTreasure
+          ? 'rgba(253, 224, 71, 0.94)'
+          : (aimed ? 'rgba(148, 163, 184, 0.52)' : 'rgba(255, 243, 191, 0.36)');
+        ctx.lineWidth = isTreasure ? 3.0 : 2.0;
         ctx.setLineDash([6, 6]);
         ctx.beginPath();
         ctx.moveTo(clawX, clawY);
@@ -1238,21 +1314,66 @@ export function createDetail(progress, bridge) {
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Target lock reticle when sightline intersects a treasure!
-        if (aimed) {
-          ctx.strokeStyle = '#FDE047';
-          ctx.lineWidth = 2.2;
+        // Live Raycast Target Lock-On Reticle + floating 🎯 点屏出钩! tag when lined up with loot!
+        if (isTreasure) {
+          const pulse = Math.sin(time * 13);
+          const retR = aimed.r + 7 + pulse * 3;
+
+          ctx.fillStyle = 'rgba(253, 224, 71, 0.16)';
           ctx.beginPath();
-          ctx.arc(aimed.x, aimed.y, aimed.r + 6 + Math.sin(time * 12) * 2.5, 0, Math.PI * 2);
+          ctx.arc(aimed.x, aimed.y, retR + 4, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = '#FDE047';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.arc(aimed.x, aimed.y, retR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // 4 crisp golden crosshair lock ticks around the treasure
+          ctx.strokeStyle = '#FFFBEB';
+          ctx.lineWidth = 2.4;
+          ctx.lineCap = 'round';
+          for (let k = 0; k < 4; k++) {
+            const ang = (k * Math.PI) * 0.5 + time * 1.4;
+            ctx.beginPath();
+            ctx.moveTo(aimed.x + Math.cos(ang) * (retR - 4), aimed.y + Math.sin(ang) * (retR - 4));
+            ctx.lineTo(aimed.x + Math.cos(ang) * (retR + 6), aimed.y + Math.sin(ang) * (retR + 6));
+            ctx.stroke();
+          }
+
+          const tagScale = grabsCount === 0 ? 1 + pulse * 0.065 : 1 + pulse * 0.035;
+          const tagX = Math.max(66, Math.min(w - 66, aimed.x));
+          const aboveY = aimed.y - aimed.r - 24;
+          const tagY = aboveY >= mineTop - 10 ? aboveY : Math.min(mineBottom - 16, aimed.y + aimed.r + 24);
+          ctx.save();
+          ctx.translate(tagX, tagY);
+          ctx.scale(tagScale, tagScale);
+          drawBadge(ctx, 0, 0, '🎯 点屏出钩!', {
+            bg: 'rgba(153, 18, 28, 0.94)',
+            color: '#FEF08A',
+            border: '#FFD43B',
+            fontSize: grabsCount === 0 ? 13 : 11.5,
+            padX: 10,
+            h: grabsCount === 0 ? 25 : 22,
+          });
+          ctx.restore();
+        } else if (aimed) {
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.58)';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(aimed.x, aimed.y, aimed.r + 5, 0, Math.PI * 2);
           ctx.stroke();
         }
         ctx.restore();
       }
 
-      // Braided Golden Rope
+      // Braided Golden Rope (brightens on tap-to-yank surge!)
       ctx.save();
-      ctx.strokeStyle = claw.supersonic ? '#7DD3FC' : (fishArmed ? '#38BDF8' : '#FFD43B');
-      ctx.lineWidth = claw.supersonic ? 5.5 : 3.8;
+      ctx.strokeStyle = claw.supersonic
+        ? '#7DD3FC'
+        : (fishArmed ? '#38BDF8' : (yankSurge > 0.1 ? '#FFFBEB' : '#FFD43B'));
+      ctx.lineWidth = claw.supersonic ? 5.5 : (3.8 + yankSurge * 1.8);
       ctx.beginPath();
       ctx.moveTo(pivotX, pivotY);
       ctx.lineTo(clawX, clawY);
@@ -1287,23 +1408,38 @@ export function createDetail(progress, bridge) {
         });
       }
 
-      // First-second intuitive tap prompt OR heavy-reel tap-to-yank prompt
-      if (grabsCount === 0 && claw.state === 'swing' && time < 5.5) {
-        drawBadge(ctx, w * 0.5, deckY + 38, '👆 看准虚线 · 点矿洞任意处放钩!', {
-          bg: 'rgba(20, 6, 4, 0.78)',
+      // First-second intuitive tap prompt (when not already showing lock-on tag) OR heavy-reel tap-to-yank prompt near claw!
+      if (grabsCount === 0 && claw.state === 'swing' && !lockedTreasure && time < 5.5) {
+        drawBadge(ctx, w * 0.5, deckY + 38, '👆 看准虚线瞄宝物 · 点屏出钩!', {
+          bg: 'rgba(20, 6, 4, 0.82)',
           color: '#FFF3BF',
           border: 'rgba(255,212,59,0.65)',
           fontSize: 13,
           h: 26,
         });
-      } else if (claw.state === 'reel' && claw.hooked && !claw.supersonic && claw.hooked.reelSpeed <= 240 && claw.len > claw.minLen + 55) {
-        drawBadge(ctx, w * 0.5, deckY + 38, '👆 连点屏幕帮蛋仔使劲拉快点!', {
-          bg: 'rgba(20, 6, 4, 0.82)',
-          color: '#FDE047',
-          border: 'rgba(255,212,59,0.65)',
+      } else if (
+        claw.state === 'reel' &&
+        claw.hooked &&
+        !claw.supersonic &&
+        claw.hooked.reelSpeed <= 300 &&
+        claw.len > claw.minLen + 46 &&
+        (heavyCatchCount <= 1 || yankTapsOnCurrent < 2)
+      ) {
+        const cueScale = 1 + Math.sin(time * 11) * 0.055;
+        const cueX = Math.max(82, Math.min(w - 82, clawX));
+        const cueY = Math.max(deckY + 36, Math.min(mineBottom - 26, clawY - 30));
+        ctx.save();
+        ctx.translate(cueX, cueY);
+        ctx.scale(cueScale, cueScale);
+        drawBadge(ctx, 0, 0, '👆 连点加速拉回!', {
+          bg: 'rgba(153, 18, 28, 0.92)',
+          color: '#FEF08A',
+          border: '#FFD43B',
           fontSize: 12.5,
-          h: 25,
+          padX: 10,
+          h: 24,
         });
+        ctx.restore();
       }
 
       // 6. Flying Fountain Gold Coins

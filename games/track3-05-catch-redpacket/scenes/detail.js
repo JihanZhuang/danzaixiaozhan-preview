@@ -350,24 +350,31 @@ export function createDetail(progress, bridge) {
 
   let soundRect = null;
   let resultBtns = { btnRect: null, extraRect: null };
+  let cachedFloorCtx = null;
+  let cachedFloorG = null;
 
   function randomWorldPos(minCenterDist = 0, avoidPlayerDist = 90) {
     const pad = 74;
-    for (let k = 0; k < 28; k++) {
+    for (let k = 0; k < 36; k++) {
       const x = pad + Math.random() * (WORLD_SIZE - pad * 2);
       const y = pad + Math.random() * (WORLD_SIZE - pad * 2);
       if (minCenterDist > 0 && Math.hypot(x - WORLD_SIZE * 0.5, y - WORLD_SIZE * 0.5) < minCenterDist) continue;
       if (Math.hypot(x - player.x, y - player.y) < avoidPlayerDist) continue;
       return { x, y };
     }
+    // Strict fallback outside avoidPlayerDist
+    const fbAng = Math.random() * Math.PI * 2;
+    const fbDist = Math.max(avoidPlayerDist + 16, 180);
     return {
-      x: pad + Math.random() * (WORLD_SIZE - pad * 2),
-      y: pad + Math.random() * (WORLD_SIZE - pad * 2),
+      x: Math.max(pad, Math.min(WORLD_SIZE - pad, player.x + Math.cos(fbAng) * fbDist)),
+      y: Math.max(pad, Math.min(WORLD_SIZE - pad, player.y + Math.sin(fbAng) * fbDist)),
     };
   }
 
   function spawnFoodItem(tierGroup) {
-    const pos = randomWorldPos(0, 75);
+    // Enforce avoidPlayerDist = 175 for Tier-2/Tier-3 red-ring items so Lv.1 inner ring is 100% clean!
+    const avoidDist = tierGroup === 1 ? 96 : 175;
+    const pos = randomWorldPos(0, avoidDist);
     if (tierGroup === 1) {
       const kinds = ['tanghulu', 'dumpling', 'orange'];
       const kind = kinds[Math.floor(Math.random() * kinds.length)];
@@ -413,7 +420,7 @@ export function createDetail(progress, bridge) {
   }
 
   function spawnSurvivorRoamer() {
-    const pos = randomWorldPos(0, 140);
+    const pos = randomWorldPos(0, 195);
     const sid = SURVIVOR_POOL[Math.floor(Math.random() * SURVIVOR_POOL.length)];
     const a = Math.random() * Math.PI * 2;
     roamers.push({
@@ -476,25 +483,30 @@ export function createDetail(progress, bridge) {
     roamers.length = 0;
     swallowing.length = 0;
 
-    // Dense, crunchy Tier-1 snacks right around player start & across plaza!
-    for (let i = 0; i < 8; i++) {
-      const a = (Math.PI * 2 * i) / 8;
-      const d = 82 + (i % 2) * 34;
-      const kinds = ['tanghulu', 'dumpling', 'orange'];
+    // Delicious curved arc of 5 green-ring Tier-1 snacks right in front/above Eggy (d = 48..82px, 100% clear of bottom start badge!)
+    const starterArc = [
+      { ang: -2.74, d: 48, kind: 'tanghulu' },
+      { ang: -2.14, d: 62, kind: 'dumpling' },
+      { ang: -1.55, d: 74, kind: 'orange' },
+      { ang: -0.98, d: 80, kind: 'tanghulu' },
+      { ang: -0.42, d: 82, kind: 'dumpling' },
+    ];
+    for (let i = 0; i < starterArc.length; i++) {
+      const s = starterArc[i];
       foods.push({
         tierGroup: 1,
-        kind: kinds[i % 3],
-        x: player.x + Math.cos(a) * d,
-        y: player.y + Math.sin(a) * d,
+        kind: s.kind,
+        x: player.x + Math.cos(s.ang) * s.d,
+        y: player.y + Math.sin(s.ang) * s.d,
         r: 15,
         reqR: 16,
         grow: 1.45,
         pts: 35,
-        seed: i,
+        seed: i * 0.9,
       });
     }
 
-    for (let i = 0; i < 38; i++) spawnFoodItem(1);
+    for (let i = 0; i < 41; i++) spawnFoodItem(1);
     for (let i = 0; i < 24; i++) spawnFoodItem(2);
     for (let i = 0; i < 14; i++) spawnFoodItem(3);
 
@@ -655,7 +667,7 @@ export function createDetail(progress, bridge) {
       const dx = pt.x - eggScreen.x;
       const dy = pt.y - eggScreen.y;
       const d = Math.hypot(dx, dy);
-      if (d >= 20) {
+      if (d >= 14) {
         steer.dirX = dx / d;
         steer.dirY = dy / d;
       } else {
@@ -671,20 +683,20 @@ export function createDetail(progress, bridge) {
     const jy = pt.y - steer.originY;
     const jd = Math.hypot(jx, jy);
 
-    if (jd >= 12) {
+    if (jd >= 5) {
       steer.hasDragged = true;
       steer.dirX = jx / jd;
       steer.dirY = jy / jd;
-      // Floating thumb-pad leash (46px) so changing direction feels instant!
-      if (jd > 46) {
-        steer.originX = pt.x - steer.dirX * 46;
-        steer.originY = pt.y - steer.dirY * 46;
+      // Floating thumb-pad leash (40px) so changing direction feels instant!
+      if (jd > 40) {
+        steer.originX = pt.x - steer.dirX * 40;
+        steer.originY = pt.y - steer.dirY * 40;
       }
     } else if (!steer.hasDragged) {
       const dx = pt.x - eggScreen.x;
       const dy = pt.y - eggScreen.y;
       const d = Math.hypot(dx, dy);
-      if (d >= 20) {
+      if (d >= 14) {
         steer.dirX = dx / d;
         steer.dirY = dy / d;
       }
@@ -766,13 +778,13 @@ export function createDetail(progress, bridge) {
         }
       }
 
-      // Player movement (clean stop on thumb lift!)
-      const moveSpd = 238 / Math.max(0.46, cam.zoom);
+      // Player movement (~+12% nimble Lv.1 base speed & snappy response, clean stop on thumb lift!)
+      const moveSpd = 267 / Math.max(0.46, cam.zoom);
       if (steer.active && (steer.dirX !== 0 || steer.dirY !== 0)) {
         const targetVx = steer.dirX * moveSpd;
         const targetVy = steer.dirY * moveSpd;
-        player.vx += (targetVx - player.vx) * Math.min(1, dt * 16);
-        player.vy += (targetVy - player.vy) * Math.min(1, dt * 16);
+        player.vx += (targetVx - player.vx) * Math.min(1, dt * 20);
+        player.vy += (targetVy - player.vy) * Math.min(1, dt * 20);
         if (Math.abs(steer.dirX) > 0.12) player.flipX = steer.dirX < 0;
 
         // Lv.5 Titan Eggy screen-shaking footsteps!
@@ -799,7 +811,7 @@ export function createDetail(progress, bridge) {
       player.x = Math.max(boundPad, Math.min(WORLD_SIZE - boundPad, player.x));
       player.y = Math.max(boundPad, Math.min(WORLD_SIZE - boundPad, player.y));
 
-      // Check vacuum-gobble against static temple foods!
+      // Check vacuum-gobble & gentle +16px mouth-suction magnetism against static temple foods!
       const vacuumMult = currentTierLv >= 5 ? 1.34 : 1.18;
       const eatReach = player.r * vacuumMult;
 
@@ -808,9 +820,18 @@ export function createDetail(progress, bridge) {
         if (player.r < it.reqR) continue;
         const dx = it.x - player.x;
         const dy = it.y - player.y;
+        const distSq = dx * dx + dy * dy;
         const captureR = eatReach + it.r * 0.55;
-        if (dx * dx + dy * dy <= captureR * captureR) {
+        if (distSq <= captureR * captureR) {
           gobbleFood(i);
+          continue;
+        }
+        const magnetR = captureR + 16;
+        if (started && distSq <= magnetR * magnetR) {
+          const dist = Math.max(1, Math.sqrt(distSq));
+          const pullSpd = 210 + (1 - (dist - captureR) / 16) * 340;
+          it.x -= (dx / dist) * pullSpd * dt;
+          it.y -= (dy / dist) * pullSpd * dt;
         }
       }
 
@@ -921,19 +942,23 @@ export function createDetail(progress, bridge) {
       ctx.scale(cam.zoom, cam.zoom);
       ctx.translate(-cam.x, -cam.y);
 
-      // 1. Festive New Year Temple Fair Plaza Floor (1350 x 1350)
-      const floorG = ctx.createRadialGradient(
-        WORLD_SIZE * 0.5,
-        WORLD_SIZE * 0.5,
-        60,
-        WORLD_SIZE * 0.5,
-        WORLD_SIZE * 0.5,
-        WORLD_SIZE * 0.75
-      );
-      floorG.addColorStop(0, '#7F0E1B');
-      floorG.addColorStop(0.6, '#580813');
-      floorG.addColorStop(1, '#3B050C');
-      ctx.fillStyle = floorG;
+      // 1. Festive New Year Temple Fair Plaza Floor (1350 x 1350, radial gradient cached once!)
+      if (cachedFloorCtx !== ctx || !cachedFloorG) {
+        cachedFloorCtx = ctx;
+        const fg = ctx.createRadialGradient(
+          WORLD_SIZE * 0.5,
+          WORLD_SIZE * 0.5,
+          60,
+          WORLD_SIZE * 0.5,
+          WORLD_SIZE * 0.5,
+          WORLD_SIZE * 0.75
+        );
+        fg.addColorStop(0, '#7F0E1B');
+        fg.addColorStop(0.6, '#580813');
+        fg.addColorStop(1, '#3B050C');
+        cachedFloorG = fg;
+      }
+      ctx.fillStyle = cachedFloorG;
       roundRectPath(ctx, 0, 0, WORLD_SIZE, WORLD_SIZE, 36);
       ctx.fill();
 
@@ -1168,43 +1193,171 @@ export function createDetail(progress, bridge) {
       ctx.restore();
       // --- END WORLD-SPACE CAMERA TRANSFORM ---
 
-      // 6. Off-Screen Blazing-Gold Target Pointers (when Hunters / Boss flip to 🔥 可反吞!)
-      if (currentTierLv >= 4 && phase === 'play') {
-        for (let i = 0; i < roamers.length; i++) {
-          const rm = roamers[i];
-          if (rm.role === 'survivor' || player.r < rm.reqR) continue;
-          const sp = worldToScreen(rm.x, rm.y);
-          if (sp.x >= 28 && sp.x <= w - 28 && sp.y >= safe.top + 60 && sp.y <= h - 36) continue;
+      // 6. Off-Screen Blazing-Gold Target Pointers (Lv.4+ Hunters/Boss) + Subtle Nearest-Prey Edge Compass!
+      if (phase === 'play') {
+        let hasHunterPointer = false;
+        if (currentTierLv >= 4) {
+          for (let i = 0; i < roamers.length; i++) {
+            const rm = roamers[i];
+            if (rm.role === 'survivor' || player.r < rm.reqR) continue;
+            const sp = worldToScreen(rm.x, rm.y);
+            if (sp.x >= 28 && sp.x <= w - 28 && sp.y >= safe.top + 60 && sp.y <= h - 36) continue;
 
-          const ang = Math.atan2(sp.y - h * 0.5, sp.x - w * 0.5);
-          const edgeX = Math.max(32, Math.min(w - 32, w * 0.5 + Math.cos(ang) * (w * 0.44)));
-          const edgeY = Math.max(safe.top + 74, Math.min(safe.bottom - 34, h * 0.5 + Math.sin(ang) * (h * 0.40)));
-          ctx.save();
-          ctx.translate(edgeX, edgeY);
-          ctx.fillStyle = rm.role === 'boss' ? '#EC4899' : '#D97706';
-          ctx.beginPath();
-          ctx.arc(0, 0, 16, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#FDE047';
-          ctx.lineWidth = 2.5;
-          ctx.stroke();
-          ctx.fillStyle = '#FFFBEB';
-          ctx.font = '900 12px "PingFang SC", system-ui, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(rm.role === 'boss' ? '👑' : '🔥', 0, 0.5);
-          ctx.restore();
+            hasHunterPointer = true;
+            const ang = Math.atan2(sp.y - h * 0.5, sp.x - w * 0.5);
+            const edgeX = Math.max(32, Math.min(w - 32, w * 0.5 + Math.cos(ang) * (w * 0.44)));
+            const edgeY = Math.max(safe.top + 74, Math.min(safe.bottom - 34, h * 0.5 + Math.sin(ang) * (h * 0.40)));
+            ctx.save();
+            ctx.translate(edgeX, edgeY);
+            ctx.fillStyle = rm.role === 'boss' ? '#EC4899' : '#D97706';
+            ctx.beginPath();
+            ctx.arc(0, 0, 16, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#FDE047';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+            ctx.fillStyle = '#FFFBEB';
+            ctx.font = '900 12px "PingFang SC", system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(rm.role === 'boss' ? '👑' : '🔥', 0, 0.5);
+            ctx.restore();
+          }
+        }
+
+        // Subtle edge compass arrow pointing toward nearest eatable high-value target when none is close!
+        if (started && !hasHunterPointer) {
+          const highMinPts = currentTierLv >= 4 ? 240 : (currentTierLv === 3 ? 195 : (currentTierLv === 2 ? 95 : 35));
+          const closeWorldDist = 175 / Math.max(0.48, cam.zoom);
+          let hasCloseHighTarget = false;
+          let nearestHigh = null;
+          let nearestHighDist = 1e9;
+          let nearestAny = null;
+          let nearestAnyDist = 1e9;
+
+          for (let i = 0; i < roamers.length; i++) {
+            const rm = roamers[i];
+            if (player.r < rm.reqR) continue;
+            const d = Math.hypot(rm.x - player.x, rm.y - player.y);
+            if (d < nearestAnyDist) { nearestAnyDist = d; nearestAny = rm; }
+            if (rm.pts >= highMinPts) {
+              if (d <= closeWorldDist) { hasCloseHighTarget = true; break; }
+              if (d < nearestHighDist) { nearestHighDist = d; nearestHigh = rm; }
+            }
+          }
+          if (!hasCloseHighTarget) {
+            for (let i = 0; i < foods.length; i++) {
+              const it = foods[i];
+              if (player.r < it.reqR) continue;
+              const d = Math.hypot(it.x - player.x, it.y - player.y);
+              if (d < nearestAnyDist) { nearestAnyDist = d; nearestAny = it; }
+              if (it.pts >= highMinPts) {
+                if (d <= closeWorldDist) { hasCloseHighTarget = true; break; }
+                if (d < nearestHighDist) { nearestHighDist = d; nearestHigh = it; }
+              }
+            }
+          }
+
+          const compassTarget = !hasCloseHighTarget
+            ? (nearestHigh || (nearestAnyDist > closeWorldDist ? nearestAny : null))
+            : null;
+          if (compassTarget) {
+            const ang = Math.atan2(compassTarget.y - player.y, compassTarget.x - player.x);
+            const bob = Math.sin(time * 7) * 4;
+            const edgeX = Math.max(30, Math.min(w - 30, w * 0.5 + Math.cos(ang) * (w * 0.42 + bob)));
+            const edgeY = Math.max(safe.top + 74, Math.min(safe.bottom - 34, h * 0.5 + Math.sin(ang) * (h * 0.37 + bob)));
+
+            ctx.save();
+            ctx.translate(edgeX, edgeY);
+            ctx.rotate(ang);
+            ctx.fillStyle = 'rgba(20, 5, 10, 0.72)';
+            ctx.beginPath();
+            ctx.arc(0, 0, 13.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = compassTarget.pts >= 195 ? '#FDE047' : '#4ADE80';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // Crisp directional chevron pointing toward loot
+            ctx.fillStyle = compassTarget.pts >= 195 ? '#FDE047' : '#86EFAC';
+            ctx.beginPath();
+            ctx.moveTo(7.5, 0);
+            ctx.lineTo(-4.5, -5.5);
+            ctx.lineTo(-2.0, 0);
+            ctx.lineTo(-4.5, 5.5);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          }
         }
       }
 
-      // 7. Subtle Translucent Floating Thumb-Pad while Steering, or Start Prompt before First Touch!
+      // 7. Pre-Start Curved Golden Arrow + Gliding Finger through Starter Green Snacks, or Floating Thumb-Pad!
       if (!started && phase === 'play') {
+        const eggSp = worldToScreen(player.x, player.y);
+        const z = cam.zoom;
+        const p0 = { x: eggSp.x - 16 * z, y: eggSp.y - 10 * z };
+        const p1 = { x: eggSp.x - 64 * z, y: eggSp.y - 62 * z };
+        const p2 = { x: eggSp.x + 28 * z, y: eggSp.y - 98 * z };
+        const p3 = { x: eggSp.x + 86 * z, y: eggSp.y - 28 * z };
+        const cPt = (u) => {
+          const om = 1 - u;
+          return {
+            x: om * om * om * p0.x + 3 * om * om * u * p1.x + 3 * om * u * u * p2.x + u * u * u * p3.x,
+            y: om * om * om * p0.y + 3 * om * om * u * p1.y + 3 * om * u * u * p2.y + u * u * u * p3.y,
+          };
+        };
+
+        ctx.save();
+        // Glowing curved golden arrow sweeping from Eggy right through the 5 green-ring starter snacks!
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.86)';
+        ctx.lineWidth = 3.5;
+        ctx.lineCap = 'round';
+        ctx.setLineDash([7, 6]);
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Crisp golden arrowhead at end of starter snack arc
+        const headAng = Math.atan2(p3.y - p2.y, p3.x - p2.x);
+        ctx.save();
+        ctx.translate(p3.x, p3.y);
+        ctx.rotate(headAng);
+        ctx.fillStyle = '#FDE047';
+        ctx.beginPath();
+        ctx.moveTo(8, 0);
+        ctx.lineTo(-7, -6.5);
+        ctx.lineTo(-4, 0);
+        ctx.lineTo(-7, 6.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        // Gliding glowing 👆 finger sweeping along the curved snack trail
+        const fingerProg = (time * 0.78) % 1;
+        const fp = cPt(fingerProg);
+        ctx.fillStyle = 'rgba(74, 222, 128, 0.34)';
+        ctx.beginPath();
+        ctx.arc(fp.x, fp.y, 15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FFFBEB';
+        ctx.beginPath();
+        ctx.arc(fp.x, fp.y, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.font = '24px "PingFang SC", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('👆', fp.x + 5, fp.y + 15);
+        ctx.restore();
+
         const pulse = 1 + Math.sin(time * 6) * 0.04;
         ctx.save();
         ctx.translate(w * 0.5, h * 0.5 + 82);
         ctx.scale(pulse, pulse);
         drawBadge(ctx, 0, 0, '👆 按住任意处滑动 · 先吞绿圈美食进化!', {
-          bg: 'rgba(20, 5, 10, 0.86)',
+          bg: 'rgba(20, 5, 10, 0.88)',
           color: '#86EFAC',
           border: '#4ADE80',
           fontSize: 14,

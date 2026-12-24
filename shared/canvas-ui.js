@@ -169,8 +169,19 @@ export function createJuice() {
   }
 
   function floatText(x, y, text, color = '#FFF59D', size = 28) {
-    if (texts.length >= 14) texts.shift();
-    texts.push({ x, y, vy: -95, text, color, size, life: 0.85, maxLife: 0.85 });
+    // Push nearby active callouts upward into a clean waterfall so rapid combos never overlap!
+    const minGap = Math.max(26, size + 5);
+    for (let i = texts.length - 1; i >= 0; i--) {
+      const old = texts[i];
+      if (Math.abs(old.x - x) < 250) {
+        const dy = Math.abs(old.y - y);
+        if (dy < minGap) {
+          old.y -= (minGap - dy);
+        }
+      }
+    }
+    if (texts.length >= 12) texts.shift();
+    texts.push({ x, y, vy: -95, text, color, size, life: 0.85, maxLife: 0.85, measuredW: -1 });
   }
 
   function update(dt) {
@@ -178,7 +189,11 @@ export function createJuice() {
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.life -= dt;
-      if (p.life <= 0) { particles.splice(i, 1); continue; }
+      if (p.life <= 0) {
+        particles[i] = particles[particles.length - 1];
+        particles.pop();
+        continue;
+      }
       p.vy += p.g * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
@@ -187,16 +202,21 @@ export function createJuice() {
     for (let i = rings.length - 1; i >= 0; i--) {
       const r = rings[i];
       r.life -= dt;
-      if (r.life <= 0) { rings.splice(i, 1); continue; }
+      if (r.life <= 0) {
+        rings[i] = rings[rings.length - 1];
+        rings.pop();
+        continue;
+      }
       const p = 1 - r.life / r.maxLife;
       r.r = 10 + (r.maxR - 10) * (1 - (1 - p) * (1 - p));
     }
+    const textDamp = Math.exp(-3.7 * dt);
     for (let i = texts.length - 1; i >= 0; i--) {
       const t = texts[i];
       t.life -= dt;
       if (t.life <= 0) { texts.splice(i, 1); continue; }
       t.y += t.vy * dt;
-      t.vy *= 0.94;
+      t.vy *= textDamp;
     }
   }
 
@@ -240,7 +260,10 @@ export function createJuice() {
       ctx.save();
       ctx.globalAlpha = a;
       ctx.font = `900 ${t.size}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
-      const halfW = (ctx.measureText(t.text).width * pop) * 0.5 + 10;
+      if (t.measuredW < 0) {
+        t.measuredW = ctx.measureText(t.text).width;
+      }
+      const halfW = (t.measuredW * pop) * 0.5 + 10;
       const cw = ctx.canvas ? ctx.canvas.width / (ctx.getTransform().a || 1) : 390;
       const drawX = cw > halfW * 2 ? Math.max(halfW, Math.min(cw - halfW, t.x)) : cw * 0.5;
       ctx.translate(drawX, t.y);
@@ -351,6 +374,8 @@ export function createStandardFeed({ title, tagline, cta = '点击开玩', bgTop
     let ctaRect = { x: 0, y: 0, w: 220, h: 64 };
     let heroRect = { x: 0, y: 0, w: 220, h: 220 };
     let taps = 0;
+    let cachedFeedH = 0;
+    let cachedFeedGrad = null;
 
     return {
       playable() { return true; },
@@ -383,10 +408,13 @@ export function createStandardFeed({ title, tagline, cta = '点击开玩', bgTop
         juice.floatText(pt.x, pt.y - 24, 'Q弹!', accent, 24);
       },
       draw(ctx, w, h) {
-        const grad = ctx.createLinearGradient(0, 0, 0, h);
-        grad.addColorStop(0, bgTop);
-        grad.addColorStop(1, bgBottom);
-        ctx.fillStyle = grad;
+        if (!cachedFeedGrad || cachedFeedH !== h) {
+          cachedFeedH = h;
+          cachedFeedGrad = ctx.createLinearGradient(0, 0, 0, h);
+          cachedFeedGrad.addColorStop(0, bgTop);
+          cachedFeedGrad.addColorStop(1, bgBottom);
+        }
+        ctx.fillStyle = cachedFeedGrad;
         ctx.fillRect(0, 0, w, h);
 
         // Ambient sparkles

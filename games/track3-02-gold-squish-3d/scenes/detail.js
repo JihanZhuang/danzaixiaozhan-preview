@@ -38,6 +38,16 @@ const REEL_CANDIDATES = [
   '【天选锦鲤签】桃花朵朵开',
 ];
 
+const CALLOUT_RADIAL_OFFSETS = [
+  { dx: -58, dy: -54 },
+  { dx: 58, dy: -54 },
+  { dx: -62, dy: -16 },
+  { dx: 62, dy: -16 },
+];
+
+let cachedPacketEnvGrad = null;
+let cachedPacketCtx = null;
+
 function drawFloatingRedPacket(ctx, rp, t) {
   ctx.save();
   ctx.translate(rp.x, rp.y);
@@ -51,12 +61,16 @@ function drawFloatingRedPacket(ctx, rp, t) {
   ctx.arc(0, 0, 29, 0, Math.PI * 2);
   ctx.fill();
 
-  // Envelope body
-  const g = ctx.createLinearGradient(-20, -25, 20, 25);
-  g.addColorStop(0, '#FF595E');
-  g.addColorStop(0.55, '#DC2626');
-  g.addColorStop(1, '#8C0B17');
-  ctx.fillStyle = g;
+  // Envelope body (cached local gradient)
+  if (cachedPacketCtx !== ctx || !cachedPacketEnvGrad) {
+    cachedPacketCtx = ctx;
+    const g = ctx.createLinearGradient(-20, -25, 20, 25);
+    g.addColorStop(0, '#FF595E');
+    g.addColorStop(0.55, '#DC2626');
+    g.addColorStop(1, '#8C0B17');
+    cachedPacketEnvGrad = g;
+  }
+  ctx.fillStyle = cachedPacketEnvGrad;
   roundRectPath(ctx, -19, -24, 38, 48, 8);
   ctx.fill();
   ctx.strokeStyle = '#FFD43B';
@@ -106,6 +120,8 @@ export function createDetail(progress, bridge) {
   let wrapCount = 0;
   let dupStreak = 0;
   let luckyWordIdx = 0;
+  let calloutOffsetIdx = 0;
+  let lastLuckyFloatTime = -1;
   const unlockedSet = new Set();
   let grandFinaleUnlocked = false;
   let finaleFireworkWave = 0;
@@ -321,6 +337,17 @@ export function createDetail(progress, bridge) {
     juice.floatText(rp.x, rp.y - 18, `🧧 +${gain}🪙 好运+1!`, '#FFD43B', 22);
   }
 
+  function emitStaggeredEggCallout(text, color, fontSize = 22, force = false) {
+    if (!force && t - lastLuckyFloatTime < 0.13) return;
+    lastLuckyFloatTime = t;
+    const off = CALLOUT_RADIAL_OFFSETS[calloutOffsetIdx % CALLOUT_RADIAL_OFFSETS.length];
+    calloutOffsetIdx++;
+    const safe = bridge.getSafeRect();
+    const cx = Math.max(72, Math.min(width - 72, width * 0.5 + off.dx));
+    const cy = Math.max(safe.top + 86, height * 0.46 + off.dy);
+    juice.floatText(cx, cy, text, color, fontSize);
+  }
+
   function handleStageInteraction(pt, res) {
     const rarity = stage.getCurrentRarity();
     const mult = getTotalCoinMult();
@@ -349,7 +376,7 @@ export function createDetail(progress, bridge) {
         juice.ring(width * 0.5, height * 0.46, 130, '#38BDF8');
         juice.floatText(width * 0.5, height * 0.31, '🔮 宝壳全碎! 狂点灵丹飙888%欧气!', '#7DD3FC', 22);
       } else {
-        juice.floatText(pt.x, pt.y - 24, `✨ ${word}`, rarity.textColor, 23);
+        emitStaggeredEggCallout(`✨ ${word}`, rarity.textColor, 22, false);
       }
       return;
     }
@@ -369,7 +396,12 @@ export function createDetail(progress, bridge) {
       juice.burst(pt.x, pt.y, 16, ['#FFD43B', '#38BDF8', '#F472B6', '#FFFBEB'], 270, 6.5);
       juice.ring(pt.x, pt.y, 78 + step * 5, step >= 5 ? '#F472B6' : '#38BDF8');
       const firePrefix = crit >= 500 ? '🔥' : '🔮';
-      juice.floatText(pt.x, pt.y - 26, `${firePrefix} 欧气暴击 ${crit}%!`, crit >= 500 ? '#FDE047' : '#7DD3FC', 24);
+      emitStaggeredEggCallout(
+        `${firePrefix} 欧气暴击 ${crit}%!`,
+        crit >= 500 ? '#FDE047' : '#7DD3FC',
+        23,
+        step === 1 || step >= AURA_MAX_TAPS - 1
+      );
       return;
     }
 
@@ -388,7 +420,7 @@ export function createDetail(progress, bridge) {
       }
       juice.ring(pt.x, pt.y, 58, '#FFF3BF');
       const word = LUCKY_WORDS[luckyWordIdx++ % LUCKY_WORDS.length];
-      juice.floatText(pt.x, pt.y - 20, `Q弹! ${word}`, '#FFF3BF', 21);
+      emitStaggeredEggCallout(`Q弹! ${word}`, '#FFF3BF', 21, false);
     }
   }
 
@@ -402,6 +434,8 @@ export function createDetail(progress, bridge) {
       crackedEggs = 0;
       wrapCount = 0;
       dupStreak = 0;
+      calloutOffsetIdx = 0;
+      lastLuckyFloatTime = -1;
       unlockedSet.clear();
       grandFinaleUnlocked = false;
       finaleFireworkWave = 0;
@@ -547,7 +581,19 @@ export function createDetail(progress, bridge) {
         pointerDown = true;
         lastRubTime = t;
         progress.squishes = (progress.squishes || 0) + 1;
-        const res = stage.hitInteract(pt.ndcX, pt.ndcY, false);
+        let res = stage.hitInteract(pt.ndcX, pt.ndcY, false);
+        if (!res.hit) {
+          const safe = bridge.getSafeRect();
+          if (
+            pt.y > safe.top + 82 &&
+            pt.y < newEggBtn.y - 16 &&
+            Math.hypot(pt.x - width * 0.5, pt.y - height * 0.46) < 145
+          ) {
+            const assistNdcX = Math.max(-0.48, Math.min(0.48, ((pt.x - width * 0.5) / Math.max(1, width * 0.5)) * 0.55));
+            const assistNdcY = Math.max(-0.42, Math.min(0.42, -((pt.y - height * 0.46) / Math.max(1, height * 0.5)) * 0.55));
+            res = stage.hitInteract(assistNdcX, assistNdcY, false);
+          }
+        }
         if (res.hit) handleStageInteraction(pt, res);
       } else if (type === 'pointermove') {
         if (!pointerDown) return;
@@ -681,6 +727,49 @@ export function createDetail(progress, bridge) {
       for (let i = 0; i < redPackets.length; i++) {
         if (redPackets[i].delay > 0) continue;
         drawFloatingRedPacket(ctx, redPackets[i], t);
+      }
+
+      // 2b. FRAME-1 VISUAL TAP CUE ON 3D GOLDEN EGG (instant 0.2s comprehension before first tap!)
+      if (crackedEggs === 0 && coins === 0) {
+        const eggCx = w * 0.5;
+        const eggCy = h * 0.46;
+        ctx.save();
+
+        // Two phased expanding golden tap-ripples at the 3D egg's center focal point
+        for (let k = 0; k < 2; k++) {
+          const prog = (t * 1.35 + k * 0.5) % 1;
+          const ripR = 18 + prog * 56;
+          ctx.strokeStyle = `rgba(255, 212, 59, ${(1 - prog) * 0.88})`;
+          ctx.lineWidth = 3.2 - prog * 1.8;
+          ctx.beginPath();
+          ctx.arc(eggCx, eggCy + 4, ripR, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // Inner pulsing golden target bullseye
+        const bullR = 20 + Math.sin(t * 9) * 3.5;
+        ctx.fillStyle = 'rgba(255, 243, 191, 0.24)';
+        ctx.beginPath();
+        ctx.arc(eggCx, eggCy + 4, bullR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FFFBEB';
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+
+        // Bouncing high-contrast tap badge right over the 3D Golden Egg's center focal zone
+        const bounce = Math.sin(t * 7.5);
+        const cueScale = 1 + bounce * 0.048;
+        ctx.translate(eggCx, eggCy + 46 + bounce * 4.5);
+        ctx.scale(cueScale, cueScale);
+        drawBadge(ctx, 0, 0, '👆 连点敲碎金宝壳', {
+          bg: 'rgba(138, 12, 24, 0.92)',
+          color: '#FEF08A',
+          border: '#FFD43B',
+          fontSize: 15,
+          padX: 14,
+          h: 32,
+        });
+        ctx.restore();
       }
 
       // 3. BOTTOM-DOCKED GOLDEN-CRIMSON FORTUNE SCROLL (y = newEggBtn.y - 72, h = 64 — NEVER overlaps 3D Eggy face/hat!)

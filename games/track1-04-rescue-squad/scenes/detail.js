@@ -130,9 +130,13 @@ export function createDetail(progress, bridge) {
     window.addEventListener('keyup', onKeyUp);
   }
 
+  let bgCacheKey = '';
+  let bgGrad = null;
+
   function updateLayoutBounds(w, h) {
     W = w;
     H = h;
+    bgCacheKey = '';
     const safe = bridge.getSafeRect();
     const gateW = 156;
     gateRect = {
@@ -141,18 +145,19 @@ export function createDetail(progress, bridge) {
       w: gateW,
       h: 44,
     };
+    // Reserve dedicated bottom strip (safe.bottom - 78) so NO survivor or hunter ever overlaps bottom Eggy chips or badge!
     bounds = {
       left: safe.left + 16,
       right: safe.right - 16,
       top: gateRect.y + gateRect.h + 10,
-      bottom: safe.bottom - 18,
+      bottom: safe.bottom - 78,
     };
 
-    const chipSize = 52;
-    const chipGap = 12;
+    const chipSize = 44;
+    const chipGap = 10;
     const totalChipW = HERO_CHOICES.length * chipSize + (HERO_CHOICES.length - 1) * chipGap;
     const chipStartX = w * 0.5 - totalChipW * 0.5;
-    const chipY = safe.bottom - chipSize - 16;
+    const chipY = safe.bottom - chipSize - 4;
     heroChipRects = HERO_CHOICES.map((id, idx) => ({
       id,
       x: chipStartX + idx * (chipSize + chipGap),
@@ -174,7 +179,7 @@ export function createDetail(progress, bridge) {
     const x0 = bounds.left + pad;
     const x1 = Math.max(x0 + 20, bounds.right - pad);
     const y0 = bounds.top + pad + 18;
-    const y1 = Math.max(y0 + 40, bounds.bottom - pad - 30);
+    const y1 = Math.max(y0 + 40, bounds.bottom - pad - 22);
 
     for (let tries = 0; tries < 24; tries++) {
       const rx = x0 + Math.random() * (x1 - x0);
@@ -214,36 +219,47 @@ export function createDetail(progress, bridge) {
     const x0 = bounds.left + pad;
     const x1 = Math.max(x0 + 20, bounds.right - pad);
     const y0 = bounds.top + pad + 16;
-    const y1 = Math.max(y0 + 40, bounds.bottom - pad - 24);
+    const y1 = Math.max(y0 + 40, bounds.bottom - pad - 20);
     return {
       x: x0 + Math.random() * (x1 - x0),
       y: y0 + Math.random() * (y1 - y0),
     };
   }
 
-  function spawnHunter(preferredId, cornerIdx = 0) {
+  function spawnHunter(preferredId, cornerIdx = 0, forceTopCorner = false) {
     const usedIds = new Set(hunters.map((h) => h.id));
     const id = preferredId && !usedIds.has(preferredId)
       ? preferredId
       : (PATROL_POOL.find((hid) => !usedIds.has(hid)) || PATROL_POOL[cornerIdx % PATROL_POOL.length]);
 
     const corners = [
-      { x: bounds.left + 38, y: bounds.top + 48 },
-      { x: bounds.right - 38, y: bounds.top + 48 },
-      { x: bounds.left + 38, y: bounds.bottom - 68 },
-      { x: bounds.right - 38, y: bounds.bottom - 68 },
+      { x: bounds.left + 38, y: bounds.top + 44 },
+      { x: bounds.right - 38, y: bounds.top + 44 },
+      { x: bounds.left + 38, y: bounds.bottom - 48 },
+      { x: bounds.right - 38, y: bounds.bottom - 48 },
     ];
-    // Choose corner farthest from Hero Eggy so spawns are always 100% fair!
+
     let best = corners[cornerIdx % corners.length];
-    let bestDist = -1;
-    for (const c of corners) {
-      const d = Math.hypot(c.x - hero.x, c.y - hero.y);
-      if (d > bestDist) {
-        bestDist = d;
-        best = c;
+    if (!forceTopCorner) {
+      let bestDist = -1;
+      for (const c of corners) {
+        const occupied = hunters.some((h) => Math.hypot(h.x - c.x, h.y - c.y) < 60);
+        if (occupied) continue;
+        const d = Math.hypot(c.x - hero.x, c.y - hero.y);
+        if (d > bestDist) {
+          bestDist = d;
+          best = c;
+        }
       }
     }
-    const wp = pickHunterWaypoint();
+
+    const wp = forceTopCorner
+      ? {
+          x: cornerIdx % 2 === 0 ? bounds.left + 44 : bounds.right - 44,
+          y: bounds.top + (bounds.bottom - bounds.top) * 0.42,
+        }
+      : pickHunterWaypoint();
+
     hunters.push({
       id,
       x: best.x,
@@ -292,7 +308,7 @@ export function createDetail(progress, bridge) {
 
     hero = {
       x: W * 0.5,
-      y: bounds.top + (bounds.bottom - bounds.top) * 0.62,
+      y: bounds.top + (bounds.bottom - bounds.top) * 0.65,
       angle: -Math.PI * 0.5,
       speed: 0,
     };
@@ -318,7 +334,7 @@ export function createDetail(progress, bridge) {
 
     hearts = 3;
     score = 0;
-    invulnTimer = 2.4;
+    invulnTimer = 0;
     fishTimer = 0;
     speedTimer = 0;
     pickupSpawnTimer = 3.2;
@@ -333,9 +349,19 @@ export function createDetail(progress, bridge) {
     uniqueBanked.clear();
     juice.clear();
 
-    // Start with 2 patrolling Hunters (clown & stella) + 6 stranded Q-Chibi Survivors!
-    spawnHunter('clown', 0);
-    spawnHunter('stella', 1);
+    // Spawn 2 initial patrolling Hunters in top-left & top-right corners (well clear of starter rescue line!)
+    spawnHunter('clown', 0, true);
+    spawnHunter('stella', 1, true);
+
+    // Place 1 guaranteed safe stranded survivor directly 56px ahead of Hero Eggy for instant first rescue!
+    const starterInfo = nextSurvivorInfo();
+    fieldSurvivors.push({
+      id: starterInfo.id,
+      info: starterInfo,
+      x: hero.x,
+      y: Math.max(bounds.top + 36, hero.y - 56),
+      phase: 0,
+    });
     spawnFieldSurvivorsToQuota(6);
   }
 
@@ -607,37 +633,46 @@ export function createDetail(progress, bridge) {
 
     if (inputX !== 0 || inputY !== 0) {
       activeInput = true;
-      hasSteered = true;
+      if (!hasSteered) {
+        hasSteered = true;
+        invulnTimer = Math.max(invulnTimer, 1.2);
+      }
     } else if (pointerActive) {
-      // Direct finger-target pursuit when finger is far from Eggy, or floating joystick when dragging subtly!
+      // Direct finger-target pursuit or 5px-deadzone floating joystick!
       const toFingerX = dragCurr.x - hero.x;
-      const toFingerY = (dragCurr.y - 18) - hero.y;
+      const toFingerY = dragCurr.y - hero.y;
       const toFingerDist = Math.hypot(toFingerX, toFingerY);
       const dx = dragCurr.x - dragOrigin.x;
       const dy = dragCurr.y - dragOrigin.y;
       const dragDist = Math.hypot(dx, dy);
-      if (dragDist > 14) {
+      if (dragDist > 5) {
         inputX = dx / dragDist;
         inputY = dy / dragDist;
         activeInput = true;
-        hasSteered = true;
-        if (dragDist > 52) {
-          dragOrigin.x = dragCurr.x - inputX * 52;
-          dragOrigin.y = dragCurr.y - inputY * 52;
+        if (!hasSteered) {
+          hasSteered = true;
+          invulnTimer = Math.max(invulnTimer, 1.2);
         }
-      } else if (toFingerDist > 14) {
+        if (dragDist > 50) {
+          dragOrigin.x = dragCurr.x - inputX * 50;
+          dragOrigin.y = dragCurr.y - inputY * 50;
+        }
+      } else if (toFingerDist > 8) {
         inputX = toFingerX / toFingerDist;
         inputY = toFingerY / toFingerDist;
         activeInput = true;
-        hasSteered = true;
+        if (!hasSteered) {
+          hasSteered = true;
+          invulnTimer = Math.max(invulnTimer, 1.2);
+        }
       }
     }
 
-    const maxSpeed = (speedTimer > 0 ? 268 : 212) * (fishTimer > 0 ? 1.1 : 1);
+    const maxSpeed = (speedTimer > 0 ? 305 : 246) * (fishTimer > 0 ? 1.1 : 1);
 
     if (activeInput) {
       const targetAngle = Math.atan2(inputY, inputX);
-      hero.angle = lerpAngle(hero.angle, targetAngle, Math.min(1, dt * 18));
+      hero.angle = lerpAngle(hero.angle, targetAngle, 1 - Math.exp(-22 * dt));
       hero.speed = maxSpeed;
     } else {
       // Lifting thumb stops cleanly for stealth positioning!
@@ -679,17 +714,18 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // Check rescuing stranded Q-Chibi Survivors (plus headphones magnet pull!)
-    const magnetRadius = speedTimer > 0 ? 168 : 0;
+    // Check rescuing stranded Q-Chibi Survivors (42px rescue aura, 74px + 180px magnet during speedTimer!)
+    const magnetRadius = speedTimer > 0 ? 180 : 0;
+    const rescueRadius = speedTimer > 0 ? 74 : 42;
     for (let i = fieldSurvivors.length - 1; i >= 0; i--) {
       const fs = fieldSurvivors[i];
       const dist = Math.hypot(fs.x - hero.x, fs.y - hero.y);
-      if (magnetRadius > 0 && dist < magnetRadius && dist > 26) {
-        const pull = 310 * dt;
+      if (magnetRadius > 0 && dist < magnetRadius && dist > 22) {
+        const pull = 340 * dt;
         fs.x += ((hero.x - fs.x) / dist) * pull;
         fs.y += ((hero.y - fs.y) / dist) * pull;
       }
-      if (dist <= 44) {
+      if (Math.hypot(fs.x - hero.x, fs.y - hero.y) <= rescueRadius) {
         fieldSurvivors.splice(i, 1);
         snakeTail.push({ id: fs.id, info: fs.info, pop: 1.0 });
         score += 90;
@@ -743,7 +779,7 @@ export function createDetail(progress, bridge) {
         hu.ty = wp.y;
       } else {
         const desiredAng = Math.atan2(dyw, dxw);
-        hu.angle = lerpAngle(hu.angle, desiredAng, Math.min(1, dt * 3.4));
+        hu.angle = lerpAngle(hu.angle, desiredAng, 1 - Math.exp(-3.6 * dt));
         hu.x += Math.cos(hu.angle) * hu.speed * dt;
         hu.y += Math.sin(hu.angle) * hu.speed * dt;
       }
@@ -860,7 +896,7 @@ export function createDetail(progress, bridge) {
         return;
       }
       if (phase === 'play') {
-        // Allow tapping the 4 Hero Eggy chips before starting to steer!
+        // Allow tapping the 4 Hero Eggy chips in the dedicated bottom strip before starting to steer!
         if (!hasSteered) {
           for (const chip of heroChipRects) {
             if (hitRect(pt, chip)) {
@@ -890,12 +926,16 @@ export function createDetail(progress, bridge) {
   }
 
   function drawCourtyard(ctx, w, h) {
-    // Deep midnight haunted manor courtyard background
-    const bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, '#070a1c');
-    bg.addColorStop(0.5, '#121836');
-    bg.addColorStop(1, '#090c1e');
-    ctx.fillStyle = bg;
+    // Deep midnight haunted manor courtyard background (cached gradient — zero per-frame allocations!)
+    const key = `${w}|${h}`;
+    if (key !== bgCacheKey) {
+      bgCacheKey = key;
+      bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+      bgGrad.addColorStop(0, '#070a1c');
+      bgGrad.addColorStop(0.5, '#131a3a');
+      bgGrad.addColorStop(1, '#090c1e');
+    }
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, w, h);
 
     // Inner stone courtyard floor
@@ -905,7 +945,7 @@ export function createDetail(progress, bridge) {
     const pw = bounds.right - bounds.left + 12;
     const ph = bounds.bottom - bounds.top + 12;
 
-    ctx.fillStyle = '#151c38';
+    ctx.fillStyle = '#172040';
     roundRectPath(ctx, padX, padY, pw, ph, 20);
     ctx.fill();
 
@@ -913,7 +953,7 @@ export function createDetail(progress, bridge) {
     ctx.save();
     roundRectPath(ctx, padX, padY, pw, ph, 20);
     ctx.clip();
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.11)';
     ctx.lineWidth = 1.5;
     const step = 44;
     for (let x = padX; x <= padX + pw; x += step) {
@@ -930,8 +970,8 @@ export function createDetail(progress, bridge) {
     }
     ctx.restore();
 
-    // Stone courtyard border wall (with open notch at top-center for Escape Gate!)
-    ctx.strokeStyle = '#334155';
+    // Stone courtyard border wall
+    ctx.strokeStyle = '#3B4B6B';
     ctx.lineWidth = 5;
     roundRectPath(ctx, padX, padY, pw, ph, 20);
     ctx.stroke();
@@ -945,13 +985,14 @@ export function createDetail(progress, bridge) {
     const gcy = gy + gh * 0.5;
 
     if (gateOpen) {
-      // Glowing golden escape beam!
-      const beam = ctx.createRadialGradient(gcx, gcy + 10, 8, gcx, gcy + 24, 110);
-      beam.addColorStop(0, 'rgba(250, 204, 21, 0.52)');
-      beam.addColorStop(1, 'rgba(250, 204, 21, 0)');
-      ctx.fillStyle = beam;
+      // Glowing golden escape halo (zero per-frame gradient alloc!)
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.20)';
       ctx.beginPath();
-      ctx.arc(gcx, gcy + 18, 110, 0, Math.PI * 2);
+      ctx.arc(gcx, gcy + 16, 86 + Math.sin(t * 7) * 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.34)';
+      ctx.beginPath();
+      ctx.arc(gcx, gcy + 12, 48, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -970,38 +1011,72 @@ export function createDetail(progress, bridge) {
       const multPreview = snakeTail.length > 0 ? `冲门得+${180 * snakeTail.length + snakeTail.length * snakeTail.length * 25}` : '⛩️ 逃生大门已开!';
       ctx.fillText(`⛩️ ${multPreview}`, gcx, gcy);
     } else {
-      ctx.fillStyle = '#94A3B8';
+      ctx.fillStyle = '#CBD5E1';
       ctx.font = '800 13px "PingFang SC", system-ui, sans-serif';
       ctx.fillText(`🔒 救够4人开门 (${snakeTail.length}/4)`, gcx, gcy);
     }
     ctx.restore();
   }
 
+  function findNearestSafeSurvivor() {
+    if (fieldSurvivors.length === 0) return null;
+    let best = fieldSurvivors[0];
+    let bestScore = Infinity;
+    for (let i = 0; i < fieldSurvivors.length; i++) {
+      const fs = fieldSurvivors[i];
+      const dHero = Math.hypot(fs.x - hero.x, fs.y - hero.y);
+      let dangerPenalty = 0;
+      if (fishTimer <= 0) {
+        for (let j = 0; j < hunters.length; j++) {
+          const dHu = Math.hypot(fs.x - hunters[j].x, fs.y - hunters[j].y);
+          if (dHu < 85) dangerPenalty += (85 - dHu) * 2.5;
+        }
+      }
+      const sc = dHero + dangerPenalty;
+      if (sc < bestScore) {
+        bestScore = sc;
+        best = fs;
+      }
+    }
+    return best;
+  }
+
   function drawEntities(ctx) {
-    // 1. Hero Warm Golden Flashlight Cone & Ambient Lantern Circle
+    // 1. Hero Warm Golden Flashlight Cone & Crisp Glowing Rescue Aura Ring (r = 42px)
     ctx.save();
     ctx.translate(hero.x, hero.y);
     ctx.rotate(hero.angle);
-    const coneGrad = ctx.createLinearGradient(0, 0, 158, 0);
-    coneGrad.addColorStop(0, 'rgba(254, 240, 138, 0.50)');
-    coneGrad.addColorStop(0.6, 'rgba(250, 204, 21, 0.18)');
-    coneGrad.addColorStop(1, 'rgba(250, 204, 21, 0)');
-    ctx.fillStyle = coneGrad;
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.24)';
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.lineTo(158, -58);
-    ctx.lineTo(158, 58);
+    ctx.lineTo(148, -52);
+    ctx.lineTo(148, 52);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.16)';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(96, -34);
+    ctx.lineTo(96, 34);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
 
-    const lantern = ctx.createRadialGradient(hero.x, hero.y, 8, hero.x, hero.y, 70);
-    lantern.addColorStop(0, 'rgba(255, 212, 59, 0.26)');
-    lantern.addColorStop(1, 'rgba(255, 212, 59, 0)');
-    ctx.fillStyle = lantern;
+    // Subtle glowing rescue aura ring (r = 42px) around Hero Eggy!
+    ctx.save();
+    const auraR = speedTimer > 0 ? 74 : 42;
+    ctx.fillStyle = speedTimer > 0 ? 'rgba(56, 189, 248, 0.11)' : 'rgba(255, 212, 59, 0.11)';
     ctx.beginPath();
-    ctx.arc(hero.x, hero.y, 70, 0, Math.PI * 2);
+    ctx.arc(hero.x, hero.y, auraR, 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = speedTimer > 0 ? 'rgba(56, 189, 248, 0.55)' : 'rgba(255, 212, 59, 0.52)';
+    ctx.lineWidth = 2.2;
+    if (speedTimer > 0) ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.arc(hero.x, hero.y, auraR + Math.sin(t * 7) * 1.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
 
     // 2. Power-up Capsules on Map (prop_fish & prop_headphones)
     for (const pk of pickups) {
@@ -1033,7 +1108,7 @@ export function createDetail(progress, bridge) {
       const tremble = Math.sin(t * 18 + fs.phase) * 2.2;
       const ringR = 23 + Math.sin(t * 6 + fs.phase) * 2.5;
       ctx.save();
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.16)';
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.18)';
       ctx.beginPath();
       ctx.arc(fs.x, fs.y + 4, ringR, 0, Math.PI * 2);
       ctx.fill();
@@ -1046,7 +1121,7 @@ export function createDetail(progress, bridge) {
       drawSprite(ctx, assets.getSurvivor(fs.id), fs.x + tremble, fs.y, 50, 50, { shadow: true });
 
       // Cute trembling SOS / icon bubble
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
       roundRectPath(ctx, fs.x - 24, fs.y - 40, 48, 18, 9);
       ctx.fill();
       ctx.fillStyle = '#FEF08A';
@@ -1062,21 +1137,17 @@ export function createDetail(progress, bridge) {
     const coneHalf = 0.36;
     for (const hu of hunters) {
       ctx.save();
-      // Crimson vision sector cone
       ctx.translate(hu.x, hu.y);
       ctx.rotate(hu.angle);
-      const coneAlpha = fishTimer > 0 ? 0.14 : (hu.detect > 0.02 ? 0.50 : 0.30);
-      const vGrad = ctx.createRadialGradient(0, 0, 8, 0, 0, coneLen);
-      vGrad.addColorStop(0, `rgba(239, 68, 68, ${coneAlpha + 0.16})`);
-      vGrad.addColorStop(1, 'rgba(239, 68, 68, 0.04)');
-      ctx.fillStyle = vGrad;
+      const coneAlpha = fishTimer > 0 ? 0.14 : (hu.detect > 0.02 ? 0.44 : 0.26);
+      ctx.fillStyle = `rgba(239, 68, 68, ${coneAlpha})`;
       ctx.beginPath();
       ctx.moveTo(0, 0);
       ctx.arc(0, 0, coneLen, -coneHalf, coneHalf);
       ctx.closePath();
       ctx.fill();
 
-      ctx.strokeStyle = fishTimer > 0 ? 'rgba(148,163,184,0.35)' : 'rgba(248, 113, 113, 0.72)';
+      ctx.strokeStyle = fishTimer > 0 ? 'rgba(148,163,184,0.35)' : 'rgba(248, 113, 113, 0.75)';
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.restore();
@@ -1085,7 +1156,7 @@ export function createDetail(progress, bridge) {
       const flip = Math.cos(hu.angle) < -0.15;
       drawSprite(ctx, assets.getHunter(hu.id), hu.x, hu.y - 6, 76, 84, {
         flipX: flip,
-        alpha: fishTimer > 0 ? 0.82 : 1,
+        alpha: fishTimer > 0 ? 0.85 : 1,
         shadow: true,
       });
 
@@ -1109,7 +1180,7 @@ export function createDetail(progress, bridge) {
         });
       } else {
         ctx.save();
-        ctx.fillStyle = 'rgba(15,23,42,0.75)';
+        ctx.fillStyle = 'rgba(15,23,42,0.78)';
         roundRectPath(ctx, hu.x - 22, hu.y - 52, 44, 16, 8);
         ctx.fill();
         ctx.fillStyle = '#FCA5A5';
@@ -1166,18 +1237,61 @@ export function createDetail(progress, bridge) {
       ctx.restore();
     }
 
-    // 6. Hero Eggy + Active Power-up Auras (Salted Fish Whirlwind / Headphones Speed Magnet)
-    if (speedTimer > 0) {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
-      ctx.lineWidth = 2.5;
-      ctx.setLineDash([8, 6]);
-      ctx.beginPath();
-      ctx.arc(hero.x, hero.y, 42 + Math.sin(t * 12) * 4, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
+    // 6. Live Rescue Compass Arrow around Hero Eggy (points to nearest safe survivor OR upward in gold to Escape Gate!)
+    if (phase === 'play') {
+      const rushGate = gateOpen && snakeTail.length > 0;
+      const targetObj = rushGate
+        ? { x: gateRect.x + gateRect.w * 0.5, y: gateRect.y + gateRect.h * 0.5 }
+        : findNearestSafeSurvivor();
+
+      if (targetObj) {
+        const cAng = Math.atan2(targetObj.y - hero.y, targetObj.x - hero.x);
+        const pulse = Math.sin(t * (rushGate ? 12 : 9)) * 4.5;
+        const compR = 52 + pulse;
+        const cxArrow = hero.x + Math.cos(cAng) * compR;
+        const cyArrow = hero.y + Math.sin(cAng) * compR;
+
+        ctx.save();
+        // Before first steer, draw a crisp dotted guide + gliding 👆 finger straight to starter survivor!
+        if (!hasSteered) {
+          ctx.strokeStyle = 'rgba(255, 212, 59, 0.55)';
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([5, 5]);
+          ctx.beginPath();
+          ctx.moveTo(hero.x, hero.y - 26);
+          ctx.lineTo(targetObj.x, targetObj.y + 22);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          const glideP = (t * 1.4) % 1;
+          const fx = hero.x + (targetObj.x - hero.x) * glideP;
+          const fy = (hero.y + 10) + (targetObj.y + 18 - (hero.y + 10)) * glideP;
+          ctx.font = '700 22px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.globalAlpha = 1 - glideP * 0.35;
+          ctx.fillText('👆', fx + 26, fy);
+          ctx.globalAlpha = 1;
+        }
+
+        ctx.translate(cxArrow, cyArrow);
+        ctx.rotate(cAng);
+        ctx.fillStyle = rushGate ? '#FFD43B' : '#38BDF8';
+        ctx.strokeStyle = rushGate ? '#78350F' : '#0F172A';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(13, 0);
+        ctx.lineTo(-7, -9);
+        ctx.lineTo(-3, 0);
+        ctx.lineTo(-7, 9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
+    // 7. Hero Eggy rendered at 100% Crisp Vivid Brightness + Active Power-up Auras!
     if (fishTimer > 0) {
       ctx.save();
       ctx.strokeStyle = '#FFD43B';
@@ -1200,12 +1314,23 @@ export function createDetail(progress, bridge) {
       ctx.restore();
     }
 
-    const blinkAlpha = invulnTimer > 0 && Math.floor(t * 16) % 2 === 0 ? 0.42 : 1;
-    const heroPose = phase === 'caught' ? 'sit' : (hero.speed > 20 ? 'walk' : 'std');
+    if (invulnTimer > 0 && hasSteered) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.75)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(hero.x, hero.y, 33, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Crisp 100% vivid brightness (only subtle flash flicker right during red damage hit)
+    const heroAlpha = redFlash > 0.1 && Math.floor(t * 18) % 2 === 0 ? 0.78 : 1.0;
+    const heroPose = phase === 'caught' ? 'sit' : (hero.speed > 20 ? 'walk' : 'pose');
     const heroFlip = Math.cos(hero.angle) < -0.2;
-    drawSprite(ctx, assets.getEggy(heroEggyId, heroPose), hero.x, hero.y - 4, 62, 62, {
+    drawSprite(ctx, assets.getEggy(heroEggyId, heroPose), hero.x, hero.y - 4, 64, 64, {
       flipX: heroFlip,
-      alpha: blinkAlpha,
+      alpha: heroAlpha,
       shadow: true,
     });
 
@@ -1213,12 +1338,21 @@ export function createDetail(progress, bridge) {
       drawSprite(ctx, assets.getProp('prop_headphones'), hero.x, hero.y - 24, 42, 42);
     }
 
-    // Live Squad Length Pill above Hero Eggy
-    if (snakeTail.length > 0) {
-      drawBadge(ctx, hero.x, hero.y - 42, `🐍 ${snakeTail.length}人队`, {
-        bg: gateOpen ? 'rgba(161, 98, 7, 0.92)' : 'rgba(15, 23, 42, 0.86)',
-        color: gateOpen ? '#FEF08A' : '#38BDF8',
-        border: gateOpen ? '#FFD43B' : '#38BDF8',
+    // Live Squad Length / Gate Rush Pill above Hero Eggy
+    if (gateOpen && snakeTail.length > 0) {
+      drawBadge(ctx, hero.x, hero.y - 44, `⛩️ ${snakeTail.length}人 · 冲门撤离!`, {
+        bg: 'rgba(161, 98, 7, 0.95)',
+        color: '#FEF08A',
+        border: '#FFD43B',
+        fontSize: 11.5,
+        h: 22,
+        padX: 8,
+      });
+    } else if (snakeTail.length > 0) {
+      drawBadge(ctx, hero.x, hero.y - 44, `🐍 ${snakeTail.length}人队`, {
+        bg: 'rgba(15, 23, 42, 0.88)',
+        color: '#38BDF8',
+        border: '#38BDF8',
         fontSize: 11,
         h: 21,
         padX: 7,
@@ -1226,7 +1360,7 @@ export function createDetail(progress, bridge) {
     }
 
     // Subtle floating virtual joystick indicator when dragging
-    if (pointerActive && Math.hypot(dragCurr.x - dragOrigin.x, dragCurr.y - dragOrigin.y) > 10) {
+    if (pointerActive && Math.hypot(dragCurr.x - dragOrigin.x, dragCurr.y - dragOrigin.y) > 5) {
       ctx.save();
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
       ctx.lineWidth = 2;
@@ -1247,32 +1381,33 @@ export function createDetail(progress, bridge) {
   }
 
   function drawStartHeroChips(ctx, w) {
-    if (phase !== 'play' || hasSteered) return;
+    if (phase !== 'play' || hasSteered || heroChipRects.length === 0) return;
     ctx.save();
 
-    drawBadge(ctx, w * 0.5, heroChipRects[0].y - 18, '👆 拖屏打手电救人 · 点头像可换领队蛋', {
-      bg: 'rgba(15, 23, 42, 0.88)',
+    // Dedicated bottom strip below bounds.bottom + 6 (zero overlap with courtyard or survivors!)
+    drawBadge(ctx, w * 0.5, heroChipRects[0].y - 13, '👆 上滑秒救队友 · 点头像换领队蛋', {
+      bg: 'rgba(15, 23, 42, 0.92)',
       color: '#FEF08A',
-      border: 'rgba(255, 212, 59, 0.5)',
-      fontSize: 12,
-      h: 26,
+      border: 'rgba(255, 212, 59, 0.55)',
+      fontSize: 11.5,
+      h: 21,
       padX: 10,
     });
 
     for (const chip of heroChipRects) {
       const info = EGGY_INFO[chip.id];
       const active = heroEggyId === chip.id;
-      ctx.fillStyle = active ? 'rgba(250, 204, 21, 0.30)' : 'rgba(15, 23, 42, 0.82)';
-      roundRectPath(ctx, chip.x, chip.y, chip.w, chip.h, 16);
+      ctx.fillStyle = active ? 'rgba(250, 204, 21, 0.30)' : 'rgba(15, 23, 42, 0.88)';
+      roundRectPath(ctx, chip.x, chip.y, chip.w, chip.h, 13);
       ctx.fill();
       ctx.strokeStyle = active ? '#FFD43B' : 'rgba(255,255,255,0.28)';
-      ctx.lineWidth = active ? 3 : 1.8;
+      ctx.lineWidth = active ? 2.6 : 1.6;
       ctx.stroke();
-      drawSprite(ctx, assets.getEggy(chip.id, 'pose'), chip.x + chip.w * 0.5, chip.y + chip.h * 0.5 + 2, 42, 42);
+      drawSprite(ctx, assets.getEggy(chip.id, 'pose'), chip.x + chip.w * 0.5, chip.y + chip.h * 0.5 + 1, 36, 36);
       if (active && info) {
         ctx.fillStyle = '#FFD43B';
         ctx.beginPath();
-        ctx.arc(chip.x + chip.w - 8, chip.y + 8, 4, 0, Math.PI * 2);
+        ctx.arc(chip.x + chip.w - 7, chip.y + 7, 3.5, 0, Math.PI * 2);
         ctx.fill();
       }
     }

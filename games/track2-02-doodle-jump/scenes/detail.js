@@ -112,8 +112,16 @@ export function createDetail(progress, bridge) {
   let pointerId = null;
   let pointerX = 0;
   let lastPointerX = 0;
+  let pointerDownTime = 0;
   let dragAccum = 0;
   const keys = { left: false, right: false };
+
+  // Cached gradients for 60fps zero-alloc rendering
+  let skyCacheKey = '';
+  let cachedSkyGrad = null;
+  let aurCacheKey = '';
+  let cachedAurGrad = null;
+  let cachedCannonGrad = null;
 
   // UI hitboxes
   let soundRect = { x: 0, y: 0, w: 0, h: 0 };
@@ -276,9 +284,29 @@ export function createDetail(progress, bridge) {
       x: 16, y: floorY, w: w - 32, h: 24, type: 'launch',
       color: '#FFD43B', vx: 0, springBounce: 0, broken: false,
     });
-    highestPlatY = floorY;
-    lastSafePlatY = floorY;
+
+    // Deterministically place starter platforms 1 & 2 offset left/right so no platform
+    // ever spawns behind Eggy's face/antenna on the ready frame, and Jump #1 -> #2 is ultra-rewarding!
+    const pw1 = 88;
+    const px1 = Math.min(w - pw1 - 16, Math.round(w * 0.5 + 34));
+    const py1 = floorY - 126;
+    platforms.push({
+      x: px1, y: py1, w: pw1, h: 18, type: 'solid',
+      color: '#4CC9F0', vx: 0, springBounce: 0, broken: false,
+    });
+
+    const pw2 = 86;
+    const px2 = Math.max(16, Math.round(w * 0.5 - 34 - pw2));
+    const py2 = floorY - 210;
+    platforms.push({
+      x: px2, y: py2, w: pw2, h: 18, type: 'spring',
+      color: '#FF85B8', vx: 0, springBounce: 0, broken: false,
+    });
+
+    highestPlatY = py2;
+    lastSafePlatY = py2;
     highestY = floorY - 38;
+    skyCacheKey = '';
 
     player.x = w * 0.5;
     player.y = floorY - 38;
@@ -342,8 +370,10 @@ export function createDetail(progress, bridge) {
       const prevW = w || width;
       w = width;
       h = height;
+      skyCacheKey = '';
+      aurCacheKey = '';
       computeChips();
-      if (first) {
+      if (first || (phase === 'ready' && maxAltitude === 0)) {
         resetGame();
       } else {
         const xRatio = w / Math.max(1, prevW);
@@ -405,6 +435,7 @@ export function createDetail(progress, bridge) {
         pointerId = pt.id;
         pointerX = pt.x;
         lastPointerX = pt.x;
+        pointerDownTime = t;
         dragAccum = 0;
       } else if (type === 'pointermove' && pointerActive && pt.id === pointerId) {
         const dx = pt.x - lastPointerX;
@@ -412,12 +443,23 @@ export function createDetail(progress, bridge) {
         pointerX = pt.x;
         dragAccum += Math.abs(dx);
         if (phase === 'playing' && !player.inCannon) {
-          // Ultra-responsive touch steering: direct horizontal finger delta + smooth velocity!
-          player.x += dx * 1.16;
-          player.vx = Math.max(-720, Math.min(720, player.vx * 0.35 + dx * 38));
-          if (Math.abs(dx) > 0.8) player.facing = dx > 0 ? 1 : -1;
+          // Crisp zero-lag 1:1 relative horizontal thumb delta (no conflict with absolute pointerX!)
+          player.x += dx * 1.24;
+          player.vx = Math.max(-680, Math.min(680, player.vx * 0.28 + dx * 24));
+          if (Math.abs(dx) > 0.6) player.facing = dx > 0 ? 1 : -1;
+          if (player.x < -22) player.x += w + 44;
+          else if (player.x > w + 22) player.x -= w + 44;
         }
       } else if ((type === 'pointerup' || type === 'pointercancel') && pt.id === pointerId) {
+        if (type === 'pointerup' && phase === 'playing' && !player.inCannon && dragAccum < 6 && (t - pointerDownTime) < 0.24) {
+          // Gentle tap-left / tap-right nudge ONLY when user taps stationary without dragging
+          const diffX = pointerX - player.x;
+          if (Math.abs(diffX) > 18) {
+            const dir = diffX > 0 ? 1 : -1;
+            player.vx = dir * 235;
+            player.facing = dir;
+          }
+        }
         pointerActive = false;
         pointerId = null;
       }
@@ -493,7 +535,7 @@ export function createDetail(progress, bridge) {
         return;
       }
 
-      // Horizontal steering (direct drag delta + smooth target follow + tap-hold + keyboard)
+      // Horizontal steering (1:1 relative thumb delta when dragging, gentle nudge on stationary hold, or keyboard)
       if (phase === 'playing' && !player.inCannon) {
         let keyDir = 0;
         if (keys.left) keyDir -= 1;
@@ -504,33 +546,29 @@ export function createDetail(progress, bridge) {
           player.x += player.vx * dt;
           player.facing = keyDir;
         } else if (pointerActive) {
-          if (dragAccum >= 10) {
-            // Blend direct finger delta with smooth wrap-aware target follow so single-finger swipes track effortlessly!
-            let diffX = pointerX - player.x;
-            const span = w + 44;
-            if (diffX > span * 0.5) diffX -= span;
-            else if (diffX < -span * 0.5) diffX += span;
-            player.x += diffX * Math.min(1, dt * 15);
-            player.vx *= Math.exp(-dt * 11);
-            if (Math.abs(diffX) > 6) player.facing = diffX > 0 ? 1 : -1;
-          } else {
-            // Snappy target steering when holding left/right of Eggy
+          if (dragAccum >= 6) {
+            // Position already moved 1:1 in pointermove; decay residual velocity smoothly without fighting finger!
+            player.vx *= Math.exp(-dt * 15);
+            player.x += player.vx * dt * 0.16;
+          } else if (t - pointerDownTime > 0.06) {
+            // Stationary hold without dragging: gentle nudge toward held side
             const diffX = pointerX - player.x;
-            if (Math.abs(diffX) > 5) {
-              const steer = Math.max(-620, Math.min(620, diffX * 13));
-              player.vx += (steer - player.vx) * Math.min(1, dt * 18);
+            if (Math.abs(diffX) > 18) {
+              const dir = diffX > 0 ? 1 : -1;
+              const targetVx = dir * Math.min(330, Math.abs(diffX) * 3.4);
+              player.vx += (targetVx - player.vx) * Math.min(1, dt * 14);
               player.x += player.vx * dt;
-              player.facing = diffX > 0 ? 1 : -1;
+              player.facing = dir;
             }
           }
         } else {
-          player.vx *= Math.exp(-dt * 9.0);
+          player.vx *= Math.exp(-dt * 9.5);
           player.x += player.vx * dt;
         }
 
-        // Classic seamless screen wrap-around!
-        if (player.x < -22) player.x = w + 22;
-        if (player.x > w + 22) player.x = -22;
+        // Seamless screen wrap-around preserving fractional delta!
+        if (player.x < -22) player.x += w + 44;
+        else if (player.x > w + 22) player.x -= w + 44;
       }
 
       // Check Party Cannon barrel entry & 0.28s charge -> BLAST!
@@ -830,7 +868,7 @@ export function createDetail(progress, bridge) {
       ctx.save();
       juice.applyShake(ctx);
 
-      // 1. Dynamic sky gradient rising from Eggy Island blue -> sunset -> starry space -> cosmic rainbow!
+      // 1. Dynamic sky gradient rising from Eggy Island blue -> sunset -> starry space -> cosmic rainbow! (Cached!)
       let stopA = SKY_STOPS[0];
       let stopB = SKY_STOPS[1];
       for (let i = 0; i < SKY_STOPS.length - 1; i++) {
@@ -840,10 +878,15 @@ export function createDetail(progress, bridge) {
         }
       }
       const blend = Math.max(0, Math.min(1, (maxAltitude - stopA.m) / Math.max(1, stopB.m - stopA.m)));
-      const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
-      skyGrad.addColorStop(0, lerpColor(stopA.top, stopB.top, blend));
-      skyGrad.addColorStop(1, lerpColor(stopA.bot, stopB.bot, blend));
-      ctx.fillStyle = skyGrad;
+      const qBlend = Math.round(blend * 40) / 40;
+      const nextSkyKey = `${width}|${height}|${stopA.m}|${qBlend}`;
+      if (nextSkyKey !== skyCacheKey || !cachedSkyGrad) {
+        skyCacheKey = nextSkyKey;
+        cachedSkyGrad = ctx.createLinearGradient(0, 0, 0, height);
+        cachedSkyGrad.addColorStop(0, lerpColor(stopA.top, stopB.top, qBlend));
+        cachedSkyGrad.addColorStop(1, lerpColor(stopA.bot, stopB.bot, qBlend));
+      }
+      ctx.fillStyle = cachedSkyGrad;
       ctx.fillRect(0, 0, width, height);
 
       // Subtle doodle notebook grid lines (fades gently into stars in outer space)
@@ -877,12 +920,16 @@ export function createDetail(progress, bridge) {
 
       // Cosmic rainbow aurora waves above 2000m!
       if (maxAltitude > 1900) {
-        const aurAlpha = Math.min(0.28, (maxAltitude - 1900) / 1400);
-        const aur = ctx.createLinearGradient(0, 0, width, height * 0.65);
-        aur.addColorStop(0, `rgba(244,114,182,${aurAlpha})`);
-        aur.addColorStop(0.5, `rgba(56,189,248,${aurAlpha})`);
-        aur.addColorStop(1, `rgba(167,139,250,${aurAlpha})`);
-        ctx.fillStyle = aur;
+        const aurAlpha = Math.round(Math.min(0.28, (maxAltitude - 1900) / 1400) * 40) / 40;
+        const nextAurKey = `${width}|${height}|${aurAlpha}`;
+        if (nextAurKey !== aurCacheKey || !cachedAurGrad) {
+          aurCacheKey = nextAurKey;
+          cachedAurGrad = ctx.createLinearGradient(0, 0, width, height * 0.65);
+          cachedAurGrad.addColorStop(0, `rgba(244,114,182,${aurAlpha})`);
+          cachedAurGrad.addColorStop(0.5, `rgba(56,189,248,${aurAlpha})`);
+          cachedAurGrad.addColorStop(1, `rgba(167,139,250,${aurAlpha})`);
+        }
+        ctx.fillStyle = cachedAurGrad;
         ctx.fillRect(0, 0, width, height);
       }
 
@@ -1066,13 +1113,15 @@ export function createDetail(progress, bridge) {
           drawSprite(ctx, peekImg, 0, -42 + loadProg * 8, 52, 52);
         }
 
-        // Main tapered purple barrel body
-        const bGrad = ctx.createLinearGradient(-20, 0, 20, 0);
-        bGrad.addColorStop(0, '#581C87');
-        bGrad.addColorStop(0.45, '#9333EA');
-        bGrad.addColorStop(0.8, '#C084FC');
-        bGrad.addColorStop(1, '#6B21A8');
-        ctx.fillStyle = bGrad;
+        // Main tapered purple barrel body (cached local gradient!)
+        if (!cachedCannonGrad) {
+          cachedCannonGrad = ctx.createLinearGradient(-20, 0, 20, 0);
+          cachedCannonGrad.addColorStop(0, '#581C87');
+          cachedCannonGrad.addColorStop(0.45, '#9333EA');
+          cachedCannonGrad.addColorStop(0.8, '#C084FC');
+          cachedCannonGrad.addColorStop(1, '#6B21A8');
+        }
+        ctx.fillStyle = cachedCannonGrad;
         ctx.strokeStyle = '#FFFFFF';
         ctx.lineWidth = 2.5;
         ctx.beginPath();
@@ -1166,6 +1215,54 @@ export function createDetail(progress, bridge) {
         ctx.restore();
       }
 
+      // 4b. Instant Onboarding Upward Dotted Jump Arc to Platform #1 on ready frame!
+      if (phase === 'ready' && platforms.length > 1) {
+        const p1 = platforms[1];
+        const startArcX = width * 0.5 + 16;
+        const startArcY = height * 0.78 - 68 - camY;
+        const endArcX = p1.x + p1.w * 0.5;
+        const endArcY = p1.y - camY - 6;
+        const ctrlX = (startArcX + endArcX) * 0.5 + 18;
+        const ctrlY = Math.min(startArcY, endArcY) - 62;
+
+        ctx.save();
+        // Pulsing landing target halo on first platform
+        const pPulse = 0.55 + 0.35 * Math.sin(t * 6.5);
+        ctx.strokeStyle = `rgba(255, 212, 59, ${pPulse})`;
+        ctx.lineWidth = 3;
+        roundRectPath(ctx, p1.x - 5, p1.y - camY - 5, p1.w + 10, p1.h + 10, 13);
+        ctx.stroke();
+
+        // Dotted parabolic jump arc pointing from Eggy to first platform
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.38)';
+        ctx.lineWidth = 5;
+        ctx.setLineDash([7, 7]);
+        ctx.lineDashOffset = -t * 36;
+        ctx.beginPath();
+        ctx.moveTo(startArcX, startArcY);
+        ctx.quadraticCurveTo(ctrlX, ctrlY, endArcX, endArcY);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#FFFBEB';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Glowing landing dot & arrowhead on Platform #1
+        const bobY = Math.sin(t * 6.5) * 3;
+        ctx.fillStyle = '#FFD43B';
+        ctx.strokeStyle = '#1E293B';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(endArcX, endArcY - 2 + bobY);
+        ctx.lineTo(endArcX - 8, endArcY - 14 + bobY);
+        ctx.lineTo(endArcX + 8, endArcY - 14 + bobY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // 5. Player Eggy (plus wrap-around ghost on opposite edge for seamless visual wrap!)
       if (!player.inCannon) {
         const py = player.y - camY;
@@ -1255,15 +1352,46 @@ export function createDetail(progress, bridge) {
 
       soundRect = drawSoundButton(ctx, width - 32, topHudY, audio.muted);
 
-      // 7. Quick 6 Eggy Selector Chips at launchpad (slides smoothly away after 80m)
+      // 7. Quick 6 Eggy Selector Chips + Animated Glowing Slider Finger Cue at launchpad!
       if (maxAltitude < 80 && phase !== 'gameover') {
         const slideOff = Math.max(0, (maxAltitude / 80) * 100);
         ctx.save();
         ctx.translate(0, slideOff);
         if (phase === 'ready') {
-          drawBadge(ctx, width / 2, chipRects[0].cy - 44, '👆 按住左右滑动起跳 · 选你的蛋仔', {
-            bg: 'rgba(15,23,42,0.65)', color: '#FFFFFF', fontSize: 14, h: 32,
-          });
+          const launchBotY = height * 0.78 + 26;
+          const chipsTopY = chipRects[0].cy - 24;
+          const sliderY = Math.round(Math.min(chipsTopY - 17, Math.max(launchBotY + 15, (launchBotY + chipsTopY) * 0.5)));
+          const trackW = Math.min(258, width - 48);
+          const trackH = 28;
+          const trackX = width * 0.5 - trackW * 0.5;
+
+          // Glowing horizontal slider bar
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.76)';
+          roundRectPath(ctx, trackX, sliderY - trackH * 0.5, trackW, trackH, trackH * 0.5);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255, 212, 59, 0.88)';
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+
+          ctx.fillStyle = '#FFFBEB';
+          ctx.font = '800 13px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('◀ 左右滑动冲天 ▶', width * 0.5, sliderY + 0.5);
+
+          // Gliding glowing thumb knob + 👆 finger icon sweeping left & right!
+          const sweep = Math.sin(t * 3.5);
+          const fingerX = width * 0.5 + sweep * (trackW * 0.36);
+          ctx.fillStyle = 'rgba(255, 212, 59, 0.36)';
+          ctx.beginPath();
+          ctx.arc(fingerX, sliderY, 15, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#FFD43B';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          ctx.font = '900 22px system-ui, sans-serif';
+          ctx.fillText('👆', fingerX, sliderY + 8);
         }
         for (const c of chipRects) {
           const active = c.id === selectedEggy;

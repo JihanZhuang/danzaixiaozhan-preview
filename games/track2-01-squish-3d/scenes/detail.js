@@ -39,6 +39,23 @@ export function createDetail(progress, bridge) {
   let noteTimer = 0;
   let starSparkTimer = 0;
 
+  // Single-slot replaceable poke callout (prevents rapid tapping from stacking overlapping floatText)
+  const pokeCallout = { text: '', x: 0, y: 0, color: '#FFF59D', size: 23, timer: 0, pop: 0 };
+  let lastEvoBannerTime = -10;
+  let barGradKey = '';
+  let cachedBarGrad = null;
+
+  function showPokeCallout(x, y, text, color = '#FFF59D', size = 23) {
+    if (t - lastEvoBannerTime < 0.75) return;
+    pokeCallout.x = x;
+    pokeCallout.y = y;
+    pokeCallout.text = text;
+    pokeCallout.color = color;
+    pokeCallout.size = size;
+    pokeCallout.timer = 0.68;
+    pokeCallout.pop = 1.0;
+  }
+
   // Pointer interaction state
   let activePtr = null;
   let startX = 0, startY = 0;
@@ -108,6 +125,8 @@ export function createDetail(progress, bridge) {
     juice.ring(eg.x, eg.y, 175, '#FFD43B');
     juice.ring(eg.x, eg.y, 120, '#FF85B8');
     stage.setEvoStage(1);
+    pokeCallout.timer = 0;
+    lastEvoBannerTime = t;
     juice.floatText(w * 0.5, safeCalloutY(h * 0.30), '🎈 砰! 超载爆金币转生小奶蛋!', '#FFD43B', 25);
   }
 
@@ -130,6 +149,8 @@ export function createDetail(progress, bridge) {
     if (res.evolved) {
       const form = EVO_FORMS[res.stage - 1];
       const eg = stage.projectEggyScreen(w, h);
+      pokeCallout.timer = 0;
+      lastEvoBannerTime = t;
       juice.addShake(13);
       if (res.stage === 6) {
         audio.play('firework', 0.92);
@@ -331,6 +352,9 @@ export function createDetail(progress, bridge) {
     stage.clearShell();
     stage.resetMorphMode();
     stage.setEvoStage(1, true);
+    pokeCallout.timer = 0;
+    pokeCallout.pop = 0;
+    hintAlpha = 1;
     juice.clear();
   }
 
@@ -338,6 +362,7 @@ export function createDetail(progress, bridge) {
     layout(width, height) {
       w = width;
       h = height;
+      barGradKey = '';
       computeLayout();
     },
     restart() {
@@ -353,7 +378,9 @@ export function createDetail(progress, bridge) {
     },
     update(dt) {
       t += dt;
-      if (hintAlpha > 0 && totalActions > 0) hintAlpha = Math.max(0, hintAlpha - dt * 1.5);
+      if (hintAlpha > 0 && totalActions > 0) hintAlpha = Math.max(0, hintAlpha - dt * 2.2);
+      if (pokeCallout.timer > 0) pokeCallout.timer = Math.max(0, pokeCallout.timer - dt);
+      if (pokeCallout.pop > 0) pokeCallout.pop = Math.max(0, pokeCallout.pop - dt * 5.5);
 
       if (activePtr !== null && mode !== 'drag') {
         pressTime += dt;
@@ -447,7 +474,7 @@ export function createDetail(progress, bridge) {
             audio.play('pop', 0.72, stage.voicePitch);
             juice.ring(d.cx, d.cy, 34, EGGY_SKINS[d.id].body);
             const eg = stage.projectEggyScreen(w, h);
-            juice.floatText(w / 2, safeCalloutY(eg.topY - 12), `切换 ${EGGY_SKINS[d.id].name}!`, '#FFFFFF', 21);
+            showPokeCallout(w / 2, safeCalloutY(eg.topY - 14), `切换 ${EGGY_SKINS[d.id].name}!`, '#FFFFFF', 21);
             return;
           }
         }
@@ -460,11 +487,13 @@ export function createDetail(progress, bridge) {
           }
         }
 
-        // Direct 3D Eggy raycast + generous screen-projected radius hit-assist (so tiny Lv.1 0.56x baby is effortless to poke!)
+        // Zero-Miss Full-Stage Touch Assist:
+        // Any tap inside the open 3D stage zone engages poke/hold/drag on Eggy (clamping off-mesh taps onto nearest belly spot)!
+        const safe = bridge.getSafeRect();
         const res = stage.raycastBody(pt.ndcX, pt.ndcY);
         const eg = stage.projectEggyScreen(w, h);
-        const distEggy = Math.hypot(pt.x - eg.x, pt.y - eg.y);
-        if (res.hit || (pt.y < stripY - 8 && distEggy < Math.max(82, eg.r * 1.28))) {
+        const inOpenStage = pt.y > safe.top + 70 && pt.y < stripY - 8;
+        if (res.hit || inOpenStage) {
           hintAlpha = 0;
           activePtr = pt.id;
           startX = lastX = pt.x;
@@ -474,13 +503,13 @@ export function createDetail(progress, bridge) {
           pressTime = 0;
           mode = 'press';
           lastRubTime = t - 0.1;
+
+          const clampNx = Math.max(-0.88, Math.min(0.88, (pt.x - eg.x) / Math.max(46, eg.r * 1.08)));
+          const clampNy = Math.max(-0.88, Math.min(0.88, -(pt.y - eg.y) / Math.max(46, eg.r * 1.08)));
+          const clampNz = Math.sqrt(Math.max(0.28, 1.06 - clampNx * clampNx * 0.52 - clampNy * clampNy * 0.52));
           startHitLocal = res.hit
             ? res.localPt
-            : new THREE.Vector3(
-                Math.max(-0.95, Math.min(0.95, (pt.x - eg.x) / Math.max(45, eg.r))),
-                Math.max(-0.95, Math.min(0.95, -(pt.y - eg.y) / Math.max(45, eg.r))),
-                0.95
-              );
+            : new THREE.Vector3(clampNx, clampNy, clampNz);
 
           // Immediate rock-candy shell crack on tap if candy shell is active!
           if (stage.shellRemaining > 0) {
@@ -488,17 +517,21 @@ export function createDetail(progress, bridge) {
             stage.pokeAt(startHitLocal, 0.34);
             audio.play('crack', 0.9, 0.92 + Math.random() * 0.25);
             juice.addShake(8);
-            juice.burst(pt.x, pt.y, 18, ['#F59E0B', '#FEF08A', '#FFFFFF'], 280, 7);
-            juice.ring(pt.x, pt.y, 66, '#F59E0B');
+            const distEg = Math.hypot(pt.x - eg.x, pt.y - eg.y);
+            const clampD = Math.min(distEg, eg.r * 0.9);
+            const fxX = distEg > 1 ? eg.x + ((pt.x - eg.x) / distEg) * clampD : eg.x;
+            const fxY = distEg > 1 ? eg.y + ((pt.y - eg.y) / distEg) * clampD : eg.y;
+            juice.burst(fxX, fxY, 18, ['#F59E0B', '#FEF08A', '#FFFFFF'], 280, 7);
+            juice.ring(fxX, fxY, 66, '#F59E0B');
             if (cr.remaining === 0) {
               crackCount++;
               audio.play('combo', 0.85, 1.15);
               stage.setExpression('wink', 1.0);
-              juice.floatText(pt.x, safeCalloutY(pt.y - 28), '🍬 脆皮全碎!! 咔嚓长大!', '#FEF08A', 25);
+              showPokeCallout(eg.x, safeCalloutY(eg.topY - 14), '🍬 脆皮全碎!! 咔嚓长大!', '#FEF08A', 24);
               addGrowth(4);
             } else {
               stage.setExpression('angry', 0.45);
-              juice.floatText(pt.x, safeCalloutY(pt.y - 24), `咔嚓! 剩${cr.remaining}片`, '#FEF08A', 21);
+              showPokeCallout(fxX, safeCalloutY(eg.topY - 14), `咔嚓! 剩${cr.remaining}片`, '#FEF08A', 21);
               addGrowth(2);
             }
             activePtr = null;
@@ -528,16 +561,14 @@ export function createDetail(progress, bridge) {
             const rubHit = stage.raycastBody(pt.ndcX, pt.ndcY);
             const eg = stage.projectEggyScreen(w, h);
             const distFromEggy = Math.hypot(pt.x - eg.x, pt.y - eg.y);
-            if (rubHit.hit || distFromEggy < Math.max(92, eg.r * 1.35)) {
+            if (rubHit.hit || distFromEggy < Math.max(125, eg.r * 1.6)) {
               lastRubTime = t;
               rubTicks++;
+              const clampNx = Math.max(-0.88, Math.min(0.88, (pt.x - eg.x) / Math.max(46, eg.r * 1.08)));
+              const clampNy = Math.max(-0.88, Math.min(0.88, -(pt.y - eg.y) / Math.max(46, eg.r * 1.08)));
               const rubLocal = rubHit.hit
                 ? rubHit.localPt
-                : new THREE.Vector3(
-                    Math.max(-0.92, Math.min(0.92, (pt.x - eg.x) / Math.max(45, eg.r))),
-                    Math.max(-0.92, Math.min(0.92, -(pt.y - eg.y) / Math.max(45, eg.r))),
-                    0.94
-                  );
+                : new THREE.Vector3(clampNx, clampNy, 0.92);
               stage.pokeAt(rubLocal, 0.24, { micro: true });
               audio.play('squish', 0.42, Math.max(0.68, Math.min(1.72, stage.voicePitch + (rubTicks % 4) * 0.04)));
               juice.ring(pt.x, pt.y, 38, stage.currentForm.accent);
@@ -559,13 +590,20 @@ export function createDetail(progress, bridge) {
           audio.play(sfx, 0.84, pitch);
           if (stage.evoStage === 6) audio.play('coin', 0.42, 1.16);
 
-          juice.burst(pt.x, pt.y, 14, [stage.currentForm.accent, '#FFD43B', '#FFFFFF', stage.currentSkin.body], 245, 6.8);
-          juice.ring(pt.x, pt.y, 62, stage.currentForm.accent);
+          const distEg = Math.hypot(pt.x - eg.x, pt.y - eg.y);
+          const clampD = Math.min(distEg, eg.r * 0.88);
+          const fxX = distEg > 1 ? eg.x + ((pt.x - eg.x) / distEg) * clampD : eg.x;
+          const fxY = distEg > 1 ? eg.y + ((pt.y - eg.y) / distEg) * clampD : eg.y;
+          if (distEg > eg.r * 1.05) {
+            juice.ring(pt.x, pt.y, 34, 'rgba(255,255,255,0.65)');
+          }
+          juice.burst(fxX, fxY, 14, [stage.currentForm.accent, '#FFD43B', '#FFFFFF', stage.currentSkin.body], 245, 6.8);
+          juice.ring(fxX, fxY, 62, stage.currentForm.accent);
           const babyWords = ['奶凶咕叽~', '好软糯!', '长大+1!', 'Q弹小奶蛋♡', '啵叽!'];
           const giantWords = ['巨无霸Duang!', '满屏Q弹!', '皇冠震颤!', '浑厚果冻~', '霸气软弹!'];
           const normalWords = ['好Q弹!', '长大啦~', '软乎乎!', '咕叽♡', 'Duang!'];
           const pool = stage.evoStage === 1 ? babyWords : stage.evoStage === 6 ? giantWords : normalWords;
-          juice.floatText(pt.x, safeCalloutY(pt.y - 26), pool[pokeCount % pool.length], stage.evoStage === 6 ? '#FFD43B' : '#FFF59D', 23);
+          showPokeCallout(eg.x, safeCalloutY(eg.topY - 14), pool[pokeCount % pool.length], stage.evoStage === 6 ? '#FFD43B' : '#FFF59D', 23);
           addGrowth(2);
         } else if (mode === 'hold') {
           // Release Pancake Hold -> Super Bounce + +3 growth XP!
@@ -575,7 +613,7 @@ export function createDetail(progress, bridge) {
           juice.addShake(10);
           juice.burst(eg.x, eg.y + eg.r * 0.4, 22, ['#FFD43B', '#FFFFFF', stage.currentSkin.body], 310, 8);
           juice.ring(eg.x, eg.y + eg.r * 0.4, 115, '#FFFFFF');
-          juice.floatText(eg.x, safeCalloutY(eg.topY - 10), '🥞 压扁弹飞!! 长大+3', '#FFD43B', 25);
+          showPokeCallout(eg.x, safeCalloutY(eg.topY - 14), '🥞 压扁弹飞!! 长大+3', '#FFD43B', 24);
           addGrowth(3);
         } else if (mode === 'drag') {
           // Elastic Fling off screen walls!
@@ -587,7 +625,7 @@ export function createDetail(progress, bridge) {
           if (Math.hypot(fx, fy) > 2.0) {
             flingCount++;
             audio.play('boing', 0.82, stage.voicePitch);
-            juice.floatText(pt.x, safeCalloutY(pt.y - 24), '咻——! 弹墙拉扯!', '#4CC9F0', 23);
+            showPokeCallout(eg.x, safeCalloutY(eg.topY - 14), '咻——! 弹墙拉扯!', '#4CC9F0', 23);
             addGrowth(2);
           } else {
             audio.play('squish', 0.58, stage.voicePitch);
@@ -624,21 +662,31 @@ export function createDetail(progress, bridge) {
       roundRectPath(ctx, barX - 3, barY - 3, barW + 6, barH + 6, 15);
       ctx.fill();
 
-      const fillFrac = isMax ? Math.max(0.18, segPct) : Math.max(0.08, segPct);
-      const fillW = Math.max(14, barW * fillFrac);
-      const mGrad = ctx.createLinearGradient(barX, barY, barX + barW, barY);
-      if (isMax) {
-        mGrad.addColorStop(0, '#F59E0B');
-        mGrad.addColorStop(0.5, '#FFD43B');
-        mGrad.addColorStop(1, '#FEF08A');
-      } else {
-        mGrad.addColorStop(0, '#FF85B8');
-        mGrad.addColorStop(0.5, curForm.accent);
-        mGrad.addColorStop(1, '#4CC9F0');
+      const fillFrac = isMax ? Math.max(0.14, segPct) : segPct;
+      const fillW = barW * fillFrac;
+      const gKey = `${barX}|${barW}|${isMax ? 'max' : curForm.accent}`;
+      if (gKey !== barGradKey) {
+        barGradKey = gKey;
+        cachedBarGrad = ctx.createLinearGradient(barX, barY, barX + barW, barY);
+        if (isMax) {
+          cachedBarGrad.addColorStop(0, '#F59E0B');
+          cachedBarGrad.addColorStop(0.5, '#FFD43B');
+          cachedBarGrad.addColorStop(1, '#FEF08A');
+        } else {
+          cachedBarGrad.addColorStop(0, '#FF85B8');
+          cachedBarGrad.addColorStop(0.5, curForm.accent);
+          cachedBarGrad.addColorStop(1, '#4CC9F0');
+        }
       }
-      ctx.fillStyle = mGrad;
-      roundRectPath(ctx, barX, barY, fillW, barH, 12);
-      ctx.fill();
+      if (fillW >= 1.5) {
+        ctx.save();
+        roundRectPath(ctx, barX, barY, barW, barH, 12);
+        ctx.clip();
+        ctx.fillStyle = cachedBarGrad;
+        roundRectPath(ctx, barX - 12, barY, fillW + 12, barH, 12);
+        ctx.fill();
+        ctx.restore();
+      }
 
       ctx.strokeStyle = isMax ? '#FFD43B' : 'rgba(255,255,255,0.42)';
       ctx.lineWidth = isMax ? 2.4 : 1.8;
@@ -721,12 +769,83 @@ export function createDetail(progress, bridge) {
         }
       }
 
-      // First-second non-intrusive gesture cue
-      if (hintAlpha > 0.02) {
+      // Single-slot replaceable poke callout (zero text stacking during fast tapping!)
+      if (pokeCallout.timer > 0) {
+        const sc = 1 + Math.sin(pokeCallout.pop * Math.PI) * 0.18;
+        const alpha = Math.min(1, pokeCallout.timer * 3.4);
+        const riseY = pokeCallout.y - (1 - pokeCallout.timer / 0.68) * 14;
         ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.font = `900 ${pokeCallout.size}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
+        const halfW = ctx.measureText(pokeCallout.text).width * sc * 0.5 + 12;
+        const drawX = Math.max(halfW, Math.min(width - halfW, pokeCallout.x));
+        ctx.translate(drawX, riseY);
+        ctx.scale(sc, sc);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = 'rgba(15,23,42,0.86)';
+        ctx.strokeText(pokeCallout.text, 0, 0);
+        ctx.fillStyle = pokeCallout.color;
+        ctx.fillText(pokeCallout.text, 0, 0);
+        ctx.restore();
+      }
+
+      // Visual Belly Tap Cue right on Eggy's belly center + concise bottom gesture bar!
+      if (hintAlpha > 0.05) {
+        const eg = stage.projectEggyScreen(width, height);
+        const bellyX = eg.x;
+        const bellyY = eg.y + eg.r * 0.08;
+        ctx.save();
+
+        // Two animated expanding concentric tap ripples on Eggy's belly
+        for (let k = 0; k < 2; k++) {
+          const ph = (t * 1.65 + k * 0.5) % 1;
+          const rr = 14 + ph * Math.max(38, eg.r * 0.72);
+          ctx.globalAlpha = hintAlpha * (1 - ph) * 0.9;
+          ctx.strokeStyle = k === 0 ? '#FFD43B' : '#FFFFFF';
+          ctx.lineWidth = 3.2 - ph * 1.6;
+          ctx.beginPath();
+          ctx.arc(bellyX, bellyY, rr, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // Soft glowing belly bullseye ring
+        const corePulse = 1 + Math.sin(t * 7.2) * 0.12;
+        ctx.globalAlpha = hintAlpha * 0.88;
+        ctx.fillStyle = 'rgba(255, 212, 59, 0.24)';
+        ctx.beginPath();
+        ctx.arc(bellyX, bellyY, 16 * corePulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+
+        // Bouncing 👆 hand poking right onto Eggy's belly!
+        const pokeOffset = Math.max(0, Math.sin(t * 6.6)) * 11;
+        ctx.globalAlpha = hintAlpha * 0.98;
+        ctx.font = '900 32px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.55)';
+        ctx.shadowBlur = 8;
+        ctx.fillText('👆', bellyX + 6, bellyY + 20 + pokeOffset);
+        ctx.shadowBlur = 0;
+
+        // Crisp floating micro-tag right beneath the bouncing hand
+        const tagY = Math.min(stripY - 54, bellyY + 48 + pokeOffset * 0.45);
+        drawBadge(ctx, bellyX, tagY, '狂戳捏大!', {
+          bg: 'rgba(15, 23, 42, 0.84)',
+          color: '#FEF08A',
+          border: '#FFD43B',
+          fontSize: 12.5,
+          h: 25,
+          padX: 11,
+        });
+
         ctx.globalAlpha = hintAlpha * 0.92;
-        drawBadge(ctx, width / 2, stripY - 24, '👆 戳一戳长大 · 长按压扁 · 吹气/变形进化6阶!', {
-          bg: 'rgba(15,23,42,0.64)', color: '#FFFFFF', fontSize: 13, h: 29, padX: 12,
+        drawBadge(ctx, width / 2, stripY - 22, '👆 戳肚皮长大 · 长按压扁 · 拉扯撞墙进化6阶!', {
+          bg: 'rgba(15,23,42,0.66)', color: '#FFFFFF', fontSize: 12.5, h: 27, padX: 12,
         });
         ctx.restore();
       }

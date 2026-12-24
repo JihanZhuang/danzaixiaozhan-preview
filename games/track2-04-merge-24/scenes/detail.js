@@ -40,18 +40,26 @@ export function createDetail(progress, bridge) {
   let nextId = 1;
 
   // Game state
+  const DROP_COOLDOWN = 0.20;
   let score = 0;
-  let highestTier = 0;
-  let curTier = 0;
-  let nextTier = 1;
+  let dropsMade = 0;
+  let highestTier = 1;
+  let curTier = 1;
+  let nextTier = 0;
   let aimX = 195;
   let dropCooldown = 0;
+  let queuedDropX = null;
   let mergeChain = 0;
   let chainTimer = 0;
   let dangerTimer = 0;
   let dangerAlarmPlayed = false;
   let jarShakeOffset = 0;
   let gameOver = false;
+
+  // 60fps Offscreen Ball Sprite Cache (11 tiers) & Background Gradient Cache
+  let bgCacheKey = '';
+  let cachedBgGrad = null;
+  const tierSpriteCache = new Array(TIERS.length).fill(null);
 
   // Per-run powers (fishLeft recharges up to 3 on 2+ chain merges or tier >= 6 merges!)
   let fishLeft = 1;
@@ -146,9 +154,11 @@ export function createDetail(progress, bridge) {
     balls = [];
     flyingBalls = [];
     score = 0;
-    highestTier = 0;
-    curTier = 0;
-    nextTier = 1;
+    dropsMade = 0;
+    queuedDropX = null;
+    highestTier = 1;
+    curTier = 1;
+    nextTier = 0;
     dropCooldown = 0;
     mergeChain = 0;
     chainTimer = 0;
@@ -162,15 +172,56 @@ export function createDetail(progress, bridge) {
     shakeLeft = 1;
     slapMode = false;
     fishSwingFx = null;
-    aimX = clampAimX(w * 0.5);
     juice.clear();
+
+    // Pre-seed 3 settled starter balls (tier 0 left, tier 1 center, tier 0 right)
+    // so the center tier-1 ball ALREADY glows with the golden match halo right beneath the aim line!
+    const jarCenter = jar.x + jar.w * 0.5;
+    const floorY = jar.y + jar.h;
+    const r0 = tierRadius(0);
+    const r1 = tierRadius(1);
+    const sideOff = Math.min(jar.w * 0.34, r1 + r0 + 28 * jar.scale);
+    const starterSpecs = [
+      { tier: 0, x: jarCenter - sideOff, r: r0 },
+      { tier: 1, x: jarCenter, r: r1 },
+      { tier: 0, x: jarCenter + sideOff, r: r0 },
+    ];
+    for (const sp of starterSpecs) {
+      balls.push({
+        id: nextId++,
+        tier: sp.tier,
+        x: Math.max(jar.x + sp.r + 2, Math.min(jar.x + jar.w - sp.r - 2, sp.x)),
+        y: floorY - sp.r,
+        vx: 0,
+        vy: 0,
+        r: sp.r,
+        rot: 0,
+        omega: 0,
+        age: 1.5,
+        squash: 0,
+        merged: false,
+      });
+    }
+    aimX = clampAimX(jarCenter, curTier);
   }
 
-  function dropBall() {
-    if (dropCooldown > 0 || gameOver || slapMode) return;
+  function dropBall(queuedX = null) {
+    if (gameOver || slapMode) {
+      queuedDropX = null;
+      return;
+    }
+    const targetRawX = queuedX !== null ? queuedX : aimX;
+    if (dropCooldown > 0) {
+      // Buffer rapid taps during cooldown so they fire automatically when cooldown reaches 0!
+      queuedDropX = clampAimX(targetRawX, curTier);
+      return;
+    }
+    queuedDropX = null;
+    const liveDragAim = aimX;
     const r = tierRadius(curTier);
-    const x = clampAimX(aimX, curTier);
-    aimX = x;
+    const x = clampAimX(targetRawX, curTier);
+    const isFirstDrop = dropsMade === 0;
+    dropsMade++;
     mergeChain = 0;
     chainTimer = 0;
     dropChainFishRewarded = false;
@@ -179,11 +230,11 @@ export function createDetail(progress, bridge) {
       tier: curTier,
       x,
       y: jar.spawnY,
-      vx: (Math.random() - 0.5) * 14,
-      vy: 40,
+      vx: isFirstDrop ? 0 : (Math.random() - 0.5) * 12,
+      vy: 46,
       r,
       rot: 0,
-      omega: (Math.random() - 0.5) * 1.2,
+      omega: isFirstDrop ? 0 : (Math.random() - 0.5) * 1.1,
       age: 0,
       squash: 0.22,
       merged: false,
@@ -191,8 +242,8 @@ export function createDetail(progress, bridge) {
     if (curTier > highestTier) highestTier = curTier;
     curTier = nextTier;
     nextTier = pickDropTier();
-    aimX = clampAimX(aimX, curTier);
-    dropCooldown = 0.42;
+    aimX = clampAimX(dragging ? liveDragAim : x, curTier);
+    dropCooldown = DROP_COOLDOWN;
     audio.play('pop', 0.65, 1.08);
   }
 
@@ -435,53 +486,139 @@ export function createDetail(progress, bridge) {
     }
   }
 
-  function drawCandyBall(ctx, x, y, r, tier, rot = 0, squash = 0, highlight = false) {
+  function ensureTierSprite(tier) {
+    let entry = tierSpriteCache[tier];
     const tr = TIERS[tier];
-    const sx = 1 + squash;
-    const sy = 1 - squash * 0.78;
+    if (!entry) {
+      const size = Math.max(96, Math.min(256, Math.ceil(tr.rBase * 2 * 2.2)));
+      const cx = size * 0.5;
+      const cy = size * 0.5;
+      const R = size * 0.44;
+
+      // 1. Pre-render glossy radial-gradient candy sphere base shell once
+      const baseCanvas = document.createElement('canvas');
+      baseCanvas.width = size;
+      baseCanvas.height = size;
+      const bctx = baseCanvas.getContext('2d');
+      const g = bctx.createRadialGradient(cx - R * 0.28, cy - R * 0.28, R * 0.1, cx, cy, R);
+      g.addColorStop(0, '#FFFFFF');
+      g.addColorStop(0.28, tr.fill);
+      g.addColorStop(1, tr.rim);
+      bctx.fillStyle = g;
+      bctx.beginPath();
+      bctx.arc(cx, cy, R, 0, Math.PI * 2);
+      bctx.fill();
+
+      // 2. Pre-render crisp colored rim + top-left glossy crescent + crown sparkle once
+      const rimCanvas = document.createElement('canvas');
+      rimCanvas.width = size;
+      rimCanvas.height = size;
+      const rctx = rimCanvas.getContext('2d');
+      const lw = Math.max(2.5, R * 0.09);
+      rctx.strokeStyle = tr.rim;
+      rctx.lineWidth = lw;
+      rctx.beginPath();
+      rctx.arc(cx, cy, R - lw * 0.35, 0, Math.PI * 2);
+      rctx.stroke();
+
+      rctx.fillStyle = 'rgba(255,255,255,0.48)';
+      rctx.beginPath();
+      rctx.ellipse(cx - R * 0.34, cy - R * 0.36, R * 0.26, R * 0.14, -Math.PI * 0.22, 0, Math.PI * 2);
+      rctx.fill();
+
+      if (tier === TIERS.length - 1) {
+        rctx.font = `900 ${Math.round(R * 0.4)}px system-ui, sans-serif`;
+        rctx.textAlign = 'center';
+        rctx.textBaseline = 'middle';
+        rctx.fillText('👑', cx, cy - R * 0.72);
+      }
+
+      entry = {
+        size,
+        R,
+        baseCanvas,
+        rimCanvas,
+        portraitCanvas: null,
+        staticCanvas: null,
+      };
+      tierSpriteCache[tier] = entry;
+    }
+
+    // Lazily bake clipped portrait & full static ball sprite once the image finishes loading
+    if (!entry.portraitCanvas) {
+      const img = assets.get(tr.cat, tr.id);
+      if (img && img.complete && img.naturalWidth > 0) {
+        const { size, R } = entry;
+        const cx = size * 0.5;
+        const cy = size * 0.5;
+        const pc = document.createElement('canvas');
+        pc.width = size;
+        pc.height = size;
+        const pctx = pc.getContext('2d');
+        pctx.save();
+        pctx.beginPath();
+        pctx.arc(cx, cy, R * 0.89, 0, Math.PI * 2);
+        pctx.clip();
+        drawSprite(pctx, img, cx, cy, R * 1.78, R * 1.78);
+        pctx.restore();
+        entry.portraitCanvas = pc;
+
+        const sc = document.createElement('canvas');
+        sc.width = size;
+        sc.height = size;
+        const sctx = sc.getContext('2d');
+        sctx.drawImage(entry.baseCanvas, 0, 0);
+        sctx.drawImage(pc, 0, 0);
+        sctx.drawImage(entry.rimCanvas, 0, 0);
+        entry.staticCanvas = sc;
+      }
+    }
+    return entry;
+  }
+
+  function drawCandyBall(ctx, x, y, r, tier, rot = 0, squash = 0, highlight = false) {
+    const entry = ensureTierSprite(tier);
+    const diam = r / 0.44;
+    const half = diam * 0.5;
+
+    // Fast single-drawImage path for upright balls (HUD dots, dropper preview, settled balls)
+    if (entry.staticCanvas && Math.abs(rot) < 0.01 && !highlight) {
+      if (Math.abs(squash) < 0.002) {
+        ctx.drawImage(entry.staticCanvas, x - half, y - half, diam, diam);
+      } else {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(1 + squash, 1 - squash * 0.78);
+        ctx.drawImage(entry.staticCanvas, -half, -half, diam, diam);
+        ctx.restore();
+      }
+      return;
+    }
+
     ctx.save();
     ctx.translate(x, y);
-    ctx.scale(sx, sy);
+    if (Math.abs(squash) >= 0.002) {
+      ctx.scale(1 + squash, 1 - squash * 0.78);
+    }
+    ctx.drawImage(entry.baseCanvas, -half, -half, diam, diam);
+    if (entry.portraitCanvas) {
+      if (Math.abs(rot) >= 0.01) {
+        ctx.save();
+        ctx.rotate(rot);
+        ctx.drawImage(entry.portraitCanvas, -half, -half, diam, diam);
+        ctx.restore();
+      } else {
+        ctx.drawImage(entry.portraitCanvas, -half, -half, diam, diam);
+      }
+    }
+    ctx.drawImage(entry.rimCanvas, -half, -half, diam, diam);
 
-    // Glossy translucent candy sphere fill
-    const g = ctx.createRadialGradient(-r * 0.28, -r * 0.28, r * 0.1, 0, 0, r);
-    g.addColorStop(0, '#FFFFFF');
-    g.addColorStop(0.28, tr.fill);
-    g.addColorStop(1, tr.rim);
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Clipped portrait sprite inside candy bubble!
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.89, 0, Math.PI * 2);
-    ctx.clip();
-    ctx.rotate(rot);
-    const img = assets.get(tr.cat, tr.id);
-    drawSprite(ctx, img, 0, 0, r * 1.78, r * 1.78);
-    ctx.restore();
-
-    // Crisp colored rim
-    ctx.strokeStyle = highlight ? '#FFD43B' : tr.rim;
-    ctx.lineWidth = highlight ? 4.5 : Math.max(2.5, r * 0.09);
-    ctx.beginPath();
-    ctx.arc(0, 0, r - 1, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Glossy glass crescent highlight top-left
-    ctx.fillStyle = 'rgba(255,255,255,0.48)';
-    ctx.beginPath();
-    ctx.ellipse(-r * 0.34, -r * 0.36, r * 0.26, r * 0.14, -Math.PI * 0.22, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Crown sparkle for Ultimate Tier 10!
-    if (tier === TIERS.length - 1) {
-      ctx.font = `900 ${Math.round(r * 0.4)}px system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('👑', 0, -r * 0.72);
+    if (highlight) {
+      ctx.strokeStyle = '#FFD43B';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, r - 1, 0, Math.PI * 2);
+      ctx.stroke();
     }
     ctx.restore();
   }
@@ -491,6 +628,7 @@ export function createDetail(progress, bridge) {
     layout(width, height) {
       w = width;
       h = height;
+      bgCacheKey = '';
       computeLayout();
       if (!initialized) {
         initialized = true;
@@ -504,6 +642,7 @@ export function createDetail(progress, bridge) {
     cancel() {
       dragging = false;
       activePtr = null;
+      queuedDropX = null;
     },
     pointer(type, pt) {
       if (type === 'pointerdown') {
@@ -565,7 +704,14 @@ export function createDetail(progress, bridge) {
     update(dt) {
       t += dt;
       juice.update(dt);
-      if (dropCooldown > 0) dropCooldown = Math.max(0, dropCooldown - dt);
+      if (dropCooldown > 0) {
+        dropCooldown = Math.max(0, dropCooldown - dt);
+        if (dropCooldown <= 0 && queuedDropX !== null && !gameOver && !slapMode) {
+          const qx = queuedDropX;
+          queuedDropX = null;
+          dropBall(qx);
+        }
+      }
       if (fishBtnPulse > 0) fishBtnPulse = Math.max(0, fishBtnPulse - dt * 2.4);
       if (chainTimer > 0) {
         chainTimer -= dt;
@@ -630,12 +776,16 @@ export function createDetail(progress, bridge) {
       ctx.save();
       juice.applyShake(ctx);
 
-      // 1. Cozy midnight-party gradient background
-      const bg = ctx.createLinearGradient(0, 0, 0, height);
-      bg.addColorStop(0, '#1E1B4B');
-      bg.addColorStop(0.55, '#312E81');
-      bg.addColorStop(1, '#1E1B4B');
-      ctx.fillStyle = bg;
+      // 1. Cozy midnight-party gradient background (cached by width|height!)
+      const nextBgKey = `${width}|${height}`;
+      if (nextBgKey !== bgCacheKey || !cachedBgGrad) {
+        bgCacheKey = nextBgKey;
+        cachedBgGrad = ctx.createLinearGradient(0, 0, 0, height);
+        cachedBgGrad.addColorStop(0, '#1E1B4B');
+        cachedBgGrad.addColorStop(0.55, '#312E81');
+        cachedBgGrad.addColorStop(1, '#1E1B4B');
+      }
+      ctx.fillStyle = cachedBgGrad;
       ctx.fillRect(0, 0, width, height);
 
       // 2. Compact Single-Row Top HUD: Score + Next Preview + Sound
@@ -717,7 +867,7 @@ export function createDetail(progress, bridge) {
       if (!gameOver && !slapMode) {
         const clampedX = clampAimX(aimX, curTier);
         const cr = tierRadius(curTier);
-        const popScale = dropCooldown > 0 ? Math.max(0.32, 1 - dropCooldown / 0.42) : 1;
+        const popScale = dropCooldown > 0 ? Math.max(0.35, 1 - dropCooldown / DROP_COOLDOWN) : 1;
 
         let targetY = jar.y + jar.h - 4;
         let landsOnMatch = false;
@@ -736,8 +886,8 @@ export function createDetail(progress, bridge) {
 
         ctx.save();
         ctx.setLineDash([5, 6]);
-        ctx.strokeStyle = landsOnMatch ? 'rgba(255, 212, 59, 0.85)' : 'rgba(255, 255, 255, 0.56)';
-        ctx.lineWidth = landsOnMatch ? 2.6 : 2;
+        ctx.strokeStyle = landsOnMatch ? 'rgba(255, 212, 59, 0.9)' : 'rgba(255, 255, 255, 0.56)';
+        ctx.lineWidth = landsOnMatch ? 2.8 : 2;
         ctx.beginPath();
         ctx.moveTo(clampedX, jar.spawnY + cr * popScale);
         ctx.lineTo(clampedX, targetY);
@@ -747,8 +897,61 @@ export function createDetail(progress, bridge) {
         // Crisp landing dot right on the highest ball below aimX (or jar floor)
         ctx.fillStyle = landsOnMatch ? '#FFD43B' : 'rgba(255, 255, 255, 0.78)';
         ctx.beginPath();
-        ctx.arc(clampedX, targetY, landsOnMatch ? 5 : 3.8, 0, Math.PI * 2);
+        ctx.arc(clampedX, targetY, landsOnMatch ? 5.5 : 3.8, 0, Math.PI * 2);
         ctx.fill();
+
+        // First-drop instant onboarding: downward pulsing chevrons + finger cue pointing straight to glowing match!
+        if (dropsMade === 0) {
+          const lineTop = jar.spawnY + cr + 24;
+          const lineBot = Math.max(lineTop + 40, targetY - 22);
+          const span = lineBot - lineTop;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          for (let k = 0; k < 3; k++) {
+            const prog = ((t * 1.6) + k / 3) % 1;
+            const cyChev = lineTop + prog * span;
+            const alpha = Math.sin(prog * Math.PI) * 0.95;
+            ctx.strokeStyle = `rgba(255, 212, 59, ${alpha})`;
+            ctx.lineWidth = 3.2;
+            ctx.beginPath();
+            ctx.moveTo(clampedX - 8, cyChev - 6);
+            ctx.lineTo(clampedX, cyChev + 2);
+            ctx.lineTo(clampedX + 8, cyChev - 6);
+            ctx.stroke();
+          }
+
+          const cueY = Math.round(jar.y + Math.min(96, jar.h * 0.22));
+          drawBadge(ctx, jar.x + jar.w * 0.5, cueY, '◀ 👆 左右拖瞄准发光同款 · 松手合成! ▶', {
+            bg: 'rgba(15, 23, 42, 0.88)',
+            color: '#FEF08A',
+            border: '#FFD43B',
+            fontSize: 12.5,
+            h: 28,
+            padX: 10,
+          });
+
+          const fingerX = dragging ? clampedX : clampedX + Math.sin(t * 3.8) * 18;
+          ctx.font = '900 24px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('👆', fingerX, cueY + 26);
+
+          if (landsOnMatch) {
+            const tagPop = 1 + Math.sin(t * 8) * 0.05;
+            ctx.save();
+            ctx.translate(clampedX, targetY - 22);
+            ctx.scale(tagPop, tagPop);
+            drawBadge(ctx, 0, 0, '✨ 点一下立合!', {
+              bg: 'rgba(245, 158, 11, 0.94)',
+              color: '#111827',
+              border: '#FFFBEB',
+              fontSize: 12.5,
+              h: 24,
+              padX: 10,
+            });
+            ctx.restore();
+          }
+        }
         ctx.restore();
 
         ctx.save();

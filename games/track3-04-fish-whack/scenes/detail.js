@@ -220,6 +220,16 @@ export function createDetail(progress, bridge) {
   let bossWaveIdx = 0;
   let bossesDefeated = 0;
   let poppedOrbs = 0;
+  let hasMovedCart = false;
+
+  const bgCache = {
+    ctx: null,
+    key: '',
+    normal: null,
+    frenzy: null,
+    lv5: null,
+    lv5Frenzy: null,
+  };
 
   const cart = {
     x: 195,
@@ -228,6 +238,8 @@ export function createDetail(progress, bridge) {
     recoil: 0,
     dragging: false,
     dragOffsetX: 0,
+    downX: 0,
+    gliding: false,
   };
 
   let fireTimer = 0;
@@ -316,7 +328,7 @@ export function createDetail(progress, bridge) {
     });
   }
 
-  function spawnBouncingOrb(customX, customY, isPinata = false) {
+  function spawnBouncingOrb(customX, customY, isPinata = false, opts = null) {
     const safe = bridge.getSafeRect();
     const elapsed = GAME_DURATION - timeLeft;
     // Scale orb HP smoothly with firepower so destroying orbs always feels snappy & satisfying!
@@ -326,15 +338,19 @@ export function createDetail(progress, bridge) {
       Math.max(6, baseHp),
       Math.max(10, Math.round(baseHp * 1.45)),
     ];
-    const hp = isPinata
-      ? Math.max(8, Math.round(baseHp * 1.15))
-      : hpChoices[Math.floor(Math.random() * hpChoices.length)];
+    const hp = opts && opts.hp != null
+      ? opts.hp
+      : (isPinata
+        ? Math.max(8, Math.round(baseHp * 1.15))
+        : hpChoices[Math.floor(Math.random() * hpChoices.length)]);
     const r = calcRadiusForHp(hp);
 
     const fromLeft = Math.random() < 0.5;
     const x = customX != null ? customX : (fromLeft ? r + 18 + Math.random() * 70 : width - r - 18 - Math.random() * 70);
     const y = customY != null ? customY : safe.top + 66 + Math.random() * 44;
-    const vx = (fromLeft ? 1 : -1) * (66 + Math.random() * 58);
+    const vx = opts && opts.vx != null
+      ? opts.vx
+      : (fromLeft ? 1 : -1) * (66 + Math.random() * 58);
 
     // Bounce peak height tuned between 0.24 * h and 0.46 * h so cart can weave under high bounces!
     const peakY = safe.top + 88 + Math.random() * (height * 0.24);
@@ -346,7 +362,7 @@ export function createDetail(progress, bridge) {
       x,
       y,
       vx,
-      vy: 20 + Math.random() * 40,
+      vy: opts && opts.vy != null ? opts.vy : 20 + Math.random() * 40,
       bounceVy,
       hp,
       maxHp: hp,
@@ -524,13 +540,15 @@ export function createDetail(progress, bridge) {
     bossWaveIdx = 0;
     bossesDefeated = 0;
     poppedOrbs = 0;
+    hasMovedCart = false;
     cart.x = width * 0.5;
     cart.targetX = width * 0.5;
     cart.recoil = 0;
     cart.dragging = false;
-    fireTimer = 0.05;
+    cart.gliding = false;
+    fireTimer = 0.02;
     wingmanFireTimer = 0.08;
-    orbSpawnTimer = 0.25;
+    orbSpawnTimer = 0.45;
     bullets.length = 0;
     orbs.length = 0;
     magnetCoins.length = 0;
@@ -538,15 +556,26 @@ export function createDetail(progress, bridge) {
     activeBoss = null;
     juice.clear();
 
-    // Instant opening targets so action starts at 0.0s!
-    spawnBouncingOrb(width * 0.28, 130, false);
-    spawnBouncingOrb(width * 0.72, 150, true);
+    // Instant 0.2s First-Orb Pop: hp=4 orb directly aligned above cart.x + nearby hp=6 golden pinata lantern!
+    const safe = bridge.getSafeRect();
+    const firstOrbY = safe.top + 135;
+    spawnBouncingOrb(cart.x, firstOrbY, false, { hp: 4, vx: 10, vy: 28 });
+    spawnBouncingOrb(Math.min(width - 48, cart.x + 58), safe.top + 148, true, { hp: 6, vx: -24, vy: 22 });
+
+    // Pre-seed 2 in-flight firecracker shots directly below the aligned hp=4 orb so it pops within ~0.20s!
+    const muzzleY = cartY - 52;
+    const shot1Y = Math.min(muzzleY - 24, firstOrbY + 108);
+    const shot2Y = Math.min(muzzleY - 8, firstOrbY + 176);
+    bullets.push(
+      { x: cart.x, y: shot1Y, vx: 0, vy: -780, r: 7, dmg: 2, kind: 'cracker', color: '#FFD43B' },
+      { x: cart.x, y: shot2Y, vx: 0, vy: -780, r: 7, dmg: 2, kind: 'cracker', color: '#FFD43B' }
+    );
   }
 
   return {
     playable() { return true; },
     layout(w, h) {
-      const first = time === 0 && orbs.length === 0;
+      const first = time === 0 && poppedOrbs === 0 && (orbs.length === 0 || w !== width || h !== height);
       updateLayout(w, h);
       if (first) resetGame();
     },
@@ -562,9 +591,17 @@ export function createDetail(progress, bridge) {
       if (hitSfxTimer > 0) hitSfxTimer = Math.max(0, hitSfxTimer - dt);
       if (cart.recoil > 0) cart.recoil = Math.max(0, cart.recoil - dt * 11);
 
-      // Smooth responsive cart horizontal movement
+      // Silky 1:1 cart horizontal control (with gentle quick-glide only when tapping far to the side)
       const prevCartX = cart.x;
-      cart.x += (cart.targetX - cart.x) * Math.min(1, dt * 24);
+      if (cart.dragging && !cart.gliding) {
+        cart.x = cart.targetX;
+      } else {
+        cart.x += (cart.targetX - cart.x) * Math.min(1, dt * 32);
+        if (cart.gliding && Math.abs(cart.targetX - cart.x) < 2) {
+          cart.x = cart.targetX;
+          cart.gliding = false;
+        }
+      }
       cart.x = Math.max(44, Math.min(width - 44, cart.x));
       cart.wheelRot += (cart.x - prevCartX) * 0.06;
 
@@ -808,18 +845,31 @@ export function createDetail(progress, bridge) {
         }
 
         cart.dragging = true;
-        // If user taps near cart, preserve relative offset; if far, snap smoothly toward finger X!
-        if (Math.abs(pt.x - cart.x) <= 72) {
+        cart.downX = pt.x;
+        // Relative horizontal offset anywhere in playfield (with gentle quick-glide if tapping far to the side)
+        const distFromCart = pt.x - cart.x;
+        if (Math.abs(distFromCart) <= 125) {
           cart.dragOffsetX = cart.x - pt.x;
+          cart.targetX = cart.x;
+          cart.gliding = false;
         } else {
-          cart.dragOffsetX = 0;
-          cart.targetX = Math.max(44, Math.min(width - 44, pt.x));
+          cart.dragOffsetX = -Math.sign(distFromCart) * 28;
+          cart.targetX = Math.max(44, Math.min(width - 44, pt.x + cart.dragOffsetX));
+          cart.gliding = true;
+          hasMovedCart = true;
         }
       } else if (type === 'pointermove') {
         if (!cart.dragging || phase !== 'play') return;
+        if (Math.abs(pt.x - cart.downX) > 4) hasMovedCart = true;
+        const prevCartX = cart.x;
         cart.targetX = Math.max(44, Math.min(width - 44, pt.x + cart.dragOffsetX));
+        if (!cart.gliding) {
+          cart.x = cart.targetX;
+          cart.wheelRot += (cart.x - prevCartX) * 0.06;
+        }
       } else if (type === 'pointerup' || type === 'pointercancel') {
         cart.dragging = false;
+        cart.gliding = false;
       }
     },
     draw(ctx, w, h) {
@@ -829,12 +879,39 @@ export function createDetail(progress, bridge) {
       ctx.save();
       juice.applyShake(ctx);
 
-      // 1. Festive Palace Battlefield Night Sky & Floor
-      const bg = ctx.createLinearGradient(0, 0, 0, h);
-      bg.addColorStop(0, fireLv >= 5 ? '#260834' : '#26040C');
-      bg.addColorStop(0.55, frenzy ? '#7A0B1E' : '#580816');
-      bg.addColorStop(1, '#31040B');
-      ctx.fillStyle = bg;
+      // 1. Festive Palace Battlefield Night Sky & Floor (cached by w|h for 60fps zero-jank)
+      const bgKey = `${w}|${h}`;
+      if (bgCache.ctx !== ctx || bgCache.key !== bgKey) {
+        bgCache.ctx = ctx;
+        bgCache.key = bgKey;
+
+        const gNorm = ctx.createLinearGradient(0, 0, 0, h);
+        gNorm.addColorStop(0, '#26040C');
+        gNorm.addColorStop(0.55, '#580816');
+        gNorm.addColorStop(1, '#31040B');
+        bgCache.normal = gNorm;
+
+        const gFrenzy = ctx.createLinearGradient(0, 0, 0, h);
+        gFrenzy.addColorStop(0, '#26040C');
+        gFrenzy.addColorStop(0.55, '#7A0B1E');
+        gFrenzy.addColorStop(1, '#31040B');
+        bgCache.frenzy = gFrenzy;
+
+        const gLv5 = ctx.createLinearGradient(0, 0, 0, h);
+        gLv5.addColorStop(0, '#260834');
+        gLv5.addColorStop(0.55, '#580816');
+        gLv5.addColorStop(1, '#31040B');
+        bgCache.lv5 = gLv5;
+
+        const gLv5Frenzy = ctx.createLinearGradient(0, 0, 0, h);
+        gLv5Frenzy.addColorStop(0, '#260834');
+        gLv5Frenzy.addColorStop(0.55, '#7A0B1E');
+        gLv5Frenzy.addColorStop(1, '#31040B');
+        bgCache.lv5Frenzy = gLv5Frenzy;
+      }
+      ctx.fillStyle = fireLv >= 5
+        ? (frenzy ? bgCache.lv5Frenzy : bgCache.lv5)
+        : (frenzy ? bgCache.frenzy : bgCache.normal);
       ctx.fillRect(0, 0, w, h);
 
       // Festive palace courtyard floor strip at floorY
@@ -1060,6 +1137,56 @@ export function createDetail(progress, bridge) {
           ctx.stroke();
           ctx.restore();
         }
+        ctx.restore();
+      }
+
+      // 7b. Frame-1 Animated Slider Cue above Cart Track (until player moves cart!)
+      if (!hasMovedCart && phase === 'play') {
+        const railY = cartY - 82;
+        const railHalf = Math.min(112, w * 0.30);
+        const slideOffset = Math.sin(time * 4.4) * (railHalf - 22);
+        const fingerX = w * 0.5 + slideOffset;
+
+        ctx.save();
+        // Glowing golden horizontal slider rail
+        ctx.strokeStyle = 'rgba(255, 212, 59, 0.48)';
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.setLineDash([7, 6]);
+        ctx.beginPath();
+        ctx.moveTo(w * 0.5 - railHalf, railY);
+        ctx.lineTo(w * 0.5 + railHalf, railY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Glowing slider orb + animated finger gliding left-right along rail
+        ctx.fillStyle = 'rgba(253, 224, 71, 0.32)';
+        ctx.beginPath();
+        ctx.arc(fingerX, railY, 16, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#FFFBEB';
+        ctx.beginPath();
+        ctx.arc(fingerX, railY, 6, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.font = '24px "PingFang SC", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('👆', fingerX + 4, railY + 15);
+
+        // Crisp high-contrast pulsing slider badge above the rail
+        const pulse = 1 + Math.sin(time * 7) * 0.038;
+        ctx.translate(w * 0.5, railY - 26);
+        ctx.scale(pulse, pulse);
+        drawBadge(ctx, 0, 0, '◀ 👆 按住任意处左右滑战车 ▶', {
+          bg: 'rgba(138, 12, 24, 0.92)',
+          color: '#FEF08A',
+          border: '#FFD43B',
+          fontSize: 13.5,
+          padX: 13,
+          h: 30,
+        });
         ctx.restore();
       }
 

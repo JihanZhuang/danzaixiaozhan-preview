@@ -20,7 +20,7 @@ const EVO_TIERS = [
     nextScore: 260,
     name: '迎春红鞭炮',
     shortName: '迎春红鞭炮',
-    bladePad: 14,
+    bladePad: 22,
     accent: '#FF922B',
     barStart: '#EF233C',
     barEnd: '#FFD43B',
@@ -31,7 +31,7 @@ const EVO_TIERS = [
     nextScore: 680,
     name: '孔雀七彩弹',
     shortName: '孔雀七彩弹',
-    bladePad: 16,
+    bladePad: 24,
     accent: '#38BDF8',
     barStart: '#06B6D4',
     barEnd: '#FDE047',
@@ -42,7 +42,7 @@ const EVO_TIERS = [
     nextScore: 1250,
     name: '呆毛蛋仔礼花筒',
     shortName: '呆毛蛋仔筒',
-    bladePad: 18,
+    bladePad: 25,
     accent: '#E879F9',
     barStart: '#A855F7',
     barEnd: '#FF7EB6',
@@ -53,7 +53,7 @@ const EVO_TIERS = [
     nextScore: 2000,
     name: '盘龙连锁金礼炮',
     shortName: '盘龙连锁炮',
-    bladePad: 24, // +25% wide dragon-flame slice radius!
+    bladePad: 26,
     accent: '#FDE047',
     barStart: '#F59E0B',
     barEnd: '#FEF08A',
@@ -64,7 +64,7 @@ const EVO_TIERS = [
     nextScore: 3200,
     name: '星河凤凰礼花皇',
     shortName: '星河凤凰皇',
-    bladePad: 26,
+    bladePad: 28,
     accent: '#F472B6',
     barStart: '#EC4899',
     barEnd: '#38BDF8',
@@ -1136,6 +1136,39 @@ export function createDetail(progress, bridge) {
     ctx.restore();
   }
 
+  const skyCache = {
+    ctx: null,
+    key: '',
+    normal: null,
+    frenzy: null,
+    lv5: null,
+  };
+
+  function spawnOpeningFireworks() {
+    const specs = [
+      { type: 'cracker', xFrac: 0.23, yFrac: 0.63, peakFrac: 0.30, vx: 14, r: 28, rot: -0.22, vrot: 2.1 },
+      { type: 'lantern', xFrac: 0.50, yFrac: 0.56, peakFrac: 0.25, vx: 0, r: 29, rot: 0.12, vrot: -1.6 },
+      { type: 'cracker', xFrac: 0.77, yFrac: 0.60, peakFrac: 0.28, vx: -14, r: 28, rot: 0.28, vrot: -2.2 },
+    ];
+    for (let i = 0; i < specs.length; i++) {
+      const s = specs[i];
+      const sy = height * s.yFrac;
+      const climb = Math.max(130, sy - height * s.peakFrac);
+      items.push({
+        type: s.type,
+        eggyId: 'yellow',
+        x: width * s.xFrac,
+        y: sy,
+        vx: s.vx,
+        vy: -Math.sqrt(2 * GRAVITY * climb),
+        r: s.r,
+        rot: s.rot,
+        vrot: s.vrot,
+        sliced: false,
+      });
+    }
+  }
+
   function resetGame() {
     phase = 'play';
     timeLeft = GAME_DURATION;
@@ -1154,18 +1187,19 @@ export function createDetail(progress, bridge) {
     bladeTrail.length = 0;
     swipeHits = 0;
     swipeWindow = 0;
-    spawnTimer = 0.35;
+    spawnTimer = 0.90;
     phoenixCooldown = 0;
     eggyCheerBoost = 0;
     eggyRecoil = 0;
     blackPeek = { active: false, x: width * 0.5, timer: 0 };
     juice.clear();
+    spawnOpeningFireworks();
   }
 
   return {
     playable() { return true; },
     layout(w, h) {
-      const first = time === 0 && items.length === 0;
+      const first = time === 0 && slicedCount === 0 && (items.length === 0 || w !== width || h !== height);
       width = w;
       height = h;
       if (first) resetGame();
@@ -1314,11 +1348,24 @@ export function createDetail(progress, bridge) {
         bladeTrail.push({ x: pt.x, y: pt.y, life: 0.22 });
 
         const bladePad = EVO_TIERS[currentTierLv - 1].bladePad;
+        let tappedFirework = false;
         for (let i = 0; i < items.length; i++) {
           const it = items[i];
-          const pad = it.type === 'phoenix_king' ? bladePad + 6 : bladePad;
-          if (!it.sliced && segCircleHit(pt.x, pt.y, pt.x, pt.y, it.x, it.y, it.r + pad)) {
-            sliceItem(it, -0.5, false);
+          if (it.sliced) continue;
+          const pad = it.type === 'fish'
+            ? 6
+            : (it.type === 'phoenix_king' ? bladePad + 8 : Math.max(18, bladePad));
+          const dist = Math.hypot(pt.x - it.x, pt.y - it.y);
+          if (dist <= it.r + pad) {
+            if (it.type !== 'fish' && !tappedFirework) {
+              tappedFirework = true;
+              bladeTrail.push(
+                { x: it.x - 24, y: it.y + 18, life: 0.22 },
+                { x: it.x, y: it.y, life: 0.22 },
+                { x: it.x + 24, y: it.y - 18, life: 0.22 }
+              );
+            }
+            sliceItem(it, -0.62, false);
           }
         }
       } else if (type === 'pointermove') {
@@ -1338,7 +1385,7 @@ export function createDetail(progress, bridge) {
           const bladePad = EVO_TIERS[currentTierLv - 1].bladePad;
           for (let i = 0; i < items.length; i++) {
             const it = items[i];
-            const pad = it.type === 'phoenix_king' ? bladePad + 6 : bladePad;
+            const pad = it.type === 'fish' ? 10 : (it.type === 'phoenix_king' ? bladePad + 6 : bladePad);
             if (!it.sliced && segCircleHit(prev.x, prev.y, pt.x, pt.y, it.x, it.y, it.r + pad)) {
               sliceItem(it, angle, false);
             }
@@ -1359,18 +1406,31 @@ export function createDetail(progress, bridge) {
       ctx.save();
       juice.applyShake(ctx);
 
-      // 1. Night Sky (evolves smoothly into Golden-Violet Aurora Night at Lv.5!)
-      const sky = ctx.createLinearGradient(0, 0, 0, h);
-      if (currentTierLv >= 5) {
-        sky.addColorStop(0, '#1E0836');
-        sky.addColorStop(0.48, '#4C1D95');
-        sky.addColorStop(1, '#831843');
-      } else {
-        sky.addColorStop(0, frenzy ? '#28052A' : '#11041E');
-        sky.addColorStop(0.56, frenzy ? '#5A0C22' : '#380720');
-        sky.addColorStop(1, '#75101E');
+      // 1. Night Sky (cached by w|h; evolves smoothly into Golden-Violet Aurora Night at Lv.5!)
+      const skyKey = `${w}|${h}`;
+      if (skyCache.ctx !== ctx || skyCache.key !== skyKey) {
+        skyCache.ctx = ctx;
+        skyCache.key = skyKey;
+
+        const gNorm = ctx.createLinearGradient(0, 0, 0, h);
+        gNorm.addColorStop(0, '#11041E');
+        gNorm.addColorStop(0.56, '#380720');
+        gNorm.addColorStop(1, '#75101E');
+        skyCache.normal = gNorm;
+
+        const gFrenzy = ctx.createLinearGradient(0, 0, 0, h);
+        gFrenzy.addColorStop(0, '#28052A');
+        gFrenzy.addColorStop(0.56, '#5A0C22');
+        gFrenzy.addColorStop(1, '#75101E');
+        skyCache.frenzy = gFrenzy;
+
+        const gLv5 = ctx.createLinearGradient(0, 0, 0, h);
+        gLv5.addColorStop(0, '#1E0836');
+        gLv5.addColorStop(0.48, '#4C1D95');
+        gLv5.addColorStop(1, '#831843');
+        skyCache.lv5 = gLv5;
       }
-      ctx.fillStyle = sky;
+      ctx.fillStyle = currentTierLv >= 5 ? skyCache.lv5 : (frenzy ? skyCache.frenzy : skyCache.normal);
       ctx.fillRect(0, 0, w, h);
 
       // Lv.5 Golden-Violet Aurora Borealis Ribbons waving across upper sky!
@@ -1538,6 +1598,89 @@ export function createDetail(progress, bridge) {
           drawSprite(ctx, fishImg, it.x, it.y, it.r * 2.25, it.r * 2.25, { rot: it.rot });
           ctx.restore();
         }
+      }
+
+      // 6b. Instant Visual Swipe Cue (golden crescent blade-arc + gliding finger until first slice!)
+      if (slicedCount === 0 && phase === 'play') {
+        const p0x = w * 0.16;
+        const p0y = h * 0.62;
+        const p1x = w * 0.49;
+        const p1y = h * 0.37;
+        const p2x = w * 0.84;
+        const p2y = h * 0.47;
+        const qPt = (u) => {
+          const om = 1 - u;
+          return {
+            x: om * om * p0x + 2 * om * u * p1x + u * u * p2x,
+            y: om * om * p0y + 2 * om * u * p1y + u * u * p2y,
+          };
+        };
+
+        ctx.save();
+        // Subtle dashed crescent guide path
+        ctx.strokeStyle = 'rgba(255, 224, 102, 0.34)';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([7, 7]);
+        ctx.beginPath();
+        ctx.moveTo(p0x, p0y);
+        ctx.quadraticCurveTo(p1x, p1y, p2x, p2y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Animated blazing golden crescent blade-arc sweeping diagonally across starter fireworks
+        const sweep = (time * 0.92) % 1;
+        const uStart = Math.max(0, sweep - 0.44);
+        const uEnd = Math.min(1, sweep + 0.04);
+        const steps = 14;
+        ctx.lineCap = 'round';
+        for (let s = 1; s <= steps; s++) {
+          const ua = uStart + ((uEnd - uStart) * (s - 1)) / steps;
+          const ub = uStart + ((uEnd - uStart) * s) / steps;
+          const pa = qPt(ua);
+          const pb = qPt(ub);
+          const frac = s / steps;
+
+          ctx.strokeStyle = `rgba(245, 158, 11, ${frac * 0.72})`;
+          ctx.lineWidth = 17 * frac;
+          ctx.beginPath();
+          ctx.moveTo(pa.x, pa.y);
+          ctx.lineTo(pb.x, pb.y);
+          ctx.stroke();
+
+          ctx.strokeStyle = `rgba(253, 224, 71, ${frac * 0.96})`;
+          ctx.lineWidth = 9.5 * frac;
+          ctx.stroke();
+
+          ctx.strokeStyle = `rgba(255, 255, 255, ${frac})`;
+          ctx.lineWidth = 3.8 * frac;
+          ctx.stroke();
+        }
+
+        // Gliding finger + sparkle at leading tip of crescent arc
+        const tip = qPt(uEnd);
+        ctx.fillStyle = '#FFFBEB';
+        ctx.beginPath();
+        ctx.arc(tip.x, tip.y, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.font = '26px "PingFang SC", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('👆', tip.x + 6, tip.y + 18);
+
+        // Pulsing focal callout badge right below the sweep zone
+        const cuePulse = 1 + Math.sin(time * 7.5) * 0.045;
+        ctx.translate(w * 0.5, Math.min(roofY - 34, h * 0.68));
+        ctx.scale(cuePulse, cuePulse);
+        drawBadge(ctx, 0, 0, '👆 划过烟花 · 切爆漫天礼花!', {
+          bg: 'rgba(138, 12, 24, 0.92)',
+          color: '#FEF08A',
+          border: '#FFD43B',
+          fontSize: 14,
+          padX: 14,
+          h: 31,
+        });
+        ctx.restore();
       }
 
       // 7. Tier-Evolved Blade Ribbon Trail!

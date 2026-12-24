@@ -1290,6 +1290,10 @@ export function createEggyStage(initialSkin = 'yellow') {
       scaleY = continuousBaseScale * morphSY;
       scaleZ = continuousBaseScale * morphSZ;
       scaleVelX = scaleVelY = scaleVelZ = 0;
+      curCamZ = targetCamZ;
+      curLookY = targetLookY;
+      camera.position.set(0, curLookY + 0.22, curCamZ);
+      camera.lookAt(0, curLookY, 0);
     } else {
       scaleVelX += 2.6;
       scaleVelY += 3.0;
@@ -1529,7 +1533,7 @@ export function createEggyStage(initialSkin = 'yellow') {
     const clearFrac = Math.max(0.46, 1 - hudTopFrac - hudBotFrac);
     const m = MORPH_MODES[morphIdx];
 
-    // Frame up to Lv.6 (1.40x) + 3D Golden Crown (+2.98 world Y) and podium (-1.90 world Y)
+    // Frame up to Lv.6 (1.40x) + 3D Golden Crown (+2.98 world Y) and podium (-1.92 world Y)
     // Plus extra headroom if Tall Bean morph is active at large stages!
     const worldMinY = -1.92;
     const extraTall = m.id === 'tall' ? Math.max(0, continuousBaseScale - 0.95) * 1.85 : 0;
@@ -1542,11 +1546,20 @@ export function createEggyStage(initialSkin = 'yellow') {
     const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
     const zForHeight = (spanY / clearFrac) / (2 * tanHalf);
     const zForWidth = worldHalfW / (tanHalf * Math.max(0.36, aspect));
+    const fullCamZ = Math.max(zForHeight, zForWidth);
 
-    targetCamZ = Math.max(zForHeight, zForWidth);
+    // Smoothly interpolate vertical framing by continuousBaseScale (0.56 -> 1.40)
+    // so Lv.1 (0.56x) Eggy + podium sit comfortably near visual center (~52%–54% height)
+    // while Lv.6 (1.40x) Golden Crown still never touches top HUD or bottom palette!
+    const scaleFrac = Math.max(0, Math.min(1, (continuousBaseScale - 0.56) / (1.40 - 0.56)));
+    targetCamZ = fullCamZ * (0.91 + 0.09 * scaleFrac);
+
     const totalVisH = 2 * tanHalf * targetCamZ;
     const clearMidNdcY = hudBotFrac - hudTopFrac;
-    const midWorldY = (worldMinY + worldMaxY) * 0.5;
+    const lv6MidY = (worldMinY + worldMaxY) * 0.5;
+    const lv1MorphShift = m.id === 'tall' ? 0.14 : m.id === 'flat' ? -0.08 : 0;
+    const lv1MidY = -0.44 + lv1MorphShift;
+    const midWorldY = lv1MidY + (lv6MidY - lv1MidY) * scaleFrac;
     targetLookY = midWorldY - clearMidNdcY * (totalVisH * 0.5);
   }
 

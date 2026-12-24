@@ -327,12 +327,14 @@ export function createDetail(progress, bridge) {
 
   // Single crisp Rhythm Judgment Banner (replaces cleanly on every beat — zero overlapping floatText clutter!)
   const judgeCallout = { text: '', color: '#FDE047', timer: 0, pop: 0, size: 22 };
+  const FIRST_SPIN_IDX = ELEGANCE_BEATMAP.findIndex((n) => n.type === 'spin');
+  let introBeat1Fired = false;
 
-  function showJudgeCallout(text, color = '#FDE047', size = 22) {
+  function showJudgeCallout(text, color = '#FDE047', size = 22, dur = 0.85) {
     judgeCallout.text = text;
     judgeCallout.color = color;
     judgeCallout.size = size;
-    judgeCallout.timer = 0.85;
+    judgeCallout.timer = dur;
     judgeCallout.pop = 1.0;
   }
 
@@ -541,6 +543,7 @@ export function createDetail(progress, bridge) {
     flashPop = 0;
     pointerHolding = false;
     activePointerId = null;
+    introBeat1Fired = false;
     bgCacheKey = '';
 
     if (autoStart) {
@@ -791,6 +794,15 @@ export function createDetail(progress, bridge) {
       songTime = Math.max(songTime, bgmHtml.currentTime);
     } else {
       songTime += dt;
+    }
+
+    // Crisp Beat-1 (0.714s) intro pulse during the 1.43s 2-beat intro before Note #1!
+    if (!introBeat1Fired && songTime >= ELEGANCE_BEAT_SEC * 0.96) {
+      introBeat1Fired = true;
+      stepHop = Math.max(stepHop, 0.52);
+      const floorY = getStageFloorY();
+      juice.ring(W * 0.5, floorY + 10, 104, '#FDE047');
+      showJudgeCallout('🎵 预备 · 踩拍!', '#FDE047', 22, 0.62);
     }
 
     // Check stage evolution transitions (Bars 0..2 = Stg 1, 3..5 = Stg 2, 6..8 = Stg 3, 9..11 = Stg 4)
@@ -1075,20 +1087,52 @@ export function createDetail(progress, bridge) {
     ctx.stroke();
 
     if (phase === 'ready') {
-      // Gentle demo shrinking ring before first tap
-      const demoFrac = 1 - ((idleT * 1.15) % 1);
+      // Beat-synced demo shrinking ring + animated concentric tap-hand ripple right on Eggy's golden footstep ring!
+      const beatCycle = (idleT * (ELEGANCE_BPM / 60)) % 1;
+      const demoFrac = 1 - beatCycle;
       const drx = targetRx + demoFrac * 68;
       const dry = targetRy + demoFrac * 26;
-      ctx.strokeStyle = `rgba(56, 189, 248, ${0.25 + (1 - demoFrac) * 0.7})`;
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = `rgba(56, 189, 248, ${0.28 + (1 - demoFrac) * 0.72})`;
+      ctx.lineWidth = 3.4;
       ctx.beginPath();
       ctx.ellipse(cx, ringY, drx, dry, 0, 0, Math.PI * 2);
       ctx.stroke();
+
+      // Concentric golden hit ripple when demo ring reaches the footstep ring
+      for (let k = 0; k < 2; k++) {
+        const rp = (beatCycle + k * 0.45) % 1;
+        ctx.strokeStyle = `rgba(253, 224, 71, ${(1 - rp) * 0.78})`;
+        ctx.lineWidth = 2.8 - rp * 1.4;
+        ctx.beginPath();
+        ctx.ellipse(cx, ringY, targetRx + rp * 34, targetRy + rp * 13, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Animated tapping 👆 hand right on the golden footstep ring!
+      const tapDip = demoFrac < 0.25 ? (1 - demoFrac / 0.25) * 9 : 0;
+      ctx.font = '900 28px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(15, 23, 42, 0.7)';
+      ctx.shadowBlur = 8;
+      ctx.fillText('👆', cx + 34, ringY + 14 - tapDip);
+      ctx.shadowBlur = 0;
       ctx.restore();
       return;
     }
 
+    // Draw Beat-1 intro expanding golden ripple on the ring before Note #1!
+    if (songTime >= ELEGANCE_BEAT_SEC * 0.90 && songTime <= ELEGANCE_BEAT_SEC * 1.52) {
+      const bp = clamp((songTime - ELEGANCE_BEAT_SEC * 0.90) / (ELEGANCE_BEAT_SEC * 0.62), 0, 1);
+      ctx.strokeStyle = `rgba(253, 224, 71, ${(1 - bp) * 0.9})`;
+      ctx.lineWidth = 4 - bp * 2;
+      ctx.beginPath();
+      ctx.ellipse(cx, ringY, targetRx + bp * 44, targetRy + bp * 17, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     // Draw upcoming shrinking concentric halos + runway musical note beacons!
+    let microPromptNote = null;
     for (let i = 0; i < ELEGANCE_BEATMAP.length; i++) {
       const st = noteStates[i];
       if (st === 2 || st === 3) continue;
@@ -1148,7 +1192,45 @@ export function createDetail(progress, bridge) {
         ctx.textBaseline = 'middle';
         ctx.fillText(isSpin ? '↻' : '♪', cx, ny + 0.5);
         ctx.globalAlpha = 1;
+
+        // Capture real-time in-ring micro-prompt for first 2 Tap notes and first Rose-Spin Hold note!
+        if (!microPromptNote && (i === 0 || i === 1 || i === FIRST_SPIN_IDX)) {
+          microPromptNote = { idx: i, isSpin, ry, inSweetSpot, frac };
+        }
       }
+    }
+
+    // Real-Time In-Ring Micro-Prompt attached directly to the shrinking ring!
+    if (microPromptNote && !spinActive) {
+      const { isSpin, ry, inSweetSpot } = microPromptNote;
+      const tagY = Math.min(styleRects[0].y - 22, ringY + ry + 16);
+      const label = isSpin
+        ? (inSweetSpot ? '🌹 按住转圈!' : '🌹 长按转圈!')
+        : (inSweetSpot ? '👆 点!' : '缩圈重合 · 点!');
+      const popSc = inSweetSpot ? 1.08 : 1.0;
+
+      // Short glowing connector tick touching the shrinking ring's front edge
+      ctx.strokeStyle = isSpin ? '#FB7185' : (inSweetSpot ? '#4ADE80' : '#38BDF8');
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(cx, ringY + ry + 1);
+      ctx.lineTo(cx, Math.max(ringY + ry + 2, tagY - 12));
+      ctx.stroke();
+
+      ctx.save();
+      ctx.translate(cx, tagY);
+      ctx.scale(popSc, popSc);
+      drawBadge(ctx, 0, 0, label, {
+        bg: isSpin
+          ? 'rgba(190, 24, 93, 0.94)'
+          : (inSweetSpot ? 'rgba(22, 163, 74, 0.95)' : 'rgba(15, 23, 42, 0.90)'),
+        color: isSpin || inSweetSpot ? '#FFFBEB' : '#7DD3FC',
+        border: isSpin ? '#FDE047' : (inSweetSpot ? '#86EFAC' : '#38BDF8'),
+        fontSize: 13,
+        h: 25,
+        padX: 11,
+      });
+      ctx.restore();
     }
 
     ctx.restore();
@@ -1308,26 +1390,32 @@ export function createDetail(progress, bridge) {
       ctx.restore();
     }
 
-    // Center-Stage Ready Prompt (docked right at the footstep ring!) OR Live Spin Hold Prompt
+    // Zero-Reading Frame-1 Beat-Pulsing Start Emblem OR Live Spin Hold Prompt!
     if (phase === 'ready') {
-      const promptY = Math.min(styleRects[0].y - 26, floorY + 52);
-      drawBadge(ctx, w * 0.5, promptY, '👆 点脚下金圈开启纯享音乐 · 缩圈重合点屏 / 玫瑰环长按转圈!', {
+      const promptY = Math.min(styleRects[0].y - 24, floorY + 52);
+      const beatPulse = Math.abs(Math.sin((idleT * (ELEGANCE_BPM / 60)) * Math.PI));
+      const sc = 1 + beatPulse * 0.045;
+      ctx.save();
+      ctx.translate(w * 0.5, promptY);
+      ctx.scale(sc, sc);
+      drawBadge(ctx, 0, 0, '👆 点任意处 · 踩拍开秀', {
         bg: 'rgba(15, 23, 42, 0.92)',
         color: '#FEF08A',
         border: '#FDE047',
-        fontSize: 12,
-        h: 28,
-        padX: 10,
+        fontSize: 15,
+        h: 34,
+        padX: 18,
       });
+      ctx.restore();
     } else if (spinActive) {
       const promptY = Math.min(styleRects[0].y - 24, floorY + 50);
-      drawBadge(ctx, w * 0.5, promptY, '🌹 按住别松手 · 展臂 360° 优雅转圈中!', {
+      drawBadge(ctx, w * 0.5, promptY, '🌹 按住别松 · 360°转圈中!', {
         bg: 'rgba(190, 24, 93, 0.92)',
         color: '#FEF08A',
         border: '#FDE047',
-        fontSize: 13,
+        fontSize: 13.5,
         h: 28,
-        padX: 12,
+        padX: 14,
       });
     }
 

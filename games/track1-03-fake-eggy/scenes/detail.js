@@ -18,7 +18,7 @@ const MAX_HEARTS = 3;
 const FEVER_REQ = 9;
 const FEVER_DURATION = 3.2;
 
-// 4 Flashy Neon Tower Color Chapters (shifts every 15-Floor Boss!)
+// 4 Flashy Neon Tower Color Chapters (single unified glossy safe color per ring for 0.1s readability!)
 const CHAPTER_PALETTES = [
   {
     bgTop: '#090d22',
@@ -27,10 +27,9 @@ const CHAPTER_PALETTES = [
     pillar: '#1E293B',
     pillarHi: '#334155',
     accent: '#38BDF8',
-    wedges: [
-      { top: '#38BDF8', side: '#0369A1' },
-      { top: '#FACC15', side: '#B45309' },
-    ],
+    safeTop: '#38BDF8',
+    safeSide: '#0284C7',
+    safeRim: 'rgba(224, 242, 254, 0.75)',
   },
   {
     bgTop: '#160724',
@@ -39,10 +38,9 @@ const CHAPTER_PALETTES = [
     pillar: '#2E1065',
     pillarHi: '#4C1D95',
     accent: '#F472B6',
-    wedges: [
-      { top: '#F472B6', side: '#9D174D' },
-      { top: '#A855F7', side: '#6B21A8' },
-    ],
+    safeTop: '#F472B6',
+    safeSide: '#BE185D',
+    safeRim: 'rgba(252, 231, 243, 0.75)',
   },
   {
     bgTop: '#061a1c',
@@ -51,10 +49,9 @@ const CHAPTER_PALETTES = [
     pillar: '#134E4A',
     pillarHi: '#115E59',
     accent: '#34D399',
-    wedges: [
-      { top: '#34D399', side: '#047857' },
-      { top: '#FB923C', side: '#C2410C' },
-    ],
+    safeTop: '#34D399',
+    safeSide: '#047857',
+    safeRim: 'rgba(209, 250, 229, 0.75)',
   },
   {
     bgTop: '#1c0c08',
@@ -62,11 +59,10 @@ const CHAPTER_PALETTES = [
     bgBot: '#170a18',
     pillar: '#3F1D2B',
     pillarHi: '#701A3C',
-    accent: '#FDE047',
-    wedges: [
-      { top: '#FDE047', side: '#A16207' },
-      { top: '#22D3EE', side: '#0E7490' },
-    ],
+    accent: '#FBBF24',
+    safeTop: '#FBBF24',
+    safeSide: '#B45309',
+    safeRim: 'rgba(254, 249, 195, 0.78)',
   },
 ];
 
@@ -149,7 +145,7 @@ export function createDetail(progress, bridge) {
   let fishSpin = 0;
 
   // Ring Queue & Flying Shatter Effects (flat zero-closure arrays)
-  const rings = []; // { floorNum, worldY, nSectors, rot, rotSpeed, traps, bossId, chapter }
+  const rings = []; // { floorNum, worldY, nSectors, rot, rotSpeed, gapIdx, traps, bossId, chapter }
   const wedgeDebris = []; // { x, y, vx, vy, w, h, rot, vrot, topCol, sideCol, life }
   const bossFlys = []; // { id, x, y, vx, vy, rot, vrot, life }
 
@@ -157,6 +153,7 @@ export function createDetail(progress, bridge) {
   let resultBtnRect = null;
   let bgCacheKey = '';
   let bgGrad = null;
+  let colFadeGrad = null;
 
   function onKeyDown(e) {
     if (!bridge.isDetailActive?.()) return;
@@ -219,27 +216,32 @@ export function createDetail(progress, bridge) {
     }
 
     const nSectors = floorNum < 15 ? 6 : (floorNum < 40 ? 7 : 8);
+    const gapIdx = bossId ? -1 : ((floorNum * 2) % nSectors);
     const traps = new Array(nSectors).fill(false);
 
-    // Floors 1..2 & Boss Floors have 0 trap sectors; Floors 3+ have 1-2 dark-crimson spiked trap sectors!
-    if (floorNum > 2 && !bossId) {
-      const firstTrap = (floorNum * 5) % nSectors;
+    // Floor 1 & Boss Floors have 0 traps; Floor 2+ have 1-2 dark-crimson spiked trap sectors (trapIdx !== gapIdx)!
+    if (floorNum >= 2 && !bossId) {
+      let firstTrap = (floorNum * 5) % nSectors;
+      if (firstTrap === gapIdx) firstTrap = (firstTrap + 2) % nSectors;
       traps[firstTrap] = true;
       if (floorNum >= 10 && (floorNum % 3 !== 0)) {
-        const secondOffset = Math.floor(nSectors * 0.5);
-        traps[(firstTrap + secondOffset) % nSectors] = true;
+        let secondTrap = (firstTrap + Math.floor(nSectors * 0.5)) % nSectors;
+        if (secondTrap === gapIdx) secondTrap = (secondTrap + 1) % nSectors;
+        if (secondTrap !== gapIdx) traps[secondTrap] = true;
       }
     }
 
     const baseSpd = 1.18 + Math.min(0.95, floorNum * 0.012);
     const dir = floorNum % 2 === 0 ? 1 : -1;
+    const initRot = floorNum === 1 ? 0.18 : ((floorNum * 0.77) % (Math.PI * 2));
 
     rings.push({
       floorNum,
       worldY,
       nSectors,
-      rot: (floorNum * 0.77) % (Math.PI * 2),
+      rot: initRot,
       rotSpeed: dir * baseSpd,
+      gapIdx,
       traps,
       bossId,
       chapter,
@@ -299,12 +301,12 @@ export function createDetail(progress, bridge) {
     const pal = CHAPTER_PALETTES[ring.chapter % CHAPTER_PALETTES.length];
     const n = ring.nSectors;
     for (let k = 0; k < n; k++) {
+      if (k === ring.gapIdx) continue;
       if (wedgeDebris.length >= 64) break;
       const midA = ring.rot + ((k + 0.5) * Math.PI * 2) / n;
       const wx = cx + Math.cos(midA) * ringRx * 0.68;
       const wy = screenY + Math.sin(midA) * ringRy * 0.68;
       const isTrap = ring.traps[k];
-      const colPair = pal.wedges[k % pal.wedges.length];
 
       const outVx = Math.cos(midA) * (175 + Math.random() * 140);
       const outVy = -110 - Math.random() * 130 + Math.sin(midA) * 55;
@@ -318,11 +320,21 @@ export function createDetail(progress, bridge) {
         h: 16 + Math.random() * 6,
         rot: midA,
         vrot: (Math.cos(midA) >= 0 ? 1 : -1) * (10 + Math.random() * 8),
-        topCol: fiery ? '#FDE047' : (isTrap ? '#1F0910' : colPair.top),
-        sideCol: fiery ? '#EA580C' : (isTrap ? '#991B1B' : colPair.side),
+        topCol: fiery ? '#FDE047' : (isTrap ? '#1F0910' : pal.safeTop),
+        sideCol: fiery ? '#EA580C' : (isTrap ? '#991B1B' : pal.safeSide),
         life: 0.58,
       });
     }
+  }
+
+  function isFrontSectorGap(ring) {
+    if (ring.bossId || ring.gapIdx < 0) return false;
+    const twoPi = Math.PI * 2;
+    const step = twoPi / ring.nSectors;
+    let rel = (Math.PI * 0.5 - ring.rot) % twoPi;
+    if (rel < 0) rel += twoPi;
+    const idx = Math.floor(rel / step) % ring.nSectors;
+    return idx === ring.gapIdx;
   }
 
   function isFrontSectorTrap(ring) {
@@ -332,9 +344,9 @@ export function createDetail(progress, bridge) {
     let rel = (Math.PI * 0.5 - ring.rot) % twoPi;
     if (rel < 0) rel += twoPi;
     const idx = Math.floor(rel / step) % ring.nSectors;
-    if (!ring.traps[idx]) return false;
+    if (idx === ring.gapIdx || !ring.traps[idx]) return false;
 
-    // Generous 0.085 rad (~4.8 deg) grazing-edge forgiveness toward adjacent safe wedges!
+    // Generous 0.085 rad (~4.8 deg) grazing-edge forgiveness toward adjacent safe wedges / open gap!
     const localPos = rel - idx * step;
     const prevSafe = !ring.traps[(idx - 1 + ring.nSectors) % ring.nSectors];
     const nextSafe = !ring.traps[(idx + 1) % ring.nSectors];
@@ -342,6 +354,24 @@ export function createDetail(progress, bridge) {
     if (nextSafe && step - localPos < 0.085) return false;
 
     return true;
+  }
+
+  function handleGapDropTopRing() {
+    if (rings.length === 0) return;
+    const topRing = rings[0];
+    const ringScreenY = anchorY + (topRing.worldY - camWorldY);
+    const frontY = ringScreenY + (ringRy + innerRy) * 0.5;
+    const pal = CHAPTER_PALETTES[topRing.chapter % CHAPTER_PALETTES.length];
+
+    spawnRingShatter(topRing, ringScreenY, false);
+    floorsCleared = topRing.floorNum;
+    score += 25;
+    audio.play('pop', 0.55, 1.15);
+    juice.ring(cx, frontY, 92, pal.accent);
+    juice.burst(cx, frontY, 10, ['#FEF08A', pal.accent, '#FFFFFF'], 185, 5);
+
+    rings.shift();
+    ensureRingsAhead();
   }
 
   function handleSmashTopRing() {
@@ -598,28 +628,46 @@ export function createDetail(progress, bridge) {
         handleSmashTopRing();
       }
     } else {
-      // Happily bouncing in place on top ring while rotating safe wedges under Eggy!
-      eggyWorldY = topTargetY;
       smashStreak = 0;
       if (feverTimer <= 0 && feverCharge > 0) {
         feverCharge = Math.max(0, feverCharge - dt * 3.8);
       }
-      const prevBounce = bounceCycle;
-      bounceCycle += dt * (graceTimer > 0 ? 2.0 : 2.55);
-      if (bounceCycle >= 1) {
-        bounceCycle -= 1;
-        if (hasHeldEver || prevBounce < 1) {
-          audio.play('boing', 0.32, 1.15);
+
+      if (eggyWorldY < topTargetY - 1.5) {
+        // Smoothly whooshing downward through an Open Gap to the next ring!
+        eggyWorldY = Math.min(topTargetY, eggyWorldY + 780 * dt);
+        bounceCycle = 0.05;
+      } else {
+        eggyWorldY = topTargetY;
+        const prevBounce = bounceCycle;
+        bounceCycle += dt * (graceTimer > 0 ? 2.0 : 2.55);
+        if (bounceCycle >= 1) {
+          bounceCycle -= 1;
+          if (hasHeldEver || prevBounce < 1) {
+            audio.play('boing', 0.32, 1.15);
+          }
+        }
+
+        // Auto-Drop Through Open Gap when near the ring surface (even when NOT holding!)
+        if (
+          rings.length > 0 &&
+          graceTimer <= 0 &&
+          (bounceCycle < 0.22 || bounceCycle > 0.78) &&
+          isFrontSectorGap(rings[0])
+        ) {
+          handleGapDropTopRing();
+          bounceCycle = 0.05;
         }
       }
+
       if (!holding) {
-        touchX += (cx - touchX) * Math.min(1, dt * 10);
+        touchX += (cx - touchX) * (1 - Math.exp(-10 * dt));
       }
     }
 
-    // Smooth downward-tracking camera
+    // Smooth frame-rate independent downward-tracking camera
     const desiredCamY = Math.max(camWorldY, eggyWorldY);
-    camWorldY += (desiredCamY - camWorldY) * Math.min(1, dt * 18);
+    camWorldY += (desiredCamY - camWorldY) * (1 - Math.exp(-20 * dt));
   }
 
   function pointer(type, pt) {
@@ -644,11 +692,16 @@ export function createDetail(progress, bridge) {
         touchX = pt.x;
         hasHeldEver = true;
         graceTimer = 0;
-        // If front wedge right under Eggy is currently a trap, give 0.14s steer window so player can swipe it away;
-        // if front wedge is safe, ignite smash in 0.04s (instant tactile punch)!
+        // Zero-Lag Hold-to-Smash: over any safe wedge or open gap, ignite smashing IMMEDIATELY (0ms lag)!
+        // Only apply 0.14s steer forgiveness if pressing right over a spiked trap so player can swipe away!
         const dangerRightNow = rings.length > 0 && feverTimer <= 0 && isFrontSectorTrap(rings[0]);
-        smashing = false;
-        steerHoldDelay = dangerRightNow ? 0.15 : 0.04;
+        if (dangerRightNow) {
+          smashing = false;
+          steerHoldDelay = 0.14;
+        } else {
+          smashing = true;
+          steerHoldDelay = 0;
+        }
       }
     } else if (type === 'pointermove') {
       if (holding && phase === 'play' && (holdPointerId === null || pt.id === holdPointerId)) {
@@ -659,9 +712,9 @@ export function createDetail(progress, bridge) {
           // 1:1 physical carousel drag: front wedge moves directly with player's thumb!
           rotateVisibleRings(-dx * 0.0138);
           manualSpinVel = clamp(-dx * 0.34, -5.2, 5.2);
-          // While actively swiping horizontally before diving, hold off plunge until swipe settles!
+          // While actively swiping away from a spike before diving, hold off plunge until swipe settles!
           if (!smashing && Math.abs(dx) > 4.2) {
-            steerHoldDelay = Math.max(steerHoldDelay, 0.12);
+            steerHoldDelay = Math.max(steerHoldDelay, 0.10);
           }
         }
       }
@@ -676,7 +729,7 @@ export function createDetail(progress, bridge) {
     }
   }
 
-  function drawWedge(ctx, ringY, a0, a1, topCol, sideCol, isTrap, isBossRing) {
+  function drawWedge(ctx, ringY, a0, a1, topCol, sideCol, rimCol, isTrap, isBossRing) {
     const midA = (a0 + a1) * 0.5;
     const sinMid = Math.sin(midA);
 
@@ -700,9 +753,20 @@ export function createDetail(progress, bridge) {
 
     ctx.strokeStyle = isTrap
       ? '#EF4444'
-      : (isBossRing ? '#FEF08A' : 'rgba(255, 255, 255, 0.42)');
-    ctx.lineWidth = isTrap ? 2.4 : 1.5;
+      : (isBossRing ? '#FEF08A' : rimCol);
+    ctx.lineWidth = isTrap ? 2.4 : 1.7;
     ctx.stroke();
+
+    // Subtle glossy rim highlight arc on unified safe tiles
+    if (!isTrap) {
+      ctx.save();
+      ctx.strokeStyle = isBossRing ? 'rgba(255, 255, 255, 0.65)' : 'rgba(255, 255, 255, 0.36)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(cx, ringY, ringRx - 4, Math.max(4, ringRy - 1.5), 0, a0 + 0.03, a1 - 0.03, false);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Spiked Hazard Teeth & ⚡ Icon on Dark-Crimson Trap Wedges!
     if (isTrap) {
@@ -749,6 +813,10 @@ export function createDetail(progress, bridge) {
       bgGrad.addColorStop(0, pal.bgTop);
       bgGrad.addColorStop(0.5, pal.bgMid);
       bgGrad.addColorStop(1, pal.bgBot);
+
+      colFadeGrad = ctx.createLinearGradient(0, 0, 0, 78);
+      colFadeGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      colFadeGrad.addColorStop(1, pal.bgBot);
     }
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, w, h);
@@ -777,14 +845,14 @@ export function createDetail(progress, bridge) {
       ctx.save();
       ctx.globalAlpha = getRingDepthAlpha(i);
       for (let k = 0; k < r.nSectors; k++) {
+        if (k === r.gapIdx) continue; // Open Drop-Through Gap sector!
         const a0 = r.rot + k * step + 0.028;
         const a1 = r.rot + (k + 1) * step - 0.028;
         if (Math.sin((a0 + a1) * 0.5) < 0) {
           const isTrap = r.traps[k];
-          const c = rPal.wedges[k % rPal.wedges.length];
-          const topCol = r.bossId ? '#FACC15' : (isTrap ? '#1A060D' : c.top);
-          const sideCol = r.bossId ? '#B45309' : (isTrap ? '#7F1D1D' : c.side);
-          drawWedge(ctx, ryScreen, a0, a1, topCol, sideCol, isTrap, !!r.bossId);
+          const topCol = r.bossId ? '#FACC15' : (isTrap ? '#1A060D' : rPal.safeTop);
+          const sideCol = r.bossId ? '#B45309' : (isTrap ? '#7F1D1D' : rPal.safeSide);
+          drawWedge(ctx, ryScreen, a0, a1, topCol, sideCol, rPal.safeRim, isTrap, !!r.bossId);
         }
       }
       ctx.restore();
@@ -827,13 +895,13 @@ export function createDetail(progress, bridge) {
     ctx.lineTo(cx + colHalfW, lastRingY);
     ctx.stroke();
 
-    // Soft abyss fade cap at bottom of visible column so lower thumb area looks sleek & uncluttered
-    if (lastRingY < h) {
-      const fadeG = ctx.createLinearGradient(0, lastRingY - 70, 0, lastRingY + 8);
-      fadeG.addColorStop(0, 'rgba(10, 14, 36, 0)');
-      fadeG.addColorStop(1, pal.bgBot);
-      ctx.fillStyle = fadeG;
-      ctx.fillRect(cx - colHalfW - 4, lastRingY - 70, colHalfW * 2 + 8, 80);
+    // Cached abyss fade cap at bottom of visible column (zero per-frame createLinearGradient!)
+    if (lastRingY < h && colFadeGrad) {
+      ctx.save();
+      ctx.translate(0, lastRingY - 70);
+      ctx.fillStyle = colFadeGrad;
+      ctx.fillRect(cx - colHalfW - 4, 0, colHalfW * 2 + 8, 80);
+      ctx.restore();
     }
     ctx.restore();
 
@@ -848,14 +916,14 @@ export function createDetail(progress, bridge) {
       ctx.save();
       ctx.globalAlpha = getRingDepthAlpha(i);
       for (let k = 0; k < r.nSectors; k++) {
+        if (k === r.gapIdx) continue; // Open Drop-Through Gap sector!
         const a0 = r.rot + k * step + 0.028;
         const a1 = r.rot + (k + 1) * step - 0.028;
         if (Math.sin((a0 + a1) * 0.5) >= 0) {
           const isTrap = r.traps[k];
-          const c = rPal.wedges[k % rPal.wedges.length];
-          const topCol = r.bossId ? '#FACC15' : (isTrap ? '#1A060D' : c.top);
-          const sideCol = r.bossId ? '#B45309' : (isTrap ? '#991B1B' : c.side);
-          drawWedge(ctx, ryScreen, a0, a1, topCol, sideCol, isTrap, !!r.bossId);
+          const topCol = r.bossId ? '#FACC15' : (isTrap ? '#1A060D' : rPal.safeTop);
+          const sideCol = r.bossId ? '#B45309' : (isTrap ? '#991B1B' : rPal.safeSide);
+          drawWedge(ctx, ryScreen, a0, a1, topCol, sideCol, rPal.safeRim, isTrap, !!r.bossId);
         }
       }
 
@@ -904,13 +972,14 @@ export function createDetail(progress, bridge) {
 
   function drawHeroMeteor(ctx, w, h) {
     const activeSmash = holding && smashing && graceTimer <= 0 && phase === 'play';
+    const isDroppingGap = !activeSmash && rings.length > 0 && eggyWorldY < rings[0].worldY - 2;
     const isFever = feverTimer > 0;
     const frontOffsetY = (ringRy + innerRy) * 0.5;
     const topRingFrontY = rings.length > 0
       ? anchorY + (rings[0].worldY - camWorldY) + frontOffsetY
       : anchorY + frontOffsetY;
     const baseScreenY = anchorY + (eggyWorldY - camWorldY) + frontOffsetY - 27;
-    const hopOffset = activeSmash ? 0 : Math.sin(bounceCycle * Math.PI) * (graceTimer > 0 ? 64 : 46);
+    const hopOffset = (activeSmash || isDroppingGap) ? 0 : Math.sin(bounceCycle * Math.PI) * (graceTimer > 0 ? 64 : 46);
     const ey = baseScreenY - hopOffset;
 
     ctx.save();
@@ -918,11 +987,14 @@ export function createDetail(progress, bridge) {
     // 1. Tactile Hand-Eye Target Reticle + Direct Vertical Sightline Beam on Active Ring #1!
     if (rings.length > 0 && phase === 'play') {
       const dangerUnder = !isFever && isFrontSectorTrap(rings[0]);
-      const reticleColor = isFever ? '#FDE047' : (dangerUnder ? '#EF4444' : '#38BDF8');
+      const gapUnder = isFrontSectorGap(rings[0]);
+      const reticleColor = isFever ? '#FDE047' : (dangerUnder ? '#EF4444' : (gapUnder ? '#4ADE80' : '#38BDF8'));
 
       // Vertical laser guide linking airborne Eggy straight to its exact landing spot on Ring #1
-      ctx.strokeStyle = dangerUnder ? 'rgba(239, 68, 68, 0.45)' : 'rgba(254, 240, 138, 0.42)';
-      ctx.lineWidth = activeSmash ? 4 : 2.2;
+      ctx.strokeStyle = dangerUnder
+        ? 'rgba(239, 68, 68, 0.48)'
+        : (gapUnder ? 'rgba(74, 222, 128, 0.55)' : 'rgba(254, 240, 138, 0.42)');
+      ctx.lineWidth = (activeSmash || gapUnder) ? 3.6 : 2.2;
       ctx.setLineDash(activeSmash ? [] : [5, 5]);
       ctx.beginPath();
       ctx.moveTo(cx, ey + 18);
@@ -930,9 +1002,11 @@ export function createDetail(progress, bridge) {
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Pulsing landing bullseye right on the front wedge
+      // Pulsing landing bullseye right on the front wedge / open gap
       const pulseR = 22 + Math.sin(t * 10) * 2.5;
-      ctx.fillStyle = dangerUnder ? 'rgba(239, 68, 68, 0.25)' : 'rgba(250, 204, 21, 0.22)';
+      ctx.fillStyle = dangerUnder
+        ? 'rgba(239, 68, 68, 0.25)'
+        : (gapUnder ? 'rgba(74, 222, 128, 0.22)' : 'rgba(250, 204, 21, 0.22)');
       ctx.beginPath();
       ctx.ellipse(cx, topRingFrontY, pulseR, pulseR * 0.42, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -957,7 +1031,7 @@ export function createDetail(progress, bridge) {
       const puckX = cx + normX * trackHalfW;
       const puckY = dialY - 6 + (1 - normX * normX) * 8;
 
-      ctx.fillStyle = activeSmash ? '#FDE047' : (dangerUnder ? '#FB7185' : '#38BDF8');
+      ctx.fillStyle = activeSmash ? '#FDE047' : (dangerUnder ? '#FB7185' : (gapUnder ? '#4ADE80' : '#38BDF8'));
       ctx.beginPath();
       ctx.arc(puckX, puckY, holding ? 9 : 7, 0, Math.PI * 2);
       ctx.fill();
@@ -1018,7 +1092,10 @@ export function createDetail(progress, bridge) {
     // 4. Hero Eggy Sprite (scaled up to 76x76 for clear central presence!)
     let scaleX = 1;
     let scaleY = 1;
-    if (!activeSmash && bounceCycle < 0.14) {
+    if (isDroppingGap) {
+      scaleX = 0.95;
+      scaleY = 1.06;
+    } else if (!activeSmash && bounceCycle < 0.14) {
       const sq = (0.14 - bounceCycle) / 0.14;
       scaleX = 1 + sq * 0.18;
       scaleY = 1 - sq * 0.16;
@@ -1034,7 +1111,7 @@ export function createDetail(progress, bridge) {
       scaleY,
       rot: activeSmash ? Math.sin(t * 28) * 0.14 : 0,
       alpha: blinkAlpha,
-      shadow: !activeSmash,
+      shadow: !(activeSmash || isDroppingGap),
     });
 
     // Spinning Salted-Fish Meteor Blades when holding or in Fever!
@@ -1066,7 +1143,7 @@ export function createDetail(progress, bridge) {
       ctx.textBaseline = 'middle';
       ctx.fillText('👆', swayX, cueY - 22);
 
-      drawBadge(ctx, cx, cueY + 6, '◀ 左右滑转盘躲尖刺 · 按住变陨石狂砸 ▶', {
+      drawBadge(ctx, cx, cueY + 6, '◀ 滑向缺口秒落 · 按住彩块狂砸 ▶', {
         bg: 'rgba(15, 23, 42, 0.90)',
         color: '#FEF08A',
         border: 'rgba(255, 212, 59, 0.65)',

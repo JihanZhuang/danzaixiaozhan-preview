@@ -155,7 +155,9 @@ export function createDetail(progress, bridge) {
     window.addEventListener('keyup', onKeyUp);
   }
 
-  function syncCamera(immediate = false) {
+  let hasMoved = false;
+
+  function syncCamera(immediate = false, dt = 0.016) {
     const safe = bridge.getSafeRect();
     const viewCenterY = (safe.top + 46 + safe.bottom) * 0.5;
     const targetX = clamp(hero.x - W * 0.5, 0, Math.max(0, worldW - W));
@@ -164,17 +166,24 @@ export function createDetail(progress, bridge) {
       camX = targetX;
       camY = targetY;
     } else {
-      camX += (targetX - camX) * 0.22;
-      camY += (targetY - camY) * 0.22;
+      const k = 1 - Math.exp(-15 * dt);
+      camX += (targetX - camX) * k;
+      camY += (targetY - camY) * k;
     }
   }
 
   function spawnWorldText(wx, wy, text, color = '#FEF08A', size = 18) {
+    for (let i = hitTexts.length - 1; i >= 0; i--) {
+      const ht = hitTexts[i];
+      if (t - ht.born < 0.10 && Math.hypot(ht.spawnX - wx, ht.spawnY - wy) < 26) {
+        return;
+      }
+    }
     if (hitTexts.length >= 20) hitTexts.shift();
-    hitTexts.push({ x: wx, y: wy, vy: -76, text, color, size, life: 0.58 });
+    hitTexts.push({ x: wx, y: wy, spawnX: wx, spawnY: wy, born: t, vy: -76, text, color, size, life: 0.58 });
   }
 
-  function spawnGem(wx, wy, kind, val) {
+  function spawnGem(wx, wy, kind, val, scatter = true) {
     if (gems.length >= 110) {
       // Merge value into oldest non-heart gem instead of overflowing
       for (let i = 0; i < gems.length; i++) {
@@ -187,7 +196,7 @@ export function createDetail(progress, bridge) {
       return;
     }
     const ang = Math.random() * Math.PI * 2;
-    const sp = 45 + Math.random() * 65;
+    const sp = scatter ? (45 + Math.random() * 65) : 0;
     gems.push({
       kind,
       x: clamp(wx, 34, worldW - 34),
@@ -297,6 +306,7 @@ export function createDetail(progress, bridge) {
     phase = 'play';
     phaseTimer = 0;
     started = false;
+    hasMoved = false;
     elapsed = 0;
     timeLeft = RUN_DURATION;
 
@@ -307,7 +317,7 @@ export function createDetail(progress, bridge) {
     hero.speed = 0;
     hero.flipX = false;
 
-    fishAngle = 0;
+    fishAngle = -0.72;
     level = 1;
     xp = 0;
     hearts = MAX_HEARTS;
@@ -345,16 +355,18 @@ export function createDetail(progress, bridge) {
 
     syncCamera(true);
 
-    // Surround Hero Eggy with 6 juicy starter minions right outside the Lv.1 fish blade ring
-    // so the very first 0.2s finger drag mows through them immediately!
+    // Surround Hero Eggy with 6 juicy starter minions (2 right at dist = 88px just outside Lv.1 72px fish orbit!)
+    // so the player's very first 0.15s touch immediately mows enemies with 啪! feedback!
     for (let i = 0; i < 6; i++) {
-      const ang = (i * Math.PI * 2) / 6 + 0.26;
-      const dist = 122 + (i % 2) * 18;
+      const ang = (i * Math.PI * 2) / 6 - 0.32;
+      const dist = (i === 0 || i === 3) ? 88 : (120 + (i % 2) * 16);
       spawnMinion(hero.x + Math.cos(ang) * dist, hero.y + Math.sin(ang) * dist);
     }
-    // Plus 2 sparkling starter gems inviting immediate pickup
-    spawnGem(hero.x - 86, hero.y - 64, 'gold', 1);
-    spawnGem(hero.x + 88, hero.y - 58, 'gold', 1);
+    // Plus 2 sparkling gold starter gems at dist = 66px for instant vacuum payoff on first touch!
+    const gemAngA = -Math.PI * 0.72;
+    const gemAngB = -Math.PI * 0.28;
+    spawnGem(hero.x + Math.cos(gemAngA) * 66, hero.y + Math.sin(gemAngA) * 66, 'gold', 1, false);
+    spawnGem(hero.x + Math.cos(gemAngB) * 66, hero.y + Math.sin(gemAngB) * 66, 'gold', 1, false);
   }
 
   function checkLevelUp() {
@@ -680,7 +692,7 @@ export function createDetail(progress, bridge) {
         continue;
       }
       ht.y += ht.vy * dt;
-      ht.vy *= 0.92;
+      ht.vy *= Math.exp(-5.0 * dt);
     }
 
     for (let i = ragdolls.length - 1; i >= 0; i--) {
@@ -730,6 +742,7 @@ export function createDetail(progress, bridge) {
       inY /= len;
       moving = true;
       started = true;
+      hasMoved = true;
     } else if (pointerActive) {
       const dx = dragCurr.x - dragOrigin.x;
       const dy = dragCurr.y - dragOrigin.y;
@@ -740,30 +753,32 @@ export function createDetail(progress, bridge) {
       const toFingerY = dragCurr.y - heroScreenY;
       const toFingerDist = Math.hypot(toFingerX, toFingerY);
 
-      if (dragDist > 9) {
+      if (dragDist > 5) {
         inX = dx / dragDist;
         inY = dy / dragDist;
         moving = true;
         started = true;
+        hasMoved = true;
         // Leash floating joystick origin so instant U-turns have zero dead-zone!
         if (dragDist > 48) {
           dragOrigin.x = dragCurr.x - inX * 48;
           dragOrigin.y = dragCurr.y - inY * 48;
         }
-      } else if (toFingerDist > 18) {
+      } else if (toFingerDist > 12) {
         inX = toFingerX / toFingerDist;
         inY = toFingerY / toFingerDist;
         moving = true;
         started = true;
+        hasMoved = true;
       }
     }
 
-    const moveMaxSpeed = 228 + (level - 1) * 11;
+    const moveMaxSpeed = 256 + (level - 1) * 12;
     if (moving) {
       const desired = Math.atan2(inY, inX);
-      hero.angle = lerpAngle(hero.angle, desired, Math.min(1, dt * 20));
+      hero.angle = lerpAngle(hero.angle, desired, 1 - Math.exp(-24 * dt));
       hero.speed = moveMaxSpeed;
-      if (Math.abs(inX) > 0.16) hero.flipX = inX < 0;
+      if (Math.abs(inX) > 0.14) hero.flipX = inX < 0;
     } else {
       // Lifting thumb stops cleanly!
       hero.speed = 0;
@@ -774,7 +789,7 @@ export function createDetail(progress, bridge) {
       hero.y = clamp(hero.y + Math.sin(hero.angle) * hero.speed * dt, 56, worldH - 34);
     }
 
-    syncCamera(false);
+    syncCamera(false, dt);
 
     // Precompute active orbiting Salted-Fish blade coordinates
     for (let k = 0; k < cfg.count; k++) {
@@ -828,6 +843,7 @@ export function createDetail(progress, bridge) {
 
     // --- Update Enemies + Salted-Fish Blade Collisions + Hero Contact ---
     const bladeHitR = cfg.fishSize * 0.46;
+    const kbDecay = Math.exp(-8.5 * dt);
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i];
       if (e.hitCd > 0) e.hitCd -= dt;
@@ -839,8 +855,8 @@ export function createDetail(progress, bridge) {
 
       e.x += (toHeroX / distHero) * e.speed * dt + e.kbVx * dt;
       e.y += (toHeroY / distHero) * e.speed * dt + e.kbVy * dt;
-      e.kbVx *= Math.max(0, 1 - dt * 8.5);
-      e.kbVy *= Math.max(0, 1 - dt * 8.5);
+      e.kbVx *= kbDecay;
+      e.kbVy *= kbDecay;
       e.x = clamp(e.x, 26, worldW - 26);
       e.y = clamp(e.y, 44, worldH - 26);
 
@@ -870,12 +886,13 @@ export function createDetail(progress, bridge) {
     }
 
     // --- Auto-Magnetize XP Gems & Heart Drops ---
+    const gemDragDecay = Math.exp(-7.0 * dt);
     for (let i = gems.length - 1; i >= 0; i--) {
       const g = gems[i];
       g.x += g.vx * dt;
       g.y += g.vy * dt;
-      g.vx *= Math.max(0, 1 - dt * 7);
-      g.vy *= Math.max(0, 1 - dt * 7);
+      g.vx *= gemDragDecay;
+      g.vy *= gemDragDecay;
 
       const dx = hero.x - g.x;
       const dy = hero.y - g.y;
@@ -1284,27 +1301,94 @@ export function createDetail(progress, bridge) {
   }
 
   function drawTouchGuideAndJoystick(ctx, w, h) {
-    // 0.2s Animated Finger Drag Ring before first touch (zero reading needed!)
-    if (phase === 'play' && !started) {
+    // 0.3s Animated Glowing Infinity ∞ Thumb-Drag Gesture + Pulsing Golden Target Arrow right near Hero Eggy!
+    if (phase === 'play' && (!started || !hasMoved)) {
       const safe = bridge.getSafeRect();
-      const gy = Math.min(safe.bottom - 76, h * 0.77);
-      const figX = w * 0.5 + Math.sin(t * 3.4) * 46;
-      const figY = gy + Math.sin(t * 6.8) * 14;
+      const heroSx = hero.x - camX;
+      const heroSy = hero.y - camY;
 
       ctx.save();
-      // Infinity drag track
-      ctx.strokeStyle = 'rgba(255, 212, 59, 0.35)';
-      ctx.lineWidth = 3;
-      ctx.setLineDash([7, 6]);
+
+      // 1. Pulsing Golden Target Arrow + Reticle pointing from Hero Eggy toward nearest starter minion!
+      if (enemies.length > 0) {
+        let nearE = enemies[0];
+        let nearD = Infinity;
+        for (let i = 0; i < enemies.length; i++) {
+          const d = Math.hypot(enemies[i].x - hero.x, enemies[i].y - hero.y);
+          if (d < nearD) {
+            nearD = d;
+            nearE = enemies[i];
+          }
+        }
+        const ex = nearE.x - camX;
+        const ey = nearE.y - camY;
+        const ang = Math.atan2(ey - heroSy, ex - heroSx);
+        const pulse = Math.sin(t * 9) * 4;
+        const arrowR = 50 + pulse;
+        const ax = heroSx + Math.cos(ang) * arrowR;
+        const ay = heroSy + Math.sin(ang) * arrowR;
+
+        // Pulsing golden target ring around nearest minion
+        ctx.strokeStyle = 'rgba(255, 212, 59, 0.72)';
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.arc(ex, ey, 24 + Math.sin(t * 9) * 3, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Glowing directional golden arrow right near Hero Eggy
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#FFD43B';
+        ctx.strokeStyle = '#78350F';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(13, 0);
+        ctx.lineTo(-7, -9);
+        ctx.lineTo(-3, 0);
+        ctx.lineTo(-7, 9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 2. Glowing Figure-8 Infinity ∞ Track docked right below Hero Eggy (at eye focus!)
+      const gy = clamp(heroSy + 96, safe.top + 160, safe.bottom - 56);
+      const rx = 54;
+      const ry = 17;
+
+      // Outer golden halo stroke on ∞ path
+      ctx.strokeStyle = 'rgba(255, 212, 59, 0.22)';
+      ctx.lineWidth = 8;
       ctx.beginPath();
-      ctx.ellipse(w * 0.5, gy, 58, 22, 0, 0, Math.PI * 2);
+      for (let s = 0; s <= 36; s++) {
+        const u = (s / 36) * Math.PI * 2;
+        const px = heroSx + Math.sin(u) * rx;
+        const py = gy + Math.sin(u * 2) * ry;
+        if (s === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+
+      // Crisp dashed ∞ track
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.65)';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([7, 5]);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Glowing finger ring
-      ctx.fillStyle = 'rgba(255, 212, 59, 0.28)';
+      // Animated thumb ring + 👆 gliding smoothly along the ∞ path
+      const phaseU = t * 3.4;
+      const figX = heroSx + Math.sin(phaseU) * rx;
+      const figY = gy + Math.sin(phaseU * 2) * ry;
+
+      ctx.fillStyle = 'rgba(255, 212, 59, 0.32)';
       ctx.beginPath();
-      ctx.arc(figX, figY, 22 + Math.sin(t * 8) * 3, 0, Math.PI * 2);
+      ctx.arc(figX, figY, 21 + Math.sin(t * 9) * 2.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#FFD43B';
       ctx.lineWidth = 2.5;
@@ -1315,10 +1399,10 @@ export function createDetail(progress, bridge) {
       ctx.textBaseline = 'middle';
       ctx.fillText('👆', figX, figY + 4);
 
-      drawBadge(ctx, w * 0.5, gy + 44, '按住拖屏走位 · 咸鱼自动割草!', {
-        bg: 'rgba(15, 23, 42, 0.88)',
+      drawBadge(ctx, clamp(heroSx, 118, w - 118), gy + 38, '∞ 拖屏走位 · 咸鱼自动割草!', {
+        bg: 'rgba(15, 23, 42, 0.90)',
         color: '#FEF08A',
-        border: 'rgba(255, 212, 59, 0.55)',
+        border: 'rgba(255, 212, 59, 0.65)',
         fontSize: 13,
         h: 28,
         padX: 12,
@@ -1332,7 +1416,7 @@ export function createDetail(progress, bridge) {
       const dx = dragCurr.x - dragOrigin.x;
       const dy = dragCurr.y - dragOrigin.y;
       const d = Math.hypot(dx, dy);
-      if (d > 8) {
+      if (d > 5) {
         ctx.save();
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
         ctx.lineWidth = 2;

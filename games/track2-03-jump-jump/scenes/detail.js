@@ -113,12 +113,32 @@ export function createDetail(progress, bridge) {
   let camX = 0, camY = 0;
   let camTargetX = 0, camTargetY = 0;
 
-  // Hitboxes
+  // Hitboxes & input buffer state
   let soundRect = { x: 0, y: 0, w: 0, h: 0 };
   let avatarRect = { x: 14, y: 60, w: 48, h: 48 };
   let resultBtns = { btnRect: null, extraRect: null };
-  let pointerHeld = false;
+  let pointerDownHeld = false;
+  let spaceDownHeld = false;
+  let bufferedCharge = false;
   let activePtrId = null;
+
+  // 60fps Zero-Alloc gradient caches
+  let bgCacheKey = '';
+  let cachedBgGrad = null;
+  const cylGradCache = new Map();
+
+  function getCylinderSideGrad(ctx, th) {
+    const key = `${th.left}|${th.right}`;
+    let g = cylGradCache.get(key);
+    if (!g) {
+      g = ctx.createLinearGradient(-100, 0, 100, 0);
+      g.addColorStop(0, th.left);
+      g.addColorStop(0.55, th.left);
+      g.addColorStop(1, th.right);
+      cylGradCache.set(key, g);
+    }
+    return g;
+  }
 
   function worldScale() {
     return Math.min(1.12, Math.max(0.76, Math.min(w / 390, h / 750)));
@@ -146,9 +166,10 @@ export function createDetail(progress, bridge) {
   function spawnNextBlock() {
     const prev = blocks[blocks.length - 1];
     const dir = Math.random() < 0.5 ? 'x' : 'y';
+    const isStarterTarget = blocks.length === 1;
     const diff = Math.min(1, jumpsMade / 32);
-    const minDist = 112 + diff * 16;
-    const maxDist = 218 + diff * 26;
+    const minDist = isStarterTarget ? 128 : 112 + diff * 16;
+    const maxDist = isStarterTarget ? 158 : 218 + diff * 26;
     const dist = minDist + Math.random() * (maxDist - minDist);
 
     const isSpecial = blocks.length >= 2 && (blocks.length % 4 === 0 || (blocks.length > 3 && Math.random() < 0.24));
@@ -173,18 +194,18 @@ export function createDetail(progress, bridge) {
       };
     } else {
       const theme = BLOCK_THEMES[Math.floor(Math.random() * BLOCK_THEMES.length)];
-      const hr = Math.max(32, (48 - diff * 12) + (Math.random() - 0.5) * 10);
+      const hr = isStarterTarget ? 50 : Math.max(32, (48 - diff * 12) + (Math.random() - 0.5) * 10);
       block = {
         wx: prev.wx + (dir === 'x' ? dist : 0),
         wy: prev.wy + (dir === 'y' ? dist : 0),
         hr,
-        bh: 50 + Math.random() * 14,
-        shape: Math.random() < 0.34 ? 'cylinder' : 'cube',
+        bh: isStarterTarget ? 54 : 50 + Math.random() * 14,
+        shape: isStarterTarget ? 'cube' : (Math.random() < 0.34 ? 'cylinder' : 'cube'),
         theme,
         special: null,
         bonusClaimed: false,
         depress: 0,
-        dropIn: 1,
+        dropIn: isStarterTarget ? 0 : 1,
         dirFromPrev: dir,
       };
     }
@@ -203,6 +224,7 @@ export function createDetail(progress, bridge) {
     jumpsMade = 0;
     state = 'idle';
     charge = 0;
+    bufferedCharge = false;
     chargeParticles = [];
     jumpAfterimages = [];
     afterimageSampleTimer = 0;
@@ -215,6 +237,7 @@ export function createDetail(progress, bridge) {
     rot = 0;
     sx = 1;
     sy = 1;
+    bgCacheKey = '';
     juice.clear();
 
     blocks = [{
@@ -277,13 +300,25 @@ export function createDetail(progress, bridge) {
     if (bridge.isDetailActive && !bridge.isDetailActive()) return;
     if (e.code === 'Space' && !e.repeat) {
       audio.unlock();
-      if (state === 'gameover') resetGame();
-      else beginCharge();
+      if (state === 'gameover') {
+        resetGame();
+      } else {
+        spaceDownHeld = true;
+        if (state === 'idle') {
+          beginCharge();
+        } else if (state === 'jumping' && (jumpTime / Math.max(0.01, jumpDur)) >= 0.70) {
+          bufferedCharge = true;
+        }
+      }
     }
   }
   function onKeyUp(e) {
     if (bridge.isDetailActive && !bridge.isDetailActive()) return;
-    if (e.code === 'Space') releaseJump();
+    if (e.code === 'Space') {
+      spaceDownHeld = false;
+      bufferedCharge = false;
+      releaseJump();
+    }
   }
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
@@ -471,18 +506,18 @@ export function createDetail(progress, bridge) {
     if (b.shape === 'cylinder') {
       const rx = hr * 1.25;
       const ry = hr * 0.72;
-      // Side wrap gradient
-      const sg = ctx.createLinearGradient(cx - rx, cy, cx + rx, cy);
-      sg.addColorStop(0, th.left);
-      sg.addColorStop(0.55, th.left);
-      sg.addColorStop(1, th.right);
-      ctx.fillStyle = sg;
+      // Side wrap gradient (zero per-frame gradient allocation via cached unit gradient!)
+      ctx.save();
+      ctx.translate(cx, 0);
+      ctx.scale(rx / 100, 1);
+      ctx.fillStyle = getCylinderSideGrad(ctx, th);
       ctx.beginPath();
-      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI);
-      ctx.lineTo(cx - rx, cy - bhPx);
-      ctx.ellipse(cx, cy - bhPx, rx, ry, 0, Math.PI, 0, true);
+      ctx.ellipse(0, cy, 100, ry, 0, 0, Math.PI);
+      ctx.lineTo(-100, cy - bhPx);
+      ctx.ellipse(0, cy - bhPx, 100, ry, 0, Math.PI, 0, true);
       ctx.closePath();
       ctx.fill();
+      ctx.restore();
 
       // Top glossy cap
       ctx.fillStyle = th.top;
@@ -492,6 +527,12 @@ export function createDetail(progress, bridge) {
       ctx.strokeStyle = th.rim;
       ctx.lineWidth = 2.2;
       ctx.stroke();
+
+      // Subtle center bullseye dot on cylinder top face
+      ctx.fillStyle = b.special ? '#F59E0B' : 'rgba(255,255,255,0.72)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - bhPx, 6 * sc, 3.6 * sc, 0, 0, Math.PI * 2);
+      ctx.fill();
 
       // Plush pillow quilting lines if green pillow!
       if (b.special === 'pillow') {
@@ -604,6 +645,7 @@ export function createDetail(progress, bridge) {
       const first = blocks.length === 0;
       w = width;
       h = height;
+      bgCacheKey = '';
       const safe = bridge.getSafeRect();
       avatarRect = { x: 14, y: safe.top + 2, w: 44, h: 44 };
       if (first) {
@@ -619,7 +661,9 @@ export function createDetail(progress, bridge) {
       resetGame();
     },
     cancel() {
-      pointerHeld = false;
+      pointerDownHeld = false;
+      spaceDownHeld = false;
+      bufferedCharge = false;
       activePtrId = null;
       if (state === 'charging') {
         state = 'idle';
@@ -652,12 +696,18 @@ export function createDetail(progress, bridge) {
           juice.floatText(avatarRect.x + 76, avatarRect.y + 24, EGGY_INFO[selectedEggy].name, '#FFFFFF', 18);
           return;
         }
-        pointerHeld = true;
+        pointerDownHeld = true;
         activePtrId = pt.id;
-        beginCharge();
-      } else if ((type === 'pointerup' || type === 'pointercancel') && pointerHeld && pt.id === activePtrId) {
-        pointerHeld = false;
+        if (state === 'idle') {
+          beginCharge();
+        } else if (state === 'jumping' && (jumpTime / Math.max(0.01, jumpDur)) >= 0.70) {
+          // Landing Input Buffer: pressing slightly early before touchdown auto-starts next charge on exact landing frame!
+          bufferedCharge = true;
+        }
+      } else if ((type === 'pointerup' || type === 'pointercancel') && pointerDownHeld && pt.id === activePtrId) {
+        pointerDownHeld = false;
         activePtrId = null;
+        bufferedCharge = false;
         releaseJump();
       }
     },
@@ -721,7 +771,7 @@ export function createDetail(progress, bridge) {
           cur.depress = p * 14;
           pz = cur.bh - cur.depress;
         }
-        // Subtle inward-pulling charge sparkles (skill-preserving feel cue, no trajectory cheat!)
+        // Subtle inward-pulling charge sparkles
         if (Math.random() < 0.65) {
           const ang = Math.random() * Math.PI * 2;
           const rad = 42 + Math.random() * 24;
@@ -761,6 +811,12 @@ export function createDetail(progress, bridge) {
 
         if (p >= 1) {
           evaluateLanding();
+          if (state === 'idle' && bufferedCharge && (pointerDownHeld || spaceDownHeld)) {
+            bufferedCharge = false;
+            beginCharge();
+          } else {
+            bufferedCharge = false;
+          }
         }
       } else if (state === 'wobble') {
         wobbleTimer -= dt;
@@ -788,12 +844,17 @@ export function createDetail(progress, bridge) {
       ctx.save();
       juice.applyShake(ctx);
 
-      // 1. Pastel studio gradient shifting gently every 8 jumps
-      const pal = BG_THEMES[Math.floor(jumpsMade / 8) % BG_THEMES.length];
-      const bg = ctx.createLinearGradient(0, 0, 0, height);
-      bg.addColorStop(0, pal[0]);
-      bg.addColorStop(1, pal[1]);
-      ctx.fillStyle = bg;
+      // 1. Pastel studio gradient shifting gently every 8 jumps (cached by w|h|tierIdx!)
+      const tierIdx = Math.floor(jumpsMade / 8) % BG_THEMES.length;
+      const nextBgKey = `${width}|${height}|${tierIdx}`;
+      if (nextBgKey !== bgCacheKey || !cachedBgGrad) {
+        bgCacheKey = nextBgKey;
+        const pal = BG_THEMES[tierIdx];
+        cachedBgGrad = ctx.createLinearGradient(0, 0, 0, height);
+        cachedBgGrad.addColorStop(0, pal[0]);
+        cachedBgGrad.addColorStop(1, pal[1]);
+      }
+      ctx.fillStyle = cachedBgGrad;
       ctx.fillRect(0, 0, width, height);
 
       // Subtle floating pastel geometric accents in studio background
@@ -806,8 +867,7 @@ export function createDetail(progress, bridge) {
         ctx.fill();
       }
 
-      // 2. Render blocks sorted back-to-front by (wx + wy) descending!
-      const sorted = [...blocks].sort((a, b) => (b.wx + b.wy) - (a.wx + a.wy));
+      // 2. Render blocks back-to-front without array allocation (wx + wy strictly increases with block index!)
       const eggyDepth = px + py;
       let eggyDrawn = false;
 
@@ -896,7 +956,8 @@ export function createDetail(progress, bridge) {
         });
       }
 
-      for (const b of sorted) {
+      for (let i = blocks.length - 1; i >= 0; i--) {
+        const b = blocks[i];
         // If falling behind a closer block, draw Eggy before that closer block for crisp 3D depth!
         if (!eggyDrawn && state === 'falling' && (b.wx + b.wy) < eggyDepth - 12) {
           drawEggy();
@@ -905,6 +966,158 @@ export function createDetail(progress, bridge) {
         drawIsoBlock(ctx, b);
       }
       if (!eggyDrawn) drawEggy();
+
+      // 2b. First-2-Jumps Guided Aiming Arc (jumpsMade < 2 ONLY) + Frame-1 Press-and-Hold Ring!
+      if (jumpsMade < 2 && (state === 'idle' || state === 'charging')) {
+        const curB = blocks[curIdx];
+        const nxtB = blocks[curIdx + 1];
+        if (curB && nxtB) {
+          const sc = worldScale();
+          const dx = nxtB.wx - curB.wx;
+          const dy = nxtB.wy - curB.wy;
+          const len = Math.max(1, Math.hypot(dx, dy));
+          const ux = dx / len;
+          const uy = dy / len;
+          const idealDist = Math.max(40, (nxtB.wx - px) * ux + (nxtB.wy - py) * uy);
+          const idealWx = px + ux * idealDist;
+          const idealWy = py + uy * idealDist;
+          const curTopZ = Math.max(18, curB.bh - curB.depress);
+          const nxtTopZ = Math.max(18, nxtB.bh - nxtB.depress) + nxtB.dropIn * nxtB.dropIn * 140;
+          const guidePeak = 110 + idealDist * 0.28;
+
+          ctx.save();
+          // Soft dotted parabolic guide arc from Eggy to nextBlock's white bullseye center
+          ctx.beginPath();
+          const STEPS = 18;
+          for (let s = 0; s <= STEPS; s++) {
+            const u = s / STEPS;
+            const awx = px + (idealWx - px) * u;
+            const awy = py + (idealWy - py) * u;
+            const awz = curTopZ + (nxtTopZ - curTopZ) * u + 4 * guidePeak * u * (1 - u);
+            const ptS = project(awx, awy, awz);
+            if (s === 0) ctx.moveTo(ptS.x, ptS.y);
+            else ctx.lineTo(ptS.x, ptS.y);
+          }
+          ctx.setLineDash([5, 6]);
+          ctx.lineDashOffset = -t * 28;
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.34)';
+          ctx.lineWidth = 4.5;
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+          ctx.lineWidth = 2.6;
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Pulsing target bullseye ring on nextBlock center
+          const bullPos = project(nxtB.wx, nxtB.wy, nxtTopZ);
+          const bullPulse = 1 + Math.sin(t * 7) * 0.12;
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.86)';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.ellipse(bullPos.x, bullPos.y, 16 * sc * bullPulse, 9.5 * sc * bullPulse, 0, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Live glowing landing target ring moving along the arc while charging on jumpsMade < 2!
+          if (state === 'charging') {
+            const predDist = 38 + charge * 255;
+            const predWx = px + ux * predDist;
+            const predWy = py + uy * predDist;
+            const dBlock = nxtB.shape === 'cylinder'
+              ? Math.hypot(predWx - nxtB.wx, predWy - nxtB.wy)
+              : Math.max(Math.abs(predWx - nxtB.wx), Math.abs(predWy - nxtB.wy));
+            const isAligned = dBlock <= nxtB.hr;
+            const isBullseye = Math.hypot(predWx - nxtB.wx, predWy - nxtB.wy) <= 18;
+            const ringCol = isAligned ? '#4ADE80' : (predDist > idealDist ? '#FB7185' : '#FFD43B');
+
+            // Active predicted jump arc
+            const predPeak = 110 + predDist * 0.28;
+            ctx.beginPath();
+            for (let s = 0; s <= 14; s++) {
+              const u = s / 14;
+              const pwx = px + (predWx - px) * u;
+              const pwy = py + (predWy - py) * u;
+              const pwz = curTopZ + (nxtTopZ - curTopZ) * u + 4 * predPeak * u * (1 - u);
+              const ptP = project(pwx, pwy, pwz);
+              if (s === 0) ctx.moveTo(ptP.x, ptP.y);
+              else ctx.lineTo(ptP.x, ptP.y);
+            }
+            ctx.strokeStyle = ringCol;
+            ctx.lineWidth = 3.2;
+            ctx.stroke();
+
+            // Live glowing landing target ring
+            const predPos = project(predWx, predWy, nxtTopZ);
+            const ringRx = (isAligned ? 22 : 16) * sc;
+            const ringRy = (isAligned ? 13 : 9.5) * sc;
+            ctx.fillStyle = isAligned ? 'rgba(74, 222, 128, 0.28)' : 'rgba(255, 212, 59, 0.22)';
+            ctx.beginPath();
+            ctx.ellipse(predPos.x, predPos.y, ringRx, ringRy, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = ringCol;
+            ctx.lineWidth = isAligned ? 3.8 : 3;
+            ctx.stroke();
+
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(predPos.x, predPos.y, isAligned ? 4.2 : 3.2, 0, Math.PI * 2);
+            ctx.fill();
+
+            if (isAligned) {
+              const popSc = 1 + Math.sin(t * 22) * 0.06;
+              const tagX = Math.max(64, Math.min(width - 64, predPos.x));
+              const tagY = Math.max(safe.top + 62, predPos.y - 34 * sc);
+              ctx.save();
+              ctx.translate(tagX, tagY);
+              ctx.scale(popSc, popSc);
+              drawBadge(ctx, 0, 0, isBullseye ? '🎯 正中心·松手!' : '✨ 松手!', {
+                bg: 'rgba(22, 163, 74, 0.95)',
+                color: '#FFFFFF',
+                border: '#86EFAC',
+                fontSize: 14,
+                h: 28,
+                padX: 12,
+              });
+              ctx.restore();
+            }
+          }
+
+          // Frame-1 Press-and-Hold Golden Ripple + 👆 按住蓄力 right beside Eggy!
+          if (jumpsMade === 0 && state === 'idle') {
+            const egPos = project(px, py, curTopZ);
+            const holdCycle = (t * 1.15) % 1;
+            const pressing = holdCycle < 0.65;
+            const pressAmt = pressing ? Math.min(1, holdCycle / 0.38) : Math.max(0, 1 - (holdCycle - 0.65) / 0.35);
+
+            // Pulsing golden press-and-hold concentric ring around Eggy's feet
+            for (let k = 0; k < 2; k++) {
+              const rp = (t * 1.4 + k * 0.5) % 1;
+              ctx.strokeStyle = `rgba(255, 212, 59, ${(1 - rp) * 0.85})`;
+              ctx.lineWidth = 3.2 - rp * 1.5;
+              ctx.beginPath();
+              ctx.ellipse(egPos.x, egPos.y, (22 + rp * 26) * sc, (13 + rp * 15) * sc, 0, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+
+            // Animated pressing hand & crisp "👆 按住蓄力" pill right beside Eggy
+            const sideDir = facing >= 0 ? -1 : 1;
+            const cueX = Math.max(76, Math.min(width - 76, egPos.x + sideDir * 58 * sc));
+            const cueY = Math.min(height - 92, egPos.y + 34 * sc);
+            drawBadge(ctx, cueX, cueY, '👆 按住蓄力', {
+              bg: pressing ? 'rgba(245, 158, 11, 0.94)' : 'rgba(15, 23, 42, 0.84)',
+              color: pressing ? '#111827' : '#FEF08A',
+              border: '#FFD43B',
+              fontSize: 13.5,
+              h: 28,
+              padX: 11,
+            });
+            ctx.font = '900 26px system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('👆', egPos.x + sideDir * 24 * sc, egPos.y + (6 + pressAmt * 7) * sc);
+          }
+          ctx.restore();
+        }
+      }
 
       // Immediate Special-Block 0.6s Easter Egg Progress Ring & Floating Prompt Pill!
       const curBlock = blocks[curIdx];
@@ -1037,9 +1250,10 @@ export function createDetail(progress, bridge) {
       }
       ctx.restore();
 
-      if (jumpsMade === 0 && state === 'idle') {
-        drawBadge(ctx, width / 2, Math.min(height - 46, safe.bottom - 22), '👆 按住屏幕蓄力 · 松手跳上盲盒', {
-          bg: 'rgba(15,23,42,0.68)', color: '#FFFFFF', fontSize: 14.5, h: 34, padX: 16,
+      if (jumpsMade === 0 && (state === 'idle' || state === 'charging')) {
+        const botMsg = state === 'charging' ? '🟢 光圈变绿对准盲盒 · 立刻松手!' : '👆 按住屏幕蓄力 · 光圈变绿松手!';
+        drawBadge(ctx, width / 2, Math.min(height - 46, safe.bottom - 22), botMsg, {
+          bg: 'rgba(15,23,42,0.74)', color: '#FFFFFF', fontSize: 14, h: 34, padX: 16,
         });
       }
 

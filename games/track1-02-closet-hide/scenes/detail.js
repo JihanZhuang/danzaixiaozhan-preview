@@ -211,6 +211,7 @@ export function createDetail(progress, bridge) {
   let wonAll = false;
   let hasFiredEver = false;
   let hasFiredStage = false;
+  let totalShotsFired = 0;
   let skillUsed = false;
   let flightElapsed = 0;
   let wallFlashL = 0;
@@ -220,6 +221,9 @@ export function createDetail(progress, bridge) {
   // Aiming state
   let aiming = false;
   let aimPointerId = null;
+  let dragAnchorX = 195;
+  let dragAnchorY = 700;
+  let useRelativeGrab = false;
   let aimAngle = -Math.PI * 0.5;
   let aimPower = 0;
   let pouchX = 195;
@@ -349,6 +353,7 @@ export function createDetail(progress, bridge) {
     stagesCleared = 0;
     wonAll = false;
     hasFiredEver = false;
+    totalShotsFired = 0;
     ragdolls.length = 0;
     juice.clear();
     buildStage(0);
@@ -496,17 +501,23 @@ export function createDetail(progress, bridge) {
   }
 
   function computeAimFromPointer(pt) {
-    const dx = pt.x - slingX;
-    const dy = pt.y - slingY;
+    const dx = pt.x - dragAnchorX;
+    const dy = pt.y - dragAnchorY;
     const dist = Math.hypot(dx, dy);
 
-    if (dy < -12) {
-      // Direct Drag-Toward-Target mode: player dragged UPWARD toward the castle!
-      aimAngle = clamp(Math.atan2(dy, dx), -Math.PI + 0.30, -0.30);
-      aimPower = clamp(dist / 155, 0.52, 1.0);
+    if (!useRelativeGrab && pt.y <= floorY + 20 && (pt.y - slingY) < -12) {
+      // Direct Drag-Toward-Target mode when touching directly in upper castle arena!
+      const tdx = pt.x - slingX;
+      const tdy = pt.y - slingY;
+      aimAngle = clamp(Math.atan2(tdy, tdx), -Math.PI + 0.30, -0.30);
+      aimPower = clamp(Math.hypot(tdx, tdy) / 155, 0.52, 1.0);
+    } else if (dy < -14) {
+      // Upward drag from lower aiming area
+      aimAngle = clamp(Math.atan2(dy, dx), -Math.PI + 0.28, -0.28);
+      aimPower = clamp(dist / 115, 0.38, 1.0);
     } else {
-      // Classic Slingshot Pull-Back mode: player dragged DOWNWARD / SIDEWAYS!
-      if (dist < 10) {
+      // Classic Slingshot Pull-Back mode from anywhere in lower aiming area!
+      if (dist < 7) {
         aimPower = 0;
         pouchX = slingX;
         pouchY = slingY;
@@ -514,9 +525,9 @@ export function createDetail(progress, bridge) {
         return;
       }
       const launchX = -dx;
-      const launchY = -Math.max(20, dy);
-      aimAngle = clamp(Math.atan2(launchY, launchX), -Math.PI + 0.30, -0.30);
-      aimPower = clamp(dist / 92, 0.22, 1.0);
+      const launchY = -Math.max(18, dy);
+      aimAngle = clamp(Math.atan2(launchY, launchX), -Math.PI + 0.28, -0.28);
+      aimPower = clamp(dist / 84, 0.22, 1.0);
     }
 
     const pullLen = aimPower * 54;
@@ -588,6 +599,7 @@ export function createDetail(progress, bridge) {
 
     hasFiredEver = true;
     hasFiredStage = true;
+    totalShotsFired++;
     shotsLeft--;
     eggyCursor++;
     state = 'flying';
@@ -1212,8 +1224,25 @@ export function createDetail(progress, bridge) {
         return;
       }
       if (state === 'aim') {
+        if (pt.y <= arenaTop) return;
         aiming = true;
         aimPointerId = pt.id;
+        if (pt.y > floorY + 20) {
+          const distPouch = Math.hypot(pt.x - slingX, pt.y - slingY);
+          if (distPouch > 38) {
+            useRelativeGrab = true;
+            dragAnchorX = pt.x;
+            dragAnchorY = pt.y;
+          } else {
+            useRelativeGrab = false;
+            dragAnchorX = slingX;
+            dragAnchorY = slingY;
+          }
+        } else {
+          useRelativeGrab = false;
+          dragAnchorX = slingX;
+          dragAnchorY = slingY;
+        }
         computeAimFromPointer(pt);
         audio.play('click', 0.35, 1.1);
       }
@@ -1402,6 +1431,24 @@ export function createDetail(progress, bridge) {
       ctx.arc(4, -r - 3, 4, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
+
+      // Subtle pulsing 🎯 reticle on the first TNT barrel before Shot 1!
+      if (!hasFiredEver && state === 'aim' && i === 0) {
+        const retR = r + 11 + Math.sin(t * 9) * 3;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 212, 59, 0.85)';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.arc(tn.x, tn.y, retR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = '700 16px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🎯', tn.x, tn.y - retR - 9);
+        ctx.restore();
+      }
     }
 
     // 4. Target Hunters & Stage 5 Giant Boss
@@ -1473,6 +1520,8 @@ export function createDetail(progress, bridge) {
   }
 
   function drawSlingshotAndEggies(ctx, w) {
+    const safe = bridge.getSafeRect();
+
     // Waiting Queue of Remaining Eggy Shots at Left of Slingshot Base
     if (shotsLeft > 0) {
       const queueCount = state === 'aim' ? shotsLeft - 1 : shotsLeft;
@@ -1484,7 +1533,7 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // Golden Dotted Trajectory Preview Line (when aiming OR animated demo before Shot 1!)
+    // Golden Dotted Trajectory Preview Line (when aiming OR 0.3s Ghost-Pull Parabolic Demo before Shot 1!)
     if (state === 'aim' && aiming && previewCount > 0) {
       ctx.save();
       for (let i = 0; i < previewCount; i++) {
@@ -1505,38 +1554,52 @@ export function createDetail(progress, bridge) {
       }
       ctx.restore();
     } else if (state === 'aim' && !hasFiredEver && !aiming) {
-      // Animated 0.2s Hand Pull-Down & Trajectory Demo before Shot 1!
-      const demoPull = 20 + (Math.sin(t * 3.6) * 0.5 + 0.5) * 26;
-      const demoSway = Math.sin(t * 1.8) * 14;
-      const dx = slingX + demoSway;
-      const dy = slingY + demoPull;
+      // 0.3s Visual Ghost-Pull Demo: ghost hand 👇 pulls down-left/down-right while parabolic arc sweeps across TNT!
+      const demoSway = Math.sin(t * 2.2) * 0.24;
+      const demoAngle = -Math.PI * 0.5 + demoSway;
+      const demoPower = 0.72 + Math.sin(t * 3.6) * 0.14;
+      updateTrajectoryPreview(demoAngle, demoPower);
 
       ctx.save();
-      for (let i = 1; i <= 9; i++) {
-        const p = i / 10;
-        const tx = slingX - demoSway * p * 2.2;
-        const ty = slingY - p * (slingY - floorY + 30);
-        ctx.fillStyle = '#FFD43B';
-        ctx.globalAlpha = 0.72 * (1 - p * 0.6);
+      for (let i = 0; i < previewCount; i++) {
+        const pt = previewPts[i];
+        const frac = 1 - i / (previewCount + 3);
+        ctx.fillStyle = i % 2 === 0 ? '#FEF08A' : '#FFD43B';
+        ctx.globalAlpha = (0.28 + frac * 0.56);
         ctx.beginPath();
-        ctx.arc(tx, ty, 4.5 - p * 2, 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, 2.4 + frac * 3.0, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.restore();
+      previewCount = 0;
 
-      // Animated Finger Pulling Pouch Down
-      ctx.save();
+      const demoPullLen = demoPower * 54;
+      const gx = clamp(slingX - Math.cos(demoAngle) * demoPullLen, arenaLeft + 28, arenaRight - 28);
+      const gy = clamp(slingY - Math.sin(demoAngle) * demoPullLen, slingY + 18, safe.bottom - 24);
+
+      // Glowing pull-down guide vector from slingshot pouch to ghost hand
+      ctx.globalAlpha = 0.75;
+      ctx.strokeStyle = '#FFD43B';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(slingX, slingY + 6);
+      ctx.lineTo(gx, gy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Animated Ghost Hand 👇 Pulling Down-Left / Down-Right below Pouch
+      ctx.globalAlpha = 1;
       ctx.fillStyle = 'rgba(255, 212, 59, 0.28)';
       ctx.beginPath();
-      ctx.arc(dx, dy + 10, 20, 0, Math.PI * 2);
+      ctx.arc(gx, gy + 8, 21 + Math.sin(t * 8) * 2.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#FFD43B';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.stroke();
-      ctx.font = '700 22px system-ui, sans-serif';
+      ctx.font = '700 23px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('👆', dx, dy + 14);
+      ctx.fillText('👇', gx, gy + 8);
       ctx.restore();
     }
 
@@ -1614,11 +1677,21 @@ export function createDetail(progress, bridge) {
     for (let i = 0; i < flyingEggies.length; i++) {
       const eg = flyingEggies[i];
       if (!skillUsed && i === 0) {
+        const showDiscovery = totalShotsFired <= 2 && state === 'flying' && flightElapsed > 0.12;
+        const pulseR = eg.r + (showDiscovery ? 11 + Math.sin(t * 16) * 4 : 7 + Math.sin(t * 14) * 3);
         ctx.save();
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
-        ctx.lineWidth = 2.5;
+        if (showDiscovery) {
+          ctx.fillStyle = isFishSkillEggy(eg.id) ? 'rgba(250, 204, 21, 0.22)' : 'rgba(56, 189, 248, 0.22)';
+          ctx.beginPath();
+          ctx.arc(eg.x, eg.y, pulseR + 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.strokeStyle = showDiscovery
+          ? (isFishSkillEggy(eg.id) ? '#FFD43B' : '#38BDF8')
+          : 'rgba(56, 189, 248, 0.65)';
+        ctx.lineWidth = showDiscovery ? 3 : 2.5;
         ctx.beginPath();
-        ctx.arc(eg.x, eg.y, eg.r + 7 + Math.sin(t * 14) * 3, 0, Math.PI * 2);
+        ctx.arc(eg.x, eg.y, pulseR, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -1647,16 +1720,30 @@ export function createDetail(progress, bridge) {
       drawSprite(ctx, assets.getEggy(eg.id, pose), eg.x, eg.y, eg.r * 2.55, eg.r * 2.55, {
         rot: eg.rot,
       });
+
+      // Mid-Air Skill Discovery floating tag on first 2 shots right around the flying lead Eggy!
+      if (i === 0 && totalShotsFired <= 2 && state === 'flying' && !skillUsed && flightElapsed > 0.12) {
+        const skillTag = isFishSkillEggy(eg.id) ? '👆点屏爆破!' : '👆点屏分身!';
+        const tagX = clamp(eg.x, arenaLeft + 52, arenaRight - 52);
+        const tagY = eg.y > arenaTop + 58 ? eg.y - eg.r - 22 : eg.y + eg.r + 22;
+        drawBadge(ctx, tagX, tagY, skillTag, {
+          bg: 'rgba(15, 23, 42, 0.92)',
+          color: '#FEF08A',
+          border: isFishSkillEggy(eg.id) ? '#FFD43B' : '#38BDF8',
+          fontSize: 11.5,
+          h: 22,
+          padX: 8,
+        });
+      }
     }
 
     // Bottom Contextual 1-Line Action Cue
-    const safe = bridge.getSafeRect();
     if (state === 'aim' && !hasFiredEver && !aiming) {
-      drawBadge(ctx, w * 0.5, safe.bottom - 22, '👇 按住下拉瞄准 · 松手发射!', {
+      drawBadge(ctx, w * 0.5, safe.bottom - 22, '👇 下半屏任意处下拉瞄准炸药桶 · 松手发射!', {
         bg: 'rgba(15, 23, 42, 0.88)',
         color: '#FEF08A',
         border: 'rgba(255, 212, 59, 0.55)',
-        fontSize: 13,
+        fontSize: 12.5,
         h: 28,
         padX: 12,
       });

@@ -50,10 +50,14 @@ export function createDetail(progress, bridge) {
 
   // Player + 3 AI Eggy racers!
   let racers = [];
+  let sortedRacersBuf = [];
   let holding = false;
   let activePtr = null;
   let sprintTime = 0;
   let skidPuffs = [];
+
+  // Cached background gradients for 60fps zero-alloc rendering
+  const bgGradCache = { key: '', green: null, warn: null, red: null };
 
   // UI hitboxes
   let soundRect = { x: 0, y: 0, w: 0, h: 0 };
@@ -97,7 +101,7 @@ export function createDetail(progress, bridge) {
     racers = lanes.map((spec) => ({
       ...spec,
       progress: 0,
-      speed: spec.isPlayer ? 0.165 : 0.125 + Math.random() * 0.045,
+      speed: spec.isPlayer ? 0.235 : 0.155 + Math.random() * 0.055,
       running: false,
       stride: Math.random() * 10,
       alive: true,
@@ -119,6 +123,7 @@ export function createDetail(progress, bridge) {
       aiStopCountdown: 0,
       dustTimer: 0,
     }));
+    sortedRacersBuf = racers.slice();
   }
 
   function playerRacer() {
@@ -202,12 +207,15 @@ export function createDetail(progress, bridge) {
   function handlePlayerStart() {
     holding = true;
     const pr = playerRacer();
-    if (pr) {
+    if (pr && pr.alive && !pr.finished) {
+      pr.running = true;
+      pr.frozen = false;
       pr.sx = 0.85;
-      pr.sy = 1.2;
+      pr.sy = 1.22;
       pr.skidTimer = 0;
       pr.skidLagPx = 0;
       pr.skidTilt = 0;
+      audio.play('jump', 0.34, 1.28);
     }
   }
 
@@ -298,6 +306,7 @@ export function createDetail(progress, bridge) {
       const first = racers.length === 0;
       w = width;
       h = height;
+      bgGradCache.key = '';
       computeDots();
       if (first) resetGame();
     },
@@ -415,10 +424,8 @@ export function createDetail(progress, bridge) {
         noteTimer -= dt;
         if (noteTimer <= 0) {
           noteTimer = 0.56;
-          const { stageTop } = trackGeom();
-          const sideX = w * 0.5 + (Math.random() < 0.5 ? -94 : 94);
-          juice.floatText(sideX, stageTop + 56, Math.random() < 0.5 ? '♪ 1·2·3~' : '♫ 快跑~', '#8CE99A', 17);
-          audio.play('click', 0.24, 0.95 + Math.random() * 0.2);
+          // Subtle metronome tick without floating text clutter!
+          audio.play('click', 0.22, 0.95 + Math.random() * 0.18);
         }
         if (lightTimer <= 0) {
           // Enter Yellow Warning (shorter as progress approaches 100%!)
@@ -495,12 +502,12 @@ export function createDetail(progress, bridge) {
 
         if (r.running) {
           r.progress += r.speed * dt;
-          r.stride += dt * 17;
+          r.stride += dt * 19;
           r.dustTimer -= dt;
           if (r.dustTimer <= 0) {
-            r.dustTimer = 0.14;
+            r.dustTimer = 0.12;
             const sp = racerScreenPos(r);
-            juice.burst(sp.x, sp.y + 4, 2, ['#E2E8F0', '#FFFFFF'], 75, 4);
+            juice.burst(sp.x, sp.y + 4, 2, ['#E2E8F0', '#FFFFFF'], 85, 4.2);
           }
 
           // Caught moving during RED LIGHT (with fair 0.13s human reaction grace window!)
@@ -539,25 +546,32 @@ export function createDetail(progress, bridge) {
       ctx.save();
       juice.applyShake(ctx);
 
-      // 1. Dramatic Theater & Track Backdrop
-      const bg = ctx.createLinearGradient(0, 0, 0, height);
-      if (light === 'red') {
-        bg.addColorStop(0, '#450A0A');
-        bg.addColorStop(0.35, '#2A0A18');
-        bg.addColorStop(1, '#1E1B2E');
-      } else if (light === 'warn') {
-        bg.addColorStop(0, '#451A03');
-        bg.addColorStop(0.35, '#2E1810');
-        bg.addColorStop(1, '#1E1B2E');
-      } else {
-        bg.addColorStop(0, '#064E3B');
-        bg.addColorStop(0.35, '#132A2E');
-        bg.addColorStop(1, '#1E1B4B');
+      // 1. Dramatic Theater & Track Backdrop (Cached static linear gradients!)
+      const bgKey = `${width}|${height}`;
+      if (bgKey !== bgGradCache.key) {
+        bgGradCache.key = bgKey;
+        const gRed = ctx.createLinearGradient(0, 0, 0, height);
+        gRed.addColorStop(0, '#450A0A');
+        gRed.addColorStop(0.35, '#2A0A18');
+        gRed.addColorStop(1, '#1E1B2E');
+        bgGradCache.red = gRed;
+
+        const gWarn = ctx.createLinearGradient(0, 0, 0, height);
+        gWarn.addColorStop(0, '#451A03');
+        gWarn.addColorStop(0.35, '#2E1810');
+        gWarn.addColorStop(1, '#1E1B2E');
+        bgGradCache.warn = gWarn;
+
+        const gGreen = ctx.createLinearGradient(0, 0, 0, height);
+        gGreen.addColorStop(0, '#064E3B');
+        gGreen.addColorStop(0.35, '#132A2E');
+        gGreen.addColorStop(1, '#1E1B4B');
+        bgGradCache.green = gGreen;
       }
-      ctx.fillStyle = bg;
+      ctx.fillStyle = light === 'red' ? bgGradCache.red : light === 'warn' ? bgGradCache.warn : bgGradCache.green;
       ctx.fillRect(0, 0, width, height);
 
-      // 2. Perspective Race Track
+      // 2. Perspective Race Track + Bold Traffic-Light Track-Border Signal Glow!
       ctx.save();
       ctx.fillStyle = 'rgba(255,255,255,0.08)';
       ctx.beginPath();
@@ -567,9 +581,36 @@ export function createDetail(progress, bridge) {
       ctx.lineTo(width / 2 - botHalfW, startY + 26);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-      ctx.lineWidth = 2;
+
+      const warnFlash = 0.55 + 0.45 * Math.abs(Math.sin(t * 24));
+      const borderCol = light === 'red'
+        ? 'rgba(239, 68, 68, 0.86)'
+        : light === 'warn'
+          ? `rgba(250, 204, 21, ${warnFlash})`
+          : (pr?.running ? 'rgba(74, 222, 128, 0.90)' : 'rgba(52, 211, 153, 0.42)');
+      ctx.strokeStyle = borderCol;
+      ctx.lineWidth = light === 'warn' ? 4.5 : (light === 'red' || pr?.running ? 3.8 : 2.2);
       ctx.stroke();
+
+      // Exciting kinetic sprint speed lines streaking along track while Player Eggy sprints!
+      if (phase === 'playing' && pr && pr.alive && pr.running) {
+        ctx.strokeStyle = light === 'warn' ? 'rgba(253, 224, 71, 0.45)' : 'rgba(134, 239, 172, 0.42)';
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const side = i % 2 === 0 ? -1 : 1;
+          const laneFrac = 0.72 + (i % 3) * 0.11;
+          const cycle = ((t * 3.8) + i * 0.19) % 1;
+          const y0 = finishY + cycle * (startY - finishY);
+          const y1 = Math.min(startY + 22, y0 + 28 + cycle * 22);
+          const hw0 = topHalfW + (botHalfW - topHalfW) * cycle;
+          const hw1 = topHalfW + (botHalfW - topHalfW) * Math.min(1, cycle + 0.12);
+          ctx.moveTo(width / 2 + side * hw0 * laneFrac, y0);
+          ctx.lineTo(width / 2 + side * hw1 * laneFrac, y1);
+        }
+        ctx.stroke();
+      }
 
       // Lane divider lines
       ctx.strokeStyle = 'rgba(255,255,255,0.12)';
@@ -735,9 +776,9 @@ export function createDetail(progress, bridge) {
         ctx.restore();
       }
 
-      // 4. Draw All 4 Racers (sorted top-to-bottom by y so closer racers overlap farther ones!)
-      const sortedRacers = [...racers].sort((a, b) => b.progress - a.progress);
-      for (const r of sortedRacers) {
+      // 4. Draw All 4 Racers (sorted top-to-bottom by y in-place for zero per-frame array allocation!)
+      sortedRacersBuf.sort((a, b) => b.progress - a.progress);
+      for (const r of sortedRacersBuf) {
         const sp = racerScreenPos(r);
         const bounce = r.running ? Math.abs(Math.sin(r.stride)) * 10 : 0;
         const tilt = !r.alive
@@ -746,19 +787,79 @@ export function createDetail(progress, bridge) {
             ? Math.sin(r.stride) * 0.14
             : (r.skidTilt || 0);
 
-        // Golden ring + arrow indicator for Player Eggy!
+        // Unmistakable Eye-Focus Traffic-Light Signal Aura Right Around Player Eggy!
         if (r.isPlayer && r.alive) {
+          const bodyCy = sp.y - 28 * sp.scale - bounce * 0.5;
+          const auraR = 38 * sp.scale;
           ctx.save();
-          ctx.strokeStyle = r.running ? '#4ADE80' : '#38BDF8';
+
+          if (light === 'warn') {
+            // Flashing Amber Warning Ring right around Player Eggy!
+            const wPulse = 1 + Math.sin(t * 28) * 0.10;
+            ctx.fillStyle = 'rgba(250, 204, 21, 0.24)';
+            ctx.beginPath();
+            ctx.arc(sp.x, bodyCy, auraR * wPulse, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#FACC15';
+            ctx.lineWidth = 4;
+            ctx.stroke();
+
+            ctx.strokeStyle = '#F97316';
+            ctx.lineWidth = 2.5;
+            ctx.setLineDash([7, 5]);
+            ctx.beginPath();
+            ctx.arc(sp.x, bodyCy, (auraR + 7) * wPulse, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          } else if (light === 'red') {
+            // Crisp Ice-Shield Ring when safely frozen during Red Light!
+            ctx.fillStyle = 'rgba(56, 189, 248, 0.20)';
+            ctx.beginPath();
+            ctx.arc(sp.x, bodyCy, auraR, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#38BDF8';
+            ctx.lineWidth = 3.5;
+            ctx.stroke();
+
+            ctx.strokeStyle = '#BAE6FD';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([6, 4]);
+            ctx.beginPath();
+            ctx.arc(sp.x, bodyCy, auraR + 5, t * 1.2, t * 1.2 + Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          } else {
+            // Emerald Green Sprint Aura while Green!
+            const gPulse = r.running ? 1 + Math.sin(t * 18) * 0.06 : 1;
+            ctx.fillStyle = r.running ? 'rgba(74, 222, 128, 0.24)' : 'rgba(74, 222, 128, 0.12)';
+            ctx.beginPath();
+            ctx.arc(sp.x, bodyCy, auraR * gPulse, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#4ADE80';
+            ctx.lineWidth = r.running ? 3.6 : 2.4;
+            ctx.stroke();
+
+            // Local wind speed lines right around sprinting Player Eggy!
+            if (r.running) {
+              ctx.strokeStyle = 'rgba(187, 247, 208, 0.8)';
+              ctx.lineWidth = 2.2;
+              for (const side of [-1, 1]) {
+                const lx = sp.x + side * (34 * sp.scale);
+                const off = ((t * 120 + (side > 0 ? 18 : 0)) % 24);
+                ctx.beginPath();
+                ctx.moveTo(lx, bodyCy - 18 + off);
+                ctx.lineTo(lx, bodyCy + 4 + off);
+                ctx.stroke();
+              }
+            }
+          }
+
+          // Foot ground ring
+          ctx.strokeStyle = light === 'warn' ? '#FACC15' : light === 'red' ? '#38BDF8' : '#4ADE80';
           ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.ellipse(sp.x, sp.y + 4, 24 * sp.scale, 10 * sp.scale, 0, 0, Math.PI * 2);
+          ctx.ellipse(sp.x, sp.y + 4, 25 * sp.scale, 10 * sp.scale, 0, 0, Math.PI * 2);
           ctx.stroke();
-
-          ctx.fillStyle = '#FFD43B';
-          ctx.font = '900 13px "PingFang SC", system-ui, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText('▼ 你', sp.x, sp.y - 68 * sp.scale);
           ctx.restore();
         }
 
@@ -784,8 +885,55 @@ export function createDetail(progress, bridge) {
           shadow: r.alive,
         });
 
-        // Cute Zzz / frozen sparkle when stopped during Red Light!
-        if (r.alive && r.frozen && phase === 'playing' && light === 'red') {
+        // Eye-Focus Floating Tag Right Above Player Eggy (drawn AFTER sprite so it's always 100% legible!)
+        if (r.isPlayer && r.alive) {
+          ctx.save();
+          const tagX = Math.max(64, Math.min(width - 64, sp.x));
+          const tagY = sp.y - 76 * sp.scale;
+          if (phase === 'playing' && light === 'warn') {
+            const pop = 1 + Math.sin(t * 28) * 0.08;
+            ctx.translate(tagX, tagY);
+            ctx.scale(pop, pop);
+            drawBadge(ctx, 0, 0, r.running ? '⚠️ 快松手!' : '👍 已刹住!', {
+              bg: r.running ? '#FACC15' : 'rgba(14, 165, 233, 0.92)',
+              color: r.running ? '#111827' : '#FFFFFF',
+              border: r.running ? '#EF4444' : '#BAE6FD',
+              fontSize: 13.5,
+              h: 26,
+              padX: 10,
+            });
+          } else if (phase === 'playing' && light === 'red' && r.frozen) {
+            drawBadge(ctx, tagX, tagY, '🧊 安全定身', {
+              bg: 'rgba(14, 116, 144, 0.9)',
+              color: '#E0F2FE',
+              border: '#7DD3FC',
+              fontSize: 12.5,
+              h: 24,
+              padX: 9,
+            });
+          } else if (phase === 'playing' && light === 'green' && !r.running) {
+            drawBadge(ctx, tagX, tagY, '🟢 按住冲!', {
+              bg: 'rgba(22, 163, 74, 0.92)',
+              color: '#FFFFFF',
+              border: '#86EFAC',
+              fontSize: 12.5,
+              h: 24,
+              padX: 9,
+            });
+          } else {
+            ctx.fillStyle = light === 'green' && r.running ? '#4ADE80' : '#FFD43B';
+            ctx.font = '900 13px "PingFang SC", system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.strokeStyle = 'rgba(15,23,42,0.85)';
+            ctx.lineWidth = 3.5;
+            ctx.strokeText('▼ 你', sp.x, sp.y - 68 * sp.scale);
+            ctx.fillText('▼ 你', sp.x, sp.y - 68 * sp.scale);
+          }
+          ctx.restore();
+        }
+
+        // Cute Zzz / frozen sparkle on AI buddies when stopped during Red Light!
+        if (!r.isPlayer && r.alive && r.frozen && phase === 'playing' && light === 'red') {
           ctx.save();
           ctx.font = '800 13px system-ui, sans-serif';
           ctx.fillStyle = '#BAE6FD';
@@ -793,6 +941,67 @@ export function createDetail(progress, bridge) {
           ctx.fillText(r.freezePose === 'sleep' ? 'Zzz' : '❄️', sp.x + 20, sp.y - 54 * sp.scale);
           ctx.restore();
         }
+      }
+
+      // 4b. Frame-1 Bold Animated Press-and-Hold Finger Emblem in Center of Track (phase === 'ready')!
+      if (phase === 'ready') {
+        const cueCx = width * 0.5;
+        const cueCy = Math.round(finishY + (startY - finishY) * 0.44);
+        const holdCycle = (t * 1.05) % 1;
+        const isPressing = holdCycle < 0.66;
+        const pressDepth = isPressing ? Math.min(1, holdCycle / 0.25) : Math.max(0, 1 - (holdCycle - 0.66) / 0.25);
+
+        ctx.save();
+        // Upward animated sprint chevrons pointing toward Finish Line
+        for (let k = 0; k < 3; k++) {
+          const cp = ((t * 2.0) + k / 3) % 1;
+          const cyChev = cueCy - 44 - cp * 42;
+          ctx.strokeStyle = `rgba(74, 222, 128, ${Math.sin(cp * Math.PI) * 0.92})`;
+          ctx.lineWidth = 3.5;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          ctx.moveTo(cueCx - 11, cyChev + 7);
+          ctx.lineTo(cueCx, cyChev - 3);
+          ctx.lineTo(cueCx + 11, cyChev + 7);
+          ctx.stroke();
+        }
+
+        // Pulsing concentric hold ripples
+        for (let k = 0; k < 2; k++) {
+          const rp = (t * 1.5 + k * 0.5) % 1;
+          ctx.strokeStyle = `rgba(74, 222, 128, ${(1 - rp) * 0.85})`;
+          ctx.lineWidth = 3.2 - rp * 1.5;
+          ctx.beginPath();
+          ctx.arc(cueCx, cueCy, 28 + rp * 30, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // Glowing central press-and-hold pad
+        const padR = 32 - pressDepth * 4;
+        ctx.fillStyle = isPressing ? 'rgba(34, 197, 94, 0.38)' : 'rgba(15, 23, 42, 0.68)';
+        ctx.beginPath();
+        ctx.arc(cueCx, cueCy, padR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = isPressing ? '#4ADE80' : '#FFD43B';
+        ctx.lineWidth = 3.5;
+        ctx.stroke();
+
+        // Animated pressing 👆 finger icon
+        ctx.font = '900 36px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('👆', cueCx, cueCy + 6 - pressDepth * 5);
+
+        drawBadge(ctx, cueCx, cueCy + 50, '👆 按住不放 = 往前狂奔!', {
+          bg: 'rgba(15, 23, 42, 0.90)',
+          color: '#4ADE80',
+          border: '#4ADE80',
+          fontSize: 14,
+          h: 30,
+          padX: 14,
+        });
+        ctx.restore();
       }
 
       // Hunter cartoon laser shockwave bolt when someone gets caught!
@@ -840,9 +1049,15 @@ export function createDetail(progress, bridge) {
       ctx.strokeStyle = 'rgba(255,255,255,0.22)';
       ctx.lineWidth = 1.5;
       ctx.stroke();
-      ctx.fillStyle = '#4ADE80';
-      roundRectPath(ctx, pBarX + 2, pBarY + 2, Math.max(8, (pBarW - 4) * (pct / 100)), pBarH - 4, 9);
-      ctx.fill();
+      if (pct > 0) {
+        ctx.save();
+        roundRectPath(ctx, pBarX + 2, pBarY + 2, pBarW - 4, pBarH - 4, 9);
+        ctx.clip();
+        ctx.fillStyle = '#4ADE80';
+        roundRectPath(ctx, pBarX - 7, pBarY + 2, (pBarW - 4) * (pct / 100) + 9, pBarH - 4, 9);
+        ctx.fill();
+        ctx.restore();
+      }
       ctx.fillStyle = '#FFFFFF';
       ctx.font = '900 12px "PingFang SC", system-ui, sans-serif';
       ctx.textAlign = 'center';
@@ -853,8 +1068,8 @@ export function createDetail(progress, bridge) {
 
       // 6. Bottom Interactive Cue + Ready Eggy Color Selector Dots
       if (phase === 'ready') {
-        drawBadge(ctx, width / 2, skinDots[0].cy - 34, '👆 按住屏幕任意处狂奔 · 松手立刻定身', {
-          bg: 'rgba(15,23,42,0.76)', color: '#FFD43B', fontSize: 14, h: 32,
+        drawBadge(ctx, width / 2, skinDots[0].cy - 34, '🟡 看到角色变黄闪烁 = 立刻松手定身!', {
+          bg: 'rgba(15,23,42,0.78)', color: '#FFD43B', fontSize: 13.5, h: 30,
         });
         for (const d of skinDots) {
           const act = d.id === selectedEggy;
@@ -867,10 +1082,22 @@ export function createDetail(progress, bridge) {
           ctx.stroke();
         }
       } else if (phase === 'playing') {
-        const cueText = holding ? '🏃 狂奔中!! 松手急刹!' : '🧊 定身装睡中 · 按住继续冲!';
-        const cueBg = holding ? 'rgba(34,197,94,0.88)' : 'rgba(14,165,233,0.82)';
+        const cueText = light === 'warn'
+          ? (holding ? '⚠️ 要回头了!! 快松手!!' : '👍 已刹住! 等追捕者转回去!')
+          : light === 'red'
+            ? '🔴 追捕者扫视中 · 千万别按!'
+            : (holding ? '🏃 极速狂奔中!! 变黄就松手!' : '🟢 安全绿灯 · 按住继续狂奔!');
+        const cueBg = light === 'warn'
+          ? 'rgba(234,179,8,0.94)'
+          : light === 'red'
+            ? 'rgba(220,38,38,0.88)'
+            : (holding ? 'rgba(34,197,94,0.90)' : 'rgba(16,185,129,0.84)');
         drawBadge(ctx, width / 2, Math.min(height - 32, safe.bottom - 14), cueText, {
-          bg: cueBg, color: '#FFFFFF', fontSize: 15, h: 36, padX: 20,
+          bg: cueBg,
+          color: light === 'warn' ? '#111827' : '#FFFFFF',
+          fontSize: 14.5,
+          h: 35,
+          padX: 18,
         });
       }
 

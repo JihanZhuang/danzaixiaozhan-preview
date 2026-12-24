@@ -72,7 +72,7 @@ export function createDetail(progress, bridge) {
   let t = 0;
 
   const VIEW_DIST = 4.2;
-  const RUN_SPEED = 1.12;
+  const RUN_SPEED = 1.76;
 
   // Game phases: 'run' | 'clash' | 'victory' | 'wipeout' | 'result'
   let phase = 'run';
@@ -85,6 +85,7 @@ export function createDetail(progress, bridge) {
   let badgePop = 0;
   let squadLaneX = 0; // -0.82 .. +0.82
   let targetLaneX = 0;
+  let hasSteered = false;
   let score = 0;
   let fishGates = 0;
   let discoGates = 0;
@@ -132,7 +133,7 @@ export function createDetail(progress, bridge) {
     const safe = bridge.getSafeRect();
     const horizonY = safe.top + 86;
     const squadY = safe.bottom - 108;
-    const clamped = Math.max(-0.1, relZ);
+    const clamped = Math.max(0, relZ);
     const pz = clamped * clamped * 0.36 + clamped * 0.64;
     const y = horizonY + (squadY - horizonY) * pz;
     const halfW = W * 0.19 + W * 0.26 * pz;
@@ -172,7 +173,7 @@ export function createDetail(progress, bridge) {
     const mid = (zStart + zEnd) * 0.5;
     const side = seed % 2 === 0 ? -0.45 : 0.45;
     items.push({
-      z: zStart + 0.55,
+      z: zStart + 0.42,
       baseLaneX: side,
       laneX: side,
       moveAmp: 0,
@@ -193,7 +194,7 @@ export function createDetail(progress, bridge) {
       taken: false,
     });
     items.push({
-      z: zEnd - 0.55,
+      z: zEnd - 0.42,
       baseLaneX: -side * 0.85,
       laneX: -side * 0.85,
       moveAmp: 0,
@@ -210,37 +211,60 @@ export function createDetail(progress, bridge) {
     items = [];
     bosses = [];
 
+    // Starter +1 Eggies right ahead (z = 0.85 & z = 1.42) + Wave 1 dual gates at z = 2.05 (zero empty stretch!)
+    items.push({
+      z: 0.85,
+      baseLaneX: 0,
+      laneX: 0,
+      moveAmp: 0,
+      movePhase: 0,
+      kind: 'eggy',
+      eggyId: EGGY_IDS[0],
+      val: 1,
+      taken: false,
+    });
+    items.push({
+      z: 1.42,
+      baseLaneX: 0.36,
+      laneX: 0.36,
+      moveAmp: 0,
+      movePhase: 0,
+      kind: 'eggy',
+      eggyId: EGGY_IDS[1],
+      val: 1,
+      taken: false,
+    });
+
     // Wave 1: +5 江湖虾米 vs ×2 分身神功
-    addGapItems(1.0, 3.1, 0);
     addDualPair(
-      3.8,
+      2.05,
       1,
       { label: '+5', sub: '江湖虾米', icon: '🥚', op: 'add', val: 5, good: true, tag: 'recruit' },
       { label: '×2', sub: '分身神功', icon: '✨', op: 'mul', val: 2, good: true, tag: 'clone' },
     );
 
     // Wave 2: 🐟 咸鱼神兵 (+12) vs ⚡ 天雷陷阱 (÷2)
-    addGapItems(4.6, 7.2, 1);
+    addGapItems(2.65, 4.55, 1);
     addDualPair(
-      8.0,
+      5.15,
       2,
       { label: '+12', sub: '咸鱼神兵', icon: '🐟', sprite: 'prop_fish', op: 'add', val: 12, good: true, tag: 'fish' },
       { label: '÷2', sub: '天雷陷阱', icon: '⚡', op: 'div', val: 2, good: false, tag: 'trap' },
     );
 
     // Wave 3: 🎧 电音狂暴 (×2) vs 🕳️ 独木断桥 (-8)
-    addGapItems(8.8, 11.4, 2);
+    addGapItems(5.75, 7.65, 2);
     addDualPair(
-      12.2,
+      8.25,
       3,
       { label: '×2', sub: '电音狂暴', icon: '🎧', sprite: 'prop_headphones', op: 'mul', val: 2, good: true, tag: 'disco' },
       { label: '-8', sub: '独木断桥', icon: '🕳️', op: 'sub', val: 8, good: false, tag: 'trap' },
     );
 
     // Wave 4: MID-BOSS CLASH — 惊魂小丑 战力 18
-    addGapItems(13.0, 15.6, 3);
+    addGapItems(8.85, 10.75, 3);
     bosses.push({
-      z: 16.5,
+      z: 11.45,
       wave: 4,
       hunterId: 'clown',
       req: 18,
@@ -250,9 +274,9 @@ export function createDetail(progress, bridge) {
     });
 
     // Wave 5: MOVING HORIZONTAL GATES — +15 绿蛋援军 vs ☠️ 迷魂毒雾 (-40%)
-    addGapItems(17.5, 19.9, 4);
+    addGapItems(12.25, 14.15, 4);
     gates.push({
-      z: 20.7,
+      z: 14.80,
       wave: 5,
       baseLaneX: 0,
       laneX: 0,
@@ -271,7 +295,7 @@ export function createDetail(progress, bridge) {
       pairId: 'w5a',
     });
     gates.push({
-      z: 21.6,
+      z: 15.55,
       wave: 5,
       baseLaneX: 0,
       laneX: 0,
@@ -290,19 +314,19 @@ export function createDetail(progress, bridge) {
       pairId: 'w5b',
     });
 
-    // Wave 6: Dual Gate — ×2 分身神功 vs 🛢️ 滚桶机关 (-10)
-    addGapItems(22.4, 24.8, 5);
+    // Wave 6: Dual Gate — ×2 分身神功 vs 🪵 滚木机关 (-10)
+    addGapItems(16.20, 18.10, 5);
     addDualPair(
-      25.6,
+      18.70,
       6,
       { label: '×2', sub: '分身神功', icon: '🔥', op: 'mul', val: 2, good: true, tag: 'clone' },
       { label: '-10', sub: '滚木机关', icon: '🪵', op: 'sub', val: 10, good: false, tag: 'trap' },
     );
 
-    // Wave 7: MOVING HORIZONTAL GATES — 🐟 咸鱼剑阵 (+18) vs ⚡ 狂雷劫阵 (÷2)
-    addGapItems(26.4, 28.9, 6);
+    // Wave 7: MOVING HORIZONTAL GATES — 🐟 万剑咸鱼 (+18) vs ⚡ 天雷劫阵 (÷2)
+    addGapItems(19.30, 21.20, 6);
     gates.push({
-      z: 29.7,
+      z: 21.85,
       wave: 7,
       baseLaneX: 0,
       laneX: 0,
@@ -322,7 +346,7 @@ export function createDetail(progress, bridge) {
       pairId: 'w7a',
     });
     gates.push({
-      z: 30.6,
+      z: 22.60,
       wave: 7,
       baseLaneX: 0,
       laneX: 0,
@@ -342,10 +366,10 @@ export function createDetail(progress, bridge) {
     });
 
     // Wave 8: FINAL BOSS CLASH — 疯象·莫比 or 沈昭 战力 65
-    addGapItems(31.4, 33.9, 7);
+    addGapItems(23.25, 25.15, 7);
     const finalBossId = Math.random() < 0.5 ? 'elephant' : 'shenzhao';
     bosses.push({
-      z: 34.9,
+      z: 25.90,
       wave: 8,
       hunterId: finalBossId,
       req: 65,
@@ -365,6 +389,7 @@ export function createDetail(progress, bridge) {
     badgePop = 0;
     squadLaneX = 0;
     targetLaneX = 0;
+    hasSteered = false;
     score = 0;
     fishGates = 0;
     discoGates = 0;
@@ -636,21 +661,27 @@ export function createDetail(progress, bridge) {
     if (phase !== 'run') return;
 
     // Keyboard horizontal steering
-    if (keys.left) targetLaneX = clamp(targetLaneX - dt * 2.1, -0.82, 0.82);
-    if (keys.right) targetLaneX = clamp(targetLaneX + dt * 2.1, -0.82, 0.82);
-    squadLaneX += (targetLaneX - squadLaneX) * Math.min(1, dt * 18);
+    if (keys.left) {
+      targetLaneX = clamp(targetLaneX - dt * 2.2, -0.82, 0.82);
+      hasSteered = true;
+    }
+    if (keys.right) {
+      targetLaneX = clamp(targetLaneX + dt * 2.2, -0.82, 0.82);
+      hasSteered = true;
+    }
+    squadLaneX += (targetLaneX - squadLaneX) * (1 - Math.exp(-24 * dt));
 
     // Scroll forward up the Jianghu bridge!
     worldZ += RUN_SPEED * dt;
 
     // Track current wave (1..8) for HUD
-    if (worldZ < 4.2) currentWave = 1;
-    else if (worldZ < 8.4) currentWave = 2;
-    else if (worldZ < 12.6) currentWave = 3;
-    else if (worldZ < 17.0) currentWave = 4;
-    else if (worldZ < 22.0) currentWave = 5;
-    else if (worldZ < 26.0) currentWave = 6;
-    else if (worldZ < 31.0) currentWave = 7;
+    if (worldZ < 2.35) currentWave = 1;
+    else if (worldZ < 5.45) currentWave = 2;
+    else if (worldZ < 8.55) currentWave = 3;
+    else if (worldZ < 11.85) currentWave = 4;
+    else if (worldZ < 15.90) currentWave = 5;
+    else if (worldZ < 19.00) currentWave = 6;
+    else if (worldZ < 22.95) currentWave = 7;
     else currentWave = 8;
 
     // Check road collectibles & obstacles
@@ -759,14 +790,25 @@ export function createDetail(progress, bridge) {
         const dx = pt.x - dragLastX;
         dragLastX = pt.x;
         dragMoved += Math.abs(dx);
-        targetLaneX = clamp(targetLaneX + dx / (W * 0.36), -0.82, 0.82);
+        if (dragMoved > 4) hasSteered = true;
+        // 1:1 responsive horizontal drag across screen width
+        targetLaneX = clamp(targetLaneX + dx / (W * 0.42), -0.82, 0.82);
       }
     } else if (type === 'pointerup' || type === 'pointercancel') {
       if (dragging && (dragPid === null || pt.id === dragPid)) {
-        // Quick tap on left/right half smoothly steers to that lane!
+        // Quick tap left/right of the squad steers smoothly toward that lane!
         if (type === 'pointerup' && dragMoved < 10 && phase === 'run') {
-          targetLaneX = pt.x < W * 0.5 ? -0.48 : 0.48;
-          audio.play('click', 0.35, 1.15);
+          const geo = roadGeometry(1.0);
+          const laneSpan = Math.max(60, geo.halfW - 22);
+          const squadSx = W * 0.5 + squadLaneX * laneSpan;
+          if (Math.abs(pt.x - squadSx) > 8) {
+            const rawLane = clamp((pt.x - W * 0.5) / laneSpan, -0.82, 0.82);
+            targetLaneX = pt.x < squadSx
+              ? (rawLane < -0.25 ? rawLane : -0.48)
+              : (rawLane > 0.25 ? rawLane : 0.48);
+            hasSteered = true;
+            audio.play('click', 0.35, 1.15);
+          }
         }
         dragging = false;
         dragPid = null;
@@ -871,6 +913,26 @@ export function createDetail(progress, bridge) {
     ctx.lineTo(w * 0.5, squadY + 90);
     ctx.stroke();
     ctx.setLineDash([]);
+
+    // Subtle forward perspective speed lines when squadCount >= 10!
+    if (squadCount >= 10 && phase === 'run') {
+      const spdAlpha = clamp(0.14 + (squadCount - 10) * 0.003, 0.14, 0.34);
+      ctx.strokeStyle = `rgba(254, 240, 138, ${spdAlpha.toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      for (let s = 0; s < 8; s++) {
+        const side = s % 2 === 0 ? -1 : 1;
+        const laneNorm = 0.88 + (s >> 1) * 0.09;
+        const p0 = ((worldZ * 1.9 + s * 0.23) % 0.86) + 0.08;
+        const p1 = Math.min(1.18, p0 + 0.16);
+        const g0 = roadGeometry(p0);
+        const g1 = roadGeometry(p1);
+        ctx.beginPath();
+        ctx.moveTo(w * 0.5 + side * g0.halfW * laneNorm, g0.y);
+        ctx.lineTo(w * 0.5 + side * g1.halfW * laneNorm, g1.y);
+        ctx.stroke();
+      }
+    }
     ctx.restore();
   }
 
@@ -883,6 +945,9 @@ export function createDetail(progress, bridge) {
     const gy = geo.y - gh;
 
     ctx.save();
+    if (relZ < 0.10) {
+      ctx.globalAlpha = clamp((relZ - 0.02) / 0.08, 0, 1);
+    }
     // Vermilion / Purple side pillars
     ctx.fillStyle = g.good ? '#0E7490' : '#7F1D1D';
     ctx.fillRect(gx, gy + 8 * geo.scale, 8 * geo.scale, gh - 8 * geo.scale);
@@ -956,6 +1021,9 @@ export function createDetail(progress, bridge) {
     const s = geo.scale;
 
     ctx.save();
+    if (relZ < 0.10) {
+      ctx.globalAlpha = clamp((relZ - 0.02) / 0.08, 0, 1);
+    }
     if (it.kind === 'eggy') {
       const hop = Math.abs(Math.sin(t * 10 + it.z * 3)) * 8 * s;
       drawSprite(ctx, assets.getEggy(it.eggyId, 'pose'), ix, iy - 16 * s - hop, 44 * s, 44 * s, { shadow: true });
@@ -1021,14 +1089,18 @@ export function createDetail(progress, bridge) {
 
   function drawBossEntity(ctx, b, relZ) {
     if (b.defeated) return;
-    const clampedZ = phase === 'clash' && activeBoss === b ? 0.90 : relZ;
+    const isClashing = phase === 'clash' && activeBoss === b;
+    const clampedZ = isClashing ? 0.90 : relZ;
     const geo = roadGeometry(clampedZ);
-    const bx = W * 0.5 + (phase === 'clash' && activeBoss === b ? Math.sin(t * 48) * 7 : 0);
+    const bx = W * 0.5 + (isClashing ? Math.sin(t * 48) * 7 : 0);
     const by = geo.y;
     const s = geo.scale;
     const hInfo = hunterById(b.hunterId);
 
     ctx.save();
+    if (!isClashing && relZ < 0.10) {
+      ctx.globalAlpha = clamp((relZ - 0.02) / 0.08, 0, 1);
+    }
     // Boss danger floor ring
     ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
     ctx.beginPath();
@@ -1134,17 +1206,45 @@ export function createDetail(progress, bridge) {
     });
     ctx.restore();
 
-    // Subtle bottom drag track guide during Wave 1
-    if (phase === 'run' && worldZ < 4.5) {
+    // First-Glance Animated Horizontal Slider Track & Gliding Finger right below the Eggy squad before first steer!
+    if (phase === 'run' && !hasSteered) {
       const safe = bridge.getSafeRect();
-      drawBadge(ctx, W * 0.5, safe.bottom - 24, '👈 左右滑动屏幕 · 瞄准倍增门 👉', {
-        bg: 'rgba(15, 23, 42, 0.78)',
+      const trackY = Math.min(safe.bottom - 52, centerY + 38);
+      const trackHalfW = Math.min(114, W * 0.30);
+      const glideX = W * 0.5 + Math.sin(t * 3.8) * (trackHalfW - 14);
+
+      ctx.save();
+      // Glowing horizontal slider track pill
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
+      roundRectPath(ctx, W * 0.5 - trackHalfW, trackY - 7, trackHalfW * 2, 14, 7);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 212, 59, 0.60)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Gliding golden thumb ring + 👆
+      ctx.fillStyle = 'rgba(255, 212, 59, 0.32)';
+      ctx.beginPath();
+      ctx.arc(glideX, trackY, 17 + Math.sin(t * 9) * 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FFD43B';
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      ctx.font = '700 22px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('👆', glideX, trackY + 4);
+
+      drawBadge(ctx, W * 0.5, Math.min(safe.bottom - 20, trackY + 30), '◀ 👆 左右滑动冲倍增门 ▶', {
+        bg: 'rgba(15, 23, 42, 0.90)',
         color: '#FEF08A',
-        border: 'rgba(255, 212, 59, 0.45)',
+        border: 'rgba(255, 212, 59, 0.65)',
         fontSize: 13,
-        h: 28,
+        h: 27,
         padX: 12,
       });
+      ctx.restore();
     }
   }
 
@@ -1179,14 +1279,14 @@ export function createDetail(progress, bridge) {
     juice.applyShake(ctx);
     drawJianghuBridge(ctx, w, h);
 
-    // Collect visible world objects into pre-allocated pool & draw back-to-front with zero closures!
+    // Collect visible world objects into pre-allocated pool & strictly cull relZ < 0.02 || relZ > 1.18 (zero floating horizon sprites!)
     let drawCount = 0;
 
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       if (it.taken) continue;
       const relZ = 1 - (it.z - worldZ) / VIEW_DIST;
-      if (relZ >= -0.05 && relZ <= 1.15) {
+      if (relZ >= 0.02 && relZ <= 1.18) {
         drawCount = pushDrawSlot(drawCount, 1, it, relZ, relZ);
       }
     }
@@ -1195,7 +1295,7 @@ export function createDetail(progress, bridge) {
       const g = gates[i];
       if (g.triggered) continue;
       const relZ = 1 - (g.z - worldZ) / VIEW_DIST;
-      if (relZ >= -0.05 && relZ <= 1.12) {
+      if (relZ >= 0.02 && relZ <= 1.18) {
         drawCount = pushDrawSlot(drawCount, 2, g, relZ, relZ);
       }
     }
@@ -1204,7 +1304,7 @@ export function createDetail(progress, bridge) {
       const b = bosses[i];
       if (b.defeated) continue;
       const relZ = 1 - (b.z - worldZ) / VIEW_DIST;
-      if ((phase === 'clash' && activeBoss === b) || (relZ >= -0.08 && relZ <= 1.15)) {
+      if ((phase === 'clash' && activeBoss === b) || (relZ >= 0.02 && relZ <= 1.18)) {
         drawCount = pushDrawSlot(drawCount, 3, b, relZ, Math.min(0.95, relZ));
       }
     }
