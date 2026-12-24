@@ -127,8 +127,8 @@ export const GAMES_CATALOG = [
     title: '蛋仔节奏秀：优雅永不过时',
     short: '优雅永不过时',
     engine: 'Canvas 2D',
-    icon: '🎩',
-    desc: '原曲实录卡点音游！哥谭雨夜聚光灯下惊魂小丑与墨镜蛋小黄同台斗舞，脚下左垫步甩包、右垫步捧花、重拍响指转身定格，优雅永不过时！',
+    icon: '🎹',
+    desc: '经典《节奏大师》4键3D下落式复刻！原曲波形毫秒级卡点，冰蓝单键、翡翠长按绿条与一指横扫鎏金滑键，轻松爽弹《优雅永不过时》！',
     path: 'games/track2-06-elegance-rhythm/index.html',
   },
   {

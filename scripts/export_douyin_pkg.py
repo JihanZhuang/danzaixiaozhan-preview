@@ -62,9 +62,16 @@ def export_game(game_id: str):
     if not src.is_dir():
         raise SystemExit(f"Game not found: {src}")
     dst = DIST_DIR / game_id
+    saved_state = None
+    state_fp = dst / ".douyin-interact-bridge-cli" / "state.json"
+    if state_fp.is_file():
+        saved_state = state_fp.read_bytes()
     if dst.exists():
         shutil.rmtree(dst)
     shutil.copytree(src, dst)
+    if saved_state is not None:
+        state_fp.parent.mkdir(parents=True, exist_ok=True)
+        state_fp.write_bytes(saved_state)
 
     used_sfx = collect_used_sfx(src)
     used_cats = collect_used_asset_categories(src)
