@@ -1,0 +1,899 @@
+import { createAudio } from '../../../shared/audio.js';
+import { createAssetBank, EGGY_IDS, EGGY_INFO } from '../../../shared/assets.js';
+import {
+  createJuice, drawBadge, drawResultCard, drawSoundButton,
+  drawSprite, hitRect,
+} from '../../../shared/canvas-ui.js';
+
+const COS30 = Math.cos(Math.PI / 6); // 0.8660254
+const SIN30 = 0.5;
+
+const BLOCK_THEMES = [
+  { top: '#FFF3BF', left: '#FFD43B', right: '#F59E0B', rim: '#FFFFFF' },
+  { top: '#FFE3F1', left: '#FF85B8', right: '#EC4899', rim: '#FFFFFF' },
+  { top: '#E0F7FF', left: '#4CC9F0', right: '#0284C7', rim: '#FFFFFF' },
+  { top: '#EBFBEE', left: '#8CE99A', right: '#22C55E', rim: '#FFFFFF' },
+  { top: '#F3E8FF', left: '#C084FC', right: '#9333EA', rim: '#FFFFFF' },
+  { top: '#FFE4E6', left: '#FB7185', right: '#E11D48', rim: '#FFFFFF' },
+];
+
+const SPECIAL_SPECS = [
+  {
+    kind: 'pillow', label: '绿蛋软枕头', bonus: 20, shape: 'cylinder',
+    top: '#D3F9D8', left: '#69DB7C', right: '#2F9E44', rim: '#FFFFFF',
+  },
+  {
+    kind: 'music', label: '蓝蛋耳机盒', bonus: 15, shape: 'cube',
+    top: '#BAE6FD', left: '#38BDF8', right: '#0369A1', rim: '#E0F2FE',
+  },
+  {
+    kind: 'fishbox', label: '咸鱼盲盒', bonus: 15, shape: 'cube',
+    top: '#FEF08A', left: '#FACC15', right: '#CA8A04', rim: '#FFFFFF',
+  },
+  {
+    kind: 'frame', label: '惊魂夜画框', bonus: 25, shape: 'cube',
+    top: '#DDD6FE', left: '#7C3AED', right: '#4C1D95', rim: '#FDE047',
+  },
+];
+
+const BG_THEMES = [
+  ['#E0F2FE', '#FEF3C7'],
+  ['#FCE7F3', '#EDE9FE'],
+  ['#DCFCE7', '#E0F2FE'],
+  ['#FEF9C3', '#FFEDD5'],
+  ['#E0E7FF', '#F5D0FE'],
+];
+
+const FRAME_HUNTERS = ['stella', 'belinda', 'clown'];
+
+export function createDetail(progress, bridge) {
+  const audio = progress.audio || (progress.audio = createAudio('../../shared/sfx/'));
+  const assets = progress.assets || (progress.assets = createAssetBank('../../shared/assets/'));
+  assets.preload([
+    ...EGGY_IDS.flatMap((id) => [
+      ['eggies', EGGY_INFO[id].poses.std],
+      ['eggies', EGGY_INFO[id].poses.pose],
+      ['eggies', EGGY_INFO[id].poses.sit],
+    ]),
+    ['eggies', 'green_sleep'],
+    ['props', 'prop_fish'],
+    ['props', 'prop_headphones'],
+    ['hunters', 'stella'],
+    ['hunters', 'belinda'],
+    ['hunters', 'clown'],
+  ]);
+
+  const juice = createJuice();
+  let w = 390, h = 844;
+  let t = 0;
+
+  let selectedEggy = progress.selectedEggy || 'yellow';
+  let blocks = [];
+  let curIdx = 0;
+  let score = 0;
+  let combo = 0;
+  let maxCombo = 0;
+  let jumpsMade = 0;
+
+  // Player world state
+  let state = 'idle'; // 'idle' | 'charging' | 'jumping' | 'wobble' | 'falling' | 'gameover'
+  let px = 0, py = 0, pz = 0;
+  let sx = 1, sy = 1;
+  let rot = 0;
+  let facing = 1;
+  let poseOverride = '';
+  let poseTimer = 0;
+
+  // Charge & jump trajectory
+  let charge = 0;
+  let chargeParticles = [];
+  let jumpStart = { x: 0, y: 0, z: 0 };
+  let jumpEnd = { x: 0, y: 0 };
+  let jumpTime = 0;
+  let jumpDur = 0.44;
+  let jumpPeak = 130;
+  let jumpDirAxis = 'x';
+
+  // Edge wobble / fall animation
+  let wobbleTimer = 0;
+  let fallAxisX = 0, fallAxisY = 0;
+  let fallVz = 0;
+
+  // Special block Easter-egg state
+  let specialHoldTimer = 0;
+  let specialTriggeredBlock = null;
+  let bonusFx = null; // { kind, x, y, timer, hunterId }
+
+  // Camera smooth target in projected screen offset
+  let camX = 0, camY = 0;
+  let camTargetX = 0, camTargetY = 0;
+
+  // Hitboxes
+  let soundRect = { x: 0, y: 0, w: 0, h: 0 };
+  let avatarRect = { x: 14, y: 60, w: 48, h: 48 };
+  let resultBtns = { btnRect: null, extraRect: null };
+  let pointerHeld = false;
+  let activePtrId = null;
+
+  function worldScale() {
+    return Math.min(1.08, Math.max(0.76, w / 390));
+  }
+
+  function project(wx, wy, wz = 0) {
+    const sc = worldScale();
+    return {
+      x: w * 0.5 + (wx - wy) * COS30 * sc - camX,
+      y: h * 0.62 - (wx + wy) * SIN30 * sc - wz * sc - camY,
+    };
+  }
+
+  function updateCamTarget() {
+    const cur = blocks[curIdx];
+    const nxt = blocks[curIdx + 1];
+    if (!cur || !nxt) return;
+    const sc = worldScale();
+    const mx = (cur.wx + nxt.wx) * 0.5;
+    const my = (cur.wy + nxt.wy) * 0.5;
+    camTargetX = (mx - my) * COS30 * sc;
+    camTargetY = -(mx + my) * SIN30 * sc - h * 0.03;
+  }
+
+  function spawnNextBlock() {
+    const prev = blocks[blocks.length - 1];
+    const dir = Math.random() < 0.5 ? 'x' : 'y';
+    const diff = Math.min(1, jumpsMade / 32);
+    const minDist = 112 + diff * 16;
+    const maxDist = 218 + diff * 26;
+    const dist = minDist + Math.random() * (maxDist - minDist);
+
+    const isSpecial = blocks.length >= 2 && (blocks.length % 4 === 0 || (blocks.length > 3 && Math.random() < 0.24));
+    let block;
+    if (isSpecial) {
+      const sp = SPECIAL_SPECS[Math.floor(Math.random() * SPECIAL_SPECS.length)];
+      block = {
+        wx: prev.wx + (dir === 'x' ? dist : 0),
+        wy: prev.wy + (dir === 'y' ? dist : 0),
+        hr: Math.max(40, 49 - diff * 7),
+        bh: 54,
+        shape: sp.shape,
+        theme: sp,
+        special: sp.kind,
+        specialLabel: sp.label,
+        specialBonus: sp.bonus,
+        hunterId: FRAME_HUNTERS[Math.floor(Math.random() * FRAME_HUNTERS.length)],
+        bonusClaimed: false,
+        depress: 0,
+        dropIn: 1,
+        dirFromPrev: dir,
+      };
+    } else {
+      const theme = BLOCK_THEMES[Math.floor(Math.random() * BLOCK_THEMES.length)];
+      const hr = Math.max(32, (48 - diff * 12) + (Math.random() - 0.5) * 10);
+      block = {
+        wx: prev.wx + (dir === 'x' ? dist : 0),
+        wy: prev.wy + (dir === 'y' ? dist : 0),
+        hr,
+        bh: 50 + Math.random() * 14,
+        shape: Math.random() < 0.34 ? 'cylinder' : 'cube',
+        theme,
+        special: null,
+        bonusClaimed: false,
+        depress: 0,
+        dropIn: 1,
+        dirFromPrev: dir,
+      };
+    }
+    blocks.push(block);
+    // Keep last 10 blocks for crisp performance
+    if (blocks.length > 10) {
+      blocks.shift();
+      curIdx = Math.max(0, curIdx - 1);
+    }
+  }
+
+  function resetGame() {
+    score = 0;
+    combo = 0;
+    maxCombo = 0;
+    jumpsMade = 0;
+    state = 'idle';
+    charge = 0;
+    chargeParticles = [];
+    specialHoldTimer = 0;
+    specialTriggeredBlock = null;
+    bonusFx = null;
+    poseOverride = '';
+    poseTimer = 0;
+    rot = 0;
+    sx = 1;
+    sy = 1;
+    juice.clear();
+
+    blocks = [{
+      wx: 0, wy: 0, hr: 52, bh: 54, shape: 'cube',
+      theme: BLOCK_THEMES[0], special: null, bonusClaimed: false,
+      depress: 0, dropIn: 0, dirFromPrev: 'x',
+    }];
+    curIdx = 0;
+    spawnNextBlock();
+    px = 0;
+    py = 0;
+    pz = blocks[0].bh;
+    facing = blocks[1].dirFromPrev === 'x' ? 1 : -1;
+    updateCamTarget();
+    camX = camTargetX;
+    camY = camTargetY;
+  }
+
+  function beginCharge() {
+    if (state !== 'idle') return;
+    state = 'charging';
+    charge = 0;
+    specialHoldTimer = 0;
+    audio.play('squish', 0.45, 0.9);
+  }
+
+  function releaseJump() {
+    if (state !== 'charging') return;
+    const nxt = blocks[curIdx + 1];
+    if (!nxt) { state = 'idle'; return; }
+
+    // Direction vector strictly along axis toward next block
+    const dx = nxt.wx - blocks[curIdx].wx;
+    const dy = nxt.wy - blocks[curIdx].wy;
+    const len = Math.max(1, Math.hypot(dx, dy));
+    const ux = dx / len;
+    const uy = dy / len;
+    jumpDirAxis = nxt.dirFromPrev;
+    facing = jumpDirAxis === 'x' ? 1 : -1;
+
+    const dist = 38 + charge * 255;
+    jumpStart = { x: px, y: py, z: pz };
+    jumpEnd = { x: px + ux * dist, y: py + uy * dist };
+    jumpTime = 0;
+    jumpDur = Math.min(0.52, 0.36 + dist * 0.00055);
+    jumpPeak = 110 + dist * 0.28;
+
+    state = 'jumping';
+    charge = 0;
+    chargeParticles = [];
+    sx = 0.78;
+    sy = 1.28;
+    audio.play('jump', 0.78, 0.95 + Math.min(0.3, dist / 900));
+  }
+
+  function onKeyDown(e) {
+    if (e.code === 'Space' && !e.repeat) {
+      audio.unlock();
+      if (state === 'gameover') resetGame();
+      else beginCharge();
+    }
+  }
+  function onKeyUp(e) {
+    if (e.code === 'Space') releaseJump();
+  }
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+
+  function evaluateLanding() {
+    const cur = blocks[curIdx];
+    const nxt = blocks[curIdx + 1];
+
+    function distToBlock(b) {
+      if (b.shape === 'cylinder') {
+        return Math.hypot(px - b.wx, py - b.wy);
+      }
+      // Square diamond box check (Chebyshev + small Euclidean blend for natural corners)
+      return Math.max(Math.abs(px - b.wx), Math.abs(py - b.wy));
+    }
+
+    const dCur = distToBlock(cur);
+    const dNxt = distToBlock(nxt);
+
+    // 1. Landed safely on NEXT block!
+    if (dNxt <= nxt.hr + 5) {
+      curIdx++;
+      jumpsMade++;
+      pz = nxt.bh;
+      nxt.depress = 10;
+      sx = 1.28;
+      sy = 0.72;
+      rot = 0;
+      const landScreen = project(px, py, pz);
+
+      const centerDist = Math.hypot(px - nxt.wx, py - nxt.wy);
+      if (centerDist <= 18) {
+        // CENTER BULLSEYE!!
+        combo++;
+        if (combo > maxCombo) maxCombo = combo;
+        const pts = combo * 2;
+        score += pts;
+        poseOverride = 'pose';
+        poseTimer = 0.75;
+        audio.play('combo', 0.88, Math.min(1.65, 0.94 + combo * 0.08));
+        juice.addShake(Math.min(10, 4 + combo));
+        juice.ring(landScreen.x, landScreen.y, 85 + combo * 6, '#FFD43B');
+        juice.burst(landScreen.x, landScreen.y, 18, ['#FFD43B', '#FFFFFF', '#FF7EB6', '#4CC9F0'], 260, 6);
+        juice.floatText(landScreen.x, landScreen.y - 54, combo > 1 ? `中心连击 x${combo}! +${pts}` : `正中心! +${pts}`, '#FFD43B', 26);
+      } else {
+        combo = 0;
+        score += 1;
+        audio.play('pop', 0.78, 1.0);
+        juice.ring(landScreen.x, landScreen.y, 54, '#FFFFFF');
+        juice.burst(landScreen.x, landScreen.y, 9, ['#FFFFFF', nxt.theme.left], 160, 5);
+        juice.floatText(landScreen.x, landScreen.y - 46, '+1', '#FFFFFF', 24);
+      }
+
+      spawnNextBlock();
+      facing = blocks[curIdx + 1].dirFromPrev === 'x' ? 1 : -1;
+      updateCamTarget();
+      state = 'idle';
+      specialHoldTimer = 0;
+      specialTriggeredBlock = null;
+      return;
+    }
+
+    // 2. Too short -> still safely on CURRENT block!
+    if (dCur <= cur.hr + 4) {
+      pz = cur.bh;
+      cur.depress = 7;
+      sx = 1.2;
+      sy = 0.82;
+      rot = 0;
+      audio.play('pop', 0.55, 0.85);
+      state = 'idle';
+      return;
+    }
+
+    // 3. Edge wobble tip-off (barely missed edge of current or next block!)
+    const nearCur = dCur <= cur.hr + 24;
+    const nearNxt = dNxt <= nxt.hr + 24;
+    if (nearCur || nearNxt) {
+      const ref = nearNxt ? nxt : cur;
+      pz = ref.bh;
+      const vx = px - ref.wx;
+      const vy = py - ref.wy;
+      const vl = Math.max(1, Math.hypot(vx, vy));
+      fallAxisX = vx / vl;
+      fallAxisY = vy / vl;
+      state = 'wobble';
+      wobbleTimer = 0.28;
+      poseOverride = 'sit';
+      poseTimer = 1.2;
+      audio.play('boing', 0.6, 0.72);
+      const sp = project(px, py, pz);
+      juice.floatText(sp.x, sp.y - 52, '哎呀要歪了!', '#FF595E', 22);
+      return;
+    }
+
+    // 4. Clean miss -> fall straight down!
+    state = 'falling';
+    fallAxisX = 0;
+    fallAxisY = 0;
+    fallVz = -60;
+    poseOverride = 'sit';
+    poseTimer = 2;
+    audio.play('fail', 0.82);
+  }
+
+  function triggerSpecialBlock(b) {
+    b.bonusClaimed = true;
+    specialTriggeredBlock = b;
+    score += b.specialBonus;
+    const sp = project(b.wx, b.wy, b.bh);
+    bonusFx = { kind: b.special, wx: b.wx, wy: b.wy, wz: b.bh, timer: 1.5, hunterId: b.hunterId };
+
+    if (b.special === 'pillow') {
+      poseOverride = 'sleep';
+      poseTimer = 1.3;
+      audio.play('coin', 0.85);
+      juice.burst(sp.x, sp.y - 30, 16, ['#8CE99A', '#FFFFFF', '#FFD43B'], 200, 6);
+      juice.floatText(sp.x, sp.y - 78, `💤 软枕头美梦 +${b.specialBonus}!`, '#8CE99A', 24);
+    } else if (b.special === 'music') {
+      poseOverride = 'pose';
+      poseTimer = 1.1;
+      audio.play('combo', 0.9, 1.2);
+      juice.ring(sp.x, sp.y, 110, '#38BDF8');
+      juice.floatText(sp.x, sp.y - 78, `🎧 电音彩蛋 +${b.specialBonus}!`, '#38BDF8', 24);
+    } else if (b.special === 'fishbox') {
+      poseOverride = 'pose';
+      poseTimer = 1.0;
+      audio.play('fish_slap', 0.78);
+      audio.play('coin', 0.72, 1.1);
+      juice.burst(sp.x, sp.y - 20, 20, ['#FFD43B', '#94A3B8', '#FFFFFF'], 250, 6);
+      juice.floatText(sp.x, sp.y - 78, `🐟 咸鱼盲盒 +${b.specialBonus}!`, '#FFD43B', 24);
+    } else if (b.special === 'frame') {
+      audio.play('alarm', 0.55, 1.2);
+      audio.play('combo', 0.82, 1.28);
+      juice.addShake(8);
+      juice.ring(sp.x, sp.y - 30, 115, '#A855F7');
+      juice.floatText(sp.x, sp.y - 84, `👻 惊魂夜彩蛋 +${b.specialBonus}!`, '#E879F9', 24);
+    }
+  }
+
+  function drawIsoBlock(ctx, b) {
+    const sc = worldScale();
+    const dropOffset = b.dropIn * b.dropIn * 140;
+    const hEff = Math.max(18, b.bh - b.depress);
+    const base = project(b.wx, b.wy, dropOffset);
+    const cx = base.x;
+    const cy = base.y;
+    const hr = b.hr * sc;
+    const bhPx = hEff * sc;
+    const th = b.theme;
+
+    ctx.save();
+    // Soft floor drop shadow
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+    if (b.shape === 'cylinder') {
+      ctx.beginPath();
+      ctx.ellipse(cx - 10 * sc, cy + 8 * sc, hr * 1.26, hr * 0.73, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      const dx = 2 * hr * COS30;
+      const dy = 2 * hr * SIN30;
+      ctx.beginPath();
+      ctx.moveTo(cx - 10 * sc, cy - dy + 8 * sc);
+      ctx.lineTo(cx + dx - 10 * sc, cy + 8 * sc);
+      ctx.lineTo(cx - 10 * sc, cy + dy + 8 * sc);
+      ctx.lineTo(cx - dx - 10 * sc, cy + 8 * sc);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    if (b.shape === 'cylinder') {
+      const rx = hr * 1.25;
+      const ry = hr * 0.72;
+      // Side wrap gradient
+      const sg = ctx.createLinearGradient(cx - rx, cy, cx + rx, cy);
+      sg.addColorStop(0, th.left);
+      sg.addColorStop(0.55, th.left);
+      sg.addColorStop(1, th.right);
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI);
+      ctx.lineTo(cx - rx, cy - bhPx);
+      ctx.ellipse(cx, cy - bhPx, rx, ry, 0, Math.PI, 0, true);
+      ctx.closePath();
+      ctx.fill();
+
+      // Top glossy cap
+      ctx.fillStyle = th.top;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - bhPx, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = th.rim;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      // Plush pillow quilting lines if green pillow!
+      if (b.special === 'pillow') {
+        ctx.strokeStyle = 'rgba(47, 158, 68, 0.35)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy - bhPx, rx * 0.65, ry * 0.65, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else {
+      // Crisp 3-face isometric blind-box cube
+      const dx = hr * 1.732 * 0.68; // hr * 2 * COS30 * 0.68 keeps footprint visual match!
+      const dy = hr * 0.68;
+      // Wait: match exact world footprint! A square of half-size hr has:
+      const hx = 2 * hr * COS30 * 0.5; // hr * COS30
+      const hy = 2 * hr * SIN30 * 0.5; // hr * SIN30
+      const topY = cy - bhPx;
+
+      // Left front face
+      ctx.fillStyle = th.left;
+      ctx.beginPath();
+      ctx.moveTo(cx - hx * 2, topY);
+      ctx.lineTo(cx, topY + hy * 2);
+      ctx.lineTo(cx, cy + hy * 2);
+      ctx.lineTo(cx - hx * 2, cy);
+      ctx.closePath();
+      ctx.fill();
+
+      // Right front face
+      ctx.fillStyle = th.right;
+      ctx.beginPath();
+      ctx.moveTo(cx, topY + hy * 2);
+      ctx.lineTo(cx + hx * 2, topY);
+      ctx.lineTo(cx + hx * 2, cy);
+      ctx.lineTo(cx, cy + hy * 2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Top bright diamond face
+      ctx.fillStyle = th.top;
+      ctx.beginPath();
+      ctx.moveTo(cx, topY - hy * 2);
+      ctx.lineTo(cx + hx * 2, topY);
+      ctx.lineTo(cx, topY + hy * 2);
+      ctx.lineTo(cx - hx * 2, topY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = th.rim;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Subtle center bullseye dot on top face
+      ctx.fillStyle = b.special ? '#F59E0B' : 'rgba(255,255,255,0.72)';
+      ctx.beginPath();
+      ctx.ellipse(cx, topY, 6 * sc, 3.6 * sc, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Cute decorative badge on special blocks!
+      if (b.special === 'music') {
+        drawSprite(ctx, assets.getProp('prop_headphones'), cx, topY + hy * 1.1 + bhPx * 0.2, 34 * sc, 34 * sc);
+      } else if (b.special === 'fishbox') {
+        drawSprite(ctx, assets.getProp('prop_fish'), cx, topY + hy * 1.1 + bhPx * 0.2, 36 * sc, 36 * sc);
+      } else if (b.special === 'frame') {
+        ctx.fillStyle = '#1E1B4B';
+        ctx.beginPath();
+        ctx.ellipse(cx, topY, hx * 0.9, hy * 0.9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FDE047';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      void dx; void dy;
+    }
+
+    // Special block glowing ring & bonus charge progress arc
+    if (b.special && !b.bonusClaimed) {
+      const topPos = project(b.wx, b.wy, hEff + dropOffset);
+      ctx.strokeStyle = 'rgba(255, 212, 59, 0.7)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(topPos.x, topPos.y, hr * 0.9, hr * 0.52, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (b === blocks[curIdx] && state === 'idle' && specialHoldTimer > 0) {
+        const frac = Math.min(1, specialHoldTimer / 0.6);
+        ctx.strokeStyle = '#FFD43B';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(topPos.x, topPos.y - 42 * sc, 18, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  function getRank(s) {
+    if (s >= 150) return { badge: '👑 盲盒塔传世跳神', sub: '手感和尺子一样精准，太强啦!' };
+    if (s >= 80) return { badge: '🎯 精准中心连击王', sub: '连击停不下来，彩蛋全被你踩爆!' };
+    if (s >= 35) return { badge: '✨ 弹性跃迁蛋', sub: '记住彩蛋盒停留 0.6 秒拿大奖哦!' };
+    return { badge: '🥚 跳跳萌新蛋', sub: '按住压扁蓄力，松手精准落中心!' };
+  }
+
+  return {
+    playable() { return true; },
+    layout(width, height) {
+      const first = blocks.length === 0;
+      w = width;
+      h = height;
+      const safe = bridge.getSafeRect();
+      avatarRect = { x: 14, y: safe.top + 8, w: 48, h: 48 };
+      if (first) resetGame();
+      else updateCamTarget();
+    },
+    restart() {
+      audio.play('click', 0.6);
+      resetGame();
+    },
+    cancel() {
+      pointerHeld = false;
+      activePtrId = null;
+      if (state === 'charging') {
+        state = 'idle';
+        charge = 0;
+      }
+    },
+    pointer(type, pt) {
+      if (type === 'pointerdown') {
+        audio.unlock();
+        if (hitRect(pt, soundRect)) {
+          audio.toggleMute();
+          audio.play('click', 0.5);
+          return;
+        }
+        if (state === 'gameover') {
+          if (hitRect(pt, resultBtns.btnRect)) {
+            audio.play('click', 0.7);
+            resetGame();
+          }
+          return;
+        }
+        // Avatar switcher button at top-left
+        if (state === 'idle' && hitRect(pt, avatarRect)) {
+          const idx = (EGGY_IDS.indexOf(selectedEggy) + 1) % EGGY_IDS.length;
+          selectedEggy = EGGY_IDS[idx];
+          progress.selectedEggy = selectedEggy;
+          sx = 1.24;
+          sy = 0.78;
+          audio.play('pop', 0.7, 1.08);
+          juice.floatText(avatarRect.x + 76, avatarRect.y + 24, EGGY_INFO[selectedEggy].name, '#FFFFFF', 18);
+          return;
+        }
+        pointerHeld = true;
+        activePtrId = pt.id;
+        beginCharge();
+      } else if ((type === 'pointerup' || type === 'pointercancel') && pointerHeld && pt.id === activePtrId) {
+        pointerHeld = false;
+        activePtrId = null;
+        releaseJump();
+      }
+    },
+    update(dt) {
+      t += dt;
+      juice.update(dt);
+
+      // Camera smooth spring follow
+      camX += (camTargetX - camX) * Math.min(1, dt * 6.5);
+      camY += (camTargetY - camY) * Math.min(1, dt * 6.5);
+
+      // Block drop-in and depression recovery
+      for (const b of blocks) {
+        if (b.dropIn > 0) b.dropIn = Math.max(0, b.dropIn - dt * 4.5);
+        if (state !== 'charging' || b !== blocks[curIdx]) {
+          b.depress += (0 - b.depress) * Math.min(1, dt * 12);
+        }
+      }
+
+      if (poseTimer > 0) {
+        poseTimer -= dt;
+        if (poseTimer <= 0) poseOverride = '';
+      }
+
+      if (bonusFx) {
+        bonusFx.timer -= dt;
+        if (bonusFx.timer <= 0) bonusFx = null;
+      }
+
+      if (state === 'idle') {
+        sx += (1 - sx) * Math.min(1, dt * 12);
+        sy += (1 - sy) * Math.min(1, dt * 12);
+        const cur = blocks[curIdx];
+        if (cur) {
+          pz = cur.bh - cur.depress;
+          // Special block 0.6s hold-still Easter egg bonus!
+          if (cur.special && !cur.bonusClaimed) {
+            specialHoldTimer += dt;
+            if (specialHoldTimer >= 0.6) {
+              triggerSpecialBlock(cur);
+            }
+          }
+        }
+      } else if (state === 'charging') {
+        const prevStep = Math.floor(charge / 0.15);
+        charge = Math.min(1.42, charge + dt);
+        const curStep = Math.floor(charge / 0.15);
+        const p = Math.min(1, charge / 1.15);
+        if (curStep > prevStep && charge < 1.40) {
+          audio.play('click', 0.26, 0.85 + p * 0.7);
+        }
+        sy = 1 - p * 0.45; // down to 0.55!
+        sx = 1 + p * 0.32; // up to 1.32!
+        const cur = blocks[curIdx];
+        if (cur) {
+          cur.depress = p * 14;
+          pz = cur.bh - cur.depress;
+        }
+        // Subtle inward-pulling charge sparkles (skill-preserving feel cue, no trajectory cheat!)
+        if (Math.random() < 0.65) {
+          const ang = Math.random() * Math.PI * 2;
+          const rad = 42 + Math.random() * 24;
+          chargeParticles.push({
+            ang, rad,
+            color: EGGY_INFO[selectedEggy].color,
+            size: 3 + Math.random() * 3,
+          });
+        }
+        for (let i = chargeParticles.length - 1; i >= 0; i--) {
+          const cp = chargeParticles[i];
+          cp.rad -= dt * 110;
+          if (cp.rad <= 6) chargeParticles.splice(i, 1);
+        }
+      } else if (state === 'jumping') {
+        jumpTime += dt;
+        const p = Math.min(1, jumpTime / jumpDur);
+        px = jumpStart.x + (jumpEnd.x - jumpStart.x) * p;
+        py = jumpStart.y + (jumpEnd.y - jumpStart.y) * p;
+        const baseZ = jumpStart.z + (blocks[curIdx + 1].bh - jumpStart.z) * p;
+        pz = baseZ + 4 * jumpPeak * p * (1 - p);
+
+        // Joyful 360-degree mid-air flip!
+        rot = p * Math.PI * 2 * (jumpDirAxis === 'x' ? 1 : -1);
+        sx += (1 - sx) * Math.min(1, dt * 10);
+        sy += (1 - sy) * Math.min(1, dt * 10);
+
+        if (p >= 1) {
+          evaluateLanding();
+        }
+      } else if (state === 'wobble') {
+        wobbleTimer -= dt;
+        const tiltDir = (fallAxisX - fallAxisY) >= 0 ? 1 : -1;
+        rot = Math.sin(wobbleTimer * 28) * 0.2 + (1 - wobbleTimer / 0.28) * 0.75 * tiltDir;
+        if (wobbleTimer <= 0) {
+          state = 'falling';
+          fallVz = -40;
+          audio.play('fail', 0.85);
+        }
+      } else if (state === 'falling') {
+        fallVz -= 980 * dt;
+        pz += fallVz * dt;
+        px += fallAxisX * 55 * dt;
+        py += fallAxisY * 55 * dt;
+        rot += dt * 7 * (facing || 1);
+        if (pz < -240) {
+          state = 'gameover';
+          progress.score = score;
+        }
+      }
+    },
+    draw(ctx, width, height) {
+      const safe = bridge.getSafeRect();
+      ctx.save();
+      juice.applyShake(ctx);
+
+      // 1. Pastel studio gradient shifting gently every 8 jumps
+      const pal = BG_THEMES[Math.floor(jumpsMade / 8) % BG_THEMES.length];
+      const bg = ctx.createLinearGradient(0, 0, 0, height);
+      bg.addColorStop(0, pal[0]);
+      bg.addColorStop(1, pal[1]);
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, width, height);
+
+      // Subtle floating pastel geometric accents in studio background
+      ctx.fillStyle = 'rgba(255,255,255,0.34)';
+      for (let i = 0; i < 6; i++) {
+        const gx = ((i * 109 + 40 - camX * 0.08) % (width + 80) + (width + 80)) % (width + 80) - 40;
+        const gy = ((i * 157 + 60 - camY * 0.08) % (height + 80) + (height + 80)) % (height + 80) - 40;
+        ctx.beginPath();
+        ctx.arc(gx, gy, 18 + (i % 3) * 14, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 2. Render blocks sorted back-to-front by (wx + wy) descending!
+      const sorted = [...blocks].sort((a, b) => (b.wx + b.wy) - (a.wx + a.wy));
+      const eggyDepth = px + py;
+      let eggyDrawn = false;
+
+      function drawEggy() {
+        const sc = worldScale();
+        const foot = project(px, py, Math.max(-280, pz));
+        // Shadow on block surface when jumping
+        if (state === 'jumping') {
+          const curH = blocks[curIdx]?.bh || 50;
+          const shPos = project(px, py, curH);
+          const lift = Math.max(0, pz - curH);
+          const shScale = Math.max(0.35, 1 - lift / 260);
+          ctx.fillStyle = `rgba(15,23,42,${0.22 * shScale})`;
+          ctx.beginPath();
+          ctx.ellipse(shPos.x, shPos.y, 22 * sc * shScale, 12 * sc * shScale, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (state !== 'falling') {
+          ctx.fillStyle = 'rgba(15,23,42,0.22)';
+          ctx.beginPath();
+          ctx.ellipse(foot.x, foot.y + 2, 22 * sc * sx, 12 * sc, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Subtle charging gather particles around feet
+        if (state === 'charging') {
+          for (const cp of chargeParticles) {
+            ctx.fillStyle = cp.color;
+            ctx.beginPath();
+            ctx.arc(
+              foot.x + Math.cos(cp.ang) * cp.rad,
+              foot.y - 10 + Math.sin(cp.ang) * cp.rad * 0.55,
+              cp.size, 0, Math.PI * 2
+            );
+            ctx.fill();
+          }
+        }
+
+        const spriteImg = poseOverride === 'sleep'
+          ? assets.get('eggies', 'green_sleep')
+          : assets.getEggy(selectedEggy, poseOverride || (state === 'charging' ? 'sit' : 'std'));
+
+        drawSprite(ctx, spriteImg, foot.x, foot.y + 4 * sc, 72 * sc, 72 * sc, {
+          scaleX: sx,
+          scaleY: sy,
+          rot,
+          flipX: facing < 0,
+          anchorY: 0.92,
+        });
+      }
+
+      for (const b of sorted) {
+        // If falling behind a closer block, draw Eggy before that closer block for crisp 3D depth!
+        if (!eggyDrawn && state === 'falling' && (b.wx + b.wy) < eggyDepth - 12) {
+          drawEggy();
+          eggyDrawn = true;
+        }
+        drawIsoBlock(ctx, b);
+      }
+      if (!eggyDrawn) drawEggy();
+
+      // Special Easter-egg visual popups (hunter portrait flash, fish leap, music notes, Zzz!)
+      if (bonusFx) {
+        const sp = project(bonusFx.wx, bonusFx.wy, bonusFx.wz + 72);
+        const p = 1 - bonusFx.timer / 1.5;
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, bonusFx.timer * 2);
+        if (bonusFx.kind === 'frame') {
+          drawSprite(ctx, assets.getHunter(bonusFx.hunterId), sp.x, sp.y - 26 - p * 22, 92, 92, { alpha: 0.9 });
+        } else if (bonusFx.kind === 'fishbox') {
+          drawSprite(ctx, assets.getProp('prop_fish'), sp.x, sp.y - 10 - Math.sin(p * Math.PI) * 55, 68, 68, { rot: p * 6 });
+        } else if (bonusFx.kind === 'music') {
+          ctx.font = '900 26px system-ui, sans-serif';
+          ctx.fillStyle = '#0284C7';
+          ctx.fillText('♪ ♫ ♬', sp.x - 28, sp.y - 20 - p * 45);
+        } else if (bonusFx.kind === 'pillow') {
+          ctx.font = '900 24px system-ui, sans-serif';
+          ctx.fillStyle = '#15803D';
+          ctx.fillText('Zzz...', sp.x + 12, sp.y - 25 - p * 40);
+        }
+        ctx.restore();
+      }
+
+      juice.draw(ctx);
+      ctx.restore();
+
+      // 3. Clean Minimal HUD
+      // Top-left Eggy avatar switch button
+      ctx.save();
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.beginPath();
+      ctx.arc(avatarRect.x + 24, avatarRect.y + 24, 23, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = EGGY_INFO[selectedEggy].color;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      drawSprite(ctx, assets.getEggy(selectedEggy, 'std'), avatarRect.x + 24, avatarRect.y + 24, 38, 38);
+      ctx.restore();
+
+      // Big centered crisp score
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '900 52px "PingFang SC", system-ui, sans-serif';
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+      ctx.strokeText(String(score), width / 2, safe.top + 38);
+      ctx.fillStyle = '#1E293B';
+      ctx.fillText(String(score), width / 2, safe.top + 38);
+      ctx.restore();
+
+      if (combo > 0) {
+        drawBadge(ctx, width / 2, safe.top + 82, `🔥 中心连击 x${combo}`, {
+          bg: 'rgba(245, 158, 11, 0.92)', color: '#111827', fontSize: 15, h: 30,
+        });
+      }
+
+      if (jumpsMade === 0 && state === 'idle') {
+        drawBadge(ctx, width / 2, Math.min(height - 56, safe.bottom - 24), '👆 按住屏幕蓄力 · 松手跳上盲盒', {
+          bg: 'rgba(15,23,42,0.68)', color: '#FFFFFF', fontSize: 15, h: 36,
+        });
+      }
+
+      soundRect = drawSoundButton(ctx, width - 34, safe.top + 28, audio.muted);
+
+      // 4. Result Card
+      if (state === 'gameover') {
+        const rk = getRank(score);
+        resultBtns = drawResultCard(ctx, width, height, {
+          title: '🎯 蛋仔跳一跳战报',
+          scoreText: `${score} 分`,
+          badge: maxCombo > 0 ? `${rk.badge} · 最高连击x${maxCombo}` : rk.badge,
+          subtitle: rk.sub,
+          img: assets.getEggy(selectedEggy, 'pose'),
+          accent: '#FFD43B',
+          btnLabel: '再来一局',
+        });
+      }
+    },
+  };
+}

@@ -1,0 +1,956 @@
+import { createAudio } from '../../../shared/audio.js';
+import { createAssetBank, EGGY_IDS, EGGY_INFO } from '../../../shared/assets.js';
+import {
+  createJuice, drawBadge, drawResultCard, drawSoundButton,
+  drawSprite, hitRect, roundRectPath,
+} from '../../../shared/canvas-ui.js';
+
+function lerpColor(hexA, hexB, t) {
+  const k = Math.max(0, Math.min(1, t));
+  const a = parseInt(hexA.slice(1), 16);
+  const b = parseInt(hexB.slice(1), 16);
+  const r = Math.round(((a >> 16) & 255) * (1 - k) + ((b >> 16) & 255) * k);
+  const g = Math.round(((a >> 8) & 255) * (1 - k) + ((b >> 8) & 255) * k);
+  const bl = Math.round((a & 255) * (1 - k) + (b & 255) * k);
+  return `rgb(${r},${g},${bl})`;
+}
+
+const SKY_STOPS = [
+  { m: 0, top: '#60D5FF', bot: '#E0F7FF' },
+  { m: 500, top: '#FB7185', bot: '#FDE68A' },
+  { m: 1200, top: '#1E1B4B', bot: '#4338CA' },
+  { m: 2200, top: '#0F172A', bot: '#701A75' },
+  { m: 3500, top: '#090D1F', bot: '#0F766E' },
+];
+
+const PASTEL_PLATS = ['#FFD43B', '#FF85B8', '#4CC9F0', '#8CE99A', '#C084FC'];
+const HAZARD_TYPES = [
+  { kind: 'survivor', id: 'bomber', name: '小捣蛋', size: 54 },
+  { kind: 'hunter', id: 'clown', name: '惊魂小丑', size: 64 },
+  { kind: 'hunter', id: 'elephant', name: '疯象', size: 68 },
+  { kind: 'hunter', id: 'catgirl', name: '影爪', size: 62 },
+];
+
+export function createDetail(progress, bridge) {
+  const audio = progress.audio || (progress.audio = createAudio('../../shared/sfx/'));
+  const assets = progress.assets || (progress.assets = createAssetBank('../../shared/assets/'));
+  assets.preload([
+    ...EGGY_IDS.flatMap((id) => [
+      ['eggies', EGGY_INFO[id].poses.std],
+      ['eggies', EGGY_INFO[id].poses.pose],
+      ['eggies', EGGY_INFO[id].poses.walk],
+      ['eggies', EGGY_INFO[id].poses.sit],
+    ]),
+    ['props', 'prop_fish'],
+    ['props', 'prop_headphones'],
+    ['survivors', 'bomber'],
+    ['hunters', 'clown'],
+    ['hunters', 'elephant'],
+    ['hunters', 'catgirl'],
+  ]);
+
+  const juice = createJuice();
+  let w = 390, h = 844;
+  let t = 0;
+
+  // Physics constants
+  const GRAVITY = 1580;
+  const JUMP_VY = -790;
+  const SPRING_VY = -1480; // ~2.2x height boost!
+  const ROCKET_VY = -1180;
+  const MAX_JUMP_H = (JUMP_VY * JUMP_VY) / (2 * GRAVITY); // ~197px
+
+  let selectedEggy = progress.selectedEggy || 'yellow';
+  let phase = 'ready'; // 'ready' | 'playing' | 'knocked' | 'gameover'
+  let camY = 0;
+  let highestY = 0;
+  let bonusMeters = 0;
+  let maxAltitude = 0;
+  let highestPlatY = 0;
+  let lastSafePlatY = 0;
+  let hitStop = 0;
+  let comboStreak = 0;
+
+  // Player state
+  const player = {
+    x: 195,
+    y: 660,
+    vx: 0,
+    vy: 0,
+    facing: 1,
+    sx: 1,
+    sy: 1,
+    flipAng: 0,
+    flipping: false,
+    rocketTimer: 0,
+    shield: false,
+    invulnTimer: 0,
+    poseTimer: 0,
+    pose: 'std',
+  };
+
+  let platforms = [];
+  let items = [];
+  let hazards = [];
+  let brokenBits = [];
+  let clouds = [];
+  let stars = [];
+
+  // Input state (touch/mouse + keyboard)
+  let pointerActive = false;
+  let pointerId = null;
+  let pointerX = 0;
+  let lastPointerX = 0;
+  let dragAccum = 0;
+  const keys = { left: false, right: false };
+
+  // UI hitboxes
+  let soundRect = { x: 0, y: 0, w: 0, h: 0 };
+  let chipRects = [];
+  let resultBtns = { btnRect: null, extraRect: null };
+
+  function onKeyDown(e) {
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
+    if (phase === 'ready' && (keys.left || keys.right || e.key === ' ')) startRun();
+  }
+  function onKeyUp(e) {
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+  }
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+
+  function initBgProps() {
+    clouds = [];
+    for (let i = 0; i < 10; i++) {
+      clouds.push({
+        x: Math.random() * 420,
+        y: Math.random() * 900,
+        r: 26 + Math.random() * 34,
+        speed: 8 + Math.random() * 14,
+      });
+    }
+    stars = [];
+    for (let i = 0; i < 42; i++) {
+      stars.push({
+        x: Math.random(),
+        y: Math.random(),
+        r: 1.2 + Math.random() * 2.2,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  function currentMeters() {
+    const climb = Math.max(0, Math.floor((h * 0.78 - highestY) / 4.2));
+    return climb + bonusMeters;
+  }
+
+  function spawnPlatformsUpTo(targetTopY) {
+    let consecutiveCracked = 0;
+
+    while (highestPlatY > targetTopY) {
+      const m = Math.max(0, Math.floor((h * 0.78 - highestPlatY) / 4.2));
+      const diff = Math.min(1, m / 2200);
+      const minGap = 54 + diff * 28;
+      const maxGap = Math.min(MAX_JUMP_H * 0.68, 92 + diff * 42);
+      let gap = minGap + Math.random() * (maxGap - minGap);
+      let nextY = highestPlatY - gap;
+
+      // Guarantee strict reachability from last solid/moving/spring platform!
+      if (lastSafePlatY - nextY > MAX_JUMP_H * 0.72) {
+        nextY = lastSafePlatY - MAX_JUMP_H * 0.65;
+      }
+
+      const pw = Math.max(66, 86 - diff * 16);
+      const px = 14 + Math.random() * Math.max(40, w - pw - 28);
+
+      // Pick platform type
+      let type = 'solid';
+      const roll = Math.random();
+      const canCrack = consecutiveCracked < 1 && (lastSafePlatY - nextY < MAX_JUMP_H * 0.56);
+      if (roll < 0.14) {
+        type = 'spring';
+      } else if (roll < 0.14 + 0.16 + diff * 0.24) {
+        type = 'moving';
+      } else if (canCrack && roll < 0.14 + 0.16 + diff * 0.24 + 0.14 + diff * 0.12) {
+        type = 'cracked';
+      }
+
+      const plat = {
+        x: px,
+        y: nextY,
+        w: pw,
+        h: 18,
+        type,
+        color: PASTEL_PLATS[Math.floor(Math.random() * PASTEL_PLATS.length)],
+        vx: type === 'moving' ? (Math.random() < 0.5 ? -1 : 1) * (62 + diff * 85) : 0,
+        springBounce: 0,
+        broken: false,
+      };
+      platforms.push(plat);
+
+      if (type === 'cracked') {
+        consecutiveCracked++;
+      } else {
+        consecutiveCracked = 0;
+        lastSafePlatY = nextY;
+      }
+
+      // Spawn power-ups above solid/moving platforms
+      if ((type === 'solid' || type === 'moving') && m > 40) {
+        const pRoll = Math.random();
+        if (pRoll < 0.048) {
+          items.push({ kind: 'fish', x: px + pw * 0.5, y: nextY - 30, taken: false, bob: Math.random() * 6 });
+        } else if (pRoll < 0.088 && !player.shield) {
+          items.push({ kind: 'headphones', x: px + pw * 0.5, y: nextY - 30, taken: false, bob: Math.random() * 6 });
+        }
+      }
+
+      // Spawn floating Q-version Eggy hazards above 220m
+      if (m > 220 && Math.random() < 0.065 + diff * 0.055) {
+        const hSpec = HAZARD_TYPES[Math.floor(Math.random() * HAZARD_TYPES.length)];
+        hazards.push({
+          ...hSpec,
+          x: 44 + Math.random() * Math.max(60, w - 88),
+          y: nextY - 48,
+          vx: (Math.random() < 0.5 ? -1 : 1) * (48 + diff * 65),
+          alive: true,
+          vy: 0,
+          rot: 0,
+        });
+      }
+
+      highestPlatY = nextY;
+    }
+  }
+
+  function resetGame() {
+    phase = 'ready';
+    camY = 0;
+    bonusMeters = 0;
+    maxAltitude = 0;
+    comboStreak = 0;
+    hitStop = 0;
+    platforms = [];
+    items = [];
+    hazards = [];
+    brokenBits = [];
+    juice.clear();
+
+    const floorY = h * 0.78;
+    // Wide friendly launchpad floor!
+    platforms.push({
+      x: 16, y: floorY, w: w - 32, h: 24, type: 'launch',
+      color: '#FFD43B', vx: 0, springBounce: 0, broken: false,
+    });
+    highestPlatY = floorY;
+    lastSafePlatY = floorY;
+    highestY = floorY - 38;
+
+    player.x = w * 0.5;
+    player.y = floorY - 38;
+    player.vx = 0;
+    player.vy = JUMP_VY * 0.65;
+    player.facing = 1;
+    player.sx = 1;
+    player.sy = 1;
+    player.flipAng = 0;
+    player.flipping = false;
+    player.rocketTimer = 0;
+    player.shield = false;
+    player.invulnTimer = 0;
+    player.poseTimer = 0;
+    player.pose = 'std';
+
+    spawnPlatformsUpTo(-h * 1.4);
+  }
+
+  function startRun() {
+    if (phase !== 'ready') return;
+    phase = 'playing';
+    player.vy = JUMP_VY;
+    player.sx = 0.8;
+    player.sy = 1.28;
+    audio.play('jump', 0.75);
+  }
+
+  function computeChips() {
+    const safe = bridge.getSafeRect();
+    const cy = Math.min(h - 46, safe.bottom - 26);
+    const step = Math.min(54, (w - 36) / EGGY_IDS.length);
+    const sx = w / 2 - ((EGGY_IDS.length - 1) * step) / 2;
+    chipRects = EGGY_IDS.map((id, i) => ({
+      id,
+      cx: sx + i * step,
+      cy,
+      r: 22,
+      rect: { x: sx + i * step - 24, y: cy - 24, w: 48, h: 48 },
+    }));
+  }
+
+  function getRankTitle(m) {
+    if (m >= 2500) return { badge: '🌌 宇宙冲天蛋神', sub: '已经突破蛋仔岛大气层啦!' };
+    if (m >= 1500) return { badge: '🚀 咸鱼火箭王', sub: '脚踩弹簧手提咸鱼，根本停不下来!' };
+    if (m >= 800) return { badge: '☁️ 云端蹦迪达人', sub: '节奏稳健，云朵都被你踩软了!' };
+    if (m >= 350) return { badge: '🎈 盲盒跃迁手', sub: '再吃一条咸鱼就能直冲星空!' };
+    return { badge: '🥚 萌新蹦蹦蛋', sub: '左右拖动屏幕，踩弹簧飞更高!' };
+  }
+
+  initBgProps();
+
+  return {
+    playable() { return true; },
+    layout(width, height) {
+      const first = platforms.length === 0;
+      w = width;
+      h = height;
+      computeChips();
+      if (first) resetGame();
+    },
+    restart() {
+      audio.play('click', 0.6);
+      resetGame();
+    },
+    cancel() {
+      pointerActive = false;
+      pointerId = null;
+      keys.left = false;
+      keys.right = false;
+    },
+    pointer(type, pt) {
+      if (type === 'pointerdown') {
+        audio.unlock();
+        if (hitRect(pt, soundRect)) {
+          audio.toggleMute();
+          audio.play('click', 0.5);
+          return;
+        }
+        if (phase === 'gameover') {
+          if (hitRect(pt, resultBtns.btnRect)) {
+            audio.play('click', 0.7);
+            resetGame();
+          }
+          return;
+        }
+        // Check 6 Eggy selector chips while near launchpad (< 80m)
+        if (maxAltitude < 80) {
+          for (const c of chipRects) {
+            if (hitRect(pt, c.rect)) {
+              selectedEggy = c.id;
+              progress.selectedEggy = c.id;
+              audio.play('pop', 0.75, 1.05);
+              juice.ring(c.cx, c.cy, 36, EGGY_INFO[c.id].color);
+              player.sx = 1.24;
+              player.sy = 0.8;
+              return;
+            }
+          }
+        }
+        if (phase === 'ready') startRun();
+        pointerActive = true;
+        pointerId = pt.id;
+        pointerX = pt.x;
+        lastPointerX = pt.x;
+        dragAccum = 0;
+      } else if (type === 'pointermove' && pointerActive && pt.id === pointerId) {
+        const dx = pt.x - lastPointerX;
+        lastPointerX = pt.x;
+        pointerX = pt.x;
+        dragAccum += Math.abs(dx);
+        if (phase === 'playing') {
+          player.x += dx * 1.25;
+          player.vx = dx * 30;
+          if (Math.abs(dx) > 1.2) player.facing = dx > 0 ? 1 : -1;
+        }
+      } else if ((type === 'pointerup' || type === 'pointercancel') && pt.id === pointerId) {
+        pointerActive = false;
+        pointerId = null;
+      }
+    },
+    update(dt) {
+      t += dt;
+      juice.update(dt);
+
+      if (hitStop > 0) {
+        hitStop -= dt;
+        return;
+      }
+
+      // Recover squash & stretch smoothly
+      player.sx += (1 - player.sx) * Math.min(1, dt * 11);
+      player.sy += (1 - player.sy) * Math.min(1, dt * 11);
+      if (player.invulnTimer > 0) player.invulnTimer -= dt;
+      if (player.poseTimer > 0) {
+        player.poseTimer -= dt;
+        if (player.poseTimer <= 0) player.pose = 'std';
+      }
+
+      // Ambient clouds
+      for (const c of clouds) {
+        c.x += c.speed * dt;
+        if (c.x > w + 70) c.x = -70;
+      }
+
+      // Falling cracked biscuit debris
+      for (let i = brokenBits.length - 1; i >= 0; i--) {
+        const b = brokenBits[i];
+        b.vy += 1200 * dt;
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        b.rot += b.vr * dt;
+        b.life -= dt;
+        if (b.life <= 0) brokenBits.splice(i, 1);
+      }
+
+      if (phase === 'gameover') return;
+
+      // Idle cheerful hop on launchpad before player touches/moves
+      if (phase === 'ready') {
+        player.vy += GRAVITY * dt;
+        player.y += player.vy * dt;
+        const floorY = h * 0.78;
+        if (player.y >= floorY - 34 && player.vy > 0) {
+          player.y = floorY - 34;
+          player.vy = -520;
+          player.sx = 1.22;
+          player.sy = 0.78;
+        }
+        return;
+      }
+
+      // Horizontal steering (tap-hold steer + keyboard + drag inertia)
+      if (phase === 'playing') {
+        let keyDir = 0;
+        if (keys.left) keyDir -= 1;
+        if (keys.right) keyDir += 1;
+
+        if (keyDir !== 0) {
+          player.vx += (keyDir * 440 - player.vx) * Math.min(1, dt * 14);
+          player.x += player.vx * dt;
+          player.facing = keyDir;
+        } else if (pointerActive && dragAccum < 12) {
+          // Gentle target steering when simply holding left/right of Eggy
+          const diffX = pointerX - player.x;
+          if (Math.abs(diffX) > 10) {
+            const steer = Math.max(-520, Math.min(520, diffX * 9));
+            player.vx += (steer - player.vx) * Math.min(1, dt * 12);
+            player.x += player.vx * dt;
+            player.facing = diffX > 0 ? 1 : -1;
+          }
+        } else {
+          player.vx *= Math.exp(-dt * 9.5);
+          if (!pointerActive) player.x += player.vx * dt;
+        }
+
+        // Classic seamless screen wrap-around!
+        if (player.x < -22) player.x = w + 22;
+        if (player.x > w + 22) player.x = -22;
+      }
+
+      // Rocket Boost Mode (Salted Fish Jet!)
+      if (player.rocketTimer > 0 && phase === 'playing') {
+        player.rocketTimer -= dt;
+        player.vy = ROCKET_VY;
+        player.sx = 0.84;
+        player.sy = 1.24;
+        player.pose = 'pose';
+        // Fiery star exhaust!
+        if (Math.random() < 0.7) {
+          juice.burst(player.x, player.y - camY + 34, 2, ['#FFD43B', '#FF595E', '#38BDF8', '#FFFFFF'], 140, 6);
+        }
+        if (player.rocketTimer <= 0) {
+          player.vy = JUMP_VY * 0.92;
+          player.invulnTimer = 0.6;
+        }
+      } else {
+        player.vy += GRAVITY * dt;
+      }
+
+      const prevFootY = player.y + 30;
+      player.y += player.vy * dt;
+      const footY = player.y + 30;
+
+      // Flip spin when spring-jumping!
+      if (player.flipping) {
+        player.flipAng += dt * Math.PI * 4.4 * player.facing;
+        if (Math.abs(player.flipAng) >= Math.PI * 2) {
+          player.flipAng = 0;
+          player.flipping = false;
+        }
+      }
+
+      // Move platforms & spring animations
+      for (const p of platforms) {
+        if (p.type === 'moving') {
+          p.x += p.vx * dt;
+          if (p.x < 10) { p.x = 10; p.vx = Math.abs(p.vx); }
+          if (p.x + p.w > w - 10) { p.x = w - 10 - p.w; p.vx = -Math.abs(p.vx); }
+        }
+        if (p.springBounce > 0) p.springBounce = Math.max(0, p.springBounce - dt * 5);
+      }
+
+      // Platform landing check (only when falling and alive!)
+      if (phase === 'playing' && player.vy > 0) {
+        for (const p of platforms) {
+          if (p.broken) continue;
+          const withinX = player.x + 20 > p.x && player.x - 20 < p.x + p.w;
+          const crossedTop = prevFootY <= p.y + 12 && footY >= p.y - 2;
+          if (withinX && crossedTop) {
+            player.y = p.y - 30;
+            if (p.type === 'cracked') {
+              p.broken = true;
+              player.vy = JUMP_VY * 0.72;
+              player.sx = 1.24;
+              player.sy = 0.76;
+              audio.play('crack', 0.85);
+              juice.addShake(5);
+              // Spawn 2 tumbling biscuit halves
+              brokenBits.push(
+                { x: p.x + p.w * 0.25, y: p.y, w: p.w * 0.48, h: p.h, vx: -65, vy: -90, rot: 0, vr: -5, life: 0.9 },
+                { x: p.x + p.w * 0.75, y: p.y, w: p.w * 0.48, h: p.h, vx: 65, vy: -90, rot: 0, vr: 5, life: 0.9 }
+              );
+              juice.burst(p.x + p.w * 0.5, p.y - camY, 10, ['#D97706', '#FDE68A', '#FFFFFF'], 180, 5);
+            } else if (p.type === 'spring') {
+              p.springBounce = 1;
+              player.vy = SPRING_VY;
+              player.sx = 0.72;
+              player.sy = 1.38;
+              player.flipping = true;
+              player.flipAng = 0;
+              player.pose = 'pose';
+              player.poseTimer = 0.7;
+              comboStreak++;
+              audio.play('boing', 0.92, Math.min(1.4, 0.95 + comboStreak * 0.06));
+              juice.addShake(8);
+              juice.ring(player.x, p.y - camY, 86, '#FFD43B');
+              juice.burst(player.x, p.y - camY, 18, ['#FFD43B', '#4CC9F0', '#FFFFFF'], 280, 7);
+              juice.floatText(player.x, p.y - camY - 26, '超级弹簧!!', '#FFD43B', 24);
+            } else {
+              player.vy = JUMP_VY;
+              player.sx = 1.28;
+              player.sy = 0.72;
+              player.pose = 'walk';
+              player.poseTimer = 0.22;
+              audio.play('jump', 0.55, 0.96 + Math.random() * 0.08);
+              juice.burst(player.x, p.y - camY, 6, ['#FFFFFF', p.color], 120, 4);
+            }
+            break;
+          }
+        }
+      }
+
+      // Collect official asset power-ups (Salted Fish Rocket & Headphones Shield)
+      if (phase === 'playing') {
+        for (const it of items) {
+          if (it.taken) continue;
+          const dist = Math.hypot(player.x - it.x, player.y - it.y);
+          if (dist < 44) {
+            it.taken = true;
+            if (it.kind === 'fish') {
+              player.rocketTimer = 2.2;
+              audio.play('rocket', 0.88, 1.05);
+              audio.play('boing', 0.75, 1.18);
+              juice.addShake(11);
+              juice.ring(player.x, it.y - camY, 110, '#FFD43B');
+              juice.floatText(player.x, it.y - camY - 30, '🐟 咸鱼喷射冲天!!', '#FFD43B', 26);
+            } else if (it.kind === 'headphones') {
+              player.shield = true;
+              audio.play('combo', 0.85, 1.1);
+              juice.ring(player.x, it.y - camY, 90, '#4CC9F0');
+              juice.floatText(player.x, it.y - camY - 30, '🎧 电音护盾 GET!', '#4CC9F0', 24);
+            }
+          }
+        }
+      }
+
+      // Floating hazards update & collision
+      for (const hz of hazards) {
+        if (hz.alive) {
+          hz.x += hz.vx * dt;
+          if (hz.x < 34) { hz.x = 34; hz.vx = Math.abs(hz.vx); }
+          if (hz.x > w - 34) { hz.x = w - 34; hz.vx = -Math.abs(hz.vx); }
+
+          if (phase === 'playing') {
+            const dx = Math.abs(player.x - hz.x);
+            const dy = player.y - hz.y;
+            if (dx < hz.size * 0.52 && Math.abs(dy) < hz.size * 0.54) {
+              // Rocket blasts straight through OR stomping from above!
+              if (player.rocketTimer > 0 || (player.vy > 0 && dy < 8)) {
+                hz.alive = false;
+                hz.vy = 260;
+                bonusMeters += 100;
+                comboStreak++;
+                if (player.rocketTimer <= 0) {
+                  player.vy = SPRING_VY * 0.88;
+                  player.flipping = true;
+                  player.flipAng = 0;
+                  player.sx = 1.32;
+                  player.sy = 0.7;
+                  hitStop = 0.045;
+                }
+                audio.play('combo', 0.9, Math.min(1.5, 1.0 + comboStreak * 0.08));
+                juice.addShake(10);
+                juice.burst(hz.x, hz.y - camY, 22, ['#FFD43B', '#FF595E', '#FFFFFF'], 310, 7);
+                juice.floatText(hz.x, hz.y - camY - 24, '踩飞! +100m', '#FFD43B', 26);
+              } else if (player.shield) {
+                // Shield absorbs hit!
+                player.shield = false;
+                player.invulnTimer = 0.85;
+                player.vy = JUMP_VY * 1.15;
+                hz.alive = false;
+                hz.vy = -220;
+                audio.play('combo', 0.85, 0.82);
+                juice.addShake(12);
+                juice.ring(player.x, player.y - camY, 105, '#4CC9F0');
+                juice.floatText(player.x, player.y - camY - 28, '🎧 护盾挡下啦!', '#4CC9F0', 25);
+              } else if (player.invulnTimer <= 0) {
+                // Side hit -> dizzy knockoff!
+                phase = 'knocked';
+                player.vy = -420;
+                player.vx = player.x < hz.x ? -220 : 220;
+                audio.play('fail', 0.85);
+                juice.addShake(14);
+                juice.burst(player.x, player.y - camY, 20, ['#FF595E', '#FFFFFF', '#FFD43B'], 260, 7);
+                juice.floatText(player.x, player.y - camY - 26, '撞晕啦!', '#FF595E', 28);
+              }
+            }
+          }
+        } else {
+          hz.vy += 1200 * dt;
+          hz.y += hz.vy * dt;
+          hz.rot += dt * 10;
+        }
+      }
+
+      // Smooth upward-only camera follow
+      if (player.y < highestY) highestY = player.y;
+      const desiredCam = Math.min(camY, player.y - h * 0.42);
+      camY += (desiredCam - camY) * Math.min(1, dt * 12);
+
+      const alt = currentMeters();
+      if (alt > maxAltitude) maxAltitude = alt;
+
+      // Spawn new platforms ahead & prune below camera
+      spawnPlatformsUpTo(camY - h * 0.9);
+      const cullY = camY + h + 120;
+      platforms = platforms.filter((p) => p.y < cullY && !p.broken);
+      items = items.filter((it) => it.y < cullY && !it.taken);
+      hazards = hazards.filter((hz) => hz.y < cullY);
+
+      // Falling below screen ends run cleanly
+      if (player.y - camY > h + 70) {
+        if (phase !== 'knocked') audio.play('fail', 0.8);
+        phase = 'gameover';
+        progress.score = maxAltitude;
+      }
+    },
+    draw(ctx, width, height) {
+      const safe = bridge.getSafeRect();
+      ctx.save();
+      juice.applyShake(ctx);
+
+      // 1. Dynamic sky gradient rising from Eggy Island blue -> sunset -> starry space -> cosmic rainbow!
+      let stopA = SKY_STOPS[0];
+      let stopB = SKY_STOPS[1];
+      for (let i = 0; i < SKY_STOPS.length - 1; i++) {
+        if (maxAltitude >= SKY_STOPS[i].m) {
+          stopA = SKY_STOPS[i];
+          stopB = SKY_STOPS[i + 1];
+        }
+      }
+      const blend = Math.max(0, Math.min(1, (maxAltitude - stopA.m) / Math.max(1, stopB.m - stopA.m)));
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
+      skyGrad.addColorStop(0, lerpColor(stopA.top, stopB.top, blend));
+      skyGrad.addColorStop(1, lerpColor(stopA.bot, stopB.bot, blend));
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, width, height);
+
+      // Subtle doodle notebook grid lines (fades gently into stars in outer space)
+      const gridAlpha = Math.max(0.03, 0.12 - maxAltitude / 15000);
+      ctx.strokeStyle = `rgba(255,255,255,${gridAlpha})`;
+      ctx.lineWidth = 1;
+      const gridSize = 36;
+      const offY = ((-camY * 0.35) % gridSize + gridSize) % gridSize;
+      ctx.beginPath();
+      for (let gx = 0; gx < width; gx += gridSize) {
+        ctx.moveTo(gx, 0);
+        ctx.lineTo(gx, height);
+      }
+      for (let gy = offY; gy < height; gy += gridSize) {
+        ctx.moveTo(0, gy);
+        ctx.lineTo(width, gy);
+      }
+      ctx.stroke();
+
+      // Twinkling stars & aurora glow above 850m!
+      if (maxAltitude > 750) {
+        const starAlpha = Math.min(1, (maxAltitude - 750) / 500);
+        for (const s of stars) {
+          const tw = 0.45 + 0.55 * Math.sin(t * 3 + s.phase);
+          ctx.fillStyle = `rgba(255,255,255,${starAlpha * tw})`;
+          ctx.beginPath();
+          ctx.arc(s.x * width, ((s.y * height - camY * 0.08) % height + height) % height, s.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Cosmic rainbow aurora waves above 2000m!
+      if (maxAltitude > 1900) {
+        const aurAlpha = Math.min(0.28, (maxAltitude - 1900) / 1400);
+        const aur = ctx.createLinearGradient(0, 0, width, height * 0.65);
+        aur.addColorStop(0, `rgba(244,114,182,${aurAlpha})`);
+        aur.addColorStop(0.5, `rgba(56,189,248,${aurAlpha})`);
+        aur.addColorStop(1, `rgba(167,139,250,${aurAlpha})`);
+        ctx.fillStyle = aur;
+        ctx.fillRect(0, 0, width, height);
+      }
+
+      // Soft parallax clouds in lower atmosphere
+      if (maxAltitude < 1400) {
+        const cAlpha = Math.max(0, 0.55 * (1 - maxAltitude / 1400));
+        ctx.fillStyle = `rgba(255,255,255,${cAlpha})`;
+        for (const c of clouds) {
+          const cy = ((c.y - camY * 0.22) % (height + 160) + (height + 160)) % (height + 160) - 80;
+          ctx.beginPath();
+          ctx.arc(c.x, cy, c.r, 0, Math.PI * 2);
+          ctx.arc(c.x + c.r * 0.75, cy + 5, c.r * 0.75, 0, Math.PI * 2);
+          ctx.arc(c.x - c.r * 0.7, cy + 7, c.r * 0.7, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 2. Platforms
+      for (const p of platforms) {
+        const sy = p.y - camY;
+        if (sy < -60 || sy > height + 60) continue;
+
+        if (p.type === 'moving') {
+          // Fluffy moving cloud platform!
+          ctx.save();
+          ctx.fillStyle = 'rgba(15,23,42,0.16)';
+          roundRectPath(ctx, p.x, sy + 5, p.w, p.h, 10);
+          ctx.fill();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.strokeStyle = '#38BDF8';
+          ctx.lineWidth = 2.5;
+          roundRectPath(ctx, p.x, sy, p.w, p.h, 10);
+          ctx.fill();
+          ctx.stroke();
+          // Cloud puffs on top
+          ctx.beginPath();
+          ctx.arc(p.x + p.w * 0.26, sy + 3, 11, 0, Math.PI * 2);
+          ctx.arc(p.x + p.w * 0.5, sy - 1, 13, 0, Math.PI * 2);
+          ctx.arc(p.x + p.w * 0.74, sy + 3, 11, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else if (p.type === 'cracked') {
+          // Golden cracked biscuit platform!
+          ctx.save();
+          ctx.fillStyle = '#D97706';
+          roundRectPath(ctx, p.x, sy + 3, p.w, p.h, 8);
+          ctx.fill();
+          ctx.fillStyle = '#FBBF24';
+          ctx.strokeStyle = '#92400E';
+          ctx.lineWidth = 2.5;
+          roundRectPath(ctx, p.x, sy, p.w, p.h, 8);
+          ctx.fill();
+          ctx.stroke();
+          // Zigzag crack line in middle
+          ctx.strokeStyle = '#78350F';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(p.x + p.w * 0.46, sy + 1);
+          ctx.lineTo(p.x + p.w * 0.53, sy + p.h * 0.45);
+          ctx.lineTo(p.x + p.w * 0.44, sy + p.h - 1);
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          // Pastel Eggy Blind-Box Platform (or Launchpad)
+          ctx.save();
+          ctx.fillStyle = 'rgba(15,23,42,0.22)';
+          roundRectPath(ctx, p.x, sy + 5, p.w, p.h, 9);
+          ctx.fill();
+          ctx.fillStyle = p.color;
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 2.5;
+          roundRectPath(ctx, p.x, sy, p.w, p.h, 9);
+          ctx.fill();
+          ctx.stroke();
+          // Gloss strip
+          ctx.fillStyle = 'rgba(255,255,255,0.38)';
+          roundRectPath(ctx, p.x + 6, sy + 3, p.w - 12, 5, 3);
+          ctx.fill();
+
+          // Coiled spring coil on spring platforms!
+          if (p.type === 'spring') {
+            const spH = 12 + p.springBounce * 18;
+            const cx = p.x + p.w * 0.5;
+            ctx.strokeStyle = '#1E293B';
+            ctx.lineWidth = 3.2;
+            ctx.beginPath();
+            ctx.moveTo(cx - 10, sy);
+            ctx.lineTo(cx + 10, sy - spH * 0.35);
+            ctx.lineTo(cx - 10, sy - spH * 0.7);
+            ctx.lineTo(cx + 10, sy - spH);
+            ctx.stroke();
+            ctx.fillStyle = '#FF595E';
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 2;
+            roundRectPath(ctx, cx - 15, sy - spH - 7, 30, 9, 4);
+            ctx.fill();
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
+      // Tumbling cracked biscuit halves
+      for (const b of brokenBits) {
+        const sy = b.y - camY;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, b.life);
+        ctx.translate(b.x, sy);
+        ctx.rotate(b.rot);
+        ctx.fillStyle = '#FBBF24';
+        ctx.strokeStyle = '#92400E';
+        ctx.lineWidth = 2;
+        roundRectPath(ctx, -b.w / 2, -b.h / 2, b.w, b.h, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 3. Official Asset Power-ups (Salted Fish & Headphones)
+      for (const it of items) {
+        const sy = it.y - camY + Math.sin(t * 5 + it.bob) * 6;
+        if (sy < -60 || sy > height + 60) continue;
+        const glowColor = it.kind === 'fish' ? 'rgba(255, 212, 59, 0.38)' : 'rgba(76, 201, 240, 0.38)';
+        ctx.save();
+        ctx.fillStyle = glowColor;
+        ctx.beginPath();
+        ctx.arc(it.x, sy, 28 + Math.sin(t * 6) * 3, 0, Math.PI * 2);
+        ctx.fill();
+        const img = it.kind === 'fish' ? assets.getProp('prop_fish') : assets.getProp('prop_headphones');
+        drawSprite(ctx, img, it.x, sy, 52, 52, { rot: Math.sin(t * 4 + it.bob) * 0.18 });
+        ctx.restore();
+      }
+
+      // 4. Floating Q-version Eggy Hazards
+      for (const hz of hazards) {
+        const sy = hz.y - camY;
+        if (sy < -80 || sy > height + 80) continue;
+        const img = hz.kind === 'survivor' ? assets.getSurvivor(hz.id) : assets.getHunter(hz.id);
+        ctx.save();
+        if (hz.alive) {
+          // Soft red danger aura
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
+          ctx.beginPath();
+          ctx.arc(hz.x, sy, hz.size * 0.54, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        drawSprite(ctx, img, hz.x, sy, hz.size, hz.size, {
+          flipX: hz.vx < 0,
+          rot: hz.alive ? Math.sin(t * 6) * 0.1 : hz.rot,
+        });
+        ctx.restore();
+      }
+
+      // 5. Player Eggy (plus wrap-around ghost on opposite edge for seamless visual wrap!)
+      const py = player.y - camY;
+      const drawOffsets = [0];
+      if (player.x < 34) drawOffsets.push(width);
+      if (player.x > width - 34) drawOffsets.push(-width);
+
+      const eggyPose = phase === 'knocked' ? 'sit' : player.vy > 260 ? 'sit' : player.pose;
+      const eggyImg = assets.getEggy(selectedEggy, eggyPose);
+      const tilt = player.flipping ? player.flipAng : Math.max(-0.28, Math.min(0.28, player.vx * 0.0007));
+
+      for (const ox of drawOffsets) {
+        const px = player.x + ox;
+        // Rocket Salted Fish behind Eggy during boost!
+        if (player.rocketTimer > 0) {
+          const fishImg = assets.getProp('prop_fish');
+          drawSprite(ctx, fishImg, px, py + 24, 58, 58, { rot: -Math.PI * 0.5 });
+        }
+        // Electric Cyan Shield Bubble!
+        if (player.shield) {
+          ctx.save();
+          ctx.strokeStyle = '#4CC9F0';
+          ctx.fillStyle = 'rgba(76, 201, 240, 0.22)';
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.arc(px, py, 40 + Math.sin(t * 8) * 2.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+        drawSprite(ctx, eggyImg, px, py, 74, 74, {
+          scaleX: player.sx,
+          scaleY: player.sy,
+          rot: tilt,
+          flipX: player.facing < 0,
+        });
+      }
+
+      juice.draw(ctx);
+      ctx.restore();
+
+      // 6. Top HUD
+      drawBadge(ctx, 76, safe.top + 28, `🚀 ${maxAltitude.toLocaleString()}m`, {
+        bg: 'rgba(15,23,42,0.68)', color: '#FFD43B', fontSize: 19, h: 40, padX: 14,
+      });
+
+      if (player.rocketTimer > 0) {
+        drawBadge(ctx, width / 2, safe.top + 74, `🐟 咸鱼喷射 ${player.rocketTimer.toFixed(1)}s`, {
+          bg: 'rgba(245,158,11,0.9)', color: '#111827', fontSize: 15, h: 30,
+        });
+      } else if (player.shield) {
+        drawBadge(ctx, width / 2, safe.top + 74, '🎧 电音护盾保护中', {
+          bg: 'rgba(14,165,233,0.85)', color: '#FFFFFF', fontSize: 14, h: 28,
+        });
+      }
+
+      soundRect = drawSoundButton(ctx, width - 34, safe.top + 28, audio.muted);
+
+      // 7. Quick 6 Eggy Selector Chips at launchpad (slides smoothly away after 80m)
+      if (maxAltitude < 80 && phase !== 'gameover') {
+        const slideOff = Math.max(0, (maxAltitude / 80) * 100);
+        ctx.save();
+        ctx.translate(0, slideOff);
+        if (phase === 'ready') {
+          drawBadge(ctx, width / 2, chipRects[0].cy - 44, '👆 按住左右滑动起跳 · 选你的蛋仔', {
+            bg: 'rgba(15,23,42,0.65)', color: '#FFFFFF', fontSize: 14, h: 32,
+          });
+        }
+        for (const c of chipRects) {
+          const active = c.id === selectedEggy;
+          ctx.fillStyle = active ? '#FFFFFF' : 'rgba(15,23,42,0.52)';
+          ctx.beginPath();
+          ctx.arc(c.cx, c.cy, c.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = active ? '#FFD43B' : EGGY_INFO[c.id].color;
+          ctx.lineWidth = active ? 3.5 : 2;
+          ctx.stroke();
+          drawSprite(ctx, assets.getEggy(c.id, 'std'), c.cx, c.cy, 36, 36);
+        }
+        ctx.restore();
+      }
+
+      // 8. Result Card on Game Over
+      if (phase === 'gameover') {
+        const rank = getRankTitle(maxAltitude);
+        resultBtns = drawResultCard(ctx, width, height, {
+          title: '🚀 涂鸦跳跃战报',
+          scoreText: `${maxAltitude.toLocaleString()}m`,
+          badge: rank.badge,
+          subtitle: rank.sub,
+          img: assets.getEggy(selectedEggy, 'pose'),
+          accent: '#FFD43B',
+          btnLabel: '再来一局',
+        });
+      }
+    },
+  };
+}

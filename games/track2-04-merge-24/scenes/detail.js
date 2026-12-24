@@ -1,0 +1,726 @@
+import { createAudio } from '../../../shared/audio.js';
+import { createAssetBank } from '../../../shared/assets.js';
+import {
+  createJuice, drawBadge, drawPillButton, drawResultCard,
+  drawSoundButton, drawSprite, hitRect, roundRectPath,
+} from '../../../shared/canvas-ui.js';
+
+const TIERS = [
+  { tier: 0, cat: 'survivors', id: 'doctor', name: '小医生', rBase: 16, pts: 2, fill: '#A7F3D0', rim: '#10B981' },
+  { tier: 1, cat: 'survivors', id: 'newsboy', name: '小报童', rBase: 21, pts: 4, fill: '#BAE6FD', rim: '#0EA5E9' },
+  { tier: 2, cat: 'survivors', id: 'butler', name: '小管家', rBase: 26, pts: 8, fill: '#C7D2FE', rim: '#6366F1' },
+  { tier: 3, cat: 'survivors', id: 'bomber', name: '爆破师', rBase: 32, pts: 14, fill: '#FED7AA', rim: '#F97316' },
+  { tier: 4, cat: 'survivors', id: 'magician', name: '魔术师', rBase: 38, pts: 22, fill: '#E9D5FF', rim: '#A855F7' },
+  { tier: 5, cat: 'survivors', id: 'yila', name: '伊拉拉', rBase: 45, pts: 34, fill: '#FECDD3', rim: '#F43F5E' },
+  { tier: 6, cat: 'eggies', id: 'green_happy', name: '蛋小绿', rBase: 52, pts: 50, fill: '#D3F9D8', rim: '#40C057' },
+  { tier: 7, cat: 'eggies', id: 'pink_pose', name: '蛋小粉', rBase: 60, pts: 72, fill: '#FFD6E8', rim: '#FF5C9E' },
+  { tier: 8, cat: 'eggies', id: 'blue_std', name: '蛋小蓝', rBase: 69, pts: 100, fill: '#CCF2FF', rim: '#0284C7' },
+  { tier: 9, cat: 'eggies', id: 'yellow_pose', name: '蛋小黄', rBase: 79, pts: 150, fill: '#FFF3BF', rim: '#F59E0B' },
+  { tier: 10, cat: 'hunters', id: 'elephant', name: '巨型疯象·莫比', rBase: 91, pts: 300, fill: '#FDE68A', rim: '#EAB308' },
+];
+
+export function createDetail(progress, bridge) {
+  const audio = progress.audio || (progress.audio = createAudio('../../shared/sfx/'));
+  const assets = progress.assets || (progress.assets = createAssetBank('../../shared/assets/'));
+  assets.preload([
+    ...TIERS.map((tr) => [tr.cat, tr.id]),
+    ['props', 'prop_fish'],
+    ['hunters', 'stella'],
+  ]);
+
+  const juice = createJuice();
+  let w = 390, h = 844;
+  let t = 0;
+
+  // Jar geometry computed on layout
+  let initialized = false;
+  let jar = { x: 24, y: 170, w: 342, h: 490, scale: 1, dangerY: 220, spawnY: 140 };
+  let balls = [];
+  let flyingBalls = [];
+  let nextId = 1;
+
+  // Game state
+  let score = 0;
+  let highestTier = 0;
+  let curTier = 0;
+  let nextTier = 1;
+  let aimX = 195;
+  let dropCooldown = 0;
+  let mergeChain = 0;
+  let chainTimer = 0;
+  let dangerTimer = 0;
+  let dangerAlarmPlayed = false;
+  let jarShakeOffset = 0;
+  let gameOver = false;
+
+  // Per-run powers
+  let fishLeft = 1;
+  let shakeLeft = 1;
+  let slapMode = false;
+  let fishSwingFx = null; // { x, y, timer }
+
+  // Input & UI hitboxes
+  let dragging = false;
+  let activePtr = null;
+  let soundRect = { x: 0, y: 0, w: 0, h: 0 };
+  let fishBtnRect = { x: 0, y: 0, w: 140, h: 50 };
+  let shakeBtnRect = { x: 0, y: 0, w: 140, h: 50 };
+  let resultBtns = { btnRect: null, extraRect: null };
+
+  function tierRadius(tier) {
+    return TIERS[tier].rBase * jar.scale;
+  }
+
+  function pickDropTier() {
+    const maxTier = score >= 120 ? 4 : score >= 35 ? 3 : 2;
+    const weights = [0.34, 0.28, 0.2, 0.12, 0.06];
+    let total = 0;
+    for (let i = 0; i <= maxTier; i++) total += weights[i];
+    let r = Math.random() * total;
+    for (let i = 0; i <= maxTier; i++) {
+      r -= weights[i];
+      if (r <= 0) return i;
+    }
+    return 0;
+  }
+
+  function computeLayout() {
+    const safe = bridge.getSafeRect();
+    const bottomPad = Math.min(h - 14, safe.bottom);
+    const btnY = bottomPad - 56;
+    const jarTop = safe.top + 132;
+    const jarBot = btnY - 22;
+    const availH = Math.max(290, jarBot - jarTop);
+    const maxJarW = Math.min(w - 28, 356, availH * 0.78);
+    const jx = (w - maxJarW) / 2;
+
+    jar = {
+      x: jx,
+      y: jarTop,
+      w: maxJarW,
+      h: availH,
+      scale: maxJarW / 332,
+      dangerY: jarTop + Math.max(44, availH * 0.13),
+      spawnY: jarTop - 16,
+    };
+
+    const btnGap = 12;
+    const bw = Math.min(168, (maxJarW - btnGap) / 2);
+    fishBtnRect = { x: w / 2 - bw - btnGap / 2, y: btnY, w: bw, h: 52 };
+    shakeBtnRect = { x: w / 2 + btnGap / 2, y: btnY, w: bw, h: 52 };
+
+    for (const b of balls) {
+      b.r = tierRadius(b.tier);
+      b.x = Math.max(jar.x + b.r + 1, Math.min(jar.x + jar.w - b.r - 1, b.x));
+      b.y = Math.min(jar.y + jar.h - b.r - 1, b.y);
+    }
+
+    // Clamp aimX inside new jar bounds
+    const r = tierRadius(curTier);
+    aimX = Math.max(jar.x + r + 4, Math.min(jar.x + jar.w - r - 4, aimX || w * 0.5));
+  }
+
+  function resetGame() {
+    balls = [];
+    flyingBalls = [];
+    score = 0;
+    highestTier = 0;
+    curTier = 0;
+    nextTier = 1;
+    dropCooldown = 0;
+    mergeChain = 0;
+    chainTimer = 0;
+    dangerTimer = 0;
+    dangerAlarmPlayed = false;
+    jarShakeOffset = 0;
+    gameOver = false;
+    fishLeft = 1;
+    shakeLeft = 1;
+    slapMode = false;
+    fishSwingFx = null;
+    aimX = w * 0.5;
+    juice.clear();
+  }
+
+  function dropBall() {
+    if (dropCooldown > 0 || gameOver || slapMode) return;
+    const r = tierRadius(curTier);
+    const x = Math.max(jar.x + r + 2, Math.min(jar.x + jar.w - r - 2, aimX));
+    balls.push({
+      id: nextId++,
+      tier: curTier,
+      x,
+      y: jar.spawnY,
+      vx: (Math.random() - 0.5) * 14,
+      vy: 40,
+      r,
+      rot: 0,
+      omega: (Math.random() - 0.5) * 1.2,
+      age: 0,
+      squash: 0.22,
+      merged: false,
+    });
+    if (curTier > highestTier) highestTier = curTier;
+    curTier = nextTier;
+    nextTier = pickDropTier();
+    dropCooldown = 0.42;
+    audio.play('pop', 0.65, 1.08);
+  }
+
+  function triggerShakePower() {
+    if (shakeLeft <= 0 || gameOver) return;
+    shakeLeft--;
+    slapMode = false;
+    jarShakeOffset = 1.0;
+    audio.play('boing', 0.9, 0.9);
+    audio.play('squish', 0.7, 1.1);
+    juice.addShake(16);
+    juice.floatText(w / 2, jar.y + 45, '📳 强力摇罐子!!', '#4CC9F0', 26);
+    for (const b of balls) {
+      b.vy -= (280 + Math.random() * 240) * jar.scale;
+      b.vx += (Math.random() - 0.5) * 380 * jar.scale;
+      b.omega += (Math.random() - 0.5) * 10;
+      b.squash = 0.25;
+    }
+  }
+
+  function tryFishSlapBall(pt) {
+    let best = null;
+    let bestD = Infinity;
+    for (const b of balls) {
+      const d = Math.hypot(pt.x - b.x, pt.y - b.y);
+      if (d <= b.r + 14 && d < bestD) {
+        best = b;
+        bestD = d;
+      }
+    }
+    if (!best) return false;
+    fishLeft--;
+    slapMode = false;
+    balls = balls.filter((b) => b !== best);
+    flyingBalls.push({
+      ...best,
+      vx: (best.x < w / 2 ? -1 : 1) * 520,
+      vy: -640,
+      vr: 16,
+      life: 0.9,
+    });
+    fishSwingFx = { x: best.x, y: best.y, timer: 0.42 };
+    audio.play('fish_slap', 0.95);
+    juice.addShake(14);
+    juice.ring(best.x, best.y, best.r * 2.2, '#FFD43B');
+    juice.burst(best.x, best.y, 24, ['#FFD43B', '#FFFFFF', TIERS[best.tier].rim], 340, 7);
+    juice.floatText(best.x, best.y - 26, '啪!! 咸鱼拍飞!', '#FFD43B', 26);
+    return true;
+  }
+
+  function stepPhysics(dt) {
+    const SUBSTEPS = 8;
+    const subDt = dt / SUBSTEPS;
+    const g = 1220 * jar.scale;
+    const left = jar.x;
+    const right = jar.x + jar.w;
+    const bottom = jar.y + jar.h;
+
+    const merges = [];
+
+    for (let step = 0; step < SUBSTEPS; step++) {
+      // Integrate motion
+      for (const b of balls) {
+        if (b.merged) continue;
+        b.vy += g * subDt;
+        b.vx *= Math.pow(0.992, 1);
+        b.vy *= Math.pow(0.996, 1);
+        b.x += b.vx * subDt;
+        b.y += b.vy * subDt;
+        b.rot += b.omega * subDt;
+        b.omega *= 0.992;
+      }
+
+      // Circle-circle collisions + merge detection
+      const n = balls.length;
+      for (let i = 0; i < n; i++) {
+        const a = balls[i];
+        if (a.merged) continue;
+        for (let j = i + 1; j < n; j++) {
+          const b = balls[j];
+          if (b.merged) continue;
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const minDist = a.r + b.r;
+          const d2 = dx * dx + dy * dy;
+          if (d2 >= minDist * minDist) continue;
+
+          // Same tier -> MERGE!!
+          if (a.tier === b.tier) {
+            a.merged = true;
+            b.merged = true;
+            merges.push({ a, b });
+            continue;
+          }
+
+          const dist = Math.sqrt(d2) || 0.001;
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const overlap = minDist - dist;
+
+          // Inverse mass proportional to 1 / r^2
+          const invMa = 1 / (a.r * a.r);
+          const invMb = 1 / (b.r * b.r);
+          const invSum = invMa + invMb;
+
+          const corr = Math.max(0, overlap - 0.15) * 0.82;
+          a.x -= nx * corr * (invMa / invSum);
+          a.y -= ny * corr * (invMa / invSum);
+          b.x += nx * corr * (invMb / invSum);
+          b.y += ny * corr * (invMb / invSum);
+
+          // Relative velocity along normal
+          const rvx = b.vx - a.vx;
+          const rvy = b.vy - a.vy;
+          const vn = rvx * nx + rvy * ny;
+          if (vn < 0) {
+            const restitution = 0.14;
+            const jImp = -(1 + restitution) * vn / invSum;
+            a.vx -= jImp * nx * invMa;
+            a.vy -= jImp * ny * invMa;
+            b.vx += jImp * nx * invMb;
+            b.vy += jImp * ny * invMb;
+
+            // Subtle tangential friction & rolling spin
+            const tx = -ny;
+            const ty = nx;
+            const vt = rvx * tx + rvy * ty;
+            const jt = -vt * 0.22 / invSum;
+            a.vx -= jt * tx * invMa;
+            a.vy -= jt * ty * invMa;
+            b.vx += jt * tx * invMb;
+            b.vy += jt * ty * invMb;
+            a.omega -= (vt / Math.max(12, a.r)) * 0.04;
+            b.omega += (vt / Math.max(12, b.r)) * 0.04;
+
+            if (vn < -260) {
+              a.squash = Math.max(a.squash, 0.16);
+              b.squash = Math.max(b.squash, 0.16);
+            }
+          }
+        }
+      }
+
+      // Firm jar walls & floor containment
+      for (const b of balls) {
+        if (b.merged) continue;
+        if (b.x - b.r < left) {
+          b.x = left + b.r;
+          if (b.vx < 0) b.vx = -b.vx * 0.2;
+        } else if (b.x + b.r > right) {
+          b.x = right - b.r;
+          if (b.vx > 0) b.vx = -b.vx * 0.2;
+        }
+        if (b.y + b.r > bottom) {
+          b.y = bottom - b.r;
+          if (b.vy > 180) b.squash = Math.max(b.squash, Math.min(0.24, b.vy / 1800));
+          if (b.vy > 0) b.vy = -b.vy * 0.16;
+          b.vx *= 0.94;
+          b.omega = b.vx / Math.max(14, b.r);
+        }
+      }
+    }
+
+    // Apply queued merges cleanly!
+    if (merges.length > 0) {
+      balls = balls.filter((b) => !b.merged);
+      for (const { a, b } of merges) {
+        const mx = (a.x + b.x) * 0.5;
+        const my = (a.y + b.y) * 0.5;
+        mergeChain++;
+        chainTimer = 1.2;
+
+        if (a.tier >= TIERS.length - 1) {
+          // Two Ultimate Elephants merged -> MEGA JACKPOT!!
+          score += 500;
+          audio.play('firework', 0.95);
+          audio.play('win', 0.85);
+          juice.addShake(18);
+          juice.burst(mx, my, 42, ['#FFD43B', '#FF7EB6', '#4CC9F0', '#FFFFFF'], 420, 9);
+          juice.ring(mx, my, 160, '#FFD43B');
+          juice.floatText(mx, my - 24, '👑 终极双疯象大爆 +500!', '#FFD43B', 28);
+        } else {
+          const nt = a.tier + 1;
+          const nr = tierRadius(nt);
+          const cx = Math.max(jar.x + nr + 2, Math.min(jar.x + jar.w - nr - 2, mx));
+          const cy = Math.min(jar.y + jar.h - nr - 1, my);
+          balls.push({
+            id: nextId++,
+            tier: nt,
+            x: cx,
+            y: cy,
+            vx: (a.vx + b.vx) * 0.35,
+            vy: Math.min(-60, (a.vy + b.vy) * 0.35 - 55),
+            r: nr,
+            rot: 0,
+            omega: (Math.random() - 0.5) * 2,
+            age: 0.4,
+            squash: 0.36,
+            merged: false,
+          });
+          if (nt > highestTier) highestTier = nt;
+          const bonus = TIERS[nt].pts + (mergeChain > 1 ? mergeChain * 5 : 0);
+          score += bonus;
+          const sfx = nt >= 6 || mergeChain >= 2 ? 'combo' : 'pop';
+          audio.play(sfx, 0.85, Math.min(1.6, 0.92 + nt * 0.05 + mergeChain * 0.05));
+          juice.addShake(Math.min(12, 3 + nt * 0.8));
+          juice.ring(cx, cy, nr * 1.9, TIERS[nt].rim);
+          juice.burst(cx, cy, 12 + nt * 2, [TIERS[nt].rim, TIERS[nt].fill, '#FFFFFF', '#FFD43B'], 210 + nt * 16, 5 + nt * 0.3);
+          const lbl = mergeChain >= 2 ? `${mergeChain}连合! +${bonus}` : `${TIERS[nt].name} +${bonus}`;
+          juice.floatText(cx, cy - nr * 0.6, lbl, nt >= 6 ? '#FFD43B' : '#FFFFFF', nt >= 6 ? 25 : 21);
+        }
+      }
+    }
+  }
+
+  function drawCandyBall(ctx, x, y, r, tier, rot = 0, squash = 0, highlight = false) {
+    const tr = TIERS[tier];
+    const sx = 1 + squash;
+    const sy = 1 - squash * 0.78;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(sx, sy);
+
+    // Glossy translucent candy sphere fill
+    const g = ctx.createRadialGradient(-r * 0.28, -r * 0.28, r * 0.1, 0, 0, r);
+    g.addColorStop(0, '#FFFFFF');
+    g.addColorStop(0.28, tr.fill);
+    g.addColorStop(1, tr.rim);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Clipped portrait sprite inside candy bubble!
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.89, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.rotate(rot);
+    const img = assets.get(tr.cat, tr.id);
+    drawSprite(ctx, img, 0, 0, r * 1.78, r * 1.78);
+    ctx.restore();
+
+    // Crisp colored rim
+    ctx.strokeStyle = highlight ? '#FFD43B' : tr.rim;
+    ctx.lineWidth = highlight ? 4.5 : Math.max(2.5, r * 0.09);
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 1, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Glossy glass crescent highlight top-left
+    ctx.fillStyle = 'rgba(255,255,255,0.48)';
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.34, -r * 0.36, r * 0.26, r * 0.14, -Math.PI * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crown sparkle for Ultimate Tier 10!
+    if (tier === TIERS.length - 1) {
+      ctx.font = `900 ${Math.round(r * 0.4)}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('👑', 0, -r * 0.72);
+    }
+    ctx.restore();
+  }
+
+  return {
+    playable() { return true; },
+    layout(width, height) {
+      w = width;
+      h = height;
+      computeLayout();
+      if (!initialized) {
+        initialized = true;
+        resetGame();
+      }
+    },
+    restart() {
+      audio.play('click', 0.6);
+      resetGame();
+    },
+    cancel() {
+      dragging = false;
+      activePtr = null;
+    },
+    pointer(type, pt) {
+      if (type === 'pointerdown') {
+        audio.unlock();
+        if (hitRect(pt, soundRect)) {
+          audio.toggleMute();
+          audio.play('click', 0.5);
+          return;
+        }
+        if (gameOver) {
+          if (hitRect(pt, resultBtns.btnRect)) {
+            audio.play('click', 0.7);
+            resetGame();
+          }
+          return;
+        }
+        // Fish Slap power button
+        if (hitRect(pt, fishBtnRect)) {
+          if (fishLeft > 0) {
+            slapMode = !slapMode;
+            audio.play('click', 0.65);
+            if (slapMode) juice.floatText(w / 2, jar.y + 42, '点选罐内任意蛋仔拍飞!', '#FFD43B', 20);
+          } else {
+            audio.play('fail', 0.4, 1.3);
+          }
+          return;
+        }
+        // Shake Jar power button
+        if (hitRect(pt, shakeBtnRect)) {
+          if (shakeLeft > 0) triggerShakePower();
+          else audio.play('fail', 0.4, 1.3);
+          return;
+        }
+
+        // Slap Mode: tap any ball inside the jar to slap it right out!
+        if (slapMode) {
+          if (tryFishSlapBall(pt)) return;
+          // Tap outside cancels gently
+          slapMode = false;
+          return;
+        }
+
+        // Start aiming drop
+        dragging = true;
+        activePtr = pt.id;
+        const r = tierRadius(curTier);
+        aimX = Math.max(jar.x + r + 3, Math.min(jar.x + jar.w - r - 3, pt.x));
+      } else if (type === 'pointermove' && dragging && pt.id === activePtr) {
+        const r = tierRadius(curTier);
+        aimX = Math.max(jar.x + r + 3, Math.min(jar.x + jar.w - r - 3, pt.x));
+      } else if ((type === 'pointerup' || type === 'pointercancel') && dragging && pt.id === activePtr) {
+        dragging = false;
+        activePtr = null;
+        if (type === 'pointerup') dropBall();
+      }
+    },
+    update(dt) {
+      t += dt;
+      juice.update(dt);
+      if (dropCooldown > 0) dropCooldown = Math.max(0, dropCooldown - dt);
+      if (chainTimer > 0) {
+        chainTimer -= dt;
+        if (chainTimer <= 0) mergeChain = 0;
+      }
+      if (jarShakeOffset > 0) jarShakeOffset = Math.max(0, jarShakeOffset - dt * 3.2);
+      if (fishSwingFx) {
+        fishSwingFx.timer -= dt;
+        if (fishSwingFx.timer <= 0) fishSwingFx = null;
+      }
+
+      // Update slapped flying balls
+      for (let i = flyingBalls.length - 1; i >= 0; i--) {
+        const f = flyingBalls[i];
+        f.life -= dt;
+        f.vy += 1200 * dt;
+        f.x += f.vx * dt;
+        f.y += f.vy * dt;
+        f.rot += f.vr * dt;
+        if (f.life <= 0) flyingBalls.splice(i, 1);
+      }
+
+      if (gameOver) return;
+
+      for (const b of balls) {
+        b.age += dt;
+        b.squash *= Math.exp(-dt * 12);
+      }
+
+      stepPhysics(dt);
+
+      // Danger line check (2.5s grace timer on settled balls > 1.2s old!)
+      let overLine = false;
+      for (const b of balls) {
+        if (b.age > 1.2 && (b.y - b.r) < jar.dangerY) {
+          overLine = true;
+          break;
+        }
+      }
+      if (overLine) {
+        if (!dangerAlarmPlayed) {
+          dangerAlarmPlayed = true;
+          audio.play('alarm', 0.55, 1.15);
+        }
+        dangerTimer += dt;
+        if (dangerTimer >= 2.5) {
+          gameOver = true;
+          progress.score = score;
+          audio.play('fail', 0.85);
+          juice.addShake(14);
+        }
+      } else {
+        dangerTimer = Math.max(0, dangerTimer - dt * 2.5);
+        if (dangerTimer === 0) dangerAlarmPlayed = false;
+      }
+    },
+    draw(ctx, width, height) {
+      const safe = bridge.getSafeRect();
+      ctx.save();
+      juice.applyShake(ctx);
+
+      // 1. Cozy midnight-party gradient background
+      const bg = ctx.createLinearGradient(0, 0, 0, height);
+      bg.addColorStop(0, '#1E1B4B');
+      bg.addColorStop(0.55, '#312E81');
+      bg.addColorStop(1, '#1E1B4B');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, width, height);
+
+      // 2. Top HUD: Score + Next Preview + Sound
+      drawBadge(ctx, 72, safe.top + 26, `🍉 ${score}`, {
+        bg: 'rgba(15,23,42,0.72)', color: '#FFD43B', fontSize: 21, h: 42, padX: 16,
+      });
+
+      // Next ball preview pill beside sound button
+      const prevX = width - 98;
+      const prevY = safe.top + 28;
+      ctx.save();
+      ctx.fillStyle = 'rgba(15,23,42,0.65)';
+      roundRectPath(ctx, prevX - 36, prevY - 22, 72, 44, 22);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#CBD5E1';
+      ctx.font = '800 11px "PingFang SC", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('下个', prevX - 16, prevY + 4);
+      drawCandyBall(ctx, prevX + 14, prevY, 15, nextTier);
+      ctx.restore();
+
+      // Evolution ladder mini-dots right above jar!
+      const ladY = safe.top + 68;
+      const ladStep = Math.min(27, (jar.w - 10) / TIERS.length);
+      const ladX0 = width / 2 - ((TIERS.length - 1) * ladStep) / 2;
+      for (let i = 0; i < TIERS.length; i++) {
+        const lx = ladX0 + i * ladStep;
+        const unlocked = i <= highestTier;
+        ctx.save();
+        ctx.globalAlpha = unlocked ? 1 : 0.35;
+        drawCandyBall(ctx, lx, ladY, 9.5 + (i >= 6 ? 1.5 : 0), i);
+        ctx.restore();
+      }
+
+      // 3. Glass Jar Container (with violent shake offset when Shake power triggers!)
+      const jOffX = jarShakeOffset > 0 ? Math.sin(t * 58) * 14 * jarShakeOffset : 0;
+      const jOffY = jarShakeOffset > 0 ? Math.cos(t * 48) * 8 * jarShakeOffset : 0;
+      ctx.save();
+      ctx.translate(jOffX, jOffY);
+
+      // Jar translucent body
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+      roundRectPath(ctx, jar.x, jar.y, jar.w, jar.h, 22);
+      ctx.fill();
+
+      // Danger line (red dashed + circular countdown if crossed!)
+      const dangerActive = dangerTimer > 0.05;
+      ctx.save();
+      ctx.setLineDash([8, 6]);
+      ctx.strokeStyle = dangerActive
+        ? `rgba(255, 89, 94, ${0.6 + 0.4 * Math.sin(t * 16)})`
+        : 'rgba(255, 89, 94, 0.42)';
+      ctx.lineWidth = dangerActive ? 3.5 : 2;
+      ctx.beginPath();
+      ctx.moveTo(jar.x + 8, jar.dangerY);
+      ctx.lineTo(jar.x + jar.w - 8, jar.dangerY);
+      ctx.stroke();
+      ctx.restore();
+
+      if (dangerActive) {
+        const rem = Math.max(0, 2.5 - dangerTimer);
+        drawBadge(ctx, width / 2, jar.dangerY - 16, `⚠️ 溢罐倒计时 ${rem.toFixed(1)}s`, {
+          bg: 'rgba(239,68,68,0.9)', color: '#FFFFFF', fontSize: 13, h: 26,
+        });
+      }
+
+      // Aim drop guide line & held next ball
+      if (!gameOver && !slapMode && dropCooldown <= 0.12) {
+        ctx.save();
+        ctx.setLineDash([5, 7]);
+        ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(aimX, jar.spawnY);
+        ctx.lineTo(aimX, jar.y + jar.h - 6);
+        ctx.stroke();
+        ctx.restore();
+
+        const cr = tierRadius(curTier);
+        drawCandyBall(ctx, aimX, jar.spawnY, cr, curTier);
+      }
+
+      // Balls inside jar
+      for (const b of balls) {
+        drawCandyBall(ctx, b.x, b.y, b.r, b.tier, b.rot, b.squash, slapMode);
+      }
+
+      // Jar front glossy rim border
+      ctx.strokeStyle = slapMode ? '#FFD43B' : 'rgba(255,255,255,0.52)';
+      ctx.lineWidth = slapMode ? 4.5 : 3.5;
+      roundRectPath(ctx, jar.x, jar.y, jar.w, jar.h, 22);
+      ctx.stroke();
+      ctx.restore();
+
+      // Slapped flying balls + animated salted fish whack!
+      for (const f of flyingBalls) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, f.life);
+        drawCandyBall(ctx, f.x, f.y, f.r, f.tier, f.rot, 0.25);
+        ctx.restore();
+      }
+      if (fishSwingFx) {
+        const p = 1 - fishSwingFx.timer / 0.42;
+        drawSprite(ctx, assets.getProp('prop_fish'), fishSwingFx.x + 28 - p * 40, fishSwingFx.y - 12, 92, 92, {
+          rot: -0.6 + p * 2.2,
+          alpha: Math.min(1, fishSwingFx.timer * 3),
+        });
+      }
+
+      // 4. Bottom 2 Free Per-Run Power Buttons
+      drawPillButton(ctx, fishBtnRect, slapMode ? '点蛋拍飞!' : `咸鱼一拍 (${fishLeft})`, {
+        icon: '🐟',
+        bg: slapMode ? '#FFD43B' : fishLeft > 0 ? '#F59E0B' : '#475569',
+        bgBottom: slapMode ? '#EAB308' : fishLeft > 0 ? '#D97706' : '#334155',
+        text: slapMode || fishLeft > 0 ? '#111827' : '#94A3B8',
+        fontSize: 15, radius: 18,
+      });
+
+      drawPillButton(ctx, shakeBtnRect, `摇一摇 (${shakeLeft})`, {
+        icon: '📳',
+        bg: shakeLeft > 0 ? '#38BDF8' : '#475569',
+        bgBottom: shakeLeft > 0 ? '#0284C7' : '#334155',
+        text: shakeLeft > 0 ? '#FFFFFF' : '#94A3B8',
+        fontSize: 15, radius: 18,
+      });
+
+      juice.draw(ctx);
+      ctx.restore();
+
+      soundRect = drawSoundButton(ctx, width - 34, safe.top + 28, audio.muted);
+
+      // 5. Game Over Result Card
+      if (gameOver) {
+        const best = TIERS[highestTier];
+        resultBtns = drawResultCard(ctx, width, height, {
+          title: '🍉 Q弹合合乐战报',
+          scoreText: `${score} 分`,
+          badge: `最高合成 · ${best.name}`,
+          subtitle: highestTier >= 10 ? '传说级! 居然合出了巨型疯象!' : '善用底部咸鱼一拍与摇一摇冲刺巨型疯象!',
+          img: assets.get(best.cat, best.id),
+          accent: '#FFD43B',
+          btnLabel: '再来一局',
+        });
+      }
+    },
+  };
+}

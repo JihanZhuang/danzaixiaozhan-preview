@@ -1,0 +1,264 @@
+/**
+ * Unified runtime bootstrapper for Douyin Xiaozhan (window.dy) + standard browser preview.
+ * - Strictly uses canvas.getBoundingClientRect() + clientX/Y (never event.canvasX/Y).
+ * - Clamps dt <= 0.05s to keep physics/timers stable across hide/show.
+ * - Supports real Feed <-> Detail scene switching (scenes/feed.js & scenes/detail.js).
+ */
+export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = 'detail' }) {
+  const hasRealDy = typeof window !== 'undefined' && window.dy && typeof window.dy.onLifecycleChange === 'function';
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const queryScene = urlParams.get('scene');
+
+  const state = {
+    visible: true,
+    sceneName: hasRealDy ? 'feed' : (queryScene === 'feed' ? 'feed' : defaultBrowserScene),
+    width: window.innerWidth || 390,
+    height: window.innerHeight || 844,
+    dpr: Math.min(2, Math.max(1, window.devicePixelRatio || 1)),
+    snapshot: null,
+    active: null,
+    feed: null,
+    detail: null,
+    detailLoading: null,
+    readySent: false,
+    rafId: null,
+    lastTime: 0,
+  };
+
+  const progress = {
+    started: false,
+    selectedEggy: 'yellow',
+    feedTaps: 0,
+    score: 0,
+  };
+
+  const readyFn = hasRealDy && typeof window.dy.deferFeedReady === 'function'
+    ? window.dy.deferFeedReady()
+    : () => {};
+
+  const bridge = {
+    isDouyinHost: hasRealDy,
+    enterDetail() {
+      if (hasRealDy && typeof window.dy.enterDetail === 'function') {
+        try { window.dy.enterDetail(); } catch (_) {}
+      } else {
+        state.sceneName = 'detail';
+        syncScene();
+      }
+    },
+    getSafeRect() {
+      const w = state.width;
+      const h = state.height;
+      const snap = state.snapshot;
+      if (snap && snap.safeArea) {
+        const sa = snap.safeArea;
+        const left = sa.left ?? sa.x ?? 12;
+        const top = sa.top ?? sa.y ?? 56;
+        const right = sa.right ?? (left + (sa.width ?? (w - 24)));
+        const bottom = sa.bottom ?? (top + (sa.height ?? (h - 90)));
+        return { left, top, right, bottom, width: right - left, height: bottom - top };
+      }
+      const padTop = state.sceneName === 'feed' ? Math.max(64, h * 0.085) : Math.max(48, h * 0.06);
+      const padBottom = state.sceneName === 'feed' ? Math.max(118, h * 0.16) : Math.max(24, h * 0.03);
+      const padX = state.sceneName === 'feed' ? 18 : 12;
+      return {
+        left: padX,
+        top: padTop,
+        right: w - padX,
+        bottom: h - padBottom,
+        width: w - padX * 2,
+        height: h - padTop - padBottom,
+      };
+    },
+    getSymSafeWidth(yCenter, defaultMargin = 18) {
+      const w = state.width;
+      const cx = w * 0.5;
+      let sL = defaultMargin;
+      let sR = w - defaultMargin;
+      const snap = state.snapshot;
+      if (snap && snap.safeArea) {
+        sL = Math.max(sL, snap.safeArea.left ?? 0);
+        sR = Math.min(sR, snap.safeArea.right ?? w);
+      }
+      if (snap && Array.isArray(snap.avoidAreas)) {
+        for (const a of snap.avoidAreas) {
+          const ay0 = a.top ?? a.y ?? 0;
+          const ay1 = a.bottom ?? (ay0 + (a.height ?? 0));
+          if (yCenter >= ay0 - 12 && yCenter <= ay1 + 12) {
+            const ax0 = a.left ?? a.x ?? 0;
+            const ax1 = a.right ?? (ax0 + (a.width ?? 0));
+            if (ax0 > cx) sR = Math.min(sR, ax0 - 10);
+            else if (ax1 < cx) sL = Math.max(sL, ax1 + 10);
+          }
+        }
+      }
+      return Math.max(160, 2 * Math.min(cx - sL, sR - cx));
+    },
+  };
+
+  function resizeCanvas() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    if (!(w > 0 && h > 0)) return;
+    state.width = w;
+    state.height = h;
+    state.dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+    canvas.width = Math.round(w * state.dpr);
+    canvas.height = Math.round(h * state.dpr);
+    ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+    if (state.active && typeof state.active.layout === 'function') {
+      state.active.layout(w, h, bridge);
+    }
+  }
+
+  function pointFromEvent(ev) {
+    const rect = canvas.getBoundingClientRect();
+    const rw = rect.width || state.width || 1;
+    const rh = rect.height || state.height || 1;
+    return {
+      x: ((ev.clientX - rect.left) / rw) * state.width,
+      y: ((ev.clientY - rect.top) / rh) * state.height,
+      id: ev.pointerId ?? 0,
+    };
+  }
+
+  function mount(scene) {
+    if (state.active !== scene) {
+      state.active?.cancel?.();
+      state.active = scene;
+      state.lastTime = performance.now();
+    }
+    resizeCanvas();
+  }
+
+  function syncScene() {
+    if (!state.visible) return;
+    if (state.sceneName === 'feed') {
+      if (!state.feed) state.feed = createFeed(progress, bridge);
+      mount(state.feed);
+      return;
+    }
+    if (state.detail) {
+      mount(state.detail);
+      return;
+    }
+    if (state.detailLoading) return;
+    state.detailLoading = loadDetail()
+      .then((mod) => {
+        state.detail = mod.createDetail(progress, bridge);
+        if (state.visible && state.sceneName === 'detail') {
+          mount(state.detail);
+        }
+      })
+      .catch((err) => console.error('Detail scene load failed:', err))
+      .finally(() => { state.detailLoading = null; });
+  }
+
+  function loop(now) {
+    state.rafId = null;
+    if (!state.visible) return;
+    const dt = state.lastTime ? Math.min(0.05, Math.max(0.001, (now - state.lastTime) / 1000)) : 0.016;
+    state.lastTime = now;
+    if (state.active) {
+      state.active.update?.(dt, now / 1000);
+      ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+      state.active.draw?.(ctx, state.width, state.height, bridge);
+      if (!state.readySent && (!state.active.playable || state.active.playable())) {
+        state.readySent = true;
+        try { readyFn(); } catch (_) {}
+      }
+    }
+    state.rafId = requestAnimationFrame(loop);
+  }
+
+  function startLoop() {
+    if (state.rafId === null && state.visible) {
+      state.lastTime = performance.now();
+      state.rafId = requestAnimationFrame(loop);
+    }
+  }
+
+  function stopLoop() {
+    if (state.rafId !== null) {
+      cancelAnimationFrame(state.rafId);
+      state.rafId = null;
+    }
+  }
+
+  for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
+    canvas.addEventListener(type, (ev) => {
+      if (!state.visible || !state.active) return;
+      if (type === 'pointerdown' && canvas.setPointerCapture) {
+        try { canvas.setPointerCapture(ev.pointerId); } catch (_) {}
+      }
+      const pt = pointFromEvent(ev);
+      state.active.pointer?.(type, pt, ev);
+    }, { passive: false });
+  }
+
+  // Prevent browser double-tap zoom / scroll bounce inside games
+  canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+  canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+
+  // Allow parent preview iframe to switch scene cleanly
+  window.addEventListener('message', (ev) => {
+    const data = ev.data;
+    if (!data || typeof data !== 'object') return;
+    if (data.type === 'switch-scene' && (data.scene === 'feed' || data.scene === 'detail')) {
+      state.sceneName = data.scene;
+      syncScene();
+      startLoop();
+    } else if (data.type === 'restart-game') {
+      state.active?.restart?.();
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    if (hasRealDy && typeof window.dy.refreshSafeArea === 'function') {
+      try { state.snapshot = window.dy.refreshSafeArea(); } catch (_) {}
+    }
+    resizeCanvas();
+  });
+
+  if (hasRealDy) {
+    let sub = null;
+    if (typeof window.dy.watchSafeArea === 'function') {
+      sub = window.dy.watchSafeArea((next) => {
+        state.snapshot = next;
+        resizeCanvas();
+      });
+    }
+    window.addEventListener('pagehide', (e) => {
+      if (e && e.persisted) return;
+      sub?.unsubscribe?.();
+    });
+    window.dy.onLifecycleChange((lc) => {
+      state.visible = !!lc.visible;
+      state.sceneName = lc.scene || 'feed';
+      if (!state.visible) {
+        state.active?.cancel?.();
+        stopLoop();
+        return;
+      }
+      syncScene();
+      startLoop();
+    });
+  } else {
+    document.addEventListener('visibilitychange', () => {
+      state.visible = !document.hidden;
+      if (!state.visible) {
+        state.active?.cancel?.();
+        stopLoop();
+      } else {
+        startLoop();
+      }
+    });
+    syncScene();
+    startLoop();
+  }
+
+  return { bridge, state, progress };
+}

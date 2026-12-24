@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="icon" href="./favicon.ico">
+  <title>蛋仔派对 × 抖音小站 · 15款竖屏小游戏试玩预览台</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #131b31;
+      --card: #1a2440;
+      --card-hover: #223055;
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --gold: #ffd43b;
+      --pink: #ff7eb6;
+      --cyan: #4cc9f0;
+      --red: #ff595e;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: radial-gradient(circle at 20% 0%, #1c2547 0%, var(--bg) 60%);
+      color: var(--text);
+      font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+    }
+    .app {
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      height: 100vh;
+    }
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      background: rgba(15, 22, 41, 0.92);
+      border-right: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .brand {
+      padding: 18px 18px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .brand p {
+      margin: 6px 0 0;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .tab {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+      border-radius: 10px;
+      padding: 7px 4px;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tab.active {
+      background: var(--gold);
+      color: #111827;
+      border-color: var(--gold);
+    }
+    .list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 14px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .item {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: var(--card);
+      border: 1.5px solid transparent;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      text-align: left;
+      color: inherit;
+      width: 100%;
+    }
+    .item:hover { background: var(--card-hover); }
+    .item.active {
+      border-color: var(--gold);
+      background: linear-gradient(135deg, rgba(255,212,59,0.16), rgba(76,201,240,0.08));
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+    }
+    .item-ico {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: rgba(255,255,255,0.08);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      flex-shrink: 0;
+    }
+    .item-body { min-width: 0; flex: 1; }
+    .item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .item-title {
+      font-size: 14px;
+      font-weight: 800;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .pill {
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      flex-shrink: 0;
+    }
+    .pill.t1 { background: rgba(168,85,247,0.22); color: #d8b4fe; }
+    .pill.t2 { background: rgba(76,201,240,0.22); color: #7dd3fc; }
+    .pill.t3 { background: rgba(255,89,94,0.22); color: #fda4af; }
+    .pill.e3d { background: rgba(255,212,59,0.24); color: #fde047; margin-left: 4px; }
+    .item-desc {
+      margin-top: 4px;
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.4;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px 24px;
+      gap: 12px;
+      overflow: hidden;
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      width: min(100%, 460px);
+      background: rgba(19, 27, 49, 0.9);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 10px 14px;
+    }
+    .meta { min-width: 0; }
+    .meta-title {
+      font-size: 15px;
+      font-weight: 900;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .meta-sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .actions {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 7px 11px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .btn:hover { background: var(--card-hover); }
+    .btn.primary {
+      background: var(--gold);
+      color: #111827;
+      border-color: var(--gold);
+    }
+
+    .phone-wrap {
+      position: relative;
+      height: min(calc(100vh - 110px), 810px);
+      aspect-ratio: 9 / 16;
+      max-width: 100%;
+      border-radius: 34px;
+      padding: 10px;
+      background: linear-gradient(145deg, #273459, #0d1324);
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65), inset 0 0 0 1px rgba(255,255,255,0.16);
+    }
+    .phone-screen {
+      width: 100%;
+      height: 100%;
+      border-radius: 25px;
+      overflow: hidden;
+      background: #0f172a;
+      position: relative;
+    }
+    iframe#gameFrame {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+      background: #0f172a;
+    }
+
+    @media (max-width: 860px) {
+      html, body { overflow: auto; }
+      .app { grid-template-columns: 1fr; height: auto; }
+      .sidebar { max-height: 44vh; border-right: 0; border-bottom: 1px solid var(--border); }
+      .phone-wrap { height: 78vh; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <h1>🥚 蛋仔小站 · 15款竖屏游戏预览台</h1>
+        <p>纯单机 · 无持久化 · 抖音小站合规（PNG + 44.1kHz MP3 + 单Canvas + Three.js r160）</p>
+      </div>
+      <div class="tabs" id="tabs">
+        <button class="tab active" data-track="all">全部(15)</button>
+        <button class="tab" data-track="1">赛道一(5)</button>
+        <button class="tab" data-track="2">赛道二(5)</button>
+        <button class="tab" data-track="3">赛道三(5)</button>
+      </div>
+      <div class="list" id="gameList"></div>
+    </aside>
+
+    <main class="stage">
+      <div class="toolbar">
+        <div class="meta">
+          <div class="meta-title" id="curTitle">加载中...</div>
+          <div class="meta-sub" id="curSub"></div>
+        </div>
+        <div class="actions">
+          <button class="btn" id="btnScene" title="切换抖音Feed单点首屏与详情页完整版">Feed首屏</button>
+          <button class="btn primary" id="btnRestart">重开本局</button>
+          <button class="btn" id="btnDirect">单页全屏</button>
+        </div>
+      </div>
+
+      <div class="phone-wrap">
+        <div class="phone-screen">
+          <iframe id="gameFrame" title="蛋仔小站竖屏游戏预览" allow="autoplay"></iframe>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script type="module">
+    import { GAMES_CATALOG } from './shared/games-catalog.js';
+
+    const listEl = document.getElementById('gameList');
+    const tabsEl = document.getElementById('tabs');
+    const frameEl = document.getElementById('gameFrame');
+    const curTitle = document.getElementById('curTitle');
+    const curSub = document.getElementById('curSub');
+    const btnScene = document.getElementById('btnScene');
+    const btnRestart = document.getElementById('btnRestart');
+    const btnDirect = document.getElementById('btnDirect');
+
+    let filterTrack = 'all';
+    let currentGame = GAMES_CATALOG.find(g => g.id === 'track2-01-squish-3d') || GAMES_CATALOG[0];
+    let currentScene = 'detail';
+
+    function renderList() {
+      const items = filterTrack === 'all'
+        ? GAMES_CATALOG
+        : GAMES_CATALOG.filter(g => String(g.track) === filterTrack);
+      listEl.innerHTML = '';
+      for (const g of items) {
+        const btn = document.createElement('button');
+        btn.className = 'item' + (g.id === currentGame.id ? ' active' : '');
+        const is3d = g.engine.includes('Three');
+        btn.innerHTML = `
+          <div class="item-ico">${g.icon}</div>
+          <div class="item-body">
+            <div class="item-top">
+              <div class="item-title">${g.title}</div>
+              <div>
+                <span class="pill t${g.track}">赛道${g.track}</span>${is3d ? '<span class="pill e3d">3D</span>' : ''}
+              </div>
+            </div>
+            <div class="item-desc">${g.desc}</div>
+          </div>
+        `;
+        btn.addEventListener('click', () => selectGame(g, 'detail'));
+        listEl.appendChild(btn);
+      }
+    }
+
+    function selectGame(game, scene = 'detail') {
+      currentGame = game;
+      currentScene = scene;
+      curTitle.textContent = `${game.icon} ${game.title}`;
+      curSub.textContent = `${game.trackName} · ${game.engine} · ${game.hashtag}`;
+      btnScene.textContent = currentScene === 'detail' ? '看Feed首屏' : '进详情试玩';
+      frameEl.src = `${game.path}?scene=${currentScene}&_t=${Date.now()}`;
+      renderList();
+    }
+
+    tabsEl.addEventListener('click', (e) => {
+      const t = e.target.closest('.tab');
+      if (!t) return;
+      filterTrack = t.dataset.track;
+      for (const el of tabsEl.querySelectorAll('.tab')) el.classList.toggle('active', el === t);
+      renderList();
+    });
+
+    btnScene.addEventListener('click', () => {
+      currentScene = currentScene === 'detail' ? 'feed' : 'detail';
+      btnScene.textContent = currentScene === 'detail' ? '看Feed首屏' : '进详情试玩';
+      frameEl.contentWindow?.postMessage({ type: 'switch-scene', scene: currentScene }, '*');
+    });
+
+    btnRestart.addEventListener('click', () => {
+      frameEl.contentWindow?.postMessage({ type: 'restart-game' }, '*');
+    });
+
+    btnDirect.addEventListener('click', () => {
+      window.open(`${currentGame.path}?scene=${currentScene}`, '_blank');
+    });
+
+    selectGame(currentGame, 'detail');
+  </script>
+</body>
+</html>

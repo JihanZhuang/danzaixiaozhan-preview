@@ -1,0 +1,680 @@
+{
+  "eggies": {
+    "pink_std": {
+      "id": "pink_std",
+      "name": "蛋小粉",
+      "group": "pink",
+      "pose": "std",
+      "src": "shared/assets/eggies/pink_std.png",
+      "w": 365,
+      "h": 420,
+      "bytes": 40904
+    },
+    "pink_pose": {
+      "id": "pink_pose",
+      "name": "蛋小粉",
+      "group": "pink",
+      "pose": "pose",
+      "src": "shared/assets/eggies/pink_pose.png",
+      "w": 420,
+      "h": 391,
+      "bytes": 39412
+    },
+    "pink_sit": {
+      "id": "pink_sit",
+      "name": "蛋小粉",
+      "group": "pink",
+      "pose": "sit",
+      "src": "shared/assets/eggies/pink_sit.png",
+      "w": 348,
+      "h": 420,
+      "bytes": 40463
+    },
+    "pink_look": {
+      "id": "pink_look",
+      "name": "蛋小粉",
+      "group": "pink",
+      "pose": "look",
+      "src": "shared/assets/eggies/pink_look.png",
+      "w": 350,
+      "h": 420,
+      "bytes": 39569
+    },
+    "pink_walk": {
+      "id": "pink_walk",
+      "name": "蛋小粉",
+      "group": "pink",
+      "pose": "walk",
+      "src": "shared/assets/eggies/pink_walk.png",
+      "w": 409,
+      "h": 420,
+      "bytes": 44480
+    },
+    "green_tpose": {
+      "id": "green_tpose",
+      "name": "蛋小绿",
+      "group": "green",
+      "pose": "std",
+      "src": "shared/assets/eggies/green_tpose.png",
+      "w": 356,
+      "h": 420,
+      "bytes": 37643
+    },
+    "green_pose": {
+      "id": "green_pose",
+      "name": "蛋小绿",
+      "group": "green",
+      "pose": "pose",
+      "src": "shared/assets/eggies/green_pose.png",
+      "w": 373,
+      "h": 420,
+      "bytes": 35311
+    },
+    "green_sit": {
+      "id": "green_sit",
+      "name": "蛋小绿",
+      "group": "green",
+      "pose": "sit",
+      "src": "shared/assets/eggies/green_sit.png",
+      "w": 346,
+      "h": 420,
+      "bytes": 43031
+    },
+    "green_happy": {
+      "id": "green_happy",
+      "name": "蛋小绿",
+      "group": "green",
+      "pose": "happy",
+      "src": "shared/assets/eggies/green_happy.png",
+      "w": 328,
+      "h": 420,
+      "bytes": 38828
+    },
+    "green_butterfly": {
+      "id": "green_butterfly",
+      "name": "蛋小绿",
+      "group": "green",
+      "pose": "look",
+      "src": "shared/assets/eggies/green_butterfly.png",
+      "w": 328,
+      "h": 420,
+      "bytes": 38417
+    },
+    "green_sleep": {
+      "id": "green_sleep",
+      "name": "蛋小绿",
+      "group": "green",
+      "pose": "sleep",
+      "src": "shared/assets/eggies/green_sleep.png",
+      "w": 420,
+      "h": 278,
+      "bytes": 27471
+    },
+    "blue_pose": {
+      "id": "blue_pose",
+      "name": "蛋小蓝",
+      "group": "blue",
+      "pose": "pose",
+      "src": "shared/assets/eggies/blue_pose.png",
+      "w": 287,
+      "h": 420,
+      "bytes": 39073
+    },
+    "blue_sit": {
+      "id": "blue_sit",
+      "name": "蛋小蓝",
+      "group": "blue",
+      "pose": "sit",
+      "src": "shared/assets/eggies/blue_sit.png",
+      "w": 402,
+      "h": 420,
+      "bytes": 56084
+    },
+    "blue_look": {
+      "id": "blue_look",
+      "name": "蛋小蓝",
+      "group": "blue",
+      "pose": "look",
+      "src": "shared/assets/eggies/blue_look.png",
+      "w": 317,
+      "h": 420,
+      "bytes": 40551
+    },
+    "blue_walk": {
+      "id": "blue_walk",
+      "name": "蛋小蓝",
+      "group": "blue",
+      "pose": "walk",
+      "src": "shared/assets/eggies/blue_walk.png",
+      "w": 319,
+      "h": 420,
+      "bytes": 36019
+    },
+    "blue_std": {
+      "id": "blue_std",
+      "name": "蛋小蓝",
+      "group": "blue",
+      "pose": "std",
+      "src": "shared/assets/eggies/blue_std.png",
+      "w": 367,
+      "h": 420,
+      "bytes": 42089
+    },
+    "red_run1": {
+      "id": "red_run1",
+      "name": "蛋小红",
+      "group": "red",
+      "pose": "walk",
+      "src": "shared/assets/eggies/red_run1.png",
+      "w": 420,
+      "h": 395,
+      "bytes": 39342
+    },
+    "red_sit": {
+      "id": "red_sit",
+      "name": "蛋小红",
+      "group": "red",
+      "pose": "sit",
+      "src": "shared/assets/eggies/red_sit.png",
+      "w": 420,
+      "h": 413,
+      "bytes": 48482
+    },
+    "red_std": {
+      "id": "red_std",
+      "name": "蛋小红",
+      "group": "red",
+      "pose": "std",
+      "src": "shared/assets/eggies/red_std.png",
+      "w": 406,
+      "h": 420,
+      "bytes": 37511
+    },
+    "red_cheer": {
+      "id": "red_cheer",
+      "name": "蛋小红",
+      "group": "red",
+      "pose": "pose",
+      "src": "shared/assets/eggies/red_cheer.png",
+      "w": 420,
+      "h": 419,
+      "bytes": 43092
+    },
+    "red_wave": {
+      "id": "red_wave",
+      "name": "蛋小红",
+      "group": "red",
+      "pose": "happy",
+      "src": "shared/assets/eggies/red_wave.png",
+      "w": 359,
+      "h": 420,
+      "bytes": 41216
+    },
+    "red_wink": {
+      "id": "red_wink",
+      "name": "蛋小红",
+      "group": "red",
+      "pose": "look",
+      "src": "shared/assets/eggies/red_wink.png",
+      "w": 355,
+      "h": 420,
+      "bytes": 40240
+    },
+    "red_angry": {
+      "id": "red_angry",
+      "name": "蛋小红",
+      "group": "red",
+      "pose": "angry",
+      "src": "shared/assets/eggies/red_angry.png",
+      "w": 369,
+      "h": 420,
+      "bytes": 37470
+    },
+    "red_run2": {
+      "id": "red_run2",
+      "name": "蛋小红",
+      "group": "red",
+      "pose": "run2",
+      "src": "shared/assets/eggies/red_run2.png",
+      "w": 345,
+      "h": 420,
+      "bytes": 43142
+    },
+    "red_run3": {
+      "id": "red_run3",
+      "name": "蛋小红",
+      "group": "red",
+      "pose": "run3",
+      "src": "shared/assets/eggies/red_run3.png",
+      "w": 420,
+      "h": 414,
+      "bytes": 42756
+    },
+    "yellow_pose": {
+      "id": "yellow_pose",
+      "name": "蛋小黄",
+      "group": "yellow",
+      "pose": "pose",
+      "src": "shared/assets/eggies/yellow_pose.png",
+      "w": 381,
+      "h": 420,
+      "bytes": 41455
+    },
+    "yellow_sit": {
+      "id": "yellow_sit",
+      "name": "蛋小黄",
+      "group": "yellow",
+      "pose": "sit",
+      "src": "shared/assets/eggies/yellow_sit.png",
+      "w": 327,
+      "h": 420,
+      "bytes": 42853
+    },
+    "yellow_look": {
+      "id": "yellow_look",
+      "name": "蛋小黄",
+      "group": "yellow",
+      "pose": "look",
+      "src": "shared/assets/eggies/yellow_look.png",
+      "w": 396,
+      "h": 420,
+      "bytes": 39445
+    },
+    "yellow_walk": {
+      "id": "yellow_walk",
+      "name": "蛋小黄",
+      "group": "yellow",
+      "pose": "walk",
+      "src": "shared/assets/eggies/yellow_walk.png",
+      "w": 375,
+      "h": 420,
+      "bytes": 42755
+    },
+    "yellow_std": {
+      "id": "yellow_std",
+      "name": "蛋小黄",
+      "group": "yellow",
+      "pose": "std",
+      "src": "shared/assets/eggies/yellow_std.png",
+      "w": 366,
+      "h": 420,
+      "bytes": 39778
+    },
+    "black_pose": {
+      "id": "black_pose",
+      "name": "蛋小黑",
+      "group": "black",
+      "pose": "pose",
+      "src": "shared/assets/eggies/black_pose.png",
+      "w": 420,
+      "h": 387,
+      "bytes": 50699
+    },
+    "black_sit": {
+      "id": "black_sit",
+      "name": "蛋小黑",
+      "group": "black",
+      "pose": "sit",
+      "src": "shared/assets/eggies/black_sit.png",
+      "w": 420,
+      "h": 419,
+      "bytes": 64628
+    },
+    "black_look": {
+      "id": "black_look",
+      "name": "蛋小黑",
+      "group": "black",
+      "pose": "look",
+      "src": "shared/assets/eggies/black_look.png",
+      "w": 356,
+      "h": 420,
+      "bytes": 52268
+    },
+    "black_walk": {
+      "id": "black_walk",
+      "name": "蛋小黑",
+      "group": "black",
+      "pose": "walk",
+      "src": "shared/assets/eggies/black_walk.png",
+      "w": 373,
+      "h": 420,
+      "bytes": 39810
+    },
+    "black_std": {
+      "id": "black_std",
+      "name": "蛋小黑",
+      "group": "black",
+      "pose": "std",
+      "src": "shared/assets/eggies/black_std.png",
+      "w": 364,
+      "h": 420,
+      "bytes": 50060
+    }
+  },
+  "props": {
+    "prop_headphones": {
+      "id": "prop_headphones",
+      "name": "蓝蛋耳机",
+      "group": "prop",
+      "pose": "headphones",
+      "src": "shared/assets/props/prop_headphones.png",
+      "w": 320,
+      "h": 184,
+      "bytes": 12620
+    },
+    "prop_fish": {
+      "id": "prop_fish",
+      "name": "咸鱼",
+      "group": "prop",
+      "pose": "fish",
+      "src": "shared/assets/props/prop_fish.png",
+      "w": 320,
+      "h": 278,
+      "bytes": 24557
+    }
+  },
+  "hunters": {
+    "peggy": {
+      "id": "peggy",
+      "name": "冥蛇·佩姬",
+      "color": "#10b981",
+      "src": "shared/assets/hunters/peggy.png",
+      "w": 449,
+      "h": 680,
+      "bytes": 328557
+    },
+    "stella": {
+      "id": "stella",
+      "name": "哑女·斯黛拉",
+      "color": "#38bdf8",
+      "src": "shared/assets/hunters/stella.png",
+      "w": 680,
+      "h": 606,
+      "bytes": 61571
+    },
+    "clown": {
+      "id": "clown",
+      "name": "惊魂小丑",
+      "color": "#e11d48",
+      "src": "shared/assets/hunters/clown.png",
+      "w": 613,
+      "h": 680,
+      "bytes": 243417
+    },
+    "dorothy": {
+      "id": "dorothy",
+      "name": "转校生·桃乐丝",
+      "color": "#ef4444",
+      "src": "shared/assets/hunters/dorothy.png",
+      "w": 278,
+      "h": 680,
+      "bytes": 55495
+    },
+    "shenzhao": {
+      "id": "shenzhao",
+      "name": "沈昭",
+      "color": "#f97316",
+      "src": "shared/assets/hunters/shenzhao.png",
+      "w": 538,
+      "h": 680,
+      "bytes": 104622
+    },
+    "heather": {
+      "id": "heather",
+      "name": "丧心护士·海瑟",
+      "color": "#ec4899",
+      "src": "shared/assets/hunters/heather.png",
+      "w": 517,
+      "h": 680,
+      "bytes": 220083
+    },
+    "catgirl": {
+      "id": "catgirl",
+      "name": "影爪·梵蒂娅",
+      "color": "#f43f5e",
+      "src": "shared/assets/hunters/catgirl.png",
+      "w": 373,
+      "h": 680,
+      "bytes": 68834
+    },
+    "belinda": {
+      "id": "belinda",
+      "name": "画中女郎·贝琳达",
+      "color": "#a855f7",
+      "src": "shared/assets/hunters/belinda.png",
+      "w": 446,
+      "h": 680,
+      "bytes": 112954
+    },
+    "elephant": {
+      "id": "elephant",
+      "name": "疯象·莫比",
+      "color": "#64748b",
+      "src": "shared/assets/hunters/elephant.png",
+      "w": 652,
+      "h": 680,
+      "bytes": 187449
+    },
+    "liwen": {
+      "id": "liwen",
+      "name": "礼温",
+      "color": "#dc2626",
+      "src": "shared/assets/hunters/liwen.png",
+      "w": 347,
+      "h": 680,
+      "bytes": 77076
+    },
+    "eileen": {
+      "id": "eileen",
+      "name": "魔警·艾琳",
+      "color": "#60a5fa",
+      "src": "shared/assets/hunters/eileen.png",
+      "w": 313,
+      "h": 680,
+      "bytes": 69356
+    },
+    "raymond": {
+      "id": "raymond",
+      "name": "雷蒙德",
+      "color": "#22d3ee",
+      "src": "shared/assets/hunters/raymond.png",
+      "w": 375,
+      "h": 680,
+      "bytes": 84342
+    }
+  },
+  "survivors": {
+    "beggar": {
+      "id": "beggar",
+      "name": "乞丐",
+      "src": "shared/assets/survivors/beggar.png",
+      "w": 213,
+      "h": 220,
+      "bytes": 24225
+    },
+    "yila": {
+      "id": "yila",
+      "name": "学生会长·伊拉拉",
+      "src": "shared/assets/survivors/yila.png",
+      "w": 220,
+      "h": 199,
+      "bytes": 20960
+    },
+    "doctor": {
+      "id": "doctor",
+      "name": "医生",
+      "src": "shared/assets/survivors/doctor.png",
+      "w": 123,
+      "h": 129,
+      "bytes": 8652
+    },
+    "soldier": {
+      "id": "soldier",
+      "name": "士兵",
+      "src": "shared/assets/survivors/soldier.png",
+      "w": 124,
+      "h": 143,
+      "bytes": 8587
+    },
+    "newsboy": {
+      "id": "newsboy",
+      "name": "报童",
+      "src": "shared/assets/survivors/newsboy.png",
+      "w": 150,
+      "h": 137,
+      "bytes": 11406
+    },
+    "singer": {
+      "id": "singer",
+      "name": "歌女",
+      "src": "shared/assets/survivors/singer.png",
+      "w": 216,
+      "h": 220,
+      "bytes": 22470
+    },
+    "binus": {
+      "id": "binus",
+      "name": "比努斯",
+      "src": "shared/assets/survivors/binus.png",
+      "w": 220,
+      "h": 181,
+      "bytes": 16499
+    },
+    "waterghost": {
+      "id": "waterghost",
+      "name": "水鬼",
+      "src": "shared/assets/survivors/waterghost.png",
+      "w": 143,
+      "h": 141,
+      "bytes": 10749
+    },
+    "medium": {
+      "id": "medium",
+      "name": "灵媒",
+      "src": "shared/assets/survivors/medium.png",
+      "w": 151,
+      "h": 135,
+      "bytes": 10638
+    },
+    "alchemist": {
+      "id": "alchemist",
+      "name": "炼金师",
+      "src": "shared/assets/survivors/alchemist.png",
+      "w": 220,
+      "h": 188,
+      "bytes": 21176
+    },
+    "bomber": {
+      "id": "bomber",
+      "name": "爆破师",
+      "src": "shared/assets/survivors/bomber.png",
+      "w": 154,
+      "h": 136,
+      "bytes": 11292
+    },
+    "hunter_s": {
+      "id": "hunter_s",
+      "name": "猎人",
+      "src": "shared/assets/survivors/hunter_s.png",
+      "w": 142,
+      "h": 142,
+      "bytes": 9594
+    },
+    "miner": {
+      "id": "miner",
+      "name": "矿工",
+      "src": "shared/assets/survivors/miner.png",
+      "w": 141,
+      "h": 145,
+      "bytes": 9980
+    },
+    "scientist": {
+      "id": "scientist",
+      "name": "科学家",
+      "src": "shared/assets/survivors/scientist.png",
+      "w": 143,
+      "h": 135,
+      "bytes": 9926
+    },
+    "butler": {
+      "id": "butler",
+      "name": "管家",
+      "src": "shared/assets/survivors/butler.png",
+      "w": 129,
+      "h": 132,
+      "bytes": 8389
+    },
+    "dancer": {
+      "id": "dancer",
+      "name": "舞女",
+      "src": "shared/assets/survivors/dancer.png",
+      "w": 136,
+      "h": 133,
+      "bytes": 8934
+    },
+    "captain": {
+      "id": "captain",
+      "name": "船长",
+      "src": "shared/assets/survivors/captain.png",
+      "w": 154,
+      "h": 136,
+      "bytes": 10955
+    },
+    "lanci": {
+      "id": "lanci",
+      "name": "蓝慈",
+      "src": "shared/assets/survivors/lanci.png",
+      "w": 220,
+      "h": 201,
+      "bytes": 24171
+    },
+    "noble": {
+      "id": "noble",
+      "name": "贵族",
+      "src": "shared/assets/survivors/noble.png",
+      "w": 139,
+      "h": 142,
+      "bytes": 10639
+    },
+    "gambler": {
+      "id": "gambler",
+      "name": "赌徒",
+      "src": "shared/assets/survivors/gambler.png",
+      "w": 220,
+      "h": 200,
+      "bytes": 20728
+    },
+    "coachman": {
+      "id": "coachman",
+      "name": "车夫",
+      "src": "shared/assets/survivors/coachman.png",
+      "w": 220,
+      "h": 206,
+      "bytes": 20351
+    },
+    "tamer": {
+      "id": "tamer",
+      "name": "驯兽师",
+      "src": "shared/assets/survivors/tamer.png",
+      "w": 138,
+      "h": 132,
+      "bytes": 10113
+    },
+    "magician": {
+      "id": "magician",
+      "name": "魔术师",
+      "src": "shared/assets/survivors/magician.png",
+      "w": 129,
+      "h": 150,
+      "bytes": 9964
+    },
+    "boxer": {
+      "id": "boxer",
+      "name": "黑拳",
+      "src": "shared/assets/survivors/boxer.png",
+      "w": 145,
+      "h": 127,
+      "bytes": 9723
+    }
+  }
+}
