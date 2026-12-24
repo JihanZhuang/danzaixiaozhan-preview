@@ -4,64 +4,80 @@ import {
   roundRectPath,
   hitRect,
   drawSprite,
-  drawPillButton,
   drawBadge,
   drawSoundButton,
   createJuice,
   drawResultCard,
 } from '../../../shared/canvas-ui.js';
 
-const REAL_PROFILES = [
-  { eggyId: 'green', pose: 'sleep', prop: null, name: '蛋小绿', poseLabel: '睡姿' },
-  { eggyId: 'blue', pose: 'std', prop: 'prop_headphones', name: '蛋小蓝', poseLabel: '站姿' },
-  { eggyId: 'yellow', pose: 'pose', prop: 'prop_fish', name: '蛋小黄', poseLabel: '欢呼' },
-  { eggyId: 'black', pose: 'sit', prop: null, name: '蛋小黑', poseLabel: '坐姿' },
-  { eggyId: 'red', pose: 'pose', prop: null, name: '蛋小红', poseLabel: '欢呼' },
-  { eggyId: 'pink', pose: 'sit', prop: 'prop_fish', name: '蛋小粉', poseLabel: '坐姿' },
-  { eggyId: 'yellow', pose: 'sit', prop: 'prop_headphones', name: '蛋小黄', poseLabel: '坐姿' },
-  { eggyId: 'pink', pose: 'pose', prop: null, name: '蛋小粉', poseLabel: '欢呼' },
-  { eggyId: 'blue', pose: 'pose', prop: 'prop_fish', name: '蛋小蓝', poseLabel: '欢呼' },
-  { eggyId: 'black', pose: 'pose', prop: 'prop_headphones', name: '蛋小黑', poseLabel: '欢呼' },
+const HERO_POOL = ['yellow', 'red', 'pink', 'blue'];
+const BOSS_ROTATION = ['clown', 'eileen', 'catgirl', 'elephant'];
+const RING_GAP = 56;
+const MAX_HEARTS = 3;
+const FEVER_REQ = 10;
+const FEVER_DURATION = 3.0;
+
+// 4 Flashy Neon Tower Color Chapters (shifts every 20-Floor Boss!)
+const CHAPTER_PALETTES = [
+  {
+    bgTop: '#090d22',
+    bgMid: '#18143c',
+    bgBot: '#0a0e24',
+    pillar: '#1E293B',
+    pillarHi: '#334155',
+    accent: '#38BDF8',
+    wedges: [
+      { top: '#38BDF8', side: '#0369A1' },
+      { top: '#FACC15', side: '#B45309' },
+    ],
+  },
+  {
+    bgTop: '#160724',
+    bgMid: '#2e104c',
+    bgBot: '#130824',
+    pillar: '#2E1065',
+    pillarHi: '#4C1D95',
+    accent: '#F472B6',
+    wedges: [
+      { top: '#F472B6', side: '#9D174D' },
+      { top: '#A855F7', side: '#6B21A8' },
+    ],
+  },
+  {
+    bgTop: '#061a1c',
+    bgMid: '#0d3330',
+    bgBot: '#07171c',
+    pillar: '#134E4A',
+    pillarHi: '#115E59',
+    accent: '#34D399',
+    wedges: [
+      { top: '#34D399', side: '#047857' },
+      { top: '#FB923C', side: '#C2410C' },
+    ],
+  },
+  {
+    bgTop: '#1c0c08',
+    bgMid: '#3b1510',
+    bgBot: '#170a18',
+    pillar: '#3F1D2B',
+    pillarHi: '#701A3C',
+    accent: '#FDE047',
+    wedges: [
+      { top: '#FDE047', side: '#A16207' },
+      { top: '#22D3EE', side: '#0E7490' },
+    ],
+  },
 ];
 
-const EARLY_OBVIOUS_TELLS = ['hunter_peek', 'upside_glitch', 'color_glitch'];
-const LATE_SUBTLE_TELLS = ['wrong_prop', 'wrong_pose', 'blink_demon', 'creepy_double_shadow'];
+function clamp(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
+}
 
-const TELL_CALLOUTS = {
-  wrong_prop: '拿错道具啦!',
-  wrong_pose: '姿势不对劲!',
-  blink_demon: '露红眼破绽!',
-  creepy_double_shadow: '背后有鬼影!',
-  hunter_peek: '背后藏追捕!',
-  upside_glitch: '倒立穿帮啦!',
-  color_glitch: '颜色不对劲!',
-};
-
-const IMPOSTOR_HUNTERS = ['belinda', 'stella', 'clown', 'catgirl', 'heather', 'eileen'];
-
-function shuffle(arr) {
-  const a = arr.slice();
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
+function hunterShort(id) {
+  for (let i = 0; i < HUNTERS.length; i++) {
+    if (HUNTERS[i].id === id) return HUNTERS[i].short;
   }
-  return a;
-}
-
-function hunterById(id) {
-  return HUNTERS.find((h) => h.id === id) || HUNTERS[0];
-}
-
-function pickWrongPose(pose) {
-  if (pose === 'sleep') return 'std';
-  if (pose === 'sit') return 'pose';
-  return 'sit';
-}
-
-function pickWrongProp(prop, seed) {
-  if (prop === 'prop_fish') return 'prop_headphones';
-  if (prop === 'prop_headphones') return 'prop_fish';
-  return seed % 2 === 0 ? 'prop_fish' : 'prop_headphones';
+  return '追捕者';
 }
 
 export function createDetail(progress, bridge) {
@@ -70,298 +86,488 @@ export function createDetail(progress, bridge) {
   const juice = createJuice();
 
   assets.preload([
-    ['eggies', 'green_sleep'], ['eggies', 'green_tpose'], ['eggies', 'green_pose'], ['eggies', 'green_sit'],
-    ['eggies', 'blue_std'], ['eggies', 'blue_pose'], ['eggies', 'blue_sit'],
-    ['eggies', 'yellow_std'], ['eggies', 'yellow_pose'], ['eggies', 'yellow_sit'],
-    ['eggies', 'black_std'], ['eggies', 'black_pose'], ['eggies', 'black_sit'],
-    ['eggies', 'red_std'], ['eggies', 'red_cheer'], ['eggies', 'red_sit'],
-    ['eggies', 'pink_std'], ['eggies', 'pink_pose'], ['eggies', 'pink_sit'],
-    ['props', 'prop_fish'], ['props', 'prop_headphones'],
-    ['hunters', 'belinda'], ['hunters', 'stella'], ['hunters', 'clown'],
-    ['hunters', 'catgirl'], ['hunters', 'heather'], ['hunters', 'eileen'],
+    ['eggies', 'yellow_pose'], ['eggies', 'yellow_std'], ['eggies', 'yellow_sit'],
+    ['eggies', 'red_cheer'], ['eggies', 'red_angry'], ['eggies', 'red_sit'],
+    ['eggies', 'pink_pose'], ['eggies', 'pink_std'], ['eggies', 'pink_sit'],
+    ['eggies', 'blue_pose'], ['eggies', 'blue_std'], ['eggies', 'blue_sit'],
+    ['props', 'prop_fish'],
+    ['hunters', 'clown'],
+    ['hunters', 'eileen'],
+    ['hunters', 'catgirl'],
+    ['hunters', 'elephant'],
   ]);
 
   let W = 390;
   let H = 844;
+  let layoutReady = false;
   let t = 0;
 
-  let visitors = [];
-  let visitorIdx = 0;
-  const TOTAL_VISITORS = 8;
-  const INSPECT_DURATION = 6.2;
-  const WALK_DURATION = 0.38;
-  const RESOLVE_DURATION = 1.32;
+  // Responsive 2.5D Tower Metrics
+  let cx = 195;
+  let anchorY = 250;
+  let colHalfW = 33;
+  let ringRx = 136;
+  let ringRy = 41;
+  let innerRx = 36;
+  let innerRy = 11;
+  const RING_DEPTH = 13;
 
-  let phase = 'walkin'; // 'walkin' | 'inspect' | 'resolve' | 'result'
+  // Game State: 'play' | 'ko' | 'result'
+  let phase = 'play';
   let phaseTimer = 0;
-  let timeLeft = INSPECT_DURATION;
-
-  let hearts = 3;
+  let heroId = 'yellow';
+  let hearts = MAX_HEARTS;
   let score = 0;
-  let correctCount = 0;
-  let caughtImpostors = 0;
-  let subtleCaught = 0;
-  let streak = 0;
-  let lastAction = ''; // 'let_ok' | 'block_ok' | 'let_bad' | 'block_bad' | 'timeout'
-  let lastRevealText = '';
-  let killerHunterId = 'clown';
+  let floorsCleared = 0;
+  let maxStreak = 0;
+  let bossesBlasted = 0;
+  let feversTriggered = 0;
+  let nextFloorToGen = 1;
+  let activeChapter = 0;
+
+  // Eggy vertical physics & Fever state
+  let eggyWorldY = RING_GAP;
+  let camWorldY = RING_GAP;
+  let bounceCycle = 0; // 0..1 parabolic hop
+  let holding = false;
+  let holdPointerId = null;
+  let keyHolding = false;
+  let hasHeldEver = false;
+  let smashStreak = 0;
+  let feverCharge = 0; // 0..10 continuous rings -> 3.0s Golden Invincible Meteor!
+  let feverTimer = 0;
+  let graceTimer = 0;
   let redFlash = 0;
-  let pressedBtn = '';
+  let goldFlash = 0;
+  let fishSpin = 0;
 
-  // Layout rects
+  // Ring Queue & Flying Shatter Effects (flat zero-closure arrays)
+  const rings = []; // { floorNum, worldY, nSectors, rot, rotSpeed, traps, bossId, chapter }
+  const wedgeDebris = []; // { x, y, vx, vy, w, h, rot, vrot, topCol, sideCol, life }
+  const bossFlys = []; // { id, x, y, vx, vy, rot, vrot, life }
+
   let soundRect = null;
-  let allowRect = null;
-  let blockRect = null;
   let resultBtnRect = null;
+  let bgCacheKey = '';
+  let bgGrad = null;
 
-  function buildVisitors() {
-    const profiles = shuffle(REAL_PROFILES).slice(0, TOTAL_VISITORS);
-    // Visitors 1-3: at least 1 real & 1 obvious fake; Visitors 4-8: 3 subtle fakes + 2 reals (total 4 real + 4 fake, or 5 fake!)
-    // Keep exact 4 real + 4 fake: 1 obvious fake in rounds 1-3, and 3 subtle fakes in rounds 4-8 (or 2 obvious + 2/3 subtle)
-    const earlyFakeCount = Math.random() < 0.5 ? 1 : 2;
-    const lateFakeCount = 4 - earlyFakeCount; // 3 or 2 subtle fakes in rounds 4-8!
-    const earlyFlags = shuffle(earlyFakeCount === 1 ? [true, false, false] : [true, true, false]);
-    const lateBase = Array.from({ length: 5 }, (_, k) => k < lateFakeCount);
-    const lateFlags = shuffle(lateBase);
-    const flags = [...earlyFlags, ...lateFlags];
-
-    const earlyTells = shuffle(EARLY_OBVIOUS_TELLS);
-    const lateTells = shuffle(LATE_SUBTLE_TELLS);
-    const hunters = shuffle(IMPOSTOR_HUNTERS.concat(IMPOSTOR_HUNTERS));
-
-    let earlyFakePtr = 0;
-    let lateFakePtr = 0;
-
-    visitors = profiles.map((prof, i) => {
-      const isFake = flags[i];
-      const hunterId = hunters[i];
-      let tell = 'wrong_prop';
-      if (isFake) {
-        if (i < 3) {
-          tell = earlyTells[earlyFakePtr % earlyTells.length];
-          earlyFakePtr++;
-        } else {
-          tell = lateTells[lateFakePtr % lateTells.length];
-          lateFakePtr++;
-        }
+  function onKeyDown(e) {
+    if (!bridge.isDetailActive?.()) return;
+    if (e.key === ' ' || e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
+      if (phase === 'play' && graceTimer <= 0) {
+        keyHolding = true;
+        holding = true;
+        hasHeldEver = true;
       }
+    }
+  }
 
-      let showEggyId = prof.eggyId;
-      let showPose = prof.pose;
-      let showProp = prof.prop;
+  function onKeyUp(e) {
+    if (e.key === ' ' || e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
+      keyHolding = false;
+      if (holdPointerId === null) holding = false;
+    }
+  }
 
-      if (isFake) {
-        if (tell === 'color_glitch') {
-          const altIds = ['yellow', 'pink', 'blue', 'black', 'red', 'green'].filter((id) => id !== prof.eggyId);
-          showEggyId = altIds[i % altIds.length];
-        } else if (tell === 'wrong_pose') {
-          showPose = pickWrongPose(prof.pose);
-        } else if (tell === 'wrong_prop') {
-          showProp = pickWrongProp(prof.prop, i);
-        }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+  }
+
+  function computeTowerMetrics() {
+    const safe = bridge.getSafeRect();
+    cx = W * 0.5;
+    anchorY = safe.top + Math.round(clamp((safe.bottom - safe.top) * 0.34, 195, 255));
+    ringRx = Math.round(clamp(W * 0.355, 118, 152));
+    ringRy = Math.round(ringRx * 0.30);
+    colHalfW = Math.round(clamp(ringRx * 0.245, 28, 36));
+    innerRx = colHalfW + 3;
+    innerRy = Math.round(innerRx * 0.30);
+  }
+
+  function generateNextRing() {
+    const floorNum = nextFloorToGen++;
+    const worldY = floorNum * RING_GAP;
+    const chapter = Math.floor((floorNum - 1) / 20) % CHAPTER_PALETTES.length;
+
+    // Boss Floor every 20 rings: 20 小丑, 40 艾琳, 60 猫女, 80+ 疯象·莫比!
+    let bossId = null;
+    if (floorNum % 20 === 0) {
+      const bossIdx = Math.min(BOSS_ROTATION.length - 1, Math.floor(floorNum / 20) - 1);
+      bossId = floorNum >= 100
+        ? BOSS_ROTATION[(Math.floor(floorNum / 20) - 1) % BOSS_ROTATION.length]
+        : BOSS_ROTATION[bossIdx];
+    }
+
+    const nSectors = floorNum < 20 ? 6 : (floorNum < 50 ? 7 : 8);
+    const traps = new Array(nSectors).fill(false);
+
+    // Floors 1..3 & Boss Floors have 0 trap sectors; Floors 4+ have 1-2 dark-crimson spiked trap sectors!
+    if (floorNum > 3 && !bossId) {
+      const firstTrap = (floorNum * 5) % nSectors;
+      traps[firstTrap] = true;
+      if (floorNum >= 12 && (floorNum % 3 !== 0)) {
+        const secondOffset = Math.floor(nSectors * 0.5);
+        traps[(firstTrap + secondOffset) % nSectors] = true;
       }
+    }
 
-      return {
-        ref: prof,
-        isFake,
-        tell,
-        hunterId,
-        showEggyId,
-        showPose,
-        showProp,
-      };
+    const baseSpd = 1.38 + Math.min(1.05, floorNum * 0.012);
+    const dir = floorNum % 2 === 0 ? 1 : -1;
+
+    rings.push({
+      floorNum,
+      worldY,
+      nSectors,
+      rot: (floorNum * 0.77) % (Math.PI * 2),
+      rotSpeed: dir * baseSpd,
+      traps,
+      bossId,
+      chapter,
     });
   }
 
-  function buildRun() {
-    buildVisitors();
-    visitorIdx = 0;
-    hearts = 3;
-    score = 0;
-    correctCount = 0;
-    caughtImpostors = 0;
-    subtleCaught = 0;
-    streak = 0;
-    lastAction = '';
-    lastRevealText = '';
-    killerHunterId = 'belinda';
-    redFlash = 0;
-    pressedBtn = '';
-    juice.clear();
-    startVisitor();
-  }
-
-  function startVisitor() {
-    phase = 'walkin';
-    phaseTimer = 0;
-    timeLeft = INSPECT_DURATION;
-    lastAction = '';
-    lastRevealText = '';
-    audio.play('pop', 0.45, 0.9 + (visitorIdx % 3) * 0.1);
-  }
-
-  function decide(action) {
-    if (phase !== 'inspect') return;
-    const v = visitors[visitorIdx];
-    phase = 'resolve';
-    phaseTimer = 0;
-    pressedBtn = '';
-    const callout = TELL_CALLOUTS[v.tell] || '伪装破绽!';
-
-    if (action === 'allow') {
-      if (!v.isFake) {
-        lastAction = 'let_ok';
-        lastRevealText = '真蛋室友 ✓';
-        correctCount++;
-        streak++;
-        const pts = 120 + streak * 25 + Math.round(timeLeft * 12);
-        score += pts;
-        audio.play('giggle', 0.72, 1.0 + Math.min(0.25, streak * 0.04));
-        audio.play('coin', 0.72, 1.0 + Math.min(0.4, streak * 0.06));
-        juice.burst(W * 0.5, H * 0.5, 22, ['#22C55E', '#FFD43B', '#FFFFFF'], 240, 7);
-        juice.floatText(W * 0.5, H * 0.42, `真蛋放行! +${pts}`, '#8CE99A', 26);
-      } else {
-        lastAction = 'let_bad';
-        lastRevealText = callout;
-        hearts = Math.max(0, hearts - 1);
-        streak = 0;
-        killerHunterId = v.hunterId;
-        redFlash = 0.85;
-        audio.play('alarm', 0.9, 1.12);
-        audio.play('fail', 0.82, 0.95);
-        juice.addShake(24);
-        juice.burst(W * 0.5, H * 0.5, 28, ['#EF4444', '#A855F7', '#FFFFFF'], 340, 8);
-        juice.floatText(W * 0.5, H * 0.38, `放进内鬼 · ${callout}`, '#FF595E', 26);
-      }
-    } else if (action === 'block') {
-      if (v.isFake) {
-        lastAction = 'block_ok';
-        lastRevealText = callout;
-        correctCount++;
-        caughtImpostors++;
-        if (visitorIdx >= 3) subtleCaught++;
-        streak++;
-        const pts = 170 + streak * 30 + Math.round(timeLeft * 15);
-        score += pts;
-        audio.play('slam', 0.88, 1.0);
-        audio.play('combo', 0.74, 1.0 + Math.min(0.35, streak * 0.06));
-        juice.addShake(16);
-        juice.burst(W * 0.5, H * 0.52, 26, ['#FFD43B', '#38BDF8', '#FF7EB6', '#FFFFFF'], 310, 7);
-        juice.ring(W * 0.5, H * 0.52, 125, '#FFD43B');
-        juice.floatText(W * 0.5, H * 0.40, `${callout} +${pts}`, '#FFD43B', 26);
-      } else {
-        lastAction = 'block_bad';
-        lastRevealText = '人家是真蛋!';
-        hearts = Math.max(0, hearts - 1);
-        streak = 0;
-        audio.play('boing', 0.85, 0.75);
-        audio.play('fail', 0.7, 1.0);
-        juice.addShake(15);
-        juice.burst(W * 0.5, H * 0.52, 18, ['#FB923C', '#FFFFFF'], 240, 6);
-        juice.floatText(W * 0.5, H * 0.40, '误伤真蛋仔!', '#FB923C', 28);
-      }
-    } else {
-      lastAction = 'timeout';
-      lastRevealText = v.isFake ? callout : '发呆超时!';
-      hearts = Math.max(0, hearts - 1);
-      streak = 0;
-      if (v.isFake) killerHunterId = v.hunterId;
-      audio.play('fail', 0.75, 0.9);
-      juice.addShake(14);
-      juice.floatText(W * 0.5, H * 0.42, v.isFake ? `超时 · ${callout}` : '发呆超时!', '#FF595E', 26);
+  function ensureRingsAhead() {
+    while (rings.length < 14) {
+      generateNextRing();
     }
+  }
+
+  function buildRun() {
+    computeTowerMetrics();
+    phase = 'play';
+    phaseTimer = 0;
+    heroId = HERO_POOL.includes(progress.selectedEggy) ? progress.selectedEggy : 'yellow';
+    hearts = MAX_HEARTS;
+    score = 0;
+    floorsCleared = 0;
+    maxStreak = 0;
+    bossesBlasted = 0;
+    feversTriggered = 0;
+    nextFloorToGen = 1;
+    activeChapter = 0;
+    bgCacheKey = '';
+
+    rings.length = 0;
+    wedgeDebris.length = 0;
+    bossFlys.length = 0;
+    juice.clear();
+
+    ensureRingsAhead();
+
+    eggyWorldY = rings[0].worldY;
+    camWorldY = eggyWorldY;
+    bounceCycle = 0.25;
+    holding = false;
+    holdPointerId = null;
+    keyHolding = false;
+    hasHeldEver = false;
+    smashStreak = 0;
+    feverCharge = 0;
+    feverTimer = 0;
+    graceTimer = 0;
+    redFlash = 0;
+    goldFlash = 0;
+    fishSpin = 0;
+  }
+
+  function spawnRingShatter(ring, screenY, fiery = false) {
+    const pal = CHAPTER_PALETTES[ring.chapter % CHAPTER_PALETTES.length];
+    const n = ring.nSectors;
+    for (let k = 0; k < n; k++) {
+      if (wedgeDebris.length >= 64) break;
+      const midA = ring.rot + ((k + 0.5) * Math.PI * 2) / n;
+      const wx = cx + Math.cos(midA) * ringRx * 0.68;
+      const wy = screenY + Math.sin(midA) * ringRy * 0.68;
+      const isTrap = ring.traps[k];
+      const colPair = pal.wedges[k % pal.wedges.length];
+
+      const outVx = Math.cos(midA) * (175 + Math.random() * 140);
+      const outVy = -110 - Math.random() * 130 + Math.sin(midA) * 55;
+
+      wedgeDebris.push({
+        x: wx,
+        y: wy,
+        vx: outVx,
+        vy: outVy,
+        w: 28 + Math.random() * 10,
+        h: 16 + Math.random() * 6,
+        rot: midA,
+        vrot: (Math.cos(midA) >= 0 ? 1 : -1) * (10 + Math.random() * 8),
+        topCol: fiery ? '#FDE047' : (isTrap ? '#1F0910' : colPair.top),
+        sideCol: fiery ? '#EA580C' : (isTrap ? '#991B1B' : colPair.side),
+        life: 0.58,
+      });
+    }
+  }
+
+  function isFrontSectorTrap(ring) {
+    if (ring.bossId) return false;
+    const twoPi = Math.PI * 2;
+    const step = twoPi / ring.nSectors;
+    let rel = (Math.PI * 0.5 - ring.rot) % twoPi;
+    if (rel < 0) rel += twoPi;
+    const idx = Math.floor(rel / step) % ring.nSectors;
+    if (!ring.traps[idx]) return false;
+
+    // Generous 0.085 rad (~4.8 deg) grazing-edge forgiveness toward adjacent safe wedges!
+    const localPos = rel - idx * step;
+    const prevSafe = !ring.traps[(idx - 1 + ring.nSectors) % ring.nSectors];
+    const nextSafe = !ring.traps[(idx + 1) % ring.nSectors];
+    if (prevSafe && localPos < 0.085) return false;
+    if (nextSafe && step - localPos < 0.085) return false;
+
+    return true;
+  }
+
+  function handleSmashTopRing() {
+    if (rings.length === 0) return;
+    const topRing = rings[0];
+    const ringScreenY = anchorY + (topRing.worldY - camWorldY);
+    const frontY = ringScreenY + (ringRy + innerRy) * 0.5;
+    const hitTrap = isFrontSectorTrap(topRing);
+
+    if (hitTrap && feverTimer <= 0) {
+      // Hit a Dark-Crimson Spiked Trap Sector while normal -> costs 1 Shield Heart & knocks Eggy into safe grace bounce!
+      hearts = Math.max(0, hearts - 1);
+      redFlash = 1.0;
+      smashStreak = 0;
+      feverCharge = 0;
+      holding = false;
+      holdPointerId = null;
+      keyHolding = false;
+      graceTimer = 1.0;
+      bounceCycle = 0.06;
+
+      // Shatter the offending trap ring so player never gets stuck!
+      spawnRingShatter(topRing, ringScreenY, false);
+      floorsCleared = topRing.floorNum;
+      rings.shift();
+      ensureRingsAhead();
+      eggyWorldY = rings[0].worldY;
+
+      audio.play('slam', 0.88, 0.90);
+      audio.play('alarm', 0.78, 1.04);
+      juice.addShake(20);
+      juice.burst(cx, frontY, 20, ['#EF4444', '#FCA5A5', '#FFFFFF'], 270, 7);
+
+      if (hearts <= 0) {
+        phase = 'ko';
+        phaseTimer = 0;
+        audio.play('fail', 0.88, 0.92);
+        juice.floatText(cx, anchorY - 56, '💥 护盾耗尽 · 战绩结算!', '#FF595E', 24);
+      } else {
+        juice.floatText(cx, anchorY - 52, `⚡ 踩中尖刺! 护盾剩 ${hearts}❤️`, '#FF595E', 21);
+      }
+      return;
+    }
+
+    // --- SUCCESSFUL SMASH! ---
+    const isFever = feverTimer > 0;
+    spawnRingShatter(topRing, ringScreenY, isFever && hitTrap);
+    floorsCleared = topRing.floorNum;
+    smashStreak++;
+    if (smashStreak > maxStreak) maxStreak = smashStreak;
+
+    const pitch = 0.96 + Math.min(0.76, smashStreak * 0.055);
+    audio.play('crack', 0.72, pitch);
+    if (smashStreak % 2 === 1) {
+      audio.play('pop', 0.62, Math.min(1.75, pitch + 0.08));
+    }
+
+    if (topRing.bossId) {
+      // 20-Floor BOSS RING OBLITERATED!
+      bossesBlasted++;
+      score += 600;
+      if (hearts < MAX_HEARTS) hearts++;
+
+      const bName = hunterShort(topRing.bossId);
+      const side = bossesBlasted % 2 === 1 ? 1 : -1;
+      bossFlys.push({
+        id: topRing.bossId,
+        x: cx,
+        y: frontY - 24,
+        vx: side * 260,
+        vy: -720,
+        rot: 0,
+        vrot: side * 15,
+        life: 1.35,
+      });
+
+      // Shift Tower into flashier Neon Chapter!
+      activeChapter = (activeChapter + 1) % CHAPTER_PALETTES.length;
+      bgCacheKey = '';
+      goldFlash = 1.0;
+
+      audio.play('firework', 0.92, 1.02);
+      audio.play('win', 0.88, 1.08);
+      audio.play('fish_slap', 0.88, 1.05);
+      juice.addShake(24);
+      juice.ring(cx, frontY, 136, '#FFD43B');
+      juice.burst(cx, frontY, 36, ['#FFD43B', '#38BDF8', '#FF7EB6', '#8CE99A'], 360, 8);
+      juice.floatText(cx, anchorY - 64, `💥 砸飞${topRing.floorNum}层${bName}! +600`, '#FFD43B', 25);
+    } else {
+      const trapBonus = isFever && hitTrap ? 35 : 0;
+      score += 25 + Math.min(85, smashStreak * 8) + trapBonus;
+      juice.addShake(isFever ? 7 : 4);
+      if (smashStreak % 5 === 0) {
+        juice.floatText(cx + (smashStreak % 10 === 0 ? -36 : 36), frontY - 18, `🔥${smashStreak}连砸!`, '#FEF08A', 20);
+      }
+    }
+
+    // Charge 10-Ring Continuous Smash Fever Ring!
+    if (feverTimer <= 0) {
+      feverCharge++;
+      if (feverCharge >= FEVER_REQ) {
+        feverCharge = 0;
+        feverTimer = FEVER_DURATION;
+        feversTriggered++;
+        goldFlash = 1.0;
+        audio.play('rocket', 0.9, 1.06);
+        audio.play('combo', 0.88, 1.2);
+        juice.addShake(16);
+        juice.ring(cx, frontY, 120, '#FFD43B');
+        juice.floatText(cx, anchorY - 66, '🔥 黄金无敌陨石! 无视陷阱!', '#FFD43B', 23);
+      }
+    }
+
+    rings.shift();
+    ensureRingsAhead();
   }
 
   function computeEnding() {
-    if (hearts <= 0 || correctCount <= 3) {
-      const hInfo = hunterById(killerHunterId);
+    if (floorsCleared >= 60) {
       return {
-        title: '宿舍沦陷',
-        badge: `🚨 ${hInfo.short} 混进宿舍开派对`,
-        subtitle: `识破 ${correctCount}/${TOTAL_VISITORS} 位 · 留意道具/姿势/红眼/鬼影!`,
-        img: assets.getHunter(killerHunterId),
-        accent: '#FF595E',
-      };
-    }
-    if (correctCount === TOTAL_VISITORS) {
-      return {
-        title: '👑 午夜神探门神',
-        badge: '🏆 8/8 全对 · 细节破绽零漏网',
-        subtitle: `连高阶伪装都瞒不过你 · 揪出 ${caughtImpostors} 只假蛋!`,
-        img: assets.getEggy('black', 'pose'),
+        title: '👑 千层塔咸鱼战神',
+        badge: `☄️ 狂砸 ${floorsCleared} 层 · 轰飞 ${bossesBlasted} 大Boss!`,
+        subtitle: `最高连续一指砸穿 ${maxStreak} 层 · 惊魂电梯被你干碎啦!`,
+        img: assets.getEggy(heroId, 'pose'),
         accent: '#FFD43B',
       };
     }
-    if (correctCount >= 6) {
+    if (floorsCleared >= 20) {
       return {
-        title: '👁️ 火眼金睛宿管',
-        badge: `识破 ${correctCount}/${TOTAL_VISITORS} 位 · 破获高阶伪装 ${subtleCaught} 次`,
-        subtitle: `抓住 ${caughtImpostors} 个伪装者 · 靠谱门神蛋!`,
-        img: assets.getEggy('blue', 'pose'),
-        accent: '#4CC9F0',
+        title: '🔥 黄金陨石破塔王',
+        badge: `💥 砸穿 ${floorsCleared} 层 · 连击 ${maxStreak} 层!`,
+        subtitle: '连砸10层触发黄金无敌陨石，连黑红尖刺也能一路碾碎!',
+        img: assets.getProp('prop_fish'),
+        accent: '#38BDF8',
       };
     }
     return {
-      title: '💤 迷糊宿管蛋',
-      badge: `识破 ${correctCount}/${TOTAL_VISITORS} 位访客`,
-      subtitle: '差点把伪装追捕者当室友放进来!',
-      img: assets.getEggy('green', 'sleep'),
-      accent: '#8CE99A',
+      title: '🥚 惊魂电梯试炼生',
+      badge: `✨ 突破 ${floorsCleared} 层 · ${score} 分`,
+      subtitle: '看到黑红⚡尖刺松手停一下，转过去再按住狂砸!',
+      img: assets.getHunter('clown'),
+      accent: '#FF595E',
     };
   }
 
   function layout(w, h) {
     W = w;
     H = h;
-    const safe = bridge.getSafeRect();
-    const gap = 12;
-    const btnW = Math.max(138, Math.min(176, Math.floor((safe.width - gap) / 2)));
-    const btnH = Math.max(76, Math.min(88, Math.floor(h * 0.104)));
-    const totalW = btnW * 2 + gap;
-    const sx = (w - totalW) / 2;
-    const by = safe.bottom - btnH - 14;
-    allowRect = { x: sx, y: by, w: btnW, h: btnH };
-    blockRect = { x: sx + btnW + gap, y: by, w: btnW, h: btnH };
+    bgCacheKey = '';
+    computeTowerMetrics();
+    if (!layoutReady) {
+      layoutReady = true;
+      buildRun();
+    }
   }
 
   function update(dt) {
+    if (!layoutReady) layout(W, H);
     t += dt;
-    redFlash = Math.max(0, redFlash - dt * 2.2);
+    redFlash = Math.max(0, redFlash - dt * 2.6);
+    goldFlash = Math.max(0, goldFlash - dt * 2.4);
     juice.update(dt);
 
-    if (phase === 'walkin') {
-      phaseTimer += dt;
-      if (phaseTimer >= WALK_DURATION) {
-        phase = 'inspect';
-        phaseTimer = 0;
-        timeLeft = INSPECT_DURATION;
+    // Update flying 2.5D wedge debris & sky-blasted Bosses
+    for (let i = wedgeDebris.length - 1; i >= 0; i--) {
+      const wd = wedgeDebris[i];
+      wd.life -= dt;
+      if (wd.life <= 0) {
+        wedgeDebris[i] = wedgeDebris[wedgeDebris.length - 1];
+        wedgeDebris.pop();
+        continue;
       }
-    } else if (phase === 'inspect') {
-      phaseTimer += dt;
-      timeLeft -= dt;
-      if (timeLeft <= 0) {
-        timeLeft = 0;
-        decide('timeout');
+      wd.x += wd.vx * dt;
+      wd.y += wd.vy * dt;
+      wd.vy += 560 * dt;
+      wd.rot += wd.vrot * dt;
+    }
+
+    for (let i = bossFlys.length - 1; i >= 0; i--) {
+      const bf = bossFlys[i];
+      bf.life -= dt;
+      if (bf.life <= 0) {
+        bossFlys[i] = bossFlys[bossFlys.length - 1];
+        bossFlys.pop();
+        continue;
       }
-    } else if (phase === 'resolve') {
+      bf.x += bf.vx * dt;
+      bf.y += bf.vy * dt;
+      bf.vy += 420 * dt;
+      bf.rot += bf.vrot * dt;
+    }
+
+    // Rotate visible rings smoothly
+    const rotCount = Math.min(rings.length, 12);
+    for (let i = 0; i < rotCount; i++) {
+      rings[i].rot = (rings[i].rot + rings[i].rotSpeed * dt) % (Math.PI * 2);
+    }
+
+    if (phase === 'ko') {
       phaseTimer += dt;
-      if (phaseTimer >= RESOLVE_DURATION) {
-        if (hearts <= 0 || visitorIdx >= TOTAL_VISITORS - 1) {
-          phase = 'result';
-          phaseTimer = 0;
-          if (hearts > 0 && correctCount >= 6) {
-            audio.play('win', 0.8);
-            audio.play('firework', 0.72);
-            juice.burst(W * 0.5, H * 0.32, 34, ['#FFD43B', '#4CC9F0', '#8CE99A', '#FF7EB6'], 330, 8);
-          } else if (hearts <= 0) {
-            audio.play('fail', 0.85, 0.9);
-          }
-        } else {
-          visitorIdx++;
-          startVisitor();
+      bounceCycle = Math.min(1, bounceCycle + dt * 1.4);
+      if (phaseTimer >= 1.0) {
+        phase = 'result';
+      }
+      return;
+    }
+
+    if (phase !== 'play') return;
+
+    if (graceTimer > 0) {
+      graceTimer = Math.max(0, graceTimer - dt);
+    }
+    if (feverTimer > 0) {
+      feverTimer = Math.max(0, feverTimer - dt);
+    }
+
+    const activeSmash = holding && graceTimer <= 0;
+    const topTargetY = rings.length > 0 ? rings[0].worldY : eggyWorldY;
+
+    if (activeSmash) {
+      // Hold-to-Smash Salted-Fish Meteor Descent! (1.65x speed in Fever!)
+      const smashSpeed = (feverTimer > 0 ? 1.65 : 1.0) * 495;
+      fishSpin += (feverTimer > 0 ? 24 : 16) * dt;
+      bounceCycle = 0;
+      eggyWorldY += smashSpeed * dt;
+
+      // Smash every ring crossed during this frame
+      while (rings.length > 0 && eggyWorldY >= rings[0].worldY && phase === 'play' && holding && graceTimer <= 0) {
+        handleSmashTopRing();
+      }
+    } else {
+      // Happily bouncing in place on top ring while waiting out danger sectors!
+      eggyWorldY = topTargetY;
+      smashStreak = 0;
+      if (feverTimer <= 0 && feverCharge > 0) {
+        feverCharge = Math.max(0, feverCharge - dt * 4.2);
+      }
+      const prevBounce = bounceCycle;
+      bounceCycle += dt * (graceTimer > 0 ? 2.0 : 2.55);
+      if (bounceCycle >= 1) {
+        bounceCycle -= 1;
+        if (hasHeldEver || prevBounce < 1) {
+          audio.play('boing', 0.32, 1.15);
         }
       }
     }
+
+    // Smooth downward-tracking camera
+    const desiredCamY = Math.max(camWorldY, eggyWorldY);
+    camWorldY += (desiredCamY - camWorldY) * Math.min(1, dt * 18);
   }
 
   function pointer(type, pt) {
@@ -379,493 +585,465 @@ export function createDetail(progress, bridge) {
         }
         return;
       }
-      if (phase === 'inspect') {
-        if (hitRect(pt, allowRect)) {
-          pressedBtn = 'allow';
-          decide('allow');
-          return;
-        }
-        if (hitRect(pt, blockRect)) {
-          pressedBtn = 'block';
-          decide('block');
-          return;
-        }
+      if (phase === 'play') {
+        holding = true;
+        holdPointerId = pt.id;
+        hasHeldEver = true;
+        graceTimer = 0; // Fresh press immediately lets player resume smashing!
       }
     } else if (type === 'pointerup' || type === 'pointercancel') {
-      pressedBtn = '';
+      if (holdPointerId === null || pt.id === holdPointerId) {
+        holdPointerId = null;
+        if (!keyHolding) holding = false;
+      }
     }
   }
 
-  function drawRefCard(ctx, w, safe, v) {
-    const cardW = Math.min(w - 26, 326);
-    const cardH = 88;
-    const cx = (w - cardW) / 2;
-    const cy = safe.top + 50;
+  function drawWedge(ctx, ringY, a0, a1, topCol, sideCol, isTrap, isBossRing) {
+    const midA = (a0 + a1) * 0.5;
+    const sinMid = Math.sin(midA);
 
-    ctx.save();
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.93)';
-    roundRectPath(ctx, cx, cy, cardW, cardH, 18);
-    ctx.fill();
-    ctx.strokeStyle = '#38BDF8';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-
-    // 1. Reference Eggy Photo Box (right-middle)
-    const photoW = 68;
-    const propBoxW = 68;
-    const propBoxX = cx + cardW - propBoxW - 10;
-    const photoX = propBoxX - photoW - 8;
-
-    ctx.fillStyle = '#E0F2FE';
-    roundRectPath(ctx, photoX, cy + 9, photoW, cardH - 18, 12);
-    ctx.fill();
-    ctx.strokeStyle = '#7DD3FC';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    drawSprite(ctx, assets.getEggy(v.ref.eggyId, v.ref.pose), photoX + photoW / 2, cy + cardH / 2 + 2, 58, 58);
-
-    // 2. Dedicated Fair Prop Badge Box right next to Reference Eggy Thumbnail!
-    const hasProp = !!v.ref.prop;
-    ctx.fillStyle = hasProp ? 'rgba(250, 204, 21, 0.18)' : 'rgba(51, 65, 85, 0.55)';
-    roundRectPath(ctx, propBoxX, cy + 9, propBoxW, cardH - 18, 12);
-    ctx.fill();
-    ctx.strokeStyle = hasProp ? '#FFD43B' : 'rgba(148, 163, 184, 0.45)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    if (hasProp) {
-      drawSprite(ctx, assets.getProp(v.ref.prop), propBoxX + propBoxW / 2, cy + 34, 42, 42);
-      ctx.fillStyle = '#FEF08A';
-      ctx.font = '900 11px "PingFang SC", system-ui, sans-serif';
-      ctx.fillText(v.ref.prop === 'prop_fish' ? '🐟持咸鱼' : '🎧戴耳机', propBoxX + propBoxW / 2, cy + cardH - 19);
-    } else {
-      ctx.fillStyle = '#94A3B8';
-      ctx.font = '800 18px system-ui, sans-serif';
-      ctx.fillText('∅', propBoxX + propBoxW / 2, cy + 33);
-      ctx.font = '800 11px "PingFang SC", system-ui, sans-serif';
-      ctx.fillText('无手持物', propBoxX + propBoxW / 2, cy + cardH - 19);
+    // 3D Extruded Outer Side Lip when wedge faces camera
+    if (sinMid > -0.22) {
+      ctx.fillStyle = sideCol;
+      ctx.beginPath();
+      ctx.ellipse(cx, ringY, ringRx, ringRy, 0, a0, a1, false);
+      ctx.ellipse(cx, ringY + RING_DEPTH, ringRx, ringRy, 0, a1, a0, true);
+      ctx.closePath();
+      ctx.fill();
     }
 
-    // 3. Left ID text + Pose & Prop summary
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#38BDF8';
-    ctx.font = '900 12px "PingFang SC", system-ui, sans-serif';
-    const stageTag = visitorIdx >= 3 ? '🔍高阶查房' : '📸真蛋参考图';
-    ctx.fillText(stageTag, cx + 14, cy + 21);
-
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '900 20px "PingFang SC", system-ui, sans-serif';
-    ctx.fillText(v.ref.name, cx + 14, cy + 46);
-
-    const propSummary = v.ref.prop === 'prop_fish'
-      ? '持咸鱼'
-      : (v.ref.prop === 'prop_headphones' ? '戴耳机' : '无手持物');
-    ctx.fillStyle = '#CBD5E1';
-    ctx.font = '700 12px "PingFang SC", system-ui, sans-serif';
-    ctx.fillText(`姿态:${v.ref.poseLabel} · ${propSummary}`, cx + 14, cy + 69);
-
-    ctx.restore();
-    return cy + cardH;
-  }
-
-  function drawCreepyWallShadow(ctx, vx, vy) {
-    // Dark purple clawed Hunter silhouette shadow projected on the wall behind Eggy, subtly waving!
-    const sway = Math.sin(t * 3.4) * 11;
-    const armWave = Math.sin(t * 5.2) * 14;
-    const sx = vx + 24 + sway;
-    const sy = vy - 18;
-
-    ctx.save();
-    // Soft eerie dark-violet shadow aura
-    const aura = ctx.createRadialGradient(sx, sy - 10, 12, sx, sy - 10, 96);
-    aura.addColorStop(0, 'rgba(88, 28, 135, 0.55)');
-    aura.addColorStop(1, 'rgba(15, 23, 42, 0)');
-    ctx.fillStyle = aura;
+    // Top 2.5D Elliptical Ring Face
+    ctx.fillStyle = topCol;
     ctx.beginPath();
-    ctx.arc(sx, sy - 10, 96, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Tall horned/hooded Hunter silhouette body on wall
-    ctx.fillStyle = 'rgba(18, 7, 36, 0.82)';
-    ctx.strokeStyle = 'rgba(168, 85, 247, 0.45)';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(sx - 44, sy + 72);
-    ctx.quadraticCurveTo(sx - 52, sy - 10, sx - 26, sy - 52);
-    // Left horn / ear
-    ctx.lineTo(sx - 38, sy - 92);
-    ctx.lineTo(sx - 10, sy - 66);
-    ctx.quadraticCurveTo(sx, sy - 72, sx + 12, sy - 66);
-    // Right horn / ear
-    ctx.lineTo(sx + 42, sy - 94);
-    ctx.lineTo(sx + 28, sy - 52);
-    ctx.quadraticCurveTo(sx + 54, sy - 10, sx + 44, sy + 72);
+    ctx.ellipse(cx, ringY, ringRx, ringRy, 0, a0, a1, false);
+    ctx.ellipse(cx, ringY, innerRx, innerRy, 0, a1, a0, true);
     ctx.closePath();
     ctx.fill();
+
+    ctx.strokeStyle = isTrap
+      ? '#EF4444'
+      : (isBossRing ? '#FEF08A' : 'rgba(255, 255, 255, 0.36)');
+    ctx.lineWidth = isTrap ? 2.2 : 1.3;
     ctx.stroke();
 
-    // Waving clawed shadow arms extending left & right!
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = 'rgba(18, 7, 36, 0.86)';
-    ctx.lineWidth = 11;
-    // Right clawed arm
-    ctx.beginPath();
-    ctx.moveTo(sx + 32, sy - 14);
-    ctx.quadraticCurveTo(sx + 72, sy - 34 + armWave, sx + 86, sy - 58 + armWave);
-    ctx.stroke();
-    // Three sharp shadow claws
-    ctx.lineWidth = 3.5;
-    ctx.strokeStyle = 'rgba(168, 85, 247, 0.62)';
-    for (let c = -1; c <= 1; c++) {
-      ctx.beginPath();
-      ctx.moveTo(sx + 84, sy - 56 + armWave);
-      ctx.lineTo(sx + 96 + c * 5, sy - 74 + armWave + Math.abs(c) * 4);
-      ctx.stroke();
+    // Spiked Hazard Teeth & ⚡ Icon on Dark-Crimson Trap Wedges!
+    if (isTrap) {
+      const midRx = (ringRx + innerRx) * 0.52;
+      const midRy = (ringRy + innerRy) * 0.52;
+      const sx = cx + Math.cos(midA) * midRx;
+      const sy = ringY + sinMid * midRy;
+
+      // 3 sharp crimson-gold spikes sticking straight up!
+      ctx.fillStyle = '#EF4444';
+      for (let sp = -1; sp <= 1; sp++) {
+        const sa = midA + sp * 0.14;
+        const px = cx + Math.cos(sa) * midRx;
+        const py = ringY + Math.sin(sa) * midRy;
+        ctx.beginPath();
+        ctx.moveTo(px - 4.5, py + 1);
+        ctx.lineTo(px, py - 10);
+        ctx.lineTo(px + 4.5, py + 1);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      if (sinMid > 0.15) {
+        ctx.font = '700 13px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('⚡', sx, sy + 1);
+      }
     }
-    ctx.restore();
   }
 
-  function drawDormDoorAndVisitor(ctx, w, h, topBound, bottomBound, v) {
-    const doorW = Math.min(w - 32, 326);
-    const doorH = Math.max(236, bottomBound - topBound - 30);
-    const dx = (w - doorW) / 2;
-    const dy = topBound + 12;
-
-    ctx.save();
-    const frameGrad = ctx.createLinearGradient(dx, dy, dx, dy + doorH);
-    frameGrad.addColorStop(0, '#334155');
-    frameGrad.addColorStop(1, '#1E293B');
-    ctx.fillStyle = frameGrad;
-    roundRectPath(ctx, dx, dy, doorW, doorH, 26);
-    ctx.fill();
-    ctx.strokeStyle = '#64748B';
-    ctx.lineWidth = 4;
-    ctx.stroke();
-
-    const lampColor = phase === 'resolve'
-      ? (lastAction.endsWith('ok') ? '#22C55E' : '#EF4444')
-      : (timeLeft < 2.0 ? '#EF4444' : '#FACC15');
-    ctx.fillStyle = lampColor;
-    ctx.beginPath();
-    ctx.arc(w / 2, dy + 16, 7, 0, Math.PI * 2);
-    ctx.fill();
-
-    const winPad = 18;
-    const wx = dx + winPad;
-    const wy = dy + 30;
-    const ww = doorW - winPad * 2;
-    const wh = doorH - 52;
-
-    ctx.save();
-    roundRectPath(ctx, wx, wy, ww, wh, 18);
-    ctx.clip();
-
-    // Hallway wall backdrop inside window
-    const hallGrad = ctx.createLinearGradient(wx, wy, wx, wy + wh);
-    if (phase === 'resolve' && lastAction === 'let_ok') {
-      hallGrad.addColorStop(0, '#FEF08A');
-      hallGrad.addColorStop(1, '#F59E0B');
-    } else {
-      hallGrad.addColorStop(0, '#1E293B');
-      hallGrad.addColorStop(0.68, '#172554');
-      hallGrad.addColorStop(1, '#0F172A');
+  function drawTowerAndRings(ctx, w, h) {
+    const pal = CHAPTER_PALETTES[activeChapter % CHAPTER_PALETTES.length];
+    const key = `${w}|${h}|${activeChapter}`;
+    if (key !== bgCacheKey) {
+      bgCacheKey = key;
+      bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+      bgGrad.addColorStop(0, pal.bgTop);
+      bgGrad.addColorStop(0.5, pal.bgMid);
+      bgGrad.addColorStop(1, pal.bgBot);
     }
-    ctx.fillStyle = hallGrad;
-    ctx.fillRect(wx, wy, ww, wh);
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, w, h);
 
-    // Subtle illuminated wall spotlight so shadows on the back wall are crisp & readable!
-    const moon = ctx.createRadialGradient(w / 2, wy + wh * 0.42, 18, w / 2, wy + wh * 0.46, ww * 0.68);
-    moon.addColorStop(0, 'rgba(186, 230, 253, 0.28)');
-    moon.addColorStop(1, 'rgba(15, 23, 42, 0)');
-    ctx.fillStyle = moon;
-    ctx.fillRect(wx, wy, ww, wh);
+    // Determine visible rings on screen
+    let maxVisIdx = -1;
+    for (let i = 0; i < rings.length; i++) {
+      const sy = anchorY + (rings[i].worldY - camWorldY);
+      if (sy - ringRy > h + 40) break;
+      maxVisIdx = i;
+    }
 
-    const walkP = phase === 'walkin' ? Math.min(1, phaseTimer / WALK_DURATION) : 1;
-    const easeWalk = 1 - Math.pow(1 - walkP, 3);
-    const resP = phase === 'resolve' ? Math.min(1, phaseTimer / RESOLVE_DURATION) : 0;
+    // --- PASS 1: Back Halves of Visible Rings (behind Central Column!) ---
+    for (let i = maxVisIdx; i >= 0; i--) {
+      const r = rings[i];
+      const ryScreen = anchorY + (r.worldY - camWorldY);
+      if (ryScreen + ringRy < -30) continue;
+      const rPal = CHAPTER_PALETTES[r.chapter % CHAPTER_PALETTES.length];
+      const step = (Math.PI * 2) / r.nSectors;
 
-    let vx = wx + ww * 0.5 - (1 - easeWalk) * ww * 0.7;
-    let vy = wy + wh * 0.60 - Math.abs(Math.sin(walkP * Math.PI * 2)) * 14 + Math.sin(t * 4.5) * 4;
-    let vScaleX = 1;
-    let vScaleY = 1;
-    let vRot = 0;
-    let vPose = v.showPose;
-
-    if (phase === 'resolve') {
-      if (lastAction === 'let_ok') {
-        vPose = 'pose';
-        vy -= Math.abs(Math.sin(resP * Math.PI * 3)) * 22;
-        vScaleX = 1 + resP * 0.22;
-        vScaleY = 1 + resP * 0.22;
-      } else if (lastAction === 'block_bad') {
-        vPose = 'sit';
-        vScaleY = 0.65;
-        vScaleX = 1.25;
-        vy += 28;
-      } else if (lastAction === 'block_ok') {
-        vScaleY = 0.55;
-        vScaleX = 1.3;
-        vy += 32;
+      for (let k = 0; k < r.nSectors; k++) {
+        const a0 = r.rot + k * step + 0.028;
+        const a1 = r.rot + (k + 1) * step - 0.028;
+        if (Math.sin((a0 + a1) * 0.5) < 0) {
+          const isTrap = r.traps[k];
+          const c = rPal.wedges[k % rPal.wedges.length];
+          const topCol = r.bossId ? '#FACC15' : (isTrap ? '#1A060D' : c.top);
+          const sideCol = r.bossId ? '#B45309' : (isTrap ? '#7F1D1D' : c.side);
+          drawWedge(ctx, ryScreen, a0, a1, topCol, sideCol, isTrap, !!r.bossId);
+        }
       }
     }
 
-    // Blink demon cycle: 100% normal for 0.65s, flashes crimson slit-eyes + twitching shadow for 0.30s every 0.95s!
-    const blinkCycle = phaseTimer % 0.95;
-    const demonBlinkActive = v.isFake && v.tell === 'blink_demon' && (
-      (phase === 'inspect' && blinkCycle >= 0.65) || phase === 'resolve'
-    );
+    // --- PASS 2: Central Haunted-Castle Stone Elevator Column ---
+    ctx.save();
+    ctx.fillStyle = pal.pillar;
+    ctx.fillRect(cx - colHalfW, 0, colHalfW * 2, h);
 
-    // --- BACKGROUND TELLS ---
-    if (v.isFake && !(phase === 'resolve' && lastAction === 'let_bad')) {
-      if (v.tell === 'hunter_peek') {
-        const peekOffset = Math.sin(t * 3.8) * 10;
-        drawSprite(ctx, assets.getHunter(v.hunterId), vx + 54 + peekOffset, vy - 14, 138, 156, {
-          rot: 0.12,
-          alpha: 0.94,
-        });
-      } else if (v.tell === 'creepy_double_shadow') {
-        drawCreepyWallShadow(ctx, vx, vy);
-      } else if (v.tell === 'upside_glitch') {
-        vScaleY = -1;
-        vRot = Math.sin(t * 16) * 0.12;
-        const jx = Math.sin(t * 40) * 8;
-        drawSprite(ctx, assets.getEggy(v.showEggyId, vPose), vx + jx + 12, vy, 154, 154, {
-          scaleY: -1,
-          alpha: 0.35,
-        });
-      } else if (v.tell === 'color_glitch') {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(239, 68, 68, 0.72)';
-        ctx.lineWidth = 4;
-        ctx.setLineDash([10, 8]);
-        ctx.beginPath();
-        ctx.arc(vx, vy, 78 + Math.sin(t * 10) * 4, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      } else if (demonBlinkActive) {
-        // Twitching jagged shadow spike beneath Eggy during the 0.30s demon blink!
-        ctx.save();
-        ctx.fillStyle = 'rgba(127, 29, 29, 0.55)';
-        ctx.beginPath();
-        ctx.ellipse(vx + Math.sin(t * 65) * 8, vy + 66, 68, 16, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-    } else if (!v.isFake) {
-      // Soft normal round wall/floor shadow behind genuine Eggy
-      ctx.save();
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
+    // 3D cylindrical left highlight & right shadow bands (zero gradient alloc!)
+    ctx.fillStyle = pal.pillarHi;
+    ctx.fillRect(cx - colHalfW + 5, 0, 11, h);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.fillRect(cx + colHalfW - 10, 0, 10, h);
+
+    // Scrolling stone courses & glowing haunted elevator windows!
+    const brickStep = 56;
+    const offset = -(camWorldY % brickStep);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
+    ctx.lineWidth = 1.5;
+    for (let y = offset; y < h + brickStep; y += brickStep) {
       ctx.beginPath();
-      ctx.ellipse(vx + 10, vy + 8, 56, 58, 0, 0, Math.PI * 2);
+      ctx.moveTo(cx - colHalfW, y);
+      ctx.lineTo(cx + colHalfW, y);
+      ctx.stroke();
+
+      // Glowing arched gothic window every 2 courses
+      const courseNum = Math.round((y - offset + camWorldY) / brickStep);
+      if (courseNum % 2 === 0) {
+        ctx.fillStyle = feverTimer > 0 ? 'rgba(253, 224, 71, 0.35)' : 'rgba(56, 189, 248, 0.16)';
+        roundRectPath(ctx, cx - 8, y + 14, 16, 24, 8);
+        ctx.fill();
+      }
+    }
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - colHalfW, 0);
+    ctx.lineTo(cx - colHalfW, h);
+    ctx.moveTo(cx + colHalfW, 0);
+    ctx.lineTo(cx + colHalfW, h);
+    ctx.stroke();
+    ctx.restore();
+
+    // --- PASS 3: Front Halves of Visible Rings + Perched 20-Floor Bosses! ---
+    for (let i = maxVisIdx; i >= 0; i--) {
+      const r = rings[i];
+      const ryScreen = anchorY + (r.worldY - camWorldY);
+      if (ryScreen + ringRy < -30) continue;
+      const rPal = CHAPTER_PALETTES[r.chapter % CHAPTER_PALETTES.length];
+      const step = (Math.PI * 2) / r.nSectors;
+
+      for (let k = 0; k < r.nSectors; k++) {
+        const a0 = r.rot + k * step + 0.028;
+        const a1 = r.rot + (k + 1) * step - 0.028;
+        if (Math.sin((a0 + a1) * 0.5) >= 0) {
+          const isTrap = r.traps[k];
+          const c = rPal.wedges[k % rPal.wedges.length];
+          const topCol = r.bossId ? '#FACC15' : (isTrap ? '#1A060D' : c.top);
+          const sideCol = r.bossId ? '#B45309' : (isTrap ? '#991B1B' : c.side);
+          drawWedge(ctx, ryScreen, a0, a1, topCol, sideCol, isTrap, !!r.bossId);
+        }
+      }
+
+      // Draw Boss Hunter standing on every 20th Golden Boss Ring!
+      if (r.bossId) {
+        const bossY = ryScreen + (ringRy + innerRy) * 0.5 - 24;
+        const bx = cx + Math.sin(t * 4 + r.floorNum) * 26;
+        drawSprite(ctx, assets.getHunter(r.bossId), bx, bossY, 84, 92, {
+          rot: Math.sin(t * 7) * 0.07,
+          shadow: true,
+        });
+        drawBadge(ctx, bx, bossY - 50, `👑 ${r.floorNum}层·${hunterShort(r.bossId)} +600`, {
+          bg: 'rgba(127, 29, 29, 0.92)',
+          color: '#FEF08A',
+          border: '#FFD43B',
+          fontSize: 11,
+          h: 22,
+          padX: 8,
+        });
+      }
+    }
+
+    // --- PASS 4: Shattered Flying 2.5D Wedge Pieces & Sky-Blasted Bosses ---
+    for (let i = 0; i < wedgeDebris.length; i++) {
+      const wd = wedgeDebris[i];
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, wd.life * 2.2);
+      ctx.translate(wd.x, wd.y);
+      ctx.rotate(wd.rot);
+      ctx.fillStyle = wd.sideCol;
+      roundRectPath(ctx, -wd.w * 0.5, -wd.h * 0.5 + 4, wd.w, wd.h, 5);
+      ctx.fill();
+      ctx.fillStyle = wd.topCol;
+      roundRectPath(ctx, -wd.w * 0.5, -wd.h * 0.5, wd.w, wd.h, 5);
       ctx.fill();
       ctx.restore();
     }
 
-    // Draw Visitor Eggy (unless Hunter already busted through on let_bad!)
-    const showHunterJumpIn = phase === 'resolve' && lastAction === 'let_bad';
-    if (!showHunterJumpIn) {
-      drawSprite(ctx, assets.getEggy(v.showEggyId, vPose), vx, vy, 156, 156, {
-        scaleX: vScaleX,
-        scaleY: vScaleY,
-        rot: vRot,
-        shadow: vScaleY > 0,
+    for (let i = 0; i < bossFlys.length; i++) {
+      const bf = bossFlys[i];
+      drawSprite(ctx, assets.getHunter(bf.id), bf.x, bf.y, 92, 102, {
+        rot: bf.rot,
       });
+    }
+  }
 
-      // Draw visitor's held prop (either real prop or impostor's wrong_prop!)
-      if (v.showProp) {
-        const px = vx + 50;
-        const py = vy - 24;
-        drawSprite(ctx, assets.getProp(v.showProp), px, py, 74, 74, {
-          rot: Math.sin(t * 5) * 0.14,
-        });
-      }
+  function drawHeroMeteor(ctx, w, h) {
+    const activeSmash = holding && graceTimer <= 0 && phase === 'play';
+    const isFever = feverTimer > 0;
+    const frontOffsetY = (ringRy + innerRy) * 0.5;
+    const baseScreenY = anchorY + (eggyWorldY - camWorldY) + frontOffsetY - 24;
+    const hopOffset = activeSmash ? 0 : Math.sin(bounceCycle * Math.PI) * (graceTimer > 0 ? 62 : 42);
+    const ey = baseScreenY - hopOffset;
 
-      // Sinister crimson slit-eyes during blink_demon flash!
-      if (demonBlinkActive) {
-        ctx.save();
-        ctx.fillStyle = '#EF4444';
-        ctx.shadowColor = '#EF4444';
-        ctx.shadowBlur = 16;
-        ctx.beginPath();
-        ctx.ellipse(vx - 17, vy - 16, 10, 5.5, 0.18, 0, Math.PI * 2);
-        ctx.ellipse(vx + 17, vy - 16, 10, 5.5, -0.18, 0, Math.PI * 2);
-        ctx.fill();
-        // Vertical crimson/gold demon pupils
-        ctx.fillStyle = '#FEF08A';
-        ctx.beginPath();
-        ctx.ellipse(vx - 17, vy - 16, 2.2, 5, 0, 0, Math.PI * 2);
-        ctx.ellipse(vx + 17, vy - 16, 2.2, 5, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
+    ctx.save();
 
-      if (v.isFake && (v.tell === 'upside_glitch' || v.tell === 'color_glitch')) {
-        ctx.save();
-        for (let g = 0; g < 5; g++) {
-          const gy = wy + ((t * 180 + g * 58) % wh);
-          ctx.fillStyle = g % 2 === 0 ? 'rgba(56,189,248,0.28)' : 'rgba(244,63,94,0.28)';
-          ctx.fillRect(wx, gy, ww, 4);
-        }
-        ctx.restore();
-      }
-    } else {
-      const jp = Math.min(1, resP * 2.2);
-      const hScale = 0.75 + jp * 0.72;
-      drawSprite(ctx, assets.getHunter(v.hunterId), w / 2, wy + wh * 0.54, 230, 250, {
-        scaleX: hScale,
-        scaleY: hScale,
-        rot: Math.sin(t * 24) * 0.08,
-      });
-      if (lastRevealText) {
-        drawBadge(ctx, w / 2, wy + 30, `⚠️ 漏看破绽：${lastRevealText}`, {
-          bg: 'rgba(127,29,29,0.94)',
-          color: '#FEF08A',
-          border: '#EF4444',
-          fontSize: 15,
-          h: 32,
-          padX: 12,
-        });
-      }
+    // Target Landing Spot Crosshair on top ring front wedge!
+    if (rings.length > 0 && phase === 'play') {
+      const topScreenY = anchorY + (rings[0].worldY - camWorldY) + frontOffsetY;
+      const dangerUnder = !isFever && isFrontSectorTrap(rings[0]);
+      ctx.strokeStyle = dangerUnder ? '#EF4444' : '#FEF08A';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(cx, topScreenY, 18, 7, 0, 0, Math.PI * 2);
+      ctx.stroke();
     }
 
-    // Security Shutter Slam Animation on block!
-    if (phase === 'resolve' && (lastAction === 'block_ok' || lastAction === 'block_bad')) {
-      const slamP = Math.min(1, resP / 0.24);
-      const shutterH = wh * (0.86 * slamP);
-      ctx.fillStyle = '#1E293B';
-      ctx.fillRect(wx, wy, ww, shutterH);
-      ctx.fillStyle = '#FACC15';
-      ctx.fillRect(wx, wy + shutterH - 28, ww, 28);
-      ctx.fillStyle = '#111827';
-      for (let sx = wx - 20; sx < wx + ww + 20; sx += 32) {
-        ctx.beginPath();
-        ctx.moveTo(sx, wy + shutterH - 28);
-        ctx.lineTo(sx + 16, wy + shutterH - 28);
-        ctx.lineTo(sx + 6, wy + shutterH);
-        ctx.lineTo(sx - 10, wy + shutterH);
-        ctx.closePath();
-        ctx.fill();
-      }
-      if (lastAction === 'block_ok' && slamP >= 0.9) {
-        drawSprite(ctx, assets.getHunter(v.hunterId), w / 2, wy + shutterH * 0.42, 118, 118, {
-          rot: Math.sin(t * 14) * 0.18,
-          alpha: 0.92,
-        });
-        drawBadge(ctx, w / 2, wy + shutterH - 54, `🚨 ${lastRevealText}`, {
-          bg: 'rgba(15,23,42,0.94)',
-          color: '#FFD43B',
-          border: '#FFD43B',
-          fontSize: 16,
-          h: 34,
-          padX: 14,
-        });
-      }
-    }
+    // Vertical Meteor Comet Flame Tail while smashing downward!
+    if (activeSmash || isFever) {
+      const tailH = isFever ? 128 : 86;
+      ctx.fillStyle = isFever ? 'rgba(250, 204, 21, 0.36)' : 'rgba(56, 189, 248, 0.28)';
+      ctx.beginPath();
+      ctx.moveTo(cx - 24, ey);
+      ctx.lineTo(cx, ey - tailH);
+      ctx.lineTo(cx + 24, ey);
+      ctx.closePath();
+      ctx.fill();
 
-    ctx.fillStyle = 'rgba(255,255,255,0.05)';
-    ctx.beginPath();
-    ctx.moveTo(wx + 20, wy);
-    ctx.lineTo(wx + 85, wy);
-    ctx.lineTo(wx + 25, wy + wh);
-    ctx.lineTo(wx - 40, wy + wh);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.restore(); // end window clip
-
-    ctx.strokeStyle = phase === 'inspect' && timeLeft < 2 ? '#EF4444' : '#94A3B8';
-    ctx.lineWidth = 4;
-    roundRectPath(ctx, wx, wy, ww, wh, 18);
-    ctx.stroke();
-
-    const barY = dy + doorH - 13;
-    const ratio = phase === 'inspect' ? Math.max(0, timeLeft / INSPECT_DURATION) : 0;
-    ctx.fillStyle = 'rgba(15,23,42,0.8)';
-    roundRectPath(ctx, wx, barY, ww, 8, 4);
-    ctx.fill();
-    if (ratio > 0.01) {
-      ctx.fillStyle = ratio > 0.4 ? '#38BDF8' : (ratio > 0.2 ? '#FACC15' : '#EF4444');
-      roundRectPath(ctx, wx, barY, ww * ratio, 8, 4);
+      ctx.fillStyle = isFever ? 'rgba(254, 240, 138, 0.58)' : 'rgba(186, 230, 253, 0.45)';
+      ctx.beginPath();
+      ctx.moveTo(cx - 13, ey);
+      ctx.lineTo(cx, ey - tailH * 0.7);
+      ctx.lineTo(cx + 13, ey);
+      ctx.closePath();
       ctx.fill();
     }
+
+    // Circular 🔥 黄金无敌陨石环 around Eggy (fills 0..10 on continuous smash, blazes gold in Fever!)
+    const ringR = 40;
+    if (isFever) {
+      const remFrac = clamp(feverTimer / FEVER_DURATION, 0, 1);
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.24)';
+      ctx.beginPath();
+      ctx.arc(cx, ey, ringR + 6 + Math.sin(t * 18) * 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#FEF08A';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(cx, ey, ringR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * remFrac);
+      ctx.stroke();
+    } else if (feverCharge > 0.05) {
+      const frac = clamp(feverCharge / FEVER_REQ, 0, 1);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(cx, ey, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#FFD43B';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.arc(cx, ey, ringR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * frac);
+      ctx.stroke();
+    }
+
+    // Squash-and-stretch on idle bounce vs taut meteor spin when holding!
+    let scaleX = 1;
+    let scaleY = 1;
+    if (!activeSmash && bounceCycle < 0.14) {
+      const sq = (0.14 - bounceCycle) / 0.14;
+      scaleX = 1 + sq * 0.18;
+      scaleY = 1 - sq * 0.16;
+    } else if (activeSmash) {
+      scaleX = 0.92;
+      scaleY = 1.1;
+    }
+
+    const pose = phase === 'ko' ? 'sit' : (activeSmash && heroId === 'red' ? 'angry' : 'pose');
+    const blinkAlpha = graceTimer > 0 && Math.floor(t * 16) % 2 === 0 ? 0.55 : 1;
+    drawSprite(ctx, assets.getEggy(heroId, pose), cx, ey, 68, 68, {
+      scaleX,
+      scaleY,
+      rot: activeSmash ? Math.sin(t * 28) * 0.14 : 0,
+      alpha: blinkAlpha,
+      shadow: !activeSmash,
+    });
+
+    // Spinning Salted-Fish Meteor Blades when holding or in Fever!
+    if (activeSmash || isFever) {
+      const bladeCount = isFever ? 2 : 1;
+      for (let b = 0; b < bladeCount; b++) {
+        const ang = fishSpin + b * Math.PI;
+        drawSprite(
+          ctx,
+          assets.getProp('prop_fish'),
+          cx + Math.cos(ang) * 38,
+          ey + Math.sin(ang) * 18,
+          44,
+          44,
+          { rot: ang + 1.2 },
+        );
+      }
+    }
     ctx.restore();
+
+    // 0.2s Animated Press-and-Hold Finger Cue before first hold!
+    if (phase === 'play' && !hasHeldEver) {
+      const safe = bridge.getSafeRect();
+      const gy = Math.min(safe.bottom - 74, h * 0.77);
+      const pressScale = 0.86 + (Math.sin(t * 4.5) * 0.5 + 0.5) * 0.24;
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(255, 212, 59, 0.28)';
+      ctx.beginPath();
+      ctx.arc(cx, gy, 26 * pressScale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FFD43B';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      ctx.font = '700 24px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('👆', cx, gy + 3);
+
+      drawBadge(ctx, cx, gy + 44, '按住变咸鱼陨石狂砸 · 遇黑红⚡松手停!', {
+        bg: 'rgba(15, 23, 42, 0.88)',
+        color: '#FEF08A',
+        border: 'rgba(255, 212, 59, 0.55)',
+        fontSize: 13,
+        h: 28,
+        padX: 12,
+      });
+      ctx.restore();
+    } else if (isFever && phase === 'play') {
+      const safe = bridge.getSafeRect();
+      drawBadge(ctx, cx, safe.bottom - 24, `🔥 黄金无敌陨石 ${feverTimer.toFixed(1)}s · 陷阱全碾碎!`, {
+        bg: 'rgba(161, 98, 7, 0.92)',
+        color: '#FEF08A',
+        border: '#FFD43B',
+        fontSize: 13,
+        h: 28,
+        padX: 12,
+      });
+    }
   }
 
   function drawHud(ctx, w) {
     const safe = bridge.getSafeRect();
-    const y = safe.top + 23;
+    const y = safe.top + 22;
+    const pillH = 32;
 
-    drawBadge(ctx, safe.left + 44, y, `${visitorIdx + 1}/${TOTAL_VISITORS}`, {
-      bg: 'rgba(15,23,42,0.8)',
-      color: '#FFD43B',
-      border: 'rgba(255,212,59,0.45)',
-      fontSize: 15,
-      h: 32,
-      padX: 12,
-    });
+    // 1. Floor & Next Boss Progress Pill (Left)
+    const floorW = 86;
+    const floorX = safe.left;
+    const bossProg = (floorsCleared % 20) / 20;
 
-    const heartsStr = '❤️'.repeat(hearts) + '🖤'.repeat(3 - hearts);
-    drawBadge(ctx, w * 0.5, y, `${heartsStr}  ${score}`, {
-      bg: 'rgba(15,23,42,0.8)',
-      color: '#FFFFFF',
-      border: 'rgba(255,255,255,0.2)',
-      fontSize: 15,
-      h: 32,
-      padX: 14,
-    });
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    roundRectPath(ctx, floorX, y - pillH * 0.5, floorW, pillH, 16);
+    ctx.fill();
+    ctx.strokeStyle = '#FFD43B';
+    ctx.lineWidth = 2;
+    ctx.stroke();
 
-    soundRect = drawSoundButton(ctx, safe.right - 26, y, audio.muted);
+    // Mini 20-floor Boss progress bar inside floor pill
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+    roundRectPath(ctx, floorX + 10, y + pillH * 0.5 - 7, floorW - 20, 4, 2);
+    ctx.fill();
+    ctx.fillStyle = '#FFD43B';
+    roundRectPath(ctx, floorX + 10, y + pillH * 0.5 - 7, Math.max(4, (floorW - 20) * bossProg), 4, 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#FFD43B';
+    ctx.font = '900 13px "PingFang SC", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`🏰 ${floorsCleared}层`, floorX + floorW * 0.5, y - 3);
+
+    // 4. Sound Button (Far Right)
+    const soundCx = safe.right - 22;
+    soundRect = drawSoundButton(ctx, soundCx, y, audio.muted);
+
+    // Middle span for Score + 3 Shield Hearts
+    const spanL = floorX + floorW + 6;
+    const spanR = soundCx - 28;
+
+    // 3. 3 Shield Hearts Pill (Right-Center): ❤️❤️❤️
+    const heartsW = 74;
+    const heartsX = spanR - heartsW;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+    roundRectPath(ctx, heartsX, y - pillH * 0.5, heartsW, pillH, 16);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(244, 63, 94, 0.45)';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    ctx.font = '700 14px system-ui, sans-serif';
+    for (let i = 0; i < MAX_HEARTS; i++) {
+      ctx.globalAlpha = i < hearts ? 1 : 0.25;
+      ctx.fillText('❤️', heartsX + 15 + i * 22, y + 1);
+    }
+    ctx.globalAlpha = 1;
+
+    // 2. Score Pill (Center)
+    const scoreX = spanL;
+    const scoreW = Math.max(78, heartsX - 6 - scoreX);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+    roundRectPath(ctx, scoreX, y - pillH * 0.5, scoreW, pillH, 16);
+    ctx.fill();
+    ctx.strokeStyle = feverTimer > 0 ? '#FFD43B' : 'rgba(56, 189, 248, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '900 13px "PingFang SC", system-ui, sans-serif';
+    ctx.fillText(`${score}分`, scoreX + scoreW * 0.5, y + 1, scoreW - 12);
+    ctx.restore();
   }
 
   function draw(ctx, w, h) {
-    const safe = bridge.getSafeRect();
-    const v = visitors[visitorIdx] || visitors[0];
+    if (!layoutReady) layout(w, h);
 
     ctx.save();
     juice.applyShake(ctx);
-
-    const bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, '#0a1020');
-    bg.addColorStop(0.5, '#131d36');
-    bg.addColorStop(1, '#090d1a');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-
-    const refBottom = drawRefCard(ctx, w, safe, v);
-    drawDormDoorAndVisitor(ctx, w, h, refBottom, allowRect.y - 10, v);
-
-    if (phase !== 'result') {
-      const enabled = phase === 'inspect';
-      ctx.save();
-      ctx.globalAlpha = enabled ? 1 : 0.55;
-      drawPillButton(ctx, allowRect, '开门放行', {
-        icon: '✅',
-        bg: '#22C55E',
-        bgBottom: '#15803D',
-        text: '#FFFFFF',
-        fontSize: 19,
-        pressed: pressedBtn === 'allow',
-        radius: 22,
-      });
-      drawPillButton(ctx, blockRect, '拉闸拦截', {
-        icon: '🚨',
-        bg: '#EF4444',
-        bgBottom: '#B91C1C',
-        text: '#FFFFFF',
-        fontSize: 19,
-        pressed: pressedBtn === 'block',
-        radius: 22,
-      });
-      ctx.restore();
-    }
-
+    drawTowerAndRings(ctx, w, h);
+    drawHeroMeteor(ctx, w, h);
     juice.draw(ctx);
     ctx.restore();
 
     if (redFlash > 0.01) {
-      ctx.fillStyle = `rgba(239, 68, 68, ${redFlash * 0.45})`;
+      ctx.fillStyle = `rgba(239, 68, 68, ${redFlash * 0.36})`;
+      ctx.fillRect(0, 0, w, h);
+    }
+    if (goldFlash > 0.01) {
+      ctx.fillStyle = `rgba(253, 224, 71, ${goldFlash * 0.22})`;
       ctx.fillRect(0, 0, w, h);
     }
 
@@ -893,10 +1071,10 @@ export function createDetail(progress, bridge) {
   }
 
   function cancel() {
-    pressedBtn = '';
+    holding = false;
+    holdPointerId = null;
+    keyHolding = false;
   }
-
-  buildRun();
 
   return {
     playable() { return true; },

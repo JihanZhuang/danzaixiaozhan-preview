@@ -5,12 +5,14 @@ import {
   createJuice, drawBadge, drawPillButton, drawResultCard,
   drawSoundButton, hitRect, roundRectPath,
 } from '../../../shared/canvas-ui.js';
-import { createEggyStage, EGGY_SKINS, SKIN_ORDER } from '../eggy3d.js';
+import {
+  createEggyStage, EGGY_SKINS, EVO_FORMS,
+  MAX_EVO_XP, OVERCHARGE_XP, SKIN_ORDER,
+} from '../eggy3d.js';
 
 export function createDetail(progress, bridge) {
   const audio = progress.audio || (progress.audio = createAudio('../../shared/sfx/'));
   const assets = progress.assets || (progress.assets = createAssetBank('../../shared/assets/'));
-  // Preload Eggy sprites for the optional verdict card!
   assets.preload(SKIN_ORDER.map((id) => ['eggies', id === 'green' ? 'green_happy' : id === 'red' ? 'red_cheer' : `${id}_pose`]));
 
   const stage = createEggyStage(progress.selectedEggy || 'yellow');
@@ -19,21 +21,23 @@ export function createDetail(progress, bridge) {
   let w = 390, h = 844;
   let t = 0;
 
-  // Decompression & playful stats
-  let meter = 0; // 0..100
-  let level = 0;
+  // Evolution & playful stats
+  let maxUnlockedStage = 1;
+  let rebornCount = 0;
   let totalActions = progress.squishes || 0;
   let pokeCount = 0;
+  let pumpCount = 0;
+  let morphCount = 0;
   let squashCount = 0;
   let flingCount = 0;
   let slapCount = 0;
   let crackCount = 0;
-  let danceTime = 0;
+  let nextFishTurn = false;
   let showResult = false;
   let resultBtns = { btnRect: null, extraRect: null };
   let hintAlpha = 1;
   let noteTimer = 0;
-  let overloadSparkTimer = 0;
+  let starSparkTimer = 0;
 
   // Pointer interaction state
   let activePtr = null;
@@ -48,174 +52,285 @@ export function createDetail(progress, bridge) {
 
   // HUD hitboxes
   let soundRect = { x: 0, y: 0, w: 0, h: 0 };
-  let counterRect = { x: 0, y: 0, w: 180, h: 32 };
-  let badgeBtnRect = { x: 0, y: 0, w: 114, h: 32 };
+  let counterRect = { x: 0, y: 0, w: 130, h: 28 };
+  let formBtnRect = { x: 0, y: 0, w: 140, h: 28 };
+  let badgeBtnRect = { x: 0, y: 0, w: 68, h: 28 };
   let skinDots = [];
+  let stripY = 600;
   let toyBtns = [];
 
   function computeHudRowRects(width, safeTop) {
-    const rowY = safeTop + 54;
-    const rowH = 32;
-    const btnW = 114;
-    const gap = 8;
-    const cW = Math.min(182, Math.max(150, width - btnW - gap - 32));
-    const totalRowW = cW + gap + btnW;
-    const startRowX = Math.round(width / 2 - totalRowW / 2);
-    counterRect = { x: startRowX, y: rowY, w: cW, h: rowH };
-    badgeBtnRect = { x: startRowX + cW + gap, y: rowY, w: btnW, h: rowH };
+    const rowY = safeTop + 38;
+    const rowH = 28;
+    const showVerdict = maxUnlockedStage >= 2 && totalActions >= 6;
+    const gap = 6;
+
+    if (maxUnlockedStage < 2) {
+      const cW = Math.min(276, width - 32);
+      counterRect = { x: Math.round(width / 2 - cW / 2), y: rowY, w: cW, h: rowH };
+      formBtnRect = { x: 0, y: 0, w: 0, h: 0 };
+      badgeBtnRect = { x: 0, y: 0, w: 0, h: 0 };
+      return;
+    }
+
+    const vW = showVerdict ? 70 : 0;
+    const fW = stage.evoStage === 6 ? 132 : 128;
+    const avail = Math.min(366, width - 24);
+    const usedRight = fW + gap + (showVerdict ? vW + gap : 0);
+    const cW = Math.max(108, avail - usedRight);
+    const totalRowW = cW + usedRight;
+    const startXRow = Math.round(width / 2 - totalRowW / 2);
+
+    counterRect = { x: startXRow, y: rowY, w: cW, h: rowH };
+    formBtnRect = { x: startXRow + cW + gap, y: rowY, w: fW, h: rowH };
+    badgeBtnRect = showVerdict
+      ? { x: formBtnRect.x + fW + gap, y: rowY, w: vW, h: rowH }
+      : { x: 0, y: 0, w: 0, h: 0 };
   }
 
-  function addMeter(amount, cx = w * 0.5, cy = h * 0.45, isPoke = false) {
+  function safeCalloutY(rawY) {
+    const safe = bridge.getSafeRect();
+    return Math.max(safe.top + 88, Math.min(stripY - 26, rawY));
+  }
+
+  function triggerRebirthExplosion() {
+    rebornCount++;
+    maxUnlockedStage = 6;
+    if (stage.shellRemaining > 0) {
+      stage.crackShell(new THREE.Vector3(0, 0, 1.1), 24);
+    }
+    const eg = stage.projectEggyScreen(w, h);
+    audio.play('firework', 0.92);
+    audio.play('coin', 0.88, 1.18);
+    audio.play('boing', 0.90, 1.32);
+    juice.addShake(18);
+    juice.burst(eg.x, eg.y, 48, ['#FFD43B', '#FEF08A', '#FF7EB6', '#4CC9F0', '#8CE99A', '#FFFFFF'], 440, 9.5);
+    juice.ring(eg.x, eg.y, 175, '#FFD43B');
+    juice.ring(eg.x, eg.y, 120, '#FF85B8');
+    stage.setEvoStage(1);
+    juice.floatText(w * 0.5, safeCalloutY(h * 0.30), '🎈 砰! 超载爆金币转生小奶蛋!', '#FFD43B', 25);
+  }
+
+  function addGrowth(xpGain) {
     totalActions++;
     progress.squishes = totalActions;
-    const gain = (isPoke && stage.overloadTier >= 3) ? amount * 2 : amount;
-    meter += gain;
-    while (meter >= 100) {
-      meter -= 100;
-      level++;
-      stage.triggerOverload(level);
-      juice.addShake(15);
-      if (level === 1) {
-        audio.play('boing', 0.88, 1.24);
-        audio.play('giggle', 0.82, 1.16);
-        audio.play('win', 0.65, 1.06);
-        juice.burst(w * 0.5, h * 0.38, 34, ['#FF85B8', '#FFD43B', '#4CC9F0', '#FFFFFF'], 360, 8.5);
-        juice.ring(w * 0.5, h * 0.44, 155, '#FF85B8');
-        juice.floatText(w * 0.5, h * 0.27, '🎈 Lv.1 充气巨蛋态!', '#FF85B8', 28);
-      } else if (level === 2) {
-        audio.play('combo', 0.9, 1.16);
-        audio.play('firework', 0.82);
-        audio.play('win', 0.65, 1.1);
-        juice.burst(w * 0.5, h * 0.38, 40, ['#FFD43B', '#FF7EB6', '#4CC9F0', '#8CE99A', '#C084FC', '#FFFFFF'], 400, 9);
-        juice.ring(w * 0.5, h * 0.44, 165, '#4CC9F0');
-        juice.floatText(w * 0.5, h * 0.27, '💃 Lv.2 狂欢乱舞态!', '#4CC9F0', 28);
-      } else {
-        audio.play('firework', 0.92);
-        audio.play('win', 0.85, 1.14);
-        audio.play('coin', 0.82, 1.2);
-        juice.burst(w * 0.5, h * 0.38, 46, ['#FFD43B', '#FDE047', '#F59E0B', '#FFFFFF'], 430, 9.5);
-        juice.ring(w * 0.5, h * 0.44, 175, '#FFD43B');
-        juice.floatText(w * 0.5, h * 0.27, '👑 传说黄金果冻蛋觉醒!', '#FFD43B', 28);
-      }
+    const nextXP = stage.growthXP + xpGain;
+
+    // Overcharge burst if pumped past OVERCHARGE_XP at Lv.6!
+    if (stage.evoStage === 6 && nextXP >= OVERCHARGE_XP) {
+      triggerRebirthExplosion();
+      return;
     }
-    void cx; void cy;
+
+    const res = stage.setGrowthXP(nextXP);
+    if (res.stage > maxUnlockedStage) {
+      maxUnlockedStage = res.stage;
+    }
+
+    if (res.evolved) {
+      const form = EVO_FORMS[res.stage - 1];
+      const eg = stage.projectEggyScreen(w, h);
+      juice.addShake(13);
+      if (res.stage === 6) {
+        audio.play('firework', 0.92);
+        audio.play('win', 0.88, 1.1);
+        audio.play('coin', 0.82, 1.18);
+      } else if (res.stage >= 4) {
+        audio.play('combo', 0.88, 1.12);
+        audio.play('win', 0.72, 1.08);
+      } else {
+        audio.play('boing', 0.86, form.pitch);
+        audio.play('win', 0.68, 1.05);
+      }
+      juice.burst(eg.x, eg.y, 34, [form.accent, '#FFD43B', '#FF85B8', '#4CC9F0', '#FFFFFF'], 370, 8.5);
+      juice.ring(eg.x, eg.y, 150, form.accent);
+      juice.floatText(w * 0.5, safeCalloutY(eg.topY - 18), `${form.icon} 进化 Lv.${form.stage} ${form.name}!`, form.accent, 25);
+    }
   }
 
   function screenToWorldDelta(dxPx, dyPx) {
-    // Approximate mapping at z=0 plane for our FOV=38 camera
-    const factor = 5.4 / Math.max(360, h);
+    const factor = 6.2 / Math.max(360, h);
     return { dx: dxPx * factor, dy: -dyPx * factor };
   }
 
   function getVerdict() {
-    if (slapCount >= 4 && slapCount >= crackCount) {
-      return { title: '咸鱼连拍狂魔', badge: `🐟 狂拍 ${slapCount} 次`, sub: '蛋仔头顶星星已转成风火轮!' };
+    if (maxUnlockedStage >= 6 || rebornCount > 0) {
+      return {
+        title: '六阶黄金巨无霸饲主',
+        sub: rebornCount > 0
+          ? `已满级超载转生 ${rebornCount} 次 · 全6阶3D形态自由切换!`
+          : '成功把巴掌小奶蛋一路捏成皇冠黄金巨无霸!',
+      };
     }
-    if (crackCount >= 2) {
-      return { title: '脆皮糖衣粉碎机', badge: `🔨 敲碎 ${crackCount} 层脆皮`, sub: '咔嚓解压手感直接拉满!' };
+    if (morphCount >= 3) {
+      return { title: '百变捏脸揉面宗师', sub: `花式切换大饼/年糕条/圆滚滚 ${morphCount} 次!` };
     }
-    if (danceTime >= 6) {
-      return { title: '蛋仔岛蹦迪领舞', badge: `🎧 蹦迪 ${Math.round(danceTime)} 秒`, sub: '戴上耳机谁都不爱，节奏感拉满!' };
+    if (slapCount + crackCount >= 3) {
+      return { title: '脆皮咸鱼解压狂魔', sub: `敲碎糖衣 ${crackCount} 层 · 咸鱼连拍 ${slapCount} 次!` };
     }
-    if (flingCount >= 4) {
-      return { title: '弹力甩蛋大师', badge: `🌀 甩墙 ${flingCount} 次`, sub: '撞墙回弹超Q弹，蛋仔已晕头转向!' };
+    if (pumpCount >= 3) {
+      return { title: '元气吹蛋充气王', sub: `狂吹长大 ${pumpCount} 次 · 肚皮圆滚滚超Q弹!` };
     }
-    if (squashCount >= 3) {
-      return { title: '绝世揉面宗师', badge: `🥞 压扁 ${squashCount} 次`, sub: '一秒压成蛋饼，弹飞天花板!' };
+    if (flingCount >= 3 || squashCount >= 3) {
+      return { title: '弹力甩蛋大师', sub: '压扁回弹+撞墙Q弹，压力一扫而空!' };
     }
-    return { title: '治愈揉蛋手艺人', badge: `🫧 狂捏 ${totalActions} 下`, sub: '今天份压力已全部揉进蛋仔肚皮!' };
+    return { title: '治愈揉蛋手艺人', sub: `已进化至 Lv.${maxUnlockedStage} ${EVO_FORMS[maxUnlockedStage - 1].name}!` };
   }
 
   function computeLayout() {
     const safe = bridge.getSafeRect();
-    const bottomY = Math.min(h - 22, safe.bottom);
+    const bottomY = Math.min(h - 12, safe.bottom);
 
-    // 3 toy buttons at bottom
-    const toyY = bottomY - 62;
-    const toyGap = 10;
-    const availW = Math.min(360, w - 28);
+    // 3 Playful 3D Sculpt & Toy Buttons at very bottom
+    const toyH = 50;
+    const toyY = bottomY - toyH - 2;
+    const toyGap = 8;
+    const availW = Math.min(366, w - 24);
     const btnW = (availW - toyGap * 2) / 3;
     const startBtnX = w / 2 - availW / 2;
     toyBtns = [
-      { id: 'fish', icon: '🐟', label: '拍咸鱼', rect: { x: startBtnX, y: toyY, w: btnW, h: 56 } },
-      { id: 'shell', icon: '🔨', label: '敲脆皮', rect: { x: startBtnX + btnW + toyGap, y: toyY, w: btnW, h: 56 } },
-      { id: 'disco', icon: '🎧', label: '戴耳机', rect: { x: startBtnX + (btnW + toyGap) * 2, y: toyY, w: btnW, h: 56 } },
+      { id: 'pump', icon: '🫧', label: '狂吹长大', rect: { x: startBtnX, y: toyY, w: btnW, h: toyH } },
+      { id: 'morph', icon: '🥞', label: '捏扁/拉长', rect: { x: startBtnX + btnW + toyGap, y: toyY, w: btnW, h: toyH } },
+      { id: 'candy_fish', icon: '🍬', label: '裹脆皮', rect: { x: startBtnX + (btnW + toyGap) * 2, y: toyY, w: btnW, h: toyH } },
     ];
 
-    // 6 Eggy color dot strip directly above toy buttons
-    const dotY = toyY - 38;
-    const dotStep = Math.min(48, (availW - 20) / SKIN_ORDER.length);
+    // 6-Color Eggy Palette Bar directly ABOVE the 3 sculpt/toy buttons!
+    const dotY = toyY - 26;
+    stripY = dotY - 20;
+    const dotStep = Math.min(48, (availW - 24) / SKIN_ORDER.length);
     const dotStartX = w / 2 - ((SKIN_ORDER.length - 1) * dotStep) / 2;
     skinDots = SKIN_ORDER.map((id, i) => ({
       id,
       cx: dotStartX + i * dotStep,
       cy: dotY,
-      r: 17,
-      rect: { x: dotStartX + i * dotStep - 22, y: dotY - 22, w: 44, h: 44 },
+      r: 15,
+      rect: { x: dotStartX + i * dotStep - 21, y: dotY - 20, w: 42, h: 40 },
     }));
 
-    // Side-by-side non-overlapping sub-badge + Verdict button below meter
     computeHudRowRects(w, safe.top);
+
+    // Dynamically frame 3D camera so even Lv.6 (1.40x) Golden Crown never touches top bar or bottom palette!
+    stage.resize(w, h, {
+      topPx: safe.top + 68,
+      bottomPx: h - stripY + 8,
+    });
+  }
+
+  function handleFormCycleTap() {
+    hintAlpha = 0;
+    if (stage.evoStage === 6) {
+      triggerRebirthExplosion();
+      return;
+    }
+    const nextStage = stage.evoStage < maxUnlockedStage ? stage.evoStage + 1 : 1;
+    const spec = stage.setEvoStage(nextStage);
+    const eg = stage.projectEggyScreen(w, h);
+    audio.play('boing', 0.82, spec.pitch);
+    audio.play('pop', 0.72, 1.08);
+    juice.ring(eg.x, eg.y, 110, spec.accent);
+    juice.burst(eg.x, eg.y, 18, [spec.accent, '#FFD43B', '#FFFFFF'], 270, 7);
+    const msg = nextStage === 1
+      ? '🥚 变回迷你糯米小蛋 (0.56x)!'
+      : `${spec.icon} 切换 Lv.${spec.stage} ${spec.name}!`;
+    juice.floatText(w * 0.5, safeCalloutY(eg.topY - 14), msg, spec.accent, 22);
   }
 
   function handleToy(id) {
     hintAlpha = 0;
-    if (id === 'fish') {
-      slapCount++;
-      audio.play('click', 0.5);
-      stage.triggerFishSlap(() => {
-        audio.play('fish_slap', 0.92, 0.96 + Math.random() * 0.12);
-        juice.addShake(15);
-        juice.burst(w * 0.5, h * 0.44, 24, ['#FFD43B', '#FFFFFF', '#94A3B8', '#FF595E'], 320, 8);
-        juice.ring(w * 0.5, h * 0.44, 120, '#FFD43B');
-        juice.floatText(w * 0.5, h * 0.34, '啪!! 晕了!', '#FFD43B', 30);
-        addMeter(16);
-      });
-    } else if (id === 'shell') {
-      if (stage.shellRemaining > 0) {
-        // Also crack a chunk if tapped directly on button while coated!
-        const res = stage.crackShell(new THREE.Vector3(0, 0, 1.2), 7);
-        audio.play('crack', 0.88, 0.95 + Math.random() * 0.18);
-        juice.addShake(9);
-        juice.burst(w * 0.5, h * 0.45, 18, ['#F59E0B', '#FDE68A', '#FFFFFF'], 290, 7);
-        if (res.remaining === 0) {
-          crackCount++;
-          audio.play('combo', 0.85, 1.15);
-          juice.floatText(w * 0.5, h * 0.34, '脆皮全碎!! 爽!', '#FDE68A', 28);
-          addMeter(24);
-        } else {
-          juice.floatText(w * 0.5, h * 0.38, '咔嚓!', '#FDE68A', 26);
-          addMeter(8);
-        }
-      } else {
-        stage.buildCrispyShell();
-        audio.play('pop', 0.8, 0.85);
-        juice.ring(w * 0.5, h * 0.45, 110, '#F59E0B');
-        juice.floatText(w * 0.5, h * 0.34, '裹上糖衣脆皮! 狂点敲碎!', '#FDE68A', 22);
+    const eg = stage.projectEggyScreen(w, h);
+
+    if (id === 'pump') {
+      pumpCount++;
+      stage.triggerPumpInflate();
+      audio.play('boing', 0.88, stage.voicePitch);
+      audio.play('giggle', 0.68, Math.min(1.65, stage.voicePitch * 1.04));
+      juice.ring(eg.x, eg.y, 105, '#4CC9F0');
+      juice.burst(eg.x, eg.y, 18, ['#4CC9F0', '#FFFFFF', '#FFD43B', stage.currentSkin.body], 280, 7);
+      const willOvercharge = stage.evoStage === 6 && (stage.growthXP + 9 < OVERCHARGE_XP);
+      if (willOvercharge) {
+        juice.floatText(eg.x, safeCalloutY(eg.topY - 12), '🎈 超载鼓肚皮! 再吹就爆金币啦!', '#FFD43B', 21);
+      } else if (stage.evoStage < 6) {
+        juice.floatText(eg.x, safeCalloutY(eg.topY - 12), `🫧 呼呼长大! ${(Math.min(1.46, stage.continuousBaseScale + 0.09)).toFixed(2)}x`, '#7EDCF7', 23);
       }
-    } else if (id === 'disco') {
-      const on = stage.toggleHeadphones();
-      audio.play(on ? 'combo' : 'pop', 0.82, on ? 1.1 : 0.85);
-      juice.ring(w * 0.5, h * 0.42, 115, '#38BDF8');
-      juice.floatText(w * 0.5, h * 0.32, on ? '🎧 电音蹦迪开麦!' : '摘下耳机', '#38BDF8', 24);
-      if (on) addMeter(12);
+      addGrowth(9);
+    } else if (id === 'morph') {
+      morphCount++;
+      const m = stage.cycleMorphMode();
+      const pitchShift = m.id === 'flat' ? 0.86 : m.id === 'tall' ? 1.24 : m.id === 'ball' ? 1.08 : 1.0;
+      audio.play('boing', 0.86, Math.max(0.68, Math.min(1.7, stage.voicePitch * pitchShift)));
+      audio.play('squish', 0.72, stage.voicePitch);
+      juice.addShake(7);
+      juice.ring(eg.x, eg.y, 112, '#FF85B8');
+      juice.burst(eg.x, eg.y, 16, ['#FF85B8', '#FFD43B', '#FFFFFF'], 250, 6.5);
+      juice.floatText(eg.x, safeCalloutY(eg.topY - 12), `${m.icon} 变形 · ${m.name}!`, '#FFE066', 23);
+      addGrowth(2);
+    } else if (id === 'candy_fish') {
+      if (stage.shellRemaining > 0) {
+        // Slap the rock-candy coated Eggy with Salted Fish for crisp crack + fish_slap ASMR!
+        slapCount++;
+        audio.play('click', 0.45);
+        stage.triggerFishSlap(() => {
+          const cr = stage.crackShell(new THREE.Vector3(0.85, 0.1, 0.6), 9);
+          audio.play('fish_slap', 0.92, 0.96 + Math.random() * 0.12);
+          audio.play('crack', 0.92, 0.98 + Math.random() * 0.16);
+          juice.addShake(15);
+          const hitEg = stage.projectEggyScreen(w, h);
+          juice.burst(hitEg.x, hitEg.y, 26, ['#F59E0B', '#FEF08A', '#FFFFFF', '#FF595E'], 340, 8);
+          juice.ring(hitEg.x, hitEg.y, 125, '#F59E0B');
+          if (cr.remaining === 0) {
+            crackCount++;
+            nextFishTurn = false;
+            audio.play('combo', 0.86, 1.16);
+            juice.floatText(hitEg.x, safeCalloutY(hitEg.topY - 10), '🐟💥 咸鱼一拍脆皮全碎!!', '#FEF08A', 24);
+            addGrowth(4);
+          } else {
+            juice.floatText(hitEg.x, safeCalloutY(hitEg.topY - 10), `啪+咔嚓!! 剩${cr.remaining}片`, '#FEF08A', 23);
+            addGrowth(3);
+          }
+        });
+      } else if (!nextFishTurn) {
+        // Wrap in glossy crackable rock-candy shell!
+        stage.buildCrispyShell();
+        nextFishTurn = true;
+        audio.play('pop', 0.82, 0.92);
+        juice.ring(eg.x, eg.y, 112, '#F59E0B');
+        juice.floatText(eg.x, safeCalloutY(eg.topY - 12), '🍬 裹上糖衣脆皮! 点戳或拍咸鱼敲碎!', '#FEF08A', 20);
+        addGrowth(2);
+      } else {
+        // Direct Salted Fish slap across soft jelly cheek!
+        slapCount++;
+        nextFishTurn = false;
+        audio.play('click', 0.45);
+        stage.triggerFishSlap(() => {
+          audio.play('fish_slap', 0.92, 0.95 + Math.random() * 0.14);
+          audio.play('giggle', 0.65, stage.voicePitch);
+          juice.addShake(14);
+          const hitEg = stage.projectEggyScreen(w, h);
+          juice.burst(hitEg.x, hitEg.y, 24, ['#FFD43B', '#FFFFFF', '#94A3B8', '#FF595E'], 320, 8);
+          juice.ring(hitEg.x, hitEg.y, 120, '#FFD43B');
+          juice.floatText(hitEg.x, safeCalloutY(hitEg.topY - 10), '🐟 啪!! Q弹拍晕长大!', '#FFD43B', 25);
+          addGrowth(3);
+        });
+      }
     }
   }
 
   function resetStats() {
-    meter = 0;
-    level = 0;
+    maxUnlockedStage = 1;
+    rebornCount = 0;
     totalActions = 0;
     pokeCount = 0;
+    pumpCount = 0;
+    morphCount = 0;
     squashCount = 0;
     flingCount = 0;
     slapCount = 0;
     crackCount = 0;
-    danceTime = 0;
+    nextFishTurn = false;
     showResult = false;
-    stage.clearOverload();
     stage.clearShell();
-    if (stage.headphonesOn) stage.toggleHeadphones();
+    stage.resetMorphMode();
+    stage.setEvoStage(1, true);
     juice.clear();
   }
 
@@ -223,7 +338,6 @@ export function createDetail(progress, bridge) {
     layout(width, height) {
       w = width;
       h = height;
-      stage.resize(w, h);
       computeLayout();
     },
     restart() {
@@ -239,7 +353,7 @@ export function createDetail(progress, bridge) {
     },
     update(dt) {
       t += dt;
-      if (hintAlpha > 0 && totalActions > 0) hintAlpha = Math.max(0, hintAlpha - dt * 1.4);
+      if (hintAlpha > 0 && totalActions > 0) hintAlpha = Math.max(0, hintAlpha - dt * 1.5);
 
       if (activePtr !== null && mode !== 'drag') {
         pressTime += dt;
@@ -249,43 +363,42 @@ export function createDetail(progress, bridge) {
         }
       }
 
-      if (stage.headphonesOn) {
-        danceTime += dt;
+      // Lv.4 Electro Party King musical notes ambiance
+      if (stage.evoStage === 4) {
         noteTimer -= dt;
         if (noteTimer <= 0) {
-          noteTimer = 0.46;
-          const beatStep = Math.floor(danceTime / 0.46);
+          noteTimer = 0.58;
+          const eg = stage.projectEggyScreen(w, h);
           const notes = ['♪', '♫', '♬', '✨'];
-          const nx = w * (0.28 + Math.random() * 0.44);
-          const ny = h * (0.30 + Math.random() * 0.16);
-          juice.floatText(nx, ny, notes[beatStep % notes.length], '#38BDF8', 24);
-          audio.play(beatStep % 2 === 0 ? 'pop' : 'click', 0.36, beatStep % 4 === 0 ? 1.18 : 0.94);
+          const side = Math.random() < 0.5 ? -1 : 1;
+          const nx = eg.x + side * (eg.r * 0.85 + Math.random() * 24);
+          const ny = safeCalloutY(eg.y - eg.r * 0.45);
+          juice.floatText(nx, ny, notes[Math.floor(t * 2) % notes.length], side > 0 ? '#22D3EE' : '#FF4D94', 21);
         }
       }
 
-      // Active Overload Mode ambient sparkles!
-      if (stage.overloadTimer > 0) {
-        overloadSparkTimer -= dt;
-        if (stage.overloadTier === 2 && overloadSparkTimer <= 0) {
-          overloadSparkTimer = 0.11;
+      // Lv.5 & Lv.6 subtle 2D sparkle glints complementing the 3D orbiting stars
+      if (stage.evoStage >= 5) {
+        starSparkTimer -= dt;
+        if (starSparkTimer <= 0) {
+          starSparkTimer = stage.evoStage === 6 ? 0.24 : 0.28;
+          const eg = stage.projectEggyScreen(w, h);
           const ang = Math.random() * Math.PI * 2;
-          const sx = w * 0.5 + Math.cos(ang) * (70 + Math.random() * 48);
-          const sy = h * 0.46 + Math.sin(ang) * (80 + Math.random() * 52);
-          juice.burst(sx, sy, 4, ['#FF7EB6', '#FFD43B', '#4CC9F0', '#8CE99A', '#C084FC', '#FFFFFF'], 175, 5.5);
-        } else if (stage.overloadTier >= 3 && overloadSparkTimer <= 0) {
-          overloadSparkTimer = 0.20;
-          const ang = Math.random() * Math.PI * 2;
-          const sx = w * 0.5 + Math.cos(ang) * (75 + Math.random() * 45);
-          const sy = h * 0.46 + Math.sin(ang) * (85 + Math.random() * 45);
-          juice.burst(sx, sy, 3, ['#FFD43B', '#FDE047', '#FFFFFF'], 150, 5.5);
+          const sx = eg.x + Math.cos(ang) * (eg.r * 0.92);
+          const sy = Math.max(90, Math.min(stripY - 24, eg.y + Math.sin(ang) * (eg.r * 0.85)));
+          const cols = stage.evoStage === 6
+            ? ['#FFD43B', '#FEF08A', '#FFFFFF']
+            : ['#FF85B8', '#4CC9F0', '#E879F9', '#FFD43B', '#FFFFFF'];
+          juice.burst(sx, sy, 2, cols, 110, 4.5);
         }
       }
 
       stage.update(dt, (_wall, speed) => {
-        audio.play(speed > 5 ? 'boing' : 'squish', Math.min(0.9, 0.45 + speed * 0.06), 0.9 + Math.random() * 0.2);
-        juice.addShake(Math.min(13, speed * 1.4));
-        juice.burst(w * 0.5, h * 0.46, 12, ['#FFFFFF', stage.currentSkin.body, '#FFD43B'], 240, 6);
-        addMeter(7);
+        audio.play(speed > 5 ? 'boing' : 'squish', Math.min(0.9, 0.45 + speed * 0.06), stage.voicePitch);
+        const eg = stage.projectEggyScreen(w, h);
+        juice.addShake(Math.min(12, speed * 1.3));
+        juice.burst(eg.x, eg.y, 10, ['#FFFFFF', stage.currentSkin.body, '#FFD43B'], 220, 5.5);
+        addGrowth(2);
       });
       juice.update(dt);
     },
@@ -296,14 +409,12 @@ export function createDetail(progress, bridge) {
       if (type === 'pointerdown') {
         audio.unlock();
 
-        // Sound button always accessible
         if (hitRect(pt, soundRect)) {
           audio.toggleMute();
           audio.play('click', 0.5);
           return;
         }
 
-        // Result verdict overlay handling
         if (showResult) {
           if (hitRect(pt, resultBtns.btnRect)) {
             audio.play('click', 0.65);
@@ -315,26 +426,33 @@ export function createDetail(progress, bridge) {
           return;
         }
 
-        // Optional Verdict button (clickable once >= 5 actions or Lv >= 1)
-        if ((level >= 1 || totalActions >= 5) && hitRect(pt, badgeBtnRect)) {
+        // Row 2: Switch Form / Rebirth to Baby Eggy pill (once Lv.2+ unlocked)
+        if (maxUnlockedStage >= 2 && formBtnRect.w > 0 && hitRect(pt, formBtnRect)) {
+          handleFormCycleTap();
+          return;
+        }
+
+        // Row 2: Optional Verdict card pill
+        if (badgeBtnRect.w > 0 && hitRect(pt, badgeBtnRect)) {
           audio.play('win', 0.72);
           showResult = true;
           return;
         }
 
-        // 6 Eggy skin dots
+        // 6 Eggy skin palette dots
         for (const d of skinDots) {
           if (hitRect(pt, d.rect)) {
             progress.selectedEggy = d.id;
             stage.setSkin(d.id);
-            audio.play('pop', 0.72, 1.05);
-            juice.ring(d.cx, d.cy, 36, EGGY_SKINS[d.id].body);
-            juice.floatText(w / 2, h * 0.29, `切换 ${EGGY_SKINS[d.id].name}!`, '#FFFFFF', 22);
+            audio.play('pop', 0.72, stage.voicePitch);
+            juice.ring(d.cx, d.cy, 34, EGGY_SKINS[d.id].body);
+            const eg = stage.projectEggyScreen(w, h);
+            juice.floatText(w / 2, safeCalloutY(eg.topY - 12), `切换 ${EGGY_SKINS[d.id].name}!`, '#FFFFFF', 21);
             return;
           }
         }
 
-        // 3 Toy buttons
+        // 3 Sculpt & Toy buttons
         for (const b of toyBtns) {
           if (hitRect(pt, b.rect)) {
             handleToy(b.id);
@@ -342,10 +460,12 @@ export function createDetail(progress, bridge) {
           }
         }
 
-        // Direct 3D Eggy raycast interaction!
+        // Direct 3D Eggy raycast + generous screen-projected radius hit-assist (so tiny Lv.1 0.56x baby is effortless to poke!)
         const res = stage.raycastBody(pt.ndcX, pt.ndcY);
-        const distCenter = Math.hypot(pt.x - w * 0.5, pt.y - h * 0.48);
-        if (res.hit || distCenter < Math.min(w, h) * 0.34) {
+        const eg = stage.projectEggyScreen(w, h);
+        const distEggy = Math.hypot(pt.x - eg.x, pt.y - eg.y);
+        if (res.hit || (pt.y < stripY - 8 && distEggy < Math.max(82, eg.r * 1.28))) {
+          hintAlpha = 0;
           activePtr = pt.id;
           startX = lastX = pt.x;
           startY = lastY = pt.y;
@@ -356,12 +476,16 @@ export function createDetail(progress, bridge) {
           lastRubTime = t - 0.1;
           startHitLocal = res.hit
             ? res.localPt
-            : new THREE.Vector3(((pt.x - w * 0.5) / (w * 0.25)) * 0.85, -((pt.y - h * 0.48) / (h * 0.22)) * 0.85, 0.95);
+            : new THREE.Vector3(
+                Math.max(-0.95, Math.min(0.95, (pt.x - eg.x) / Math.max(45, eg.r))),
+                Math.max(-0.95, Math.min(0.95, -(pt.y - eg.y) / Math.max(45, eg.r))),
+                0.95
+              );
 
-          // Immediate crisp shell crack on tap if crispy shell is active!
+          // Immediate rock-candy shell crack on tap if candy shell is active!
           if (stage.shellRemaining > 0) {
             const cr = stage.crackShell(startHitLocal, 5);
-            stage.pokeAt(startHitLocal, 0.32);
+            stage.pokeAt(startHitLocal, 0.34);
             audio.play('crack', 0.9, 0.92 + Math.random() * 0.25);
             juice.addShake(8);
             juice.burst(pt.x, pt.y, 18, ['#F59E0B', '#FEF08A', '#FFFFFF'], 280, 7);
@@ -370,16 +494,15 @@ export function createDetail(progress, bridge) {
               crackCount++;
               audio.play('combo', 0.85, 1.15);
               stage.setExpression('wink', 1.0);
-              juice.floatText(pt.x, pt.y - 30, '脆皮全碎!! 咔嚓爽!', '#FEF08A', 28);
-              addMeter(25, pt.x, pt.y, true);
+              juice.floatText(pt.x, safeCalloutY(pt.y - 28), '🍬 脆皮全碎!! 咔嚓长大!', '#FEF08A', 25);
+              addGrowth(4);
             } else {
               stage.setExpression('angry', 0.45);
-              juice.floatText(pt.x, pt.y - 26, `咔嚓! 剩${cr.remaining}片`, '#FEF08A', 22);
-              addMeter(7, pt.x, pt.y, true);
+              juice.floatText(pt.x, safeCalloutY(pt.y - 24), `咔嚓! 剩${cr.remaining}片`, '#FEF08A', 21);
+              addGrowth(2);
             }
             activePtr = null;
             mode = 'none';
-            return;
           }
         }
       } else if (type === 'pointermove' && activePtr === pt.id) {
@@ -392,7 +515,7 @@ export function createDetail(progress, bridge) {
         lastX = pt.x;
         lastY = pt.y;
 
-        if (mode !== 'drag' && Math.hypot(dx, dy) > 20) {
+        if (mode !== 'drag' && Math.hypot(dx, dy) > 18) {
           mode = 'drag';
           stage.setHoldSquash(false);
         }
@@ -400,58 +523,60 @@ export function createDetail(progress, bridge) {
           const wd = screenToWorldDelta(dx, dy);
           stage.setDragPull(wd.dx, wd.dy);
 
-          // Continuous Finger-Rubbing ASMR Jelly Micro-Ripples every ~0.16s!
+          // Continuous Belly-Rubbing ASMR + steady +1 growth XP every ~0.16s!
           if (t - lastRubTime >= 0.16 && Math.hypot(stepX, stepY) > 1.2) {
             const rubHit = stage.raycastBody(pt.ndcX, pt.ndcY);
-            const distFromEggy = Math.hypot(pt.x - (w * 0.5 + wd.dx * 75), pt.y - (h * 0.48 - wd.dy * 75));
-            if (rubHit.hit || distFromEggy < Math.min(w, h) * 0.36) {
+            const eg = stage.projectEggyScreen(w, h);
+            const distFromEggy = Math.hypot(pt.x - eg.x, pt.y - eg.y);
+            if (rubHit.hit || distFromEggy < Math.max(92, eg.r * 1.35)) {
               lastRubTime = t;
               rubTicks++;
               const rubLocal = rubHit.hit
                 ? rubHit.localPt
                 : new THREE.Vector3(
-                    Math.max(-0.92, Math.min(0.92, ((pt.x - w * 0.5) / (w * 0.26)) - stage.eggyRoot.position.x * 0.55)),
-                    Math.max(-0.92, Math.min(0.92, -((pt.y - h * 0.48) / (h * 0.22)) - stage.eggyRoot.position.y * 0.5)),
+                    Math.max(-0.92, Math.min(0.92, (pt.x - eg.x) / Math.max(45, eg.r))),
+                    Math.max(-0.92, Math.min(0.92, -(pt.y - eg.y) / Math.max(45, eg.r))),
                     0.94
                   );
-              stage.pokeAt(rubLocal, 0.23, { micro: true });
-              audio.play('squish', 0.38, 1.04 + (rubTicks % 5) * 0.05);
-              juice.ring(pt.x, pt.y, 38, stage.overloadTier >= 3 ? '#FFD43B' : '#FFFFFF');
-              juice.burst(pt.x, pt.y, 4, ['#FFFFFF', stage.currentSkin.belly, '#FFD43B'], 135, 4.5);
-              addMeter(2, pt.x, pt.y, true);
+              stage.pokeAt(rubLocal, 0.24, { micro: true });
+              audio.play('squish', 0.42, Math.max(0.68, Math.min(1.72, stage.voicePitch + (rubTicks % 4) * 0.04)));
+              juice.ring(pt.x, pt.y, 38, stage.currentForm.accent);
+              juice.burst(pt.x, pt.y, 4, ['#FFFFFF', stage.currentSkin.belly, stage.currentForm.accent], 135, 4.5);
+              addGrowth(1);
             }
           }
         }
       } else if ((type === 'pointerup' || type === 'pointercancel') && activePtr === pt.id) {
+        const eg = stage.projectEggyScreen(w, h);
         if (mode === 'press') {
-          // Quick Tap / Poke right on exact 3D spot!
+          // Quick Tap / Poke right on exact 3D spot -> grows Eggy immediately!
           pokeCount++;
           stage.pokeAt(startHitLocal, 0.46);
-          if (stage.overloadTier === 1) {
-            // Lv.1 Inflated Giant Eggy: high-pitched boing + giggle pokes!
-            audio.play('boing', 0.84, 1.30 + (pokeCount % 4) * 0.05);
-            audio.play('giggle', 0.72, 1.18);
-          } else {
-            const sfx = stage.headphonesOn ? 'combo' : (pokeCount % 3 === 0 ? 'giggle' : pokeCount % 2 === 0 ? 'squish' : 'pop');
-            audio.play(sfx, 0.82, 0.92 + (pokeCount % 6) * 0.05);
-            if (stage.overloadTier >= 3) audio.play('coin', 0.45, 1.25);
-          }
-          juice.burst(pt.x, pt.y, 14, ['#FF7EB6', '#FFD43B', '#FFFFFF', stage.currentSkin.body], 250, 7);
-          juice.ring(pt.x, pt.y, 64, stage.overloadTier >= 3 ? '#FFD43B' : '#FFFFFF');
-          const words = ['好软~', 'Q弹!', '咕叽!', '捏一下♡', 'Duang!'];
-          const word = stage.overloadTier >= 3 ? `${words[pokeCount % words.length]} ×2!` : words[pokeCount % words.length];
-          juice.floatText(pt.x, pt.y - 26, word, stage.overloadTier >= 3 ? '#FFD43B' : '#FFF59D', 24);
-          addMeter(6, pt.x, pt.y, true);
+          const pitch = Math.max(0.68, Math.min(1.72, stage.voicePitch + ((pokeCount % 3) - 1) * 0.04));
+          const sfx = stage.evoStage === 4
+            ? (pokeCount % 2 === 0 ? 'combo' : 'squish')
+            : (pokeCount % 3 === 0 ? 'giggle' : pokeCount % 2 === 0 ? 'squish' : 'pop');
+          audio.play(sfx, 0.84, pitch);
+          if (stage.evoStage === 6) audio.play('coin', 0.42, 1.16);
+
+          juice.burst(pt.x, pt.y, 14, [stage.currentForm.accent, '#FFD43B', '#FFFFFF', stage.currentSkin.body], 245, 6.8);
+          juice.ring(pt.x, pt.y, 62, stage.currentForm.accent);
+          const babyWords = ['奶凶咕叽~', '好软糯!', '长大+1!', 'Q弹小奶蛋♡', '啵叽!'];
+          const giantWords = ['巨无霸Duang!', '满屏Q弹!', '皇冠震颤!', '浑厚果冻~', '霸气软弹!'];
+          const normalWords = ['好Q弹!', '长大啦~', '软乎乎!', '咕叽♡', 'Duang!'];
+          const pool = stage.evoStage === 1 ? babyWords : stage.evoStage === 6 ? giantWords : normalWords;
+          juice.floatText(pt.x, safeCalloutY(pt.y - 26), pool[pokeCount % pool.length], stage.evoStage === 6 ? '#FFD43B' : '#FFF59D', 23);
+          addGrowth(2);
         } else if (mode === 'hold') {
-          // Release Pancake Hold -> Super Bounce!
+          // Release Pancake Hold -> Super Bounce + +3 growth XP!
           squashCount++;
           stage.releaseBounce(pressTime - 0.2);
-          audio.play('boing', 0.9, 0.92 + Math.min(0.3, pressTime * 0.2));
+          audio.play('boing', 0.90, Math.max(0.68, Math.min(1.68, stage.voicePitch * 0.96 + Math.min(0.2, pressTime * 0.15))));
           juice.addShake(10);
-          juice.burst(w * 0.5, h * 0.55, 22, ['#FFD43B', '#FFFFFF', stage.currentSkin.body], 310, 8);
-          juice.ring(w * 0.5, h * 0.55, 115, '#FFFFFF');
-          juice.floatText(w * 0.5, h * 0.36, '弹飞!! Boing~', '#FFD43B', 28);
-          addMeter(12);
+          juice.burst(eg.x, eg.y + eg.r * 0.4, 22, ['#FFD43B', '#FFFFFF', stage.currentSkin.body], 310, 8);
+          juice.ring(eg.x, eg.y + eg.r * 0.4, 115, '#FFFFFF');
+          juice.floatText(eg.x, safeCalloutY(eg.topY - 10), '🥞 压扁弹飞!! 长大+3', '#FFD43B', 25);
+          addGrowth(3);
         } else if (mode === 'drag') {
           // Elastic Fling off screen walls!
           const wv = screenToWorldDelta(vxPx * 0.65, vyPx * 0.65);
@@ -461,11 +586,11 @@ export function createDetail(progress, bridge) {
           stage.fling(fx, fy);
           if (Math.hypot(fx, fy) > 2.0) {
             flingCount++;
-            audio.play('boing', 0.82, 1.08);
-            juice.floatText(pt.x, pt.y - 24, '咻——!', '#4CC9F0', 25);
-            addMeter(10);
+            audio.play('boing', 0.82, stage.voicePitch);
+            juice.floatText(pt.x, safeCalloutY(pt.y - 24), '咻——! 弹墙拉扯!', '#4CC9F0', 23);
+            addGrowth(2);
           } else {
-            audio.play('squish', 0.55, 1.12);
+            audio.play('squish', 0.58, stage.voicePitch);
           }
         }
         activePtr = null;
@@ -479,122 +604,140 @@ export function createDetail(progress, bridge) {
       ctx.save();
       juice.applyShake(ctx);
 
-      // Top Decompression Meter Bar
-      const barW = Math.min(220, width - 124);
-      const barH = 26;
-      const barX = width / 2 - barW / 2;
-      const barY = safe.top + 14;
+      const curForm = stage.currentForm;
+      const xp = stage.growthXP;
+      const isMax = stage.evoStage === 6;
+      const nextForm = !isMax ? EVO_FORMS[stage.evoStage] : null;
+      const segStart = curForm.xp;
+      const segEnd = nextForm ? nextForm.xp : OVERCHARGE_XP;
+      const segPct = Math.max(0, Math.min(1, (xp - segStart) / Math.max(1, segEnd - segStart)));
 
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.62)';
-      roundRectPath(ctx, barX - 4, barY - 4, barW + 8, barH + 8, 17);
+      // =====================================================================
+      // Row 1: Compact 6-Stage Evolution Growth Bar (never overlaps Sound btn)
+      // =====================================================================
+      const barX = 14;
+      const barW = Math.max(180, width - 78);
+      const barH = 24;
+      const barY = safe.top + 10;
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.66)';
+      roundRectPath(ctx, barX - 3, barY - 3, barW + 6, barH + 6, 15);
       ctx.fill();
 
-      const fillW = Math.max(12, (barW * Math.min(100, meter)) / 100);
+      const fillFrac = isMax ? Math.max(0.18, segPct) : Math.max(0.08, segPct);
+      const fillW = Math.max(14, barW * fillFrac);
       const mGrad = ctx.createLinearGradient(barX, barY, barX + barW, barY);
-      mGrad.addColorStop(0, '#FF7EB6');
-      mGrad.addColorStop(0.5, '#FFD43B');
-      mGrad.addColorStop(1, '#4CC9F0');
+      if (isMax) {
+        mGrad.addColorStop(0, '#F59E0B');
+        mGrad.addColorStop(0.5, '#FFD43B');
+        mGrad.addColorStop(1, '#FEF08A');
+      } else {
+        mGrad.addColorStop(0, '#FF85B8');
+        mGrad.addColorStop(0.5, curForm.accent);
+        mGrad.addColorStop(1, '#4CC9F0');
+      }
       ctx.fillStyle = mGrad;
-      roundRectPath(ctx, barX, barY, fillW, barH, 13);
+      roundRectPath(ctx, barX, barY, fillW, barH, 12);
       ctx.fill();
 
-      ctx.strokeStyle = stage.overloadTimer > 0 ? '#FFD43B' : 'rgba(255,255,255,0.45)';
-      ctx.lineWidth = stage.overloadTimer > 0 ? 2.5 : 2;
-      roundRectPath(ctx, barX - 4, barY - 4, barW + 8, barH + 8, 17);
+      ctx.strokeStyle = isMax ? '#FFD43B' : 'rgba(255,255,255,0.42)';
+      ctx.lineWidth = isMax ? 2.4 : 1.8;
+      roundRectPath(ctx, barX - 3, barY - 3, barW + 6, barH + 6, 15);
       ctx.stroke();
 
+      const scaleStr = `${stage.continuousBaseScale.toFixed(2)}x`;
+      const barLabel = isMax
+        ? `${curForm.icon} Lv.6 ${curForm.name} · ${scaleStr} MAX`
+        : `${curForm.icon} Lv.${curForm.stage} ${curForm.name} · ${scaleStr}`;
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '900 13px "PingFang SC", system-ui, sans-serif';
+      ctx.font = '900 12.5px "PingFang SC", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineWidth = 3.5;
-      ctx.strokeStyle = 'rgba(15,23,42,0.8)';
-      const meterLabel = level > 0 ? `解压 Lv.${level} · ${Math.round(meter)}%` : `解压值 ${Math.round(meter)}%`;
-      ctx.strokeText(meterLabel, width / 2, barY + barH / 2 + 1);
-      ctx.fillText(meterLabel, width / 2, barY + barH / 2 + 1);
+      ctx.strokeStyle = 'rgba(15,23,42,0.82)';
+      ctx.strokeText(barLabel, barX + barW / 2, barY + barH / 2 + 0.5, barW - 14);
+      ctx.fillText(barLabel, barX + barW / 2, barY + barH / 2 + 0.5, barW - 14);
 
-      // Row 2: Clean non-overlapping sub-badge & "🏆 鉴定手劲" pill button
-      const unlockedVerdict = level >= 1 || totalActions >= 5;
-      const countLabel = `已狂捏 ${totalActions} 下 · ${stage.currentSkin.name}`;
-      if (!unlockedVerdict) {
-        drawBadge(ctx, width / 2, counterRect.y + counterRect.h / 2, countLabel, {
-          bg: 'rgba(15,23,42,0.54)', color: '#FFF8DB', fontSize: 13, h: 28, padX: 13,
+      // =====================================================================
+      // Row 2: Compact Status + 🔄 切形态 / 变回小蛋 Pill + Optional 🏆 Verdict
+      // =====================================================================
+      const morphTag = stage.currentMorph.id === 'normal' ? stage.currentSkin.name : stage.currentMorph.btnLabel;
+      if (maxUnlockedStage < 2) {
+        drawBadge(ctx, width / 2, counterRect.y + counterRect.h / 2, `🥚 狂戳/揉肚皮/吹气 · 把小奶蛋捏大进化!`, {
+          bg: 'rgba(15,23,42,0.56)', color: '#FFF8DB', fontSize: 12.5, h: 27, padX: 12,
         });
       } else {
-        // Left pill: fixed bounded counter box
+        // Left status pill
         ctx.save();
-        ctx.fillStyle = 'rgba(15,23,42,0.56)';
+        ctx.fillStyle = 'rgba(15,23,42,0.58)';
         roundRectPath(ctx, counterRect.x, counterRect.y, counterRect.w, counterRect.h, counterRect.h / 2);
         ctx.fill();
         ctx.strokeStyle = 'rgba(255,255,255,0.24)';
-        ctx.lineWidth = 1.8;
+        ctx.lineWidth = 1.6;
         ctx.stroke();
         ctx.fillStyle = '#FFF8DB';
-        ctx.font = '800 12.5px "PingFang SC", system-ui, sans-serif';
+        ctx.font = '800 12px "PingFang SC", system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(countLabel, counterRect.x + counterRect.w / 2, counterRect.y + counterRect.h / 2 + 0.5, counterRect.w - 16);
+        ctx.fillText(
+          `已捏${totalActions}下·${morphTag}`,
+          counterRect.x + counterRect.w / 2,
+          counterRect.y + counterRect.h / 2 + 0.5,
+          counterRect.w - 12
+        );
         ctx.restore();
 
-        // Right pill: clickable Verdict button with gentle pulse
-        const pulse = level >= 1 ? 1 + Math.sin(t * 6) * 0.035 : 1;
+        // Form Switch / Rebirth to Baby Pill
+        const isRebirth = stage.evoStage === 6;
+        const isResetToBaby = !isRebirth && stage.evoStage === maxUnlockedStage;
+        const formLabel = isRebirth
+          ? '爆金币变小蛋'
+          : isResetToBaby
+            ? `变回小蛋(1/${maxUnlockedStage})`
+            : `切形态(${stage.evoStage + 1}/${maxUnlockedStage})`;
+        const formIcon = isRebirth ? '🎈' : '🔄';
+        const fPulse = isRebirth ? 1 + Math.sin(t * 7) * 0.035 : 1;
+
         ctx.save();
-        ctx.translate(badgeBtnRect.x + badgeBtnRect.w / 2, badgeBtnRect.y + badgeBtnRect.h / 2);
-        ctx.scale(pulse, pulse);
-        ctx.translate(-(badgeBtnRect.x + badgeBtnRect.w / 2), -(badgeBtnRect.y + badgeBtnRect.h / 2));
-        drawPillButton(ctx, badgeBtnRect, '鉴定手劲', {
-          icon: '🏆', bg: '#FFD43B', bgBottom: '#F59E0B', text: '#1E1B4B', fontSize: 13, radius: 16,
+        ctx.translate(formBtnRect.x + formBtnRect.w / 2, formBtnRect.y + formBtnRect.h / 2);
+        ctx.scale(fPulse, fPulse);
+        ctx.translate(-(formBtnRect.x + formBtnRect.w / 2), -(formBtnRect.y + formBtnRect.h / 2));
+        drawPillButton(ctx, formBtnRect, formLabel, {
+          icon: formIcon,
+          bg: isRebirth ? '#FF85B8' : '#38BDF8',
+          bgBottom: isRebirth ? '#EC4899' : '#0284C7',
+          text: '#FFFFFF',
+          border: 'rgba(255,255,255,0.85)',
+          fontSize: 11.5,
+          radius: 14,
         });
         ctx.restore();
-      }
 
-      // Row 3: Sleek glowing Active Overload Mode pill while Overload is active!
-      if (stage.overloadTimer > 0) {
-        const rem = stage.overloadTimer.toFixed(1);
-        let ovText = `🎈 充气巨蛋态 · ${rem}s`;
-        let ovBg = 'rgba(190, 24, 93, 0.84)';
-        let ovBorder = '#F9A8D4';
-        let ovColor = '#FFF1F2';
-        if (stage.overloadTier === 2) {
-          ovText = `💃 狂欢乱舞态 · ${rem}s`;
-          ovBg = 'rgba(3, 105, 161, 0.86)';
-          ovBorder = '#7DD3FC';
-          ovColor = '#F0F9FF';
-        } else if (stage.overloadTier >= 3) {
-          ovText = `👑 黄金果冻传说态 (解压×2) · ${rem}s`;
-          ovBg = 'rgba(146, 64, 14, 0.90)';
-          ovBorder = '#FDE047';
-          ovColor = '#FEF9C3';
+        // Compact Verdict button
+        if (badgeBtnRect.w > 0) {
+          drawPillButton(ctx, badgeBtnRect, '鉴定', {
+            icon: '🏆', bg: '#FFD43B', bgBottom: '#F59E0B', text: '#1E1B4B', fontSize: 12, radius: 14,
+          });
         }
-        const ovCy = counterRect.y + counterRect.h + 18;
-        const glowPulse = 1 + Math.sin(t * 9) * 0.03;
-        ctx.save();
-        ctx.translate(width / 2, ovCy);
-        ctx.scale(glowPulse, glowPulse);
-        ctx.shadowColor = ovBorder;
-        ctx.shadowBlur = 12;
-        drawBadge(ctx, 0, 0, ovText, {
-          bg: ovBg, color: ovColor, border: ovBorder, fontSize: 12.5, h: 27, padX: 13,
-        });
-        ctx.restore();
       }
 
-      // First-second non-intrusive visual gesture cue
+      // First-second non-intrusive gesture cue
       if (hintAlpha > 0.02) {
         ctx.save();
-        ctx.globalAlpha = hintAlpha * 0.9;
-        drawBadge(ctx, width / 2, height * 0.72, '点戳 · 长按压扁 · 揉肚皮/甩墙', {
-          bg: 'rgba(15,23,42,0.62)', color: '#FFFFFF', fontSize: 14, h: 32,
+        ctx.globalAlpha = hintAlpha * 0.92;
+        drawBadge(ctx, width / 2, stripY - 24, '👆 戳一戳长大 · 长按压扁 · 吹气/变形进化6阶!', {
+          bg: 'rgba(15,23,42,0.64)', color: '#FFFFFF', fontSize: 13, h: 29, padX: 12,
         });
         ctx.restore();
       }
 
-      // 6 Eggy Color Dot Strip
-      const stripW = skinDots[skinDots.length - 1].cx - skinDots[0].cx + 52;
+      // =====================================================================
+      // Bottom Row A: 6-Color Eggy Palette Strip
+      // =====================================================================
+      const stripW = skinDots[skinDots.length - 1].cx - skinDots[0].cx + 48;
       const stripX = width / 2 - stripW / 2;
-      const stripY = skinDots[0].cy - 24;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
-      roundRectPath(ctx, stripX, stripY, stripW, 48, 24);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.46)';
+      roundRectPath(ctx, stripX, stripY, stripW, 40, 20);
       ctx.fill();
 
       for (const d of skinDots) {
@@ -603,40 +746,86 @@ export function createDetail(progress, bridge) {
         ctx.save();
         if (active) {
           ctx.strokeStyle = '#FFFFFF';
-          ctx.lineWidth = 3.5;
+          ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.arc(d.cx, d.cy, d.r + 4, 0, Math.PI * 2);
+          ctx.arc(d.cx, d.cy, d.r + 3.5, 0, Math.PI * 2);
           ctx.stroke();
         }
         ctx.fillStyle = skin.body;
         ctx.beginPath();
-        ctx.arc(d.cx, d.cy, active ? d.r : d.r - 2, 0, Math.PI * 2);
+        ctx.arc(d.cx, d.cy, active ? d.r : d.r - 1.5, 0, Math.PI * 2);
         ctx.fill();
-        // Cute specular dot
         ctx.fillStyle = 'rgba(255,255,255,0.55)';
         ctx.beginPath();
-        ctx.arc(d.cx - 5, d.cy - 5, 4.5, 0, Math.PI * 2);
+        ctx.arc(d.cx - 4.5, d.cy - 4.5, 3.8, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
 
-      // 3 Iconic Toy Buttons
+      // =====================================================================
+      // Bottom Row B: 3 Playful 3D Sculpt & Toy Buttons
+      // =====================================================================
       for (const b of toyBtns) {
-        const isShellActive = b.id === 'shell' && stage.shellRemaining > 0;
-        const isDiscoActive = b.id === 'disco' && stage.headphonesOn;
-        const bg = isDiscoActive ? '#38BDF8' : isShellActive ? '#F59E0B' : '#FFFFFF';
-        const bgBot = isDiscoActive ? '#0284C7' : isShellActive ? '#D97706' : '#E2E8F0';
-        const textCol = (isDiscoActive || isShellActive) ? '#FFFFFF' : '#1E293B';
-        const lbl = isShellActive ? `敲碎(${stage.shellRemaining})` : isDiscoActive ? '蹦迪中' : b.label;
+        let icon = b.icon;
+        let lbl = b.label;
+        let bg = '#FFFFFF';
+        let bgBot = '#E2E8F0';
+        let textCol = '#1E293B';
+        let borderCol = 'rgba(15,23,42,0.18)';
+
+        if (b.id === 'pump') {
+          if (stage.evoStage === 6) {
+            icon = '🎈';
+            lbl = '超载爆金币';
+            bg = '#FFD43B';
+            bgBot = '#F59E0B';
+            textCol = '#1E1B4B';
+            borderCol = '#FEF08A';
+          } else {
+            bg = '#E0F7FF';
+            bgBot = '#BAE6FD';
+            textCol = '#0F172A';
+            borderCol = '#38BDF8';
+          }
+        } else if (b.id === 'morph') {
+          const m = stage.currentMorph;
+          icon = m.icon;
+          lbl = m.btnLabel;
+          if (m.id !== 'normal') {
+            bg = '#FF85B8';
+            bgBot = '#EC4899';
+            textCol = '#FFFFFF';
+            borderCol = '#FFE3F1';
+          }
+        } else if (b.id === 'candy_fish') {
+          if (stage.shellRemaining > 0) {
+            icon = '🐟';
+            lbl = `拍碎(${stage.shellRemaining})`;
+            bg = '#F59E0B';
+            bgBot = '#D97706';
+            textCol = '#FFFFFF';
+            borderCol = '#FEF08A';
+          } else if (nextFishTurn) {
+            icon = '🐟';
+            lbl = '拍咸鱼';
+            bg = '#FEF3C7';
+            bgBot = '#FDE68A';
+            textCol = '#1E293B';
+            borderCol = '#F59E0B';
+          } else {
+            icon = '🍬';
+            lbl = '裹脆皮';
+          }
+        }
+
         drawPillButton(ctx, b.rect, lbl, {
-          icon: b.icon, bg, bgBottom: bgBot, text: textCol,
-          border: (isDiscoActive || isShellActive) ? '#FFFBEB' : 'rgba(15,23,42,0.18)',
-          fontSize: 15, radius: 18,
+          icon, bg, bgBottom: bgBot, text: textCol,
+          border: borderCol, fontSize: 13.5, radius: 17,
         });
       }
 
       // Top-right sound button
-      soundRect = drawSoundButton(ctx, width - 34, safe.top + 28, audio.muted);
+      soundRect = drawSoundButton(ctx, width - 32, safe.top + 22, audio.muted);
 
       juice.draw(ctx);
       ctx.restore();
@@ -645,16 +834,17 @@ export function createDetail(progress, bridge) {
       if (showResult) {
         const v = getVerdict();
         const sid = stage.currentSkin.id;
-        const pose = sid === 'green' ? 'happy' : sid === 'red' ? 'pose' : 'pose';
+        const pose = sid === 'green' ? 'happy' : 'pose';
+        const bestForm = EVO_FORMS[maxUnlockedStage - 1];
         resultBtns = drawResultCard(ctx, width, height, {
-          title: '🏆 蛋仔手劲鉴定',
-          scoreText: `${totalActions} 捏`,
-          badge: `✨ ${v.title}`,
+          title: '🏆 6阶进化手劲鉴定',
+          scoreText: `Lv.${maxUnlockedStage} ${bestForm.icon}`,
+          badge: `✨ ${v.title} · 已捏${totalActions}下`,
           subtitle: v.sub,
           img: assets.getEggy(sid, pose),
           accent: '#FFD43B',
-          btnLabel: '继续狂捏',
-          extraBtnLabel: '重置解压计数',
+          btnLabel: '继续捏蛋进化',
+          extraBtnLabel: '从小奶蛋重新养',
         });
       }
     },

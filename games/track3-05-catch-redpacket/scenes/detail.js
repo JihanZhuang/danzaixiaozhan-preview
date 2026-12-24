@@ -1,9 +1,8 @@
-import { createAssetBank, EGGY_IDS, EGGY_INFO } from '../../../shared/assets.js';
+import { createAssetBank } from '../../../shared/assets.js';
 import { createAudio } from '../../../shared/audio.js';
 import {
   createJuice,
   drawBadge,
-  drawPillButton,
   drawResultCard,
   drawSoundButton,
   drawSprite,
@@ -11,828 +10,723 @@ import {
   roundRectPath,
 } from '../../../shared/canvas-ui.js';
 
+const WORLD_SIZE = 1350;
 const GAME_DURATION = 45;
-const FEVER_MAX = 12;
-const DROP_COOLDOWN = 0.14;
-const AMMO_REGEN_INTERVAL = 0.85;
 
-const RANK_TITLES = [
-  { min: 11000, badge: '👑 推币厅百亿财神' },
-  { min: 5500, badge: '🎰 黄金瀑布暴富王' },
-  { min: 0, badge: '🧧 红包收割机' },
+const GROWTH_TIERS = [
+  { lv: 1, minR: 22, nextR: 34, zoom: 1.00, name: '糯米汤圆小蛋', shortName: '汤圆小蛋', accent: '#4ADE80' },
+  { lv: 2, minR: 34, nextR: 50, zoom: 0.85, name: '招财红包胖蛋', shortName: '红包胖蛋', accent: '#FFD43B' },
+  { lv: 3, minR: 50, nextR: 74, zoom: 0.70, name: '威风醒狮巨蛋', shortName: '醒狮巨蛋', accent: '#FB7185' },
+  { lv: 4, minR: 74, nextR: 106, zoom: 0.58, name: '金甲战神巨蛋', shortName: '金甲战神', accent: '#FDE047' },
+  { lv: 5, minR: 106, nextR: 155, zoom: 0.48, name: '遮天财神巨无霸', shortName: '财神巨无霸', accent: '#F472B6' },
 ];
 
-function lerp(a, b, t) {
-  return a + (b - a) * Math.max(0, Math.min(1, t));
+const SURVIVOR_POOL = ['magician', 'dancer', 'noble', 'gambler', 'coachman', 'bomber'];
+const HUNTER_POOL = [
+  { id: 'clown', label: '惊魂小丑' },
+  { id: 'catgirl', label: '影爪猫女' },
+  { id: 'stella', label: '斯黛拉' },
+];
+
+function getTierForRadius(r) {
+  for (let i = GROWTH_TIERS.length - 1; i >= 0; i--) {
+    if (r >= GROWTH_TIERS[i].minR) return GROWTH_TIERS[i];
+  }
+  return GROWTH_TIERS[0];
 }
 
-function drawDozerCoin(ctx, x, y, r, scale, dropH = 0) {
-  const rx = r * scale;
-  const ry = r * 0.82 * scale;
-  const thick = Math.max(3.5, 5 * scale);
-
+// Lv.3 & Lv.4 Festive Red-Gold Lion-Dance Crown (醒狮瑞兽帽)
+function drawLionDanceCrown(ctx, cx, cy, scale = 1) {
   ctx.save();
-  if (dropH > 1) {
-    ctx.fillStyle = 'rgba(20, 2, 6, 0.28)';
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+
+  // Side crimson ear flaps & white fur pom-poms
+  for (const s of [-1, 1]) {
+    ctx.fillStyle = '#DC2626';
     ctx.beginPath();
-    ctx.ellipse(x, y + 3, rx * 0.9, ry * 0.9, 0, 0, Math.PI * 2);
+    ctx.ellipse(s * 24, 4, 9, 13, s * 0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#FFD43B';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#FFFBEB';
+    ctx.beginPath();
+    ctx.arc(s * 24, -7, 7, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  ctx.translate(x, y - dropH);
-
-  // Cylindrical gold edge thickness
-  ctx.fillStyle = '#92400E';
-  ctx.beginPath();
-  ctx.ellipse(0, thick, rx, ry, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  const g = ctx.createRadialGradient(-rx * 0.3, -ry * 0.3, 2, 0, 0, rx);
-  g.addColorStop(0, '#FFFDF0');
-  g.addColorStop(0.42, '#FFD43B');
-  g.addColorStop(1, '#D97706');
+  // Lion dome head
+  const g = ctx.createLinearGradient(0, -22, 0, 10);
+  g.addColorStop(0, '#EF233C');
+  g.addColorStop(1, '#991B1B');
   ctx.fillStyle = g;
   ctx.beginPath();
-  ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.strokeStyle = '#FFF3BF';
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
-
-  // Classic square fortune coin hole
-  const hs = rx * 0.26;
-  ctx.fillStyle = '#B45309';
-  ctx.fillRect(-hs, -hs * 0.85, hs * 2, hs * 1.7);
-  ctx.strokeStyle = '#FFF9DB';
-  ctx.lineWidth = 1.1;
-  ctx.strokeRect(-hs, -hs * 0.85, hs * 2, hs * 1.7);
-  ctx.restore();
-}
-
-function drawDozerIngot(ctx, x, y, r, scale, dropH = 0) {
-  const s = (r / 19) * scale;
-  ctx.save();
-  ctx.translate(x, y - dropH);
-  ctx.scale(s, s);
-
-  // Shadow
-  ctx.fillStyle = 'rgba(24, 2, 6, 0.35)';
-  ctx.beginPath();
-  ctx.ellipse(0, 9, 20, 11, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Boat base
-  const bg = ctx.createLinearGradient(0, -8, 0, 12);
-  bg.addColorStop(0, '#FFE066');
-  bg.addColorStop(0.55, '#F59E0B');
-  bg.addColorStop(1, '#B45309');
-  ctx.fillStyle = bg;
-  ctx.beginPath();
-  ctx.moveTo(-20, -4);
-  ctx.quadraticCurveTo(0, 4, 20, -4);
-  ctx.quadraticCurveTo(16, 12, 0, 12);
-  ctx.quadraticCurveTo(-16, 12, -20, -4);
+  ctx.arc(0, 4, 23, Math.PI, 0);
   ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = '#FFF9DB';
-  ctx.lineWidth = 1.8;
-  ctx.stroke();
-
-  // Top gold dome
-  ctx.fillStyle = '#FFF9DB';
-  ctx.beginPath();
-  ctx.ellipse(0, -4, 11, 7.5, 0, Math.PI, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#D97706';
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawDozerRedPacket(ctx, x, y, r, scale, rot, dropH = 0) {
-  const pw = r * 1.55 * scale;
-  const ph = r * 1.85 * scale;
-  ctx.save();
-  ctx.translate(x, y - dropH);
-  ctx.rotate(rot);
-
-  // 3D packet thickness
-  ctx.fillStyle = '#580610';
-  roundRectPath(ctx, -pw * 0.5, -ph * 0.5 + 4.5, pw, ph, 6);
-  ctx.fill();
-
-  const g = ctx.createLinearGradient(0, -ph * 0.5, 0, ph * 0.5);
-  g.addColorStop(0, '#FF4D6D');
-  g.addColorStop(1, '#B91C1C');
-  ctx.fillStyle = g;
-  roundRectPath(ctx, -pw * 0.5, -ph * 0.5, pw, ph, 6);
-  ctx.fill();
   ctx.strokeStyle = '#FFD43B';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  ctx.fillStyle = '#FFD43B';
-  ctx.beginPath();
-  ctx.arc(0, 0, 6.5 * scale, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#8C0B17';
-  ctx.font = `900 ${Math.round(8.5 * scale)}px "PingFang SC", system-ui, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('發', 0, 0.5);
-  ctx.restore();
-}
-
-function drawDozerEggyCapsule(ctx, x, y, r, scale, eggyId, assets, time, dropH = 0) {
-  const cr = r * scale;
-  const info = EGGY_INFO[eggyId] || EGGY_INFO.yellow;
-
-  ctx.save();
-  ctx.translate(x, y - dropH);
-
-  // Table contact shadow
-  ctx.fillStyle = 'rgba(20, 2, 6, 0.42)';
-  ctx.beginPath();
-  ctx.ellipse(0, cr * 0.78, cr * 0.88, cr * 0.36, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Golden gacha glow halo
-  const halo = ctx.createRadialGradient(0, 0, cr * 0.4, 0, 0, cr * 1.38);
-  halo.addColorStop(0, 'rgba(255, 236, 153, 0.55)');
-  halo.addColorStop(1, 'rgba(255, 212, 59, 0)');
-  ctx.fillStyle = halo;
-  ctx.beginPath();
-  ctx.arc(0, 0, cr * 1.38, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Lower golden gacha hemisphere base
-  ctx.fillStyle = info.color;
-  ctx.globalAlpha = 0.42;
-  ctx.beginPath();
-  ctx.arc(0, 0, cr, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.globalAlpha = 1;
-
-  // Real Official Eggy sprite nestled inside the transparent gacha sphere!
-  drawSprite(ctx, assets.getEggy(eggyId, 'pose'), 0, 1, cr * 1.56, cr * 1.56, {
-    rot: Math.sin(time * 3.2 + x * 0.05) * 0.08,
-  });
-
-  // Translucent glass dome + equator gold band
-  const glass = ctx.createRadialGradient(-cr * 0.32, -cr * 0.34, 2, 0, 0, cr);
-  glass.addColorStop(0, 'rgba(255, 255, 255, 0.52)');
-  glass.addColorStop(0.55, 'rgba(255, 236, 153, 0.14)');
-  glass.addColorStop(1, 'rgba(217, 119, 6, 0.46)');
-  ctx.fillStyle = glass;
-  ctx.beginPath();
-  ctx.arc(0, 0, cr, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.strokeStyle = '#FFE066';
   ctx.lineWidth = 2.6;
   ctx.stroke();
 
-  // Specular glass highlight
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+  // Fluffy white fur trim along forehead
+  for (let k = -2; k <= 2; k++) {
+    ctx.fillStyle = '#FFFDF0';
+    ctx.beginPath();
+    ctx.arc(k * 9, 4, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Expressive Lion-Dance eyes
+  for (const s of [-1, 1]) {
+    ctx.fillStyle = '#FFD43B';
+    ctx.beginPath();
+    ctx.arc(s * 10, -5, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#111827';
+    ctx.beginPath();
+    ctx.arc(s * 10, -5, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Center golden auspicious horn!
+  ctx.fillStyle = '#FDE047';
   ctx.beginPath();
-  ctx.ellipse(-cr * 0.34, -cr * 0.38, cr * 0.26, cr * 0.14, -0.6, 0, Math.PI * 2);
+  ctx.moveTo(-5, -16);
+  ctx.lineTo(0, -29);
+  ctx.lineTo(5, -16);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#B45309';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+// Lv.5 Grand Caishen Winged Crown (遮天财神展翅冠)
+function drawCaishenWingedCrown(ctx, cx, cy, scale = 1) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+
+  for (const s of [-1, 1]) {
+    ctx.fillStyle = '#FFD43B';
+    roundRectPath(ctx, s > 0 ? 18 : -48, -4, 30, 8, 4);
+    ctx.fill();
+    ctx.fillStyle = '#DC2626';
+    ctx.beginPath();
+    ctx.ellipse(s * 46, -1, 14, 8, s * -0.14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#FFD43B';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+  }
+
+  const g = ctx.createLinearGradient(0, -25, 0, 8);
+  g.addColorStop(0, '#FF595E');
+  g.addColorStop(1, '#8C0B17');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 4, 24, Math.PI, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#FDE047';
+  ctx.lineWidth = 2.8;
+  ctx.stroke();
+
+  // Golden ingot jewel on crown front
+  ctx.fillStyle = '#FDE047';
+  ctx.beginPath();
+  ctx.ellipse(0, -3, 12, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.arc(0, -7, 5.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
 
-function drawDozerHeadphonesSphere(ctx, x, y, r, scale, hpImg, time, dropH = 0) {
-  const cr = r * scale;
+function drawBossNianHorns(ctx, cx, cy, scale = 1) {
   ctx.save();
-  ctx.translate(x, y - dropH);
-
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
-  ctx.beginPath();
-  ctx.ellipse(0, cr * 0.75, cr * 0.85, cr * 0.34, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  const glow = ctx.createRadialGradient(0, 0, 3, 0, 0, cr * 1.45);
-  glow.addColorStop(0, 'rgba(76, 201, 240, 0.75)');
-  glow.addColorStop(1, 'rgba(76, 201, 240, 0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, 0, cr * 1.45, 0, Math.PI * 2);
-  ctx.fill();
-
-  const bg = ctx.createRadialGradient(-cr * 0.25, -cr * 0.25, 2, 0, 0, cr);
-  bg.addColorStop(0, 'rgba(224, 242, 254, 0.92)');
-  bg.addColorStop(0.55, 'rgba(56, 189, 248, 0.55)');
-  bg.addColorStop(1, 'rgba(3, 105, 161, 0.88)');
-  ctx.fillStyle = bg;
-  ctx.beginPath();
-  ctx.arc(0, 0, cr, 0, Math.PI * 2);
-  ctx.fill();
-
-  drawSprite(ctx, hpImg, 0, 0, cr * 1.5, cr * 1.5, { rot: Math.sin(time * 4.5) * 0.14 });
-
-  ctx.strokeStyle = '#7DD3FC';
-  ctx.lineWidth = 2.4;
-  ctx.beginPath();
-  ctx.arc(0, 0, cr, 0, Math.PI * 2);
-  ctx.stroke();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+  for (const s of [-1, 1]) {
+    ctx.save();
+    ctx.scale(s, 1);
+    ctx.fillStyle = '#FFD43B';
+    ctx.beginPath();
+    ctx.moveTo(12, 4);
+    ctx.quadraticCurveTo(38, -8, 40, -32);
+    ctx.quadraticCurveTo(22, -18, 22, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#92400E';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
   ctx.restore();
+}
+
+function drawTempleFoodVisual(ctx, it, time, fishImg) {
+  const { kind, r } = it;
+
+  if (kind === 'tanghulu') {
+    // 🍬 冰糖葫芦
+    ctx.strokeStyle = '#D97706';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.65, r * 0.75);
+    ctx.lineTo(r * 0.65, -r * 0.75);
+    ctx.stroke();
+    for (let k = -1; k <= 1; k++) {
+      ctx.fillStyle = '#EF233C';
+      ctx.beginPath();
+      ctx.arc(k * r * 0.34, -k * r * 0.34, r * 0.33, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.beginPath();
+      ctx.arc(k * r * 0.34 - 2, -k * r * 0.34 - 2, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (kind === 'dumpling') {
+    // 🥟 金饺子
+    const dg = ctx.createRadialGradient(-3, -3, 2, 0, 0, r);
+    dg.addColorStop(0, '#FFFDF0');
+    dg.addColorStop(0.6, '#FDE68A');
+    dg.addColorStop(1, '#D97706');
+    ctx.fillStyle = dg;
+    ctx.beginPath();
+    ctx.arc(0, r * 0.22, r * 0.82, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#B45309';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  } else if (kind === 'orange') {
+    // 🍊 吉祥大橘
+    const og = ctx.createRadialGradient(-r * 0.2, -r * 0.2, 2, 0, 0, r * 0.85);
+    og.addColorStop(0, '#FDBA74');
+    og.addColorStop(0.55, '#F97316');
+    og.addColorStop(1, '#C2410C');
+    ctx.fillStyle = og;
+    ctx.beginPath();
+    ctx.arc(0, 2, r * 0.76, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#22C55E';
+    ctx.beginPath();
+    ctx.ellipse(3, -r * 0.72, 6, 3.2, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (kind === 'redpacket_pile') {
+    // 🧧 红包堆
+    for (const ang of [-0.24, 0.20]) {
+      ctx.save();
+      ctx.rotate(ang);
+      ctx.fillStyle = '#DC2626';
+      roundRectPath(ctx, -r * 0.56, -r * 0.72, r * 1.12, r * 1.44, 5);
+      ctx.fill();
+      ctx.strokeStyle = '#FFD43B';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.fillStyle = '#FFD43B';
+    ctx.beginPath();
+    ctx.arc(0, 0, 7, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (kind === 'ingot') {
+    // 🪙 金元宝
+    ctx.fillStyle = '#FFF3BF';
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.2, r * 0.36, 0, Math.PI * 2);
+    ctx.fill();
+    const ig = ctx.createLinearGradient(0, -r * 0.2, 0, r * 0.5);
+    ig.addColorStop(0, '#FFD43B');
+    ig.addColorStop(1, '#B45309');
+    ctx.fillStyle = ig;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.88, -r * 0.18);
+    ctx.lineTo(r * 0.88, -r * 0.18);
+    ctx.quadraticCurveTo(r * 0.7, r * 0.52, 0, r * 0.52);
+    ctx.quadraticCurveTo(-r * 0.7, r * 0.52, -r * 0.88, -r * 0.18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#FFF9DB';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  } else if (kind === 'cracker_stall') {
+    // 🧨 鞭炮摊
+    ctx.fillStyle = '#EF233C';
+    roundRectPath(ctx, -r * 0.62, -r * 0.72, r * 1.24, r * 1.44, 7);
+    ctx.fill();
+    ctx.strokeStyle = '#FFD43B';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    ctx.fillStyle = '#FFD43B';
+    ctx.fillRect(-r * 0.62, -4, r * 1.24, 8);
+  } else if (kind === 'lantern_tower') {
+    // 🏮 大红灯笼塔
+    for (const dy of [-r * 0.36, r * 0.34]) {
+      ctx.fillStyle = '#E03131';
+      ctx.beginPath();
+      ctx.ellipse(0, dy, r * 0.68, r * 0.44, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FFD43B';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+    }
+  } else if (kind === 'gold_fish') {
+    // 🐟 黄金大咸鱼 (prop_fish!)
+    if (fishImg) {
+      drawSprite(ctx, fishImg, 0, 0, r * 2.1, r * 2.1, { rot: Math.sin(time * 3 + it.seed) * 0.15 });
+    }
+  }
 }
 
 export function createDetail(progress, bridge) {
   const assets = progress.assets || (progress.assets = createAssetBank());
   const audio = progress.audio || (progress.audio = createAudio());
-
-  const preloadSpecs = [
+  assets.preload([
+    ['eggies', 'yellow_pose'],
+    ['eggies', 'yellow_walk'],
+    ['eggies', 'red_cheer'],
     ['props', 'prop_fish'],
-    ['props', 'prop_headphones'],
-  ];
-  for (const id of EGGY_IDS) {
-    preloadSpecs.push(['eggies', EGGY_INFO[id].poses.pose]);
-  }
-  assets.preload(preloadSpecs);
+    ['hunters', 'clown'],
+    ['hunters', 'catgirl'],
+    ['hunters', 'stella'],
+    ['hunters', 'elephant'],
+    ...SURVIVOR_POOL.map((id) => ['survivors', id]),
+  ]);
 
   const juice = createJuice();
 
   let width = 390;
-  let height = 844;
+  let height = 720;
   let time = 0;
 
-  let phase = 'play'; // 'play' | 'over'
-  let endlessMode = false;
+  let started = false; // Timer waits until first touch!
+  let phase = 'play';
   let timeLeft = GAME_DURATION;
+  let score = 0;
+  let gobbledCount = 0;
+  let huntersDevoured = 0;
+  let bossDevoured = 0;
+  let currentTierLv = 1;
 
-  let wealth = 0;
-  let ammo = 28;
-  let ammoRegenTimer = AMMO_REGEN_INTERVAL;
-  let dropCooldown = 0;
-  let coinsDropped = 0;
-  let prizesWon = 0;
+  const player = {
+    x: WORLD_SIZE * 0.5,
+    y: WORLD_SIZE * 0.5 + 140,
+    vx: 0,
+    vy: 0,
+    r: 22,
+    squash: 0,
+    flipX: false,
+    invuln: 0,
+    stepShakeTimer: 0,
+  };
 
-  const collectedEggies = new Set();
-  let milestone3Awarded = false;
-  let milestone6Awarded = false;
+  const cam = {
+    x: WORLD_SIZE * 0.5,
+    y: WORLD_SIZE * 0.5 + 140,
+    zoom: 1.0,
+  };
 
-  let guardTimer = 0; // Lucky Side Guard Pillars (`🏮 护栏福灯`)
-  let feverCharge = 4; // Starts partially pre-charged so players feel the Fever button fast!
-  let fishQuakeAnim = 0;
-  let lastGutterToast = -5;
-  let prizeSpawnCounter = 0;
+  const steer = {
+    active: false,
+    originX: 0,
+    originY: 0,
+    curX: 0,
+    curY: 0,
+    dirX: 0,
+    dirY: 0,
+    hasDragged: false,
+  };
+
+  const foods = []; // static temple snacks & treasure stalls
+  const roamers = []; // roaming Survivors, Hunters, and Giant Boss 疯象年兽王
+  const swallowing = []; // vacuum-spiral gobble animations!
 
   let soundRect = null;
-  let endlessEndRect = null;
-  let feverBtnRect = { x: 0, y: 0, w: 260, h: 56 };
   let resultBtns = { btnRect: null, extraRect: null };
 
-  let pointerDown = false;
-  let pointerPt = { x: 195, y: 240 };
-
-  // Table geometry (computed in updateGeometry)
-  let cx = 195;
-  let bedTopY = 172;
-  let cliffY = 676;
-  let topHalfW = 132;
-  let botHalfW = 174;
-  let backWallY = 190;
-  let pusherMinY = 208;
-  let pusherMaxY = 360;
-  let pusherPhase = 0;
-  let pusherY = 250;
-  let prevPusherY = 250;
-  let gutterStartY = 440;
-
-  let items = []; // Active table items (onShelf or on main bed)
-  let fallingItems = []; // Items cascading over front cliff or into side gutters
-  let nextId = 1;
-
-  function halfWidthAt(y) {
-    const t = Math.max(0, Math.min(1, (y - bedTopY) / Math.max(1, cliffY - bedTopY)));
-    return lerp(topHalfW, botHalfW, t);
-  }
-
-  function perspScaleAt(y) {
-    const t = Math.max(0, Math.min(1, (y - bedTopY) / Math.max(1, cliffY - bedTopY)));
-    return lerp(0.86, 1.07, t);
-  }
-
-  function updateGeometry() {
-    const safe = bridge.getSafeRect();
-    cx = width * 0.5;
-
-    const btnW = Math.min(safe.width - 20, 336);
-    feverBtnRect = {
-      x: cx - btnW * 0.5,
-      y: safe.bottom - 60,
-      w: btnW,
-      h: 54,
-    };
-
-    bedTopY = safe.top + 104;
-    cliffY = Math.max(bedTopY + 260, feverBtnRect.y - 54);
-    topHalfW = Math.min(134, width * 0.305);
-    botHalfW = Math.min(162, width * 0.39);
-
-    backWallY = bedTopY + 16;
-    pusherMinY = bedTopY + 30;
-    pusherMaxY = bedTopY + (cliffY - bedTopY) * 0.44;
-    gutterStartY = lerp(bedTopY, cliffY, 0.58);
-  }
-
-  function pickUncollectedEggy() {
-    const missing = EGGY_IDS.filter((id) => !collectedEggies.has(id));
-    const onTable = new Set(items.filter((it) => it.kind === 'capsule').map((it) => it.eggyId));
-    const freshMissing = missing.filter((id) => !onTable.has(id));
-    if (freshMissing.length > 0) {
-      return freshMissing[Math.floor(Math.random() * freshMissing.length)];
+  function randomWorldPos(minCenterDist = 0, avoidPlayerDist = 90) {
+    const pad = 74;
+    for (let k = 0; k < 28; k++) {
+      const x = pad + Math.random() * (WORLD_SIZE - pad * 2);
+      const y = pad + Math.random() * (WORLD_SIZE - pad * 2);
+      if (minCenterDist > 0 && Math.hypot(x - WORLD_SIZE * 0.5, y - WORLD_SIZE * 0.5) < minCenterDist) continue;
+      if (Math.hypot(x - player.x, y - player.y) < avoidPlayerDist) continue;
+      return { x, y };
     }
-    if (missing.length > 0) {
-      return missing[Math.floor(Math.random() * missing.length)];
-    }
-    return EGGY_IDS[Math.floor(Math.random() * EGGY_IDS.length)];
-  }
-
-  function makeItem(kind, x, y, opts = {}) {
-    let r = 16.5;
-    let mass = 1.0;
-    if (kind === 'ingot') { r = 20.5; mass = 1.5; }
-    else if (kind === 'redpacket') { r = 21; mass = 1.4; }
-    else if (kind === 'headphones') { r = 21.5; mass = 1.55; }
-    else if (kind === 'capsule') { r = 25; mass = 1.95; }
-
     return {
-      id: nextId++,
-      kind,
-      eggyId: kind === 'capsule' ? (opts.eggyId || pickUncollectedEggy()) : null,
-      x,
-      y,
-      vx: opts.vx || 0,
-      vy: opts.vy || 0,
-      r,
-      mass,
-      rot: opts.rot ?? ((Math.random() - 0.5) * 0.35),
-      onShelf: !!opts.onShelf,
-      dropH: opts.dropH || 0,
+      x: pad + Math.random() * (WORLD_SIZE - pad * 2),
+      y: pad + Math.random() * (WORLD_SIZE - pad * 2),
     };
   }
 
-  function settleInitialBed() {
-    // Pack ~68 pre-populated items into a continuous wall-to-wall coin carpet from pusherMaxY-28 right to cliffY-2!
-    const packTop = pusherMaxY - 26;
-    for (let pass = 0; pass < 28; pass++) {
-      for (let i = 0; i < items.length; i++) {
-        const a = items[i];
-        for (let j = i + 1; j < items.length; j++) {
-          const b = items[j];
-          const dx = b.x - a.x;
-          const dy = b.y - a.y;
-          const minDist = (a.r + b.r) * 0.95;
-          const dSq = dx * dx + dy * dy;
-          if (dSq < minDist * minDist) {
-            const d = Math.max(0.01, Math.sqrt(dSq));
-            const pen = (minDist - d) * 0.5;
-            const nx = dx / d;
-            const ny = dy / d;
-            a.x -= nx * pen;
-            a.y -= ny * pen;
-            b.x += nx * pen;
-            b.y += ny * pen;
-          }
-        }
-        const hw = halfWidthAt(a.y) - a.r - 2;
-        a.x = Math.max(cx - hw, Math.min(cx + hw, a.x));
-        a.y = Math.max(packTop + a.r, Math.min(cliffY - 2, a.y));
+  function spawnFoodItem(tierGroup) {
+    const pos = randomWorldPos(0, 75);
+    if (tierGroup === 1) {
+      const kinds = ['tanghulu', 'dumpling', 'orange'];
+      const kind = kinds[Math.floor(Math.random() * kinds.length)];
+      foods.push({
+        tierGroup: 1,
+        kind,
+        x: pos.x,
+        y: pos.y,
+        r: 15,
+        reqR: 16,
+        grow: 1.45,
+        pts: 35,
+        seed: Math.random() * 10,
+      });
+    } else if (tierGroup === 2) {
+      const kinds = ['redpacket_pile', 'ingot', 'cracker_stall'];
+      const kind = kinds[Math.floor(Math.random() * kinds.length)];
+      foods.push({
+        tierGroup: 2,
+        kind,
+        x: pos.x,
+        y: pos.y,
+        r: 23,
+        reqR: 33,
+        grow: 2.35,
+        pts: 95,
+        seed: Math.random() * 10,
+      });
+    } else {
+      const kind = Math.random() < 0.5 ? 'lantern_tower' : 'gold_fish';
+      foods.push({
+        tierGroup: 3,
+        kind,
+        x: pos.x,
+        y: pos.y,
+        r: 32,
+        reqR: 49,
+        grow: 3.6,
+        pts: 195,
+        seed: Math.random() * 10,
+      });
+    }
+  }
+
+  function spawnSurvivorRoamer() {
+    const pos = randomWorldPos(0, 140);
+    const sid = SURVIVOR_POOL[Math.floor(Math.random() * SURVIVOR_POOL.length)];
+    const a = Math.random() * Math.PI * 2;
+    roamers.push({
+      role: 'survivor',
+      spriteId: sid,
+      label: '捣蛋鬼',
+      x: pos.x,
+      y: pos.y,
+      vx: Math.cos(a) * 85,
+      vy: Math.sin(a) * 85,
+      baseSpd: 92,
+      r: 28,
+      reqR: 49,
+      grow: 3.9,
+      pts: 240,
+      dirTimer: 1.2 + Math.random(),
+    });
+  }
+
+  function spawnHunterRoamer(hSpec) {
+    const pos = randomWorldPos(0, 340);
+    const a = Math.random() * Math.PI * 2;
+    roamers.push({
+      role: 'hunter',
+      spriteId: hSpec.id,
+      label: hSpec.label,
+      x: pos.x,
+      y: pos.y,
+      vx: Math.cos(a) * 115,
+      vy: Math.sin(a) * 115,
+      baseSpd: 122,
+      r: 42,
+      reqR: 73,
+      grow: 8.2,
+      pts: 588,
+      dirTimer: 1.5 + Math.random(),
+    });
+  }
+
+  function spawnElephantBoss() {
+    roamers.push({
+      role: 'boss',
+      spriteId: 'elephant',
+      label: '疯象年兽王',
+      x: WORLD_SIZE * 0.20,
+      y: WORLD_SIZE * 0.18,
+      vx: 75,
+      vy: 30,
+      baseSpd: 96,
+      r: 64,
+      reqR: 105,
+      grow: 14,
+      pts: 1688,
+      dirTimer: 2.0,
+    });
+  }
+
+  function populateTempleWorld() {
+    foods.length = 0;
+    roamers.length = 0;
+    swallowing.length = 0;
+
+    // Dense, crunchy Tier-1 snacks right around player start & across plaza!
+    for (let i = 0; i < 8; i++) {
+      const a = (Math.PI * 2 * i) / 8;
+      const d = 82 + (i % 2) * 34;
+      const kinds = ['tanghulu', 'dumpling', 'orange'];
+      foods.push({
+        tierGroup: 1,
+        kind: kinds[i % 3],
+        x: player.x + Math.cos(a) * d,
+        y: player.y + Math.sin(a) * d,
+        r: 15,
+        reqR: 16,
+        grow: 1.45,
+        pts: 35,
+        seed: i,
+      });
+    }
+
+    for (let i = 0; i < 38; i++) spawnFoodItem(1);
+    for (let i = 0; i < 24; i++) spawnFoodItem(2);
+    for (let i = 0; i < 14; i++) spawnFoodItem(3);
+
+    for (let i = 0; i < 8; i++) spawnSurvivorRoamer();
+    for (let i = 0; i < 6; i++) {
+      spawnHunterRoamer(HUNTER_POOL[i % HUNTER_POOL.length]);
+    }
+    spawnElephantBoss();
+  }
+
+  function worldToScreen(wx, wy) {
+    return {
+      x: width * 0.5 + (wx - cam.x) * cam.zoom,
+      y: height * 0.5 + (wy - cam.y) * cam.zoom,
+    };
+  }
+
+  function applyGrowthAndScore(growAmt, pts, worldX, worldY, label, color = '#FFD43B') {
+    const prevTier = getTierForRadius(player.r);
+    // Slight diminishing return only past Lv.5 max so screen stays readable
+    const scaleFactor = player.r >= 120 ? 0.45 : 1.0;
+    player.r = Math.min(156, player.r + growAmt * scaleFactor);
+    player.squash = 1.0;
+
+    score += pts;
+    gobbledCount++;
+    progress.score = score;
+
+    const sp = worldToScreen(worldX, worldY);
+    if (label) {
+      juice.floatText(sp.x, sp.y - 18, label, color, 22);
+    }
+
+    const nextTier = getTierForRadius(player.r);
+    currentTierLv = nextTier.lv;
+    if (nextTier.lv > prevTier.lv) {
+      audio.play('win', 0.85, 1.0 + nextTier.lv * 0.05);
+      audio.play('combo', 0.84, 1.18);
+      juice.addShake(14);
+      const pScreen = worldToScreen(player.x, player.y);
+      juice.ring(pScreen.x, pScreen.y, 145, nextTier.accent);
+      juice.burst(pScreen.x, pScreen.y, 28, ['#FFD43B', nextTier.accent, '#FFFBEB'], 340, 7.5);
+
+      const evoBanner = nextTier.lv === 4
+        ? '🔥 进化金甲战神 · 可反吞追捕者(+588)!'
+        : (nextTier.lv === 5
+          ? '👑 进化遮天财神巨无霸 · 快吞疯象年兽王!'
+          : `✨ 进化 Lv.${nextTier.lv} · ${nextTier.name}!`);
+      juice.floatText(width * 0.5, height * 0.25, evoBanner, nextTier.accent, 22);
+    }
+  }
+
+  function gobbleFood(index) {
+    const it = foods[index];
+    if (!it) return;
+    foods.splice(index, 1);
+
+    swallowing.push({
+      isSprite: it.kind === 'gold_fish',
+      sprite: it.kind === 'gold_fish' ? assets.getProp('prop_fish') : null,
+      foodItem: it,
+      sx: it.x,
+      sy: it.y,
+      r: it.r,
+      prog: 0,
+    });
+
+    const pitch = Math.min(1.55, 0.96 + (it.tierGroup - 1) * 0.14 + Math.random() * 0.12);
+    audio.play(it.tierGroup >= 2 ? 'coin' : 'pop', 0.68, pitch);
+    if (it.tierGroup >= 2) audio.play('squish', 0.55, pitch);
+
+    applyGrowthAndScore(
+      it.grow,
+      it.pts,
+      it.x,
+      it.y,
+      it.tierGroup >= 2 ? `+${it.pts}` : '',
+      it.tierGroup >= 3 ? '#FDE047' : '#86EFAC'
+    );
+
+    // Respawn same tier so the temple fair stays abundant!
+    spawnFoodItem(it.tierGroup);
+  }
+
+  function gobbleRoamer(index) {
+    const rm = roamers[index];
+    if (!rm) return;
+    roamers.splice(index, 1);
+
+    const img = rm.role === 'survivor' ? assets.getSurvivor(rm.spriteId) : assets.getHunter(rm.spriteId);
+    swallowing.push({
+      isSprite: true,
+      sprite: img,
+      sx: rm.x,
+      sy: rm.y,
+      r: rm.r,
+      prog: 0,
+    });
+
+    const sp = worldToScreen(rm.x, rm.y);
+    if (rm.role === 'boss') {
+      bossDevoured++;
+      audio.play('slam', 0.90, 0.96);
+      audio.play('firework', 0.90, 1.04);
+      audio.play('win', 0.88, 1.08);
+      juice.addShake(22);
+      juice.burst(sp.x, sp.y, 42, ['#FFD43B', '#F472B6', '#38BDF8', '#FFFBEB'], 420, 8.5);
+      juice.ring(sp.x, sp.y, 175, '#FFD43B');
+      applyGrowthAndScore(rm.grow, rm.pts, rm.x, rm.y, `👑 反吞疯象年兽王 +${rm.pts}!`, '#FDE047');
+      // Spawn a fresh Boss far away if match still has >7s left for extra rampage!
+      if (timeLeft > 7) {
+        const pos = randomWorldPos(200, 380);
+        roamers.push({
+          role: 'boss',
+          spriteId: 'elephant',
+          label: '疯象年兽王',
+          x: pos.x,
+          y: pos.y,
+          vx: 85,
+          vy: -40,
+          baseSpd: 98,
+          r: 64,
+          reqR: 105,
+          grow: 10,
+          pts: 1688,
+          dirTimer: 2.0,
+        });
       }
+    } else if (rm.role === 'hunter') {
+      huntersDevoured++;
+      audio.play('slam', 0.78, 1.1);
+      audio.play('coin', 0.84, 1.18);
+      audio.play('giggle', 0.70, 1.08);
+      juice.addShake(12);
+      juice.burst(sp.x, sp.y, 24, ['#FFD43B', '#FF595E', '#FFFBEB'], 310, 7);
+      juice.ring(sp.x, sp.y, 105, '#FFD43B');
+      applyGrowthAndScore(rm.grow, rm.pts, rm.x, rm.y, `🔥 反吞${rm.label} +588!`, '#FDE047');
+      spawnHunterRoamer(HUNTER_POOL[Math.floor(Math.random() * HUNTER_POOL.length)]);
+    } else {
+      audio.play('squish', 0.76, 1.12);
+      audio.play('coin', 0.72, 1.15);
+      juice.burst(sp.x, sp.y, 16, ['#4ADE80', '#FFD43B', '#FFF3BF'], 250, 6);
+      applyGrowthAndScore(rm.grow, rm.pts, rm.x, rm.y, `+${rm.pts}`, '#86EFAC');
+      spawnSurvivorRoamer();
     }
   }
 
-  function populateStartingBed() {
-    items = [];
-    fallingItems = [];
-    const startY = pusherMaxY - 22;
-    const spanY = cliffY - 3 - startY;
+  function updateSteeringFromTouch(pt, isDown = false) {
+    const eggScreen = worldToScreen(player.x, player.y);
+    if (isDown) {
+      steer.active = true;
+      steer.originX = pt.x;
+      steer.originY = pt.y;
+      steer.curX = pt.x;
+      steer.curY = pt.y;
+      steer.hasDragged = false;
 
-    // 11 densely packed interlocking rows (~68 items) spanning right onto the front jackpot lip!
-    const rowCount = 11;
-    let idx = 0;
-    for (let rIdx = 0; rIdx < rowCount; rIdx++) {
-      const fracY = rIdx / (rowCount - 1);
-      const y = startY + spanY * fracY;
-      const hw = halfWidthAt(y) - 20;
-      const cols = rIdx >= 6 ? 7 : 6;
-      for (let c = 0; c < cols; c++) {
-        const frac = cols === 1 ? 0.5 : c / (cols - 1);
-        const stagger = (rIdx % 2 === 1 ? 6 : -6) + (Math.random() - 0.5) * 4;
-        const x = cx + (frac * 2 - 1) * hw * 0.88 + stagger;
-
-        let kind = 'coin';
-        if (rIdx === 8 && c === 3) {
-          kind = 'capsule';
-        } else if (rIdx === 4 && c === 2) {
-          kind = 'capsule';
-        } else if (rIdx === 5 && c === 4) {
-          kind = 'headphones';
-        } else if ((rIdx === 9 && (c === 2 || c === 4)) || (rIdx === 6 && c === 1) || (rIdx === 2 && c === 3)) {
-          kind = 'redpacket';
-        } else if ((rIdx === 10 && (c === 1 || c === 5)) || (rIdx === 7 && (c === 1 || c === 5)) || (rIdx === 3 && c === 4)) {
-          kind = 'ingot';
-        }
-        const eggyId = kind === 'capsule' ? EGGY_IDS[idx++ % EGGY_IDS.length] : null;
-        items.push(makeItem(kind, x, y, { eggyId }));
+      const dx = pt.x - eggScreen.x;
+      const dy = pt.y - eggScreen.y;
+      const d = Math.hypot(dx, dy);
+      if (d >= 20) {
+        steer.dirX = dx / d;
+        steer.dirY = dy / d;
+      } else {
+        steer.dirX = 0;
+        steer.dirY = 0;
       }
-    }
-    settleInitialBed();
-  }
-
-  function resetGame() {
-    phase = 'play';
-    endlessMode = false;
-    timeLeft = GAME_DURATION;
-    wealth = 0;
-    ammo = 28;
-    ammoRegenTimer = AMMO_REGEN_INTERVAL;
-    dropCooldown = 0;
-    coinsDropped = 0;
-    prizesWon = 0;
-    collectedEggies.clear();
-    milestone3Awarded = false;
-    milestone6Awarded = false;
-    guardTimer = 0;
-    feverCharge = 5;
-    fishQuakeAnim = 0;
-    prizeSpawnCounter = 0;
-
-    updateGeometry();
-    pusherPhase = -Math.PI * 0.35;
-    pusherY = pusherMinY + (pusherMaxY - pusherMinY) * (0.5 + 0.5 * Math.sin(pusherPhase));
-    prevPusherY = pusherY;
-
-    populateStartingBed();
-    juice.clear();
-  }
-
-  function spawnTableBonusPrize(forcedKind = null) {
-    if (items.length > 96) return;
-    let kind = forcedKind;
-    if (!kind) {
-      const capsuleCount = items.filter((it) => it.kind === 'capsule').length;
-      const hpCount = items.filter((it) => it.kind === 'headphones').length;
-      const roll = Math.random();
-      if (capsuleCount < 2 && roll < 0.34) kind = 'capsule';
-      else if (hpCount === 0 && guardTimer <= 1.5 && roll < 0.50) kind = 'headphones';
-      else if (roll < 0.76) kind = 'redpacket';
-      else kind = 'ingot';
-    }
-
-    const dropY = Math.min(cliffY - 70, pusherMaxY + 22 + Math.random() * 44);
-    const hw = halfWidthAt(dropY) - 34;
-    const dropX = cx + (Math.random() - 0.5) * 2 * hw * 0.72;
-    const prize = makeItem(kind, dropX, dropY, { dropH: 95 });
-    items.push(prize);
-
-    audio.play('boing', 0.48, 1.15);
-    juice.ring(dropX, dropY, 48, '#FFD43B');
-  }
-
-  function tryDropCoinAt(targetX) {
-    if (phase !== 'play' || dropCooldown > 0) return;
-    if (ammo <= 0) {
-      dropCooldown = 0.16;
-      audio.play('click', 0.4, 0.8);
-      juice.floatText(cx, bedTopY - 12, '🪙 自动回币中...', '#FFF3BF', 16);
       return;
     }
 
-    ammo--;
-    coinsDropped++;
-    dropCooldown = DROP_COOLDOWN;
+    steer.curX = pt.x;
+    steer.curY = pt.y;
+    const jx = pt.x - steer.originX;
+    const jy = pt.y - steer.originY;
+    const jd = Math.hypot(jx, jy);
 
-    const shelfExtended = pusherY - backWallY > 36;
-    const r = 16.5;
-    const spawnY = shelfExtended
-      ? Math.max(backWallY + r + 2, pusherY - 18)
-      : pusherY + r + 2;
-    const hw = halfWidthAt(spawnY) - r - 6;
-    const clampedX = Math.max(cx - hw, Math.min(cx + hw, targetX + (Math.random() - 0.5) * 5));
-
-    items.push(makeItem('coin', clampedX, spawnY, {
-      onShelf: shelfExtended,
-      dropH: 62,
-      vy: shelfExtended ? 0 : 68,
-    }));
-
-    audio.play('coin', 0.68, 1.12 + (coinsDropped % 4) * 0.04);
-
-    // Every 4 dropped coins, dispense a shiny bonus prize onto the bed!
-    prizeSpawnCounter++;
-    if (prizeSpawnCounter >= 4) {
-      prizeSpawnCounter = 0;
-      spawnTableBonusPrize();
+    if (jd >= 12) {
+      steer.hasDragged = true;
+      steer.dirX = jx / jd;
+      steer.dirY = jy / jd;
+      // Floating thumb-pad leash (46px) so changing direction feels instant!
+      if (jd > 46) {
+        steer.originX = pt.x - steer.dirX * 46;
+        steer.originY = pt.y - steer.dirY * 46;
+      }
+    } else if (!steer.hasDragged) {
+      const dx = pt.x - eggScreen.x;
+      const dy = pt.y - eggScreen.y;
+      const d = Math.hypot(dx, dy);
+      if (d >= 20) {
+        steer.dirX = dx / d;
+        steer.dirY = dy / d;
+      }
     }
   }
 
-  function rewardJackpotItem(it) {
-    prizesWon++;
-    const fxX = Math.max(48, Math.min(width - 48, it.x));
-    const fxY = cliffY + 8;
+  function resetGame() {
+    started = false;
+    phase = 'play';
+    timeLeft = GAME_DURATION;
+    score = 0;
+    gobbledCount = 0;
+    huntersDevoured = 0;
+    bossDevoured = 0;
+    currentTierLv = 1;
 
-    if (it.kind === 'coin') {
-      wealth += 88;
-      ammo++;
-      feverCharge = Math.min(FEVER_MAX, feverCharge + 1);
-      audio.play('coin', 0.76, 1.02 + Math.random() * 0.18);
-      juice.burst(fxX, fxY, 8, ['#FFD43B', '#FFF3BF'], 190, 5);
-      juice.floatText(fxX, fxY - 12, '+¥88 🪙+1', '#FFD43B', 19);
-    } else if (it.kind === 'ingot') {
-      wealth += 288;
-      ammo += 2;
-      feverCharge = Math.min(FEVER_MAX, feverCharge + 2);
-      audio.play('coin', 0.85, 1.22);
-      audio.play('combo', 0.62, 1.1);
-      juice.addShake(6);
-      juice.burst(fxX, fxY, 16, ['#FFD43B', '#FFF9DB', '#F59E0B'], 250, 6);
-      juice.floatText(fxX, fxY - 18, '💰 金元宝 +¥288 (币+2)', '#FFF3BF', 21);
-    } else if (it.kind === 'redpacket') {
-      wealth += 388;
-      ammo += 1;
-      feverCharge = Math.min(FEVER_MAX, feverCharge + 2);
-      audio.play('coin', 0.82, 1.15);
-      audio.play('firework', 0.68);
-      juice.addShake(7);
-      juice.burst(fxX, fxY, 18, ['#EF233C', '#FFD43B', '#FFF3BF'], 270, 6.5);
-      juice.floatText(fxX, fxY - 20, '🧧 大红包 +¥388!', '#FFD43B', 22);
-    } else if (it.kind === 'headphones') {
-      wealth += 268;
-      ammo += 2;
-      guardTimer = 8.0;
-      feverCharge = Math.min(FEVER_MAX, feverCharge + 2);
-      audio.play('win', 0.8);
-      audio.play('boing', 0.72, 1.15);
-      juice.addShake(10);
-      juice.ring(cx, lerp(gutterStartY, cliffY, 0.5), 150, '#38BDF8');
-      juice.burst(fxX, fxY, 22, ['#38BDF8', '#FFD43B', '#FFFFFF'], 290, 6.5);
-      juice.floatText(cx, cliffY - 64, '🛡️ 双侧护栏升起 8秒!', '#7DD3FC', 23);
-    } else if (it.kind === 'capsule') {
-      const eggyId = it.eggyId || 'yellow';
-      const info = EGGY_INFO[eggyId] || EGGY_INFO.yellow;
-      wealth += 666;
-      ammo += 3;
-      feverCharge = Math.min(FEVER_MAX, feverCharge + 3);
-      collectedEggies.add(eggyId);
+    player.x = WORLD_SIZE * 0.5;
+    player.y = WORLD_SIZE * 0.5 + 140;
+    player.vx = 0;
+    player.vy = 0;
+    player.r = 22;
+    player.squash = 0;
+    player.invuln = 0;
 
-      audio.play('crack', 0.85, 1.14);
-      audio.play('giggle', 0.82, 1.06);
-      audio.play('win', 0.85);
-      juice.addShake(15);
-      juice.ring(fxX, fxY - 12, 125, '#FFD43B');
-      juice.burst(fxX, fxY - 10, 30, [info.color, '#FFD43B', '#FFF9DB', '#FF595E'], 340, 7.5);
-      juice.floatText(cx, cliffY - 46, `🥚 盲盒爆出 ${info.name} +¥666!`, '#FFD43B', 23);
+    cam.x = player.x;
+    cam.y = player.y;
+    cam.zoom = 1.0;
 
-      // Collection milestone bonuses!
-      if (!milestone3Awarded && collectedEggies.size >= 3) {
-        milestone3Awarded = true;
-        wealth += 888;
-        audio.play('firework', 0.82);
-        juice.floatText(cx, bedTopY + 70, '🎊 集齐3只蛋仔 · 三星报喜 +¥888!', '#FFD43B', 22);
-      }
-      if (!milestone6Awarded && collectedEggies.size >= EGGY_IDS.length) {
-        milestone6Awarded = true;
-        wealth += 2888;
-        audio.play('firework', 0.92);
-        audio.play('combo', 0.88, 1.25);
-        juice.addShake(20);
-        juice.burst(cx, (bedTopY + cliffY) * 0.5, 42, ['#FFD43B', '#FF595E', '#4CC9F0', '#FF7EB6', '#8CE99A'], 400, 8.5);
-        juice.floatText(cx, bedTopY + 54, '👑 6/6 全家福大满贯 +¥2,888!', '#FFD43B', 25);
-      }
-    }
-    progress.score = wealth;
-  }
+    steer.active = false;
+    steer.dirX = 0;
+    steer.dirY = 0;
 
-  function triggerFishQuakeSkill() {
-    if (phase !== 'play' || feverCharge < FEVER_MAX) return;
-    feverCharge = 0;
-    fishQuakeAnim = 1.0;
-
-    audio.play('slam', 0.9, 0.92);
-    audio.play('fish_slap', 0.92, 1.02);
-    audio.play('firework', 0.88);
-    juice.addShake(24);
-    juice.ring(cx, (bedTopY + cliffY) * 0.55, 190, '#FFD43B');
-    juice.burst(cx, cliffY - 40, 34, ['#FFD43B', '#FF595E', '#4CC9F0', '#FFF9DB'], 370, 8);
-    juice.floatText(cx, bedTopY + 64, '🐟 咸鱼震台 · 黄金瀑布暴落!', '#FFD43B', 25);
-
-    // Massive forward impulse to EVERY item on the table toward the front jackpot cliff!
-    for (const it of items) {
-      if (it.onShelf) {
-        it.onShelf = false;
-        it.y = Math.max(it.y, pusherY + it.r + 4);
-      }
-      // Pull sideways items slightly inward during Fish Quake so they cascade over the FRONT cliff!
-      it.x = lerp(it.x, cx, 0.16);
-      it.y += 42 + Math.random() * 18;
-      it.vy += 260;
-    }
-
-    // Rain 6 bonus coins + 1 guaranteed Eggy Capsule onto the upper bed!
-    for (let i = 0; i < 6; i++) {
-      const rx = cx + ((i - 2.5) / 2.8) * (topHalfW - 24);
-      const ry = pusherMaxY + 6 + (i % 2) * 18;
-      items.push(makeItem('coin', rx, ry, { dropH: 90 + i * 16 }));
-    }
-    items.push(makeItem('capsule', cx + (Math.random() - 0.5) * 36, pusherMaxY + 28, {
-      eggyId: pickUncollectedEggy(),
-      dropH: 135,
-    }));
-  }
-
-  function stepTablePhysics(dt) {
-    prevPusherY = pusherY;
-    pusherPhase += dt * 2.3;
-    pusherY = pusherMinY + (pusherMaxY - pusherMinY) * (0.5 + 0.5 * Math.sin(pusherPhase));
-    const deltaPusher = pusherY - prevPusherY;
-    const pusherVel = deltaPusher / Math.max(0.001, dt);
-
-    // Animate vertical drop-in height
-    for (const it of items) {
-      if (it.dropH > 0) {
-        it.dropH = Math.max(0, it.dropH - 460 * dt);
-      }
-    }
-
-    const SUBSTEPS = 5;
-    const subDt = dt / SUBSTEPS;
-    const subDeltaPusher = deltaPusher / SUBSTEPS;
-
-    for (let step = 0; step < SUBSTEPS; step++) {
-      const stepPusherY = prevPusherY + subDeltaPusher * (step + 1);
-
-      // 1. Integrate velocities, friction & pusher shelf scraping / pushing
-      for (const it of items) {
-        if (it.onShelf) {
-          it.y += subDeltaPusher;
-          const hw = halfWidthAt(it.y) - it.r - 4;
-          it.x = Math.max(cx - hw, Math.min(cx + hw, it.x));
-          // Fixed back scraper wall holds coins against backWallY; when shelf retracts under them,
-          // they drop cleanly off the shelf front lip onto the main bed!
-          if (it.y < backWallY + it.r) {
-            it.y = backWallY + it.r;
-          }
-          if (it.y >= stepPusherY - 4) {
-            it.onShelf = false;
-            it.y = stepPusherY + it.r + 1;
-            it.vy = Math.max(it.vy, 36);
-          }
-          continue;
-        }
-
-        // Main bed friction & gentle arcade vibration drift during forward push stroke
-        const damp = Math.pow(0.004, subDt);
-        it.vx *= damp;
-        it.vy *= damp;
-        if (pusherVel > 12) {
-          it.vy += 32 * subDt;
-        }
-        it.x += it.vx * subDt;
-        it.y += it.vy * subDt;
-
-        // Rigid advancing Pusher Front Wall (`stepPusherY`) pushes back-row items forward!
-        if (it.y - it.r < stepPusherY) {
-          it.y = stepPusherY + it.r;
-          if (pusherVel > 0) {
-            it.vy = Math.max(it.vy, pusherVel * 0.58);
-          }
-        }
-      }
-
-      // 2. Circle-Circle Multi-Disc Collision Solver (transmits chain push all the way to cliffY!)
-      const n = items.length;
-      for (let i = 0; i < n; i++) {
-        const a = items[i];
-        for (let j = i + 1; j < n; j++) {
-          const b = items[j];
-          if (a.onShelf !== b.onShelf) continue;
-
-          const dx = b.x - a.x;
-          const dy = b.y - a.y;
-          const minDist = (a.r + b.r) * 0.95;
-          const dSq = dx * dx + dy * dy;
-          if (dSq >= minDist * minDist) continue;
-
-          const d = Math.max(0.01, Math.sqrt(dSq));
-          const nx = dx / d;
-          const ny = dy / d;
-          const pen = minDist - d;
-
-          // Bias push slightly forward (+y) like a real tilted coin-dozer bed!
-          const aBraced = !a.onShelf && a.y <= stepPusherY + a.r + 2;
-          const bBraced = !b.onShelf && b.y <= stepPusherY + b.r + 2;
-
-          let wA = 1 / a.mass;
-          let wB = 1 / b.mass;
-          if (aBraced && !bBraced) { wA = 0.04; wB = 0.96; }
-          else if (bBraced && !aBraced) { wA = 0.96; wB = 0.04; }
-          else if (ny > 0.15) { wA *= 0.72; wB *= 1.28; }
-          else if (ny < -0.15) { wA *= 1.28; wB *= 0.72; }
-
-          const wSum = wA + wB;
-          const ratioA = wA / wSum;
-          const ratioB = wB / wSum;
-
-          a.x -= nx * pen * ratioA;
-          a.y -= ny * pen * ratioA;
-          b.x += nx * pen * ratioB;
-          b.y += ny * pen * ratioB;
-
-          if (!a.onShelf) {
-            if (a.y - a.r < stepPusherY) a.y = stepPusherY + a.r;
-            if (b.y - b.r < stepPusherY) b.y = stepPusherY + b.r;
-          }
-        }
-      }
-
-      // 3. Side Rails vs Open Side Gutters (`漏币沟`)
-      for (const it of items) {
-        if (it.onShelf) continue;
-        const railHW = halfWidthAt(it.y);
-        const inGutterZone = it.y >= gutterStartY;
-
-        if (!inGutterZone || guardTimer > 0) {
-          // Solid upper golden rails OR active Lucky Side Guard Pillars (`🏮 护栏福灯`)!
-          const limit = railHW - it.r;
-          if (it.x < cx - limit) { it.x = cx - limit; it.vx = Math.max(0, it.vx); }
-          if (it.x > cx + limit) { it.x = cx + limit; it.vx = Math.min(0, it.vx); }
-        } else if (it.kind === 'capsule' || it.kind === 'headphones') {
-          // Big spherical gacha capsules roll off a slightly raised inner lip so they don't cheaply leak sideways!
-          const limit = railHW - it.r * 0.55;
-          if (it.x < cx - limit) it.x = cx - limit;
-          if (it.x > cx + limit) it.x = cx + limit;
-        }
-      }
-    }
-
-    // 4. Check Front Jackpot Cliff (`y >= cliffY`) & Open Side Gutters (`漏币沟`)!
-    for (let i = items.length - 1; i >= 0; i--) {
-      const it = items[i];
-      if (it.onShelf) continue;
-
-      const railHW = halfWidthAt(it.y);
-      // Side gutter leak check (only when guardTimer <= 0 and y >= gutterStartY)
-      if (guardTimer <= 0 && it.y >= gutterStartY && Math.abs(it.x - cx) > railHW + it.r * 0.24) {
-        const side = it.x < cx ? -1 : 1;
-        items.splice(i, 1);
-        fallingItems.push({
-          ...it,
-          mode: 'gutter',
-          vx: side * 52,
-          vy: 150,
-          life: 0.45,
-        });
-        audio.play('pop', 0.24, 0.72);
-        if (time - lastGutterToast > 1.1) {
-          lastGutterToast = time;
-          juice.floatText(it.x, it.y - 10, '溜走啦~', '#94A3B8', 15);
-        }
-        continue;
-      }
-
-      // Front Jackpot Cliff check!
-      if (it.y >= cliffY) {
-        items.splice(i, 1);
-        fallingItems.push({
-          ...it,
-          mode: 'jackpot',
-          vx: (it.x - cx) * 0.35,
-          vy: 210,
-          life: 0.52,
-        });
-        rewardJackpotItem(it);
-      }
-    }
-
-    // Keep table densely stocked so cascades never stall
-    if (items.length < 52) {
-      spawnTableBonusPrize(Math.random() < 0.65 ? 'coin' : null);
-    }
-
-    // Animate falling items over front cliff or into side gutters
-    for (let i = fallingItems.length - 1; i >= 0; i--) {
-      const f = fallingItems[i];
-      f.life -= dt;
-      if (f.life <= 0) {
-        fallingItems.splice(i, 1);
-        continue;
-      }
-      f.vy += 980 * dt;
-      f.x += f.vx * dt;
-      f.y += f.vy * dt;
-    }
+    juice.clear();
+    populateTempleWorld();
   }
 
   return {
     playable() { return true; },
     layout(w, h) {
-      const first = items.length === 0;
+      const first = time === 0 && foods.length === 0;
       width = w;
       height = h;
-      updateGeometry();
       if (first) resetGame();
     },
     restart() {
@@ -842,40 +736,142 @@ export function createDetail(progress, bridge) {
       time += dt;
       juice.update(dt);
 
-      if (dropCooldown > 0) dropCooldown = Math.max(0, dropCooldown - dt);
-      if (guardTimer > 0) guardTimer = Math.max(0, guardTimer - dt);
-      if (fishQuakeAnim > 0) fishQuakeAnim = Math.max(0, fishQuakeAnim - dt * 1.9);
+      if (player.squash > 0) player.squash = Math.max(0, player.squash - dt * 4.5);
+      if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
+
+      // Smooth dynamic camera zoom-out & tracking
+      const tier = GROWTH_TIERS[currentTierLv - 1];
+      cam.zoom += (tier.zoom - cam.zoom) * Math.min(1, dt * 3.6);
+      cam.x += (player.x - cam.x) * Math.min(1, dt * 10);
+      cam.y += (player.y - cam.y) * Math.min(1, dt * 10);
+
+      // Update vacuum-swallow spiral animations
+      for (let i = swallowing.length - 1; i >= 0; i--) {
+        swallowing[i].prog += dt * 7.2;
+        if (swallowing[i].prog >= 1) swallowing.splice(i, 1);
+      }
 
       if (phase !== 'play') return;
 
-      // Timed 45s match countdown (unless in Endless Zen Mode!)
-      if (!endlessMode) {
+      // Timer strictly waits until player's first touch!
+      if (started) {
         timeLeft = Math.max(0, timeLeft - dt);
         if (timeLeft <= 0) {
           phase = 'over';
-          pointerDown = false;
-          progress.score = wealth;
-          audio.play('win', 0.88);
+          steer.active = false;
+          progress.score = score;
+          audio.play('win', 0.86);
           audio.play('firework', 0.82);
-          juice.burst(width * 0.25, height * 0.3, 26, ['#FFD43B', '#FF595E', '#FFF3BF'], 320, 7);
-          juice.burst(width * 0.75, height * 0.28, 26, ['#FFD43B', '#4CC9F0', '#FFF3BF'], 320, 7);
           return;
         }
       }
 
-      // Auto-regenerate +1 coin every 0.85s so player NEVER runs out!
-      ammoRegenTimer -= dt;
-      if (ammoRegenTimer <= 0) {
-        ammoRegenTimer = AMMO_REGEN_INTERVAL;
-        if (ammo < 99) ammo++;
+      // Player movement (clean stop on thumb lift!)
+      const moveSpd = 238 / Math.max(0.46, cam.zoom);
+      if (steer.active && (steer.dirX !== 0 || steer.dirY !== 0)) {
+        const targetVx = steer.dirX * moveSpd;
+        const targetVy = steer.dirY * moveSpd;
+        player.vx += (targetVx - player.vx) * Math.min(1, dt * 16);
+        player.vy += (targetVy - player.vy) * Math.min(1, dt * 16);
+        if (Math.abs(steer.dirX) > 0.12) player.flipX = steer.dirX < 0;
+
+        // Lv.5 Titan Eggy screen-shaking footsteps!
+        if (currentTierLv >= 5) {
+          player.stepShakeTimer -= dt;
+          if (player.stepShakeTimer <= 0) {
+            player.stepShakeTimer = 0.28;
+            juice.addShake(3.2);
+          }
+        }
+      } else {
+        // Lifting thumb stops cleanly!
+        player.vx *= Math.pow(0.001, dt);
+        player.vy *= Math.pow(0.001, dt);
+        if (Math.hypot(player.vx, player.vy) < 4) {
+          player.vx = 0;
+          player.vy = 0;
+        }
       }
 
-      // Hold-to-rapid-drop coins smoothly across the chute!
-      if (pointerDown && dropCooldown <= 0) {
-        tryDropCoinAt(pointerPt.x);
+      player.x += player.vx * dt;
+      player.y += player.vy * dt;
+      const boundPad = Math.max(36, player.r * 0.75);
+      player.x = Math.max(boundPad, Math.min(WORLD_SIZE - boundPad, player.x));
+      player.y = Math.max(boundPad, Math.min(WORLD_SIZE - boundPad, player.y));
+
+      // Check vacuum-gobble against static temple foods!
+      const vacuumMult = currentTierLv >= 5 ? 1.34 : 1.18;
+      const eatReach = player.r * vacuumMult;
+
+      for (let i = foods.length - 1; i >= 0; i--) {
+        const it = foods[i];
+        if (player.r < it.reqR) continue;
+        const dx = it.x - player.x;
+        const dy = it.y - player.y;
+        const captureR = eatReach + it.r * 0.55;
+        if (dx * dx + dy * dy <= captureR * captureR) {
+          gobbleFood(i);
+        }
       }
 
-      stepTablePhysics(dt);
+      // Update Roaming Survivors, Hunters, and Giant Boss 疯象年兽王!
+      for (let i = roamers.length - 1; i >= 0; i--) {
+        const rm = roamers[i];
+        const edible = player.r >= rm.reqR;
+        const dx = rm.x - player.x;
+        const dy = rm.y - player.y;
+        const dist = Math.max(1, Math.hypot(dx, dy));
+
+        if (edible) {
+          // PANIC & FLEE FROM YOU when your size flips their ring to BLAZING GOLD!
+          if (dist < 320) {
+            const fleeSpd = rm.baseSpd * 1.42; // Slower than player's zoomed moveSpd so you can hunt them down!
+            rm.vx += ((dx / dist) * fleeSpd - rm.vx) * Math.min(1, dt * 6);
+            rm.vy += ((dy / dist) * fleeSpd - rm.vy) * Math.min(1, dt * 6);
+          }
+
+          const captureR = eatReach + rm.r * 0.45;
+          if (dist <= captureR) {
+            gobbleRoamer(i);
+            continue;
+          }
+        } else {
+          // Larger beast patrols / gently pursues if close
+          rm.dirTimer -= dt;
+          if (dist < 230 && rm.role !== 'survivor' && started) {
+            const chaseSpd = rm.baseSpd * 0.95;
+            rm.vx += ((-dx / dist) * chaseSpd - rm.vx) * Math.min(1, dt * 3.5);
+            rm.vy += ((-dy / dist) * chaseSpd - rm.vy) * Math.min(1, dt * 3.5);
+          } else if (rm.dirTimer <= 0) {
+            rm.dirTimer = 1.6 + Math.random() * 1.4;
+            const a = Math.random() * Math.PI * 2;
+            rm.vx = Math.cos(a) * rm.baseSpd;
+            rm.vy = Math.sin(a) * rm.baseSpd;
+          }
+
+          // Forgiving bounce-back if player bumps into a larger red-ring beast!
+          const bumpR = player.r * 0.8 + rm.r * 0.72;
+          if (dist < bumpR && player.invuln <= 0) {
+            player.invuln = 1.05;
+            player.vx = (-dx / dist) * 320;
+            player.vy = (-dy / dist) * 320;
+            player.x -= (dx / dist) * 18;
+            player.y -= (dy / dist) * 18;
+            audio.play('boing', 0.75, 0.92);
+            juice.addShake(9);
+            const sp = worldToScreen(player.x, player.y);
+            juice.floatText(sp.x, sp.y - 26, '⚠️ 还不够大! 先吃绿圈变大反吞它!', '#FCA5A5', 19);
+          }
+        }
+
+        rm.x += rm.vx * dt;
+        rm.y += rm.vy * dt;
+        const rPad = rm.r + 36;
+        if (rm.x < rPad) { rm.x = rPad; rm.vx = Math.abs(rm.vx); }
+        if (rm.x > WORLD_SIZE - rPad) { rm.x = WORLD_SIZE - rPad; rm.vx = -Math.abs(rm.vx); }
+        if (rm.y < rPad) { rm.y = rPad; rm.vy = Math.abs(rm.vy); }
+        if (rm.y > WORLD_SIZE - rPad) { rm.y = WORLD_SIZE - rPad; rm.vy = -Math.abs(rm.vy); }
+      }
     },
     pointer(type, pt) {
       if (type === 'pointerdown') {
@@ -889,453 +885,438 @@ export function createDetail(progress, bridge) {
           if (resultBtns.btnRect && hitRect(pt, resultBtns.btnRect)) {
             audio.play('click', 0.72);
             resetGame();
-            return;
-          }
-          if (resultBtns.extraRect && hitRect(pt, resultBtns.extraRect)) {
-            // Enter Endless Zen Coin-Dozer Mode!
-            endlessMode = true;
-            phase = 'play';
-            ammo = Math.max(ammo, 24);
-            audio.play('coin', 0.82);
-            audio.play('firework', 0.75);
-            juice.floatText(cx, (bedTopY + cliffY) * 0.45, '♾️ 开启无限狂推暴富模式!', '#FFD43B', 23);
-            return;
           }
           return;
         }
 
-        // Optional summary button in Endless Mode if player taps the ♾️ timer badge
-        if (endlessMode && endlessEndRect && hitRect(pt, endlessEndRect)) {
-          phase = 'over';
-          audio.play('win', 0.75);
-          return;
+        if (!started) {
+          started = true;
+          audio.play('pop', 0.65, 1.08);
         }
-
-        // Bottom `🐟 咸鱼震台` Fever Skill Button!
-        if (hitRect(pt, feverBtnRect)) {
-          if (feverCharge >= FEVER_MAX) {
-            triggerFishQuakeSkill();
-          } else {
-            audio.play('click', 0.45, 0.9);
-            juice.floatText(cx, feverBtnRect.y - 16, `🐟 再推落 ${FEVER_MAX - feverCharge} 枚即可咸鱼震台!`, '#FFF3BF', 16);
-          }
-          return;
-        }
-
-        // Tapping anywhere across the upper chute / bed drops a Gold Coin!
-        pointerDown = true;
-        pointerPt = { x: pt.x, y: pt.y };
-        tryDropCoinAt(pt.x);
+        updateSteeringFromTouch(pt, true);
       } else if (type === 'pointermove') {
-        if (pointerDown) {
-          pointerPt = { x: pt.x, y: pt.y };
-        }
+        if (!steer.active || phase !== 'play') return;
+        updateSteeringFromTouch(pt, false);
       } else if (type === 'pointerup' || type === 'pointercancel') {
-        pointerDown = false;
+        steer.active = false;
+        steer.dirX = 0;
+        steer.dirY = 0;
       }
     },
     draw(ctx, w, h) {
       const safe = bridge.getSafeRect();
-      const hpImg = assets.getProp('prop_headphones');
-      const fishImg = assets.getProp('prop_fish');
+      const frenzy = phase === 'play' && started && timeLeft <= 10;
+      const tier = GROWTH_TIERS[currentTierLv - 1];
 
       ctx.save();
       juice.applyShake(ctx);
 
-      // Rich Casino-Imperial Arcade Cabinet Backdrop
-      const bg = ctx.createLinearGradient(0, 0, 0, h);
-      bg.addColorStop(0, '#2A0309');
-      bg.addColorStop(0.55, '#5C0713');
-      bg.addColorStop(1, '#240207');
-      ctx.fillStyle = bg;
+      // Fill outer void beyond plaza boundary
+      ctx.fillStyle = '#240308';
       ctx.fillRect(0, 0, w, h);
 
-      // 6-Eggy Collection Display Rack right below Top HUD!
-      const rackY = safe.top + 50;
-      const rackW = Math.min(safe.width - 12, 362);
-      const rackH = 46;
-      const rackX = cx - rackW * 0.5;
-
+      // --- WORLD-SPACE CAMERA TRANSFORM ---
       ctx.save();
-      ctx.fillStyle = 'rgba(42, 3, 10, 0.85)';
-      roundRectPath(ctx, rackX, rackY, rackW, rackH, 14);
+      ctx.translate(w * 0.5, h * 0.5);
+      ctx.scale(cam.zoom, cam.zoom);
+      ctx.translate(-cam.x, -cam.y);
+
+      // 1. Festive New Year Temple Fair Plaza Floor (1350 x 1350)
+      const floorG = ctx.createRadialGradient(
+        WORLD_SIZE * 0.5,
+        WORLD_SIZE * 0.5,
+        60,
+        WORLD_SIZE * 0.5,
+        WORLD_SIZE * 0.5,
+        WORLD_SIZE * 0.75
+      );
+      floorG.addColorStop(0, '#7F0E1B');
+      floorG.addColorStop(0.6, '#580813');
+      floorG.addColorStop(1, '#3B050C');
+      ctx.fillStyle = floorG;
+      roundRectPath(ctx, 0, 0, WORLD_SIZE, WORLD_SIZE, 36);
       ctx.fill();
-      ctx.strokeStyle = collectedEggies.size === EGGY_IDS.length ? '#FEF08A' : 'rgba(255, 212, 59, 0.6)';
-      ctx.lineWidth = collectedEggies.size === EGGY_IDS.length ? 2.8 : 1.8;
+
+      // Festive Red Carpet Cross-Avenues
+      ctx.fillStyle = 'rgba(185, 28, 28, 0.42)';
+      ctx.fillRect(WORLD_SIZE * 0.5 - 78, 20, 156, WORLD_SIZE - 40);
+      ctx.fillRect(20, WORLD_SIZE * 0.5 - 78, WORLD_SIZE - 40, 156);
+
+      // Golden Courtyard Tile Grid (90px) — makes scrolling & zooming feel super crisp!
+      const viewHalfW = (w * 0.55) / cam.zoom;
+      const viewHalfH = (h * 0.55) / cam.zoom;
+      const visX0 = Math.max(0, Math.floor((cam.x - viewHalfW) / 90) * 90);
+      const visX1 = Math.min(WORLD_SIZE, Math.ceil((cam.x + viewHalfW) / 90) * 90);
+      const visY0 = Math.max(0, Math.floor((cam.y - viewHalfH) / 90) * 90);
+      const visY1 = Math.min(WORLD_SIZE, Math.ceil((cam.y + viewHalfH) / 90) * 90);
+
+      ctx.strokeStyle = 'rgba(255, 212, 59, 0.13)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let gx = visX0; gx <= visX1; gx += 90) {
+        ctx.moveTo(gx, visY0);
+        ctx.lineTo(gx, visY1);
+      }
+      for (let gy = visY0; gy <= visY1; gy += 90) {
+        ctx.moveTo(visX0, gy);
+        ctx.lineTo(visX1, gy);
+      }
       ctx.stroke();
 
-      const slotStep = (rackW - 24) / EGGY_IDS.length;
-      for (let i = 0; i < EGGY_IDS.length; i++) {
-        const id = EGGY_IDS[i];
-        const sx = rackX + 12 + slotStep * (i + 0.5);
-        const sy = rackY + rackH * 0.5;
-        const got = collectedEggies.has(id);
-
-        ctx.fillStyle = got ? 'rgba(255, 212, 59, 0.94)' : 'rgba(15, 23, 42, 0.72)';
-        ctx.beginPath();
-        ctx.arc(sx, sy, 17, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = got ? '#FFFBEB' : 'rgba(255, 212, 59, 0.28)';
-        ctx.lineWidth = got ? 2.2 : 1.2;
-        ctx.stroke();
-
-        if (got) {
-          drawSprite(ctx, assets.getEggy(id, 'pose'), sx, sy + 1, 31, 31);
-        } else {
-          // Dim mystery silhouette
-          drawSprite(ctx, assets.getEggy(id, 'pose'), sx, sy + 1, 28, 28, { alpha: 0.22 });
-          ctx.fillStyle = 'rgba(255, 243, 191, 0.55)';
-          ctx.font = '900 12px system-ui, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('?', sx, sy + 1);
-        }
-      }
-      ctx.restore();
-
-      // === 2.5D Trapezoid Perspective Dozer Bed & Side Gutters ===
-      ctx.save();
-      // Outer dark side gutter troughs (`漏币沟`) flanking lower half of table
-      const gutterOuterOffset = 22;
-      const gStartHW = halfWidthAt(gutterStartY);
-      ctx.fillStyle = '#130104';
-      for (const side of [-1, 1]) {
-        ctx.beginPath();
-        ctx.moveTo(cx + side * gStartHW, gutterStartY);
-        ctx.lineTo(cx + side * (gStartHW + gutterOuterOffset), gutterStartY);
-        ctx.lineTo(cx + side * (botHalfW + gutterOuterOffset), cliffY);
-        ctx.lineTo(cx + side * botHalfW, cliffY);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255, 212, 59, 0.22)';
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-      }
-
-      // Gutter falling items (drawn behind main velvet table edge!)
-      for (const f of fallingItems) {
-        if (f.mode !== 'gutter') continue;
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, f.life / 0.45);
-        drawDozerCoin(ctx, f.x, f.y, f.r * 0.85, 0.9, 0);
-        ctx.restore();
-      }
-
-      // Red-Velvet Gilded Dozer Table Surface
-      const velvetG = ctx.createLinearGradient(0, bedTopY, 0, cliffY);
-      velvetG.addColorStop(0, '#6B0714');
-      velvetG.addColorStop(0.55, '#991B1B');
-      velvetG.addColorStop(1, '#B91C1C');
-      ctx.fillStyle = velvetG;
+      // Center Imperial Golden Coin Plaza Medallion
+      ctx.strokeStyle = 'rgba(255, 212, 59, 0.30)';
+      ctx.lineWidth = 6;
       ctx.beginPath();
-      ctx.moveTo(cx - topHalfW, bedTopY);
-      ctx.lineTo(cx + topHalfW, bedTopY);
-      ctx.lineTo(cx + botHalfW, cliffY);
-      ctx.lineTo(cx - botHalfW, cliffY);
-      ctx.closePath();
-      ctx.fill();
-
-      // Subtle auspicious carpet watermark medallion in center of velvet bed
-      const medY = lerp(bedTopY, cliffY, 0.62);
-      ctx.strokeStyle = 'rgba(255, 212, 59, 0.16)';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.ellipse(cx, medY, 64, 46, 0, 0, Math.PI * 2);
+      ctx.arc(WORLD_SIZE * 0.5, WORLD_SIZE * 0.5, 135, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = 'rgba(255, 212, 59, 0.13)';
-      ctx.font = '900 34px "PingFang SC", system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('暴富', cx, medY);
+      ctx.strokeRect(WORLD_SIZE * 0.5 - 42, WORLD_SIZE * 0.5 - 42, 84, 84);
 
-      // Front Jackpot Cliff Waterfall Lip + Dark Treasure Collection Slot below
-      ctx.fillStyle = '#1C0206';
-      roundRectPath(ctx, cx - botHalfW - 8, cliffY, (botHalfW + 8) * 2, 42, 10);
-      ctx.fill();
-
-      const lipGrad = ctx.createLinearGradient(0, cliffY - 4, 0, cliffY + 14);
-      lipGrad.addColorStop(0, '#FFF3BF');
-      lipGrad.addColorStop(0.5, '#FFD43B');
-      lipGrad.addColorStop(1, '#B45309');
-      ctx.fillStyle = lipGrad;
-      ctx.fillRect(cx - botHalfW, cliffY - 3, botHalfW * 2, 14);
-
-      ctx.fillStyle = '#5A0812';
-      ctx.font = '900 10.5px "PingFang SC", system-ui, sans-serif';
-      ctx.fillText('▼ 推落前缘 · 狂爆压岁钱与蛋仔盲盒 ▼', cx, cliffY + 4.5);
-
-      // Upper Fixed Golden Side Rails (bedTopY -> gutterStartY)
+      // Golden Temple Fair Boundary Frame
       ctx.strokeStyle = '#FFD43B';
       ctx.lineWidth = 6;
-      ctx.lineCap = 'round';
-      for (const side of [-1, 1]) {
-        ctx.beginPath();
-        ctx.moveTo(cx + side * topHalfW, bedTopY);
-        ctx.lineTo(cx + side * gStartHW, gutterStartY);
-        ctx.stroke();
-      }
-
-      // Lower Side Gutters OR Glowing Lucky Side Guard Pillars (`🏮 护栏福灯`)!
-      if (guardTimer > 0) {
-        const pulse = 0.65 + 0.35 * Math.abs(Math.sin(time * 12));
-        for (const side of [-1, 1]) {
-          ctx.strokeStyle = `rgba(56, 189, 248, ${pulse})`;
-          ctx.lineWidth = 9;
-          ctx.beginPath();
-          ctx.moveTo(cx + side * gStartHW, gutterStartY);
-          ctx.lineTo(cx + side * botHalfW, cliffY);
-          ctx.stroke();
-
-          ctx.strokeStyle = '#FEF08A';
-          ctx.lineWidth = 3.5;
-          ctx.beginPath();
-          ctx.moveTo(cx + side * gStartHW, gutterStartY);
-          ctx.lineTo(cx + side * botHalfW, cliffY);
-          ctx.stroke();
-        }
-      } else {
-        // Subtle dashed danger gutter indicator
-        ctx.save();
-        ctx.setLineDash([6, 6]);
-        ctx.strokeStyle = 'rgba(255, 212, 59, 0.32)';
-        ctx.lineWidth = 2;
-        for (const side of [-1, 1]) {
-          ctx.beginPath();
-          ctx.moveTo(cx + side * gStartHW, gutterStartY);
-          ctx.lineTo(cx + side * botHalfW, cliffY);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-
-      // === Back Moving Golden Pusher Shelf (`推盘`) ===
-      const backHW = halfWidthAt(backWallY) - 3;
-      const pushHW = halfWidthAt(pusherY) - 3;
-
-      const shelfG = ctx.createLinearGradient(0, backWallY, 0, pusherY);
-      shelfG.addColorStop(0, '#D97706');
-      shelfG.addColorStop(0.65, '#F59E0B');
-      shelfG.addColorStop(1, '#FFE066');
-      ctx.fillStyle = shelfG;
-      ctx.beginPath();
-      ctx.moveTo(cx - backHW, backWallY);
-      ctx.lineTo(cx + backHW, backWallY);
-      ctx.lineTo(cx + pushHW, pusherY);
-      ctx.lineTo(cx - pushHW, pusherY);
-      ctx.closePath();
-      ctx.fill();
-
-      // Pusher vertical front face (3D metallic wall)
-      const faceH = 14;
-      const faceG = ctx.createLinearGradient(0, pusherY - faceH * 0.5, 0, pusherY + faceH * 0.5);
-      faceG.addColorStop(0, '#FFF3BF');
-      faceG.addColorStop(0.4, '#F59E0B');
-      faceG.addColorStop(1, '#78350F');
-      ctx.fillStyle = faceG;
-      ctx.fillRect(cx - pushHW, pusherY - faceH * 0.4, pushHW * 2, faceH);
-      ctx.strokeStyle = '#FFF9DB';
-      ctx.lineWidth = 1.8;
-      ctx.strokeRect(cx - pushHW, pusherY - faceH * 0.4, pushHW * 2, faceH);
-
-      // Fixed top arcade back-wall header & tap drop hint
-      const headG = ctx.createLinearGradient(0, bedTopY - 4, 0, backWallY + 4);
-      headG.addColorStop(0, '#7F1D1D');
-      headG.addColorStop(1, '#450A0A');
-      ctx.fillStyle = headG;
-      roundRectPath(ctx, cx - topHalfW - 4, bedTopY - 4, (topHalfW + 4) * 2, backWallY - bedTopY + 8, 6);
-      ctx.fill();
-      ctx.strokeStyle = '#FFD43B';
-      ctx.lineWidth = 2.2;
+      roundRectPath(ctx, 12, 12, WORLD_SIZE - 24, WORLD_SIZE - 24, 30);
       ctx.stroke();
 
-      ctx.fillStyle = '#FFF3BF';
-      ctx.font = '800 11.5px "PingFang SC", system-ui, sans-serif';
-      ctx.fillText('👆 点击 / 按住台面任意位置狂投金币!', cx, (bedTopY + backWallY) * 0.5 + 1);
+      // 2. Static Temple Fair Snacks & Treasure Stalls (Crystal-Clear Green/Red Size Coding!)
+      const fishImg = assets.getProp('prop_fish');
+      for (let i = 0; i < foods.length; i++) {
+        const it = foods[i];
+        if (Math.abs(it.x - cam.x) > viewHalfW + 60 || Math.abs(it.y - cam.y) > viewHalfH + 60) continue;
 
-      // === Draw All Items Sorted Back-to-Front (Painter's Algorithm for true 2.5D depth!) ===
-      const renderList = items.slice().sort((a, b) => {
-        if (a.onShelf !== b.onShelf) return a.onShelf ? -1 : 1;
-        return a.y - b.y;
-      });
+        const edible = player.r >= it.reqR;
+        ctx.save();
+        ctx.translate(it.x, it.y);
 
-      for (const it of renderList) {
-        const sc = perspScaleAt(it.y);
-        const visualY = it.onShelf ? it.y - 7 : it.y;
-        if (it.kind === 'coin') {
-          drawDozerCoin(ctx, it.x, visualY, it.r, sc, it.dropH);
-        } else if (it.kind === 'ingot') {
-          drawDozerIngot(ctx, it.x, visualY, it.r, sc, it.dropH);
-        } else if (it.kind === 'redpacket') {
-          drawDozerRedPacket(ctx, it.x, visualY, it.r, sc, it.rot, it.dropH);
-        } else if (it.kind === 'headphones') {
-          drawDozerHeadphonesSphere(ctx, it.x, visualY, it.r, sc, hpImg, time, it.dropH);
-        } else if (it.kind === 'capsule') {
-          drawDozerEggyCapsule(ctx, it.x, visualY, it.r, sc, it.eggyId, assets, time, it.dropH);
+        if (edible) {
+          // Bright pulsing Green/Gold ring = EAT ME NOW!
+          const pulseR = it.r + 5 + Math.sin(time * 7 + it.seed) * 2.2;
+          ctx.strokeStyle = it.tierGroup >= 3 ? '#FDE047' : '#4ADE80';
+          ctx.lineWidth = 2.8;
+          ctx.beginPath();
+          ctx.arc(0, 0, pulseR, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          // Subtle dashed red ring = grow a bit more first!
+          ctx.strokeStyle = 'rgba(255, 89, 94, 0.55)';
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([5, 5]);
+          ctx.beginPath();
+          ctx.arc(0, 0, it.r + 5, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
         }
+
+        drawTempleFoodVisual(ctx, it, time, fishImg);
+        ctx.restore();
       }
 
-      // Jackpot items cascading down the front cliff!
-      for (const f of fallingItems) {
-        if (f.mode !== 'jackpot') continue;
+      // 3. Vacuum-Swallow Spiraling Items
+      for (let i = 0; i < swallowing.length; i++) {
+        const sw = swallowing[i];
+        const p = sw.prog;
+        const x = sw.sx + (player.x - sw.sx) * p;
+        const y = sw.sy + (player.y - sw.sy) * p;
+        const sc = Math.max(0.15, 1 - p * 0.85);
         ctx.save();
-        ctx.globalAlpha = Math.max(0, Math.min(1, f.life * 2.2));
-        if (f.kind === 'capsule') {
-          drawDozerEggyCapsule(ctx, f.x, f.y, f.r, 1.08, f.eggyId, assets, time, 0);
-        } else if (f.kind === 'redpacket') {
-          drawDozerRedPacket(ctx, f.x, f.y, f.r, 1.06, f.rot, 0);
-        } else if (f.kind === 'ingot') {
-          drawDozerIngot(ctx, f.x, f.y, f.r, 1.06, 0);
-        } else {
-          drawDozerCoin(ctx, f.x, f.y, f.r, 1.06, 0);
+        ctx.translate(x, y);
+        ctx.rotate(p * 4.5);
+        ctx.scale(sc, sc);
+        if (sw.isSprite && sw.sprite) {
+          drawSprite(ctx, sw.sprite, 0, 0, sw.r * 2.1, sw.r * 2.1);
+        } else if (sw.foodItem) {
+          drawTempleFoodVisual(ctx, sw.foodItem, time, fishImg);
         }
         ctx.restore();
       }
 
-      // Active Side Guard countdown badge
-      if (guardTimer > 0) {
-        drawBadge(ctx, cx, gutterStartY - 8, `🛡️ 护栏福灯全封锁 ${guardTimer.toFixed(1)}s`, {
-          bg: 'rgba(3, 105, 161, 0.92)',
-          color: '#FEF08A',
-          border: '#7DD3FC',
-          fontSize: 12.5,
-          padX: 11,
-          h: 24,
+      // 4. Roaming Survivors, Hunters, and Giant Boss `疯象年兽王`!
+      for (let i = 0; i < roamers.length; i++) {
+        const rm = roamers[i];
+        if (Math.abs(rm.x - cam.x) > viewHalfW + 110 || Math.abs(rm.y - cam.y) > viewHalfH + 110) continue;
+
+        const edible = player.r >= rm.reqR;
+        ctx.save();
+        ctx.translate(rm.x, rm.y);
+
+        if (edible) {
+          // BLAZING GOLD RING (🔥 可反吞!) + Panicking Wobble!
+          const pulseR = rm.r + 8 + Math.sin(time * 12) * 4;
+          const aura = ctx.createRadialGradient(0, 0, rm.r * 0.4, 0, 0, pulseR + 12);
+          aura.addColorStop(0, 'rgba(253, 224, 71, 0.45)');
+          aura.addColorStop(1, 'rgba(253, 224, 71, 0)');
+          ctx.fillStyle = aura;
+          ctx.beginPath();
+          ctx.arc(0, 0, pulseR + 12, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = '#FFD43B';
+          ctx.lineWidth = 4.5;
+          ctx.beginPath();
+          ctx.arc(0, 0, pulseR, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          // Dashed Red Danger Ring!
+          ctx.strokeStyle = '#FF595E';
+          ctx.lineWidth = 3.8;
+          ctx.setLineDash([10, 7]);
+          ctx.beginPath();
+          ctx.arc(0, 0, rm.r + 7, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        const img = rm.role === 'survivor' ? assets.getSurvivor(rm.spriteId) : assets.getHunter(rm.spriteId);
+        const panicShake = edible ? Math.sin(time * 24 + i) * 0.12 : 0;
+        drawSprite(ctx, img, 0, 0, rm.r * 2.15, rm.r * 2.15, {
+          flipX: rm.vx < 0,
+          rot: panicShake,
+          shadow: true,
         });
+
+        if (rm.role === 'boss') {
+          drawBossNianHorns(ctx, 0, -rm.r * 0.85, 1.05);
+        }
+
+        if (edible && rm.role !== 'survivor') {
+          drawBadge(ctx, 0, -rm.r - 20, rm.role === 'boss' ? '🔥可反吞年兽王!' : '🔥可反吞!', {
+            bg: 'rgba(180, 83, 9, 0.94)',
+            color: '#FEF08A',
+            border: '#FFFBEB',
+            fontSize: Math.round(12 / Math.max(0.55, cam.zoom)),
+            padX: 8,
+            h: Math.round(22 / Math.max(0.55, cam.zoom)),
+          });
+        }
+        ctx.restore();
       }
 
-      // Giant Official Salted Fish sweeping across the table during `🐟 咸鱼震台`!
-      if (fishQuakeAnim > 0) {
-        const p = 1 - fishQuakeAnim;
-        const fx = lerp(w * 0.88, w * 0.14, p);
-        const fy = lerp(bedTopY + 80, cliffY - 30, Math.sin(p * Math.PI));
-        const rot = -1.1 + p * 2.4;
-        drawSprite(ctx, fishImg, fx, fy, 210, 210, {
-          rot,
-          alpha: Math.min(1, fishQuakeAnim * 2.4),
-        });
-      }
-      ctx.restore();
+      // 5. HERO EGGY + 5 VISIBLE GROWTH & COSTUME EVOLUTIONS!
+      const blinkOk = player.invuln <= 0 || Math.floor(time * 18) % 2 === 0;
+      if (blinkOk) {
+        ctx.save();
+        ctx.translate(player.x, player.y);
 
-      // === Bottom Action Bar — `🐟 咸鱼震台` Fever Skill ===
-      const feverReady = feverCharge >= FEVER_MAX;
-      ctx.save();
-      if (feverReady) {
-        const pulse = 1 + Math.sin(time * 9) * 0.032;
-        ctx.translate(cx, feverBtnRect.y + feverBtnRect.h * 0.5);
-        ctx.scale(pulse, pulse);
-        ctx.translate(-cx, -(feverBtnRect.y + feverBtnRect.h * 0.5));
-        drawPillButton(ctx, feverBtnRect, '咸鱼震台 · 全场暴落!', {
-          bg: '#FFD43B',
-          bgBottom: '#EA580C',
-          text: '#450A0A',
-          border: '#FFFBEB',
-          fontSize: 19,
-          icon: '🐟',
-          radius: 26,
-        });
-      } else {
-        // Charging meter button
-        ctx.fillStyle = 'rgba(30, 4, 10, 0.88)';
-        roundRectPath(ctx, feverBtnRect.x, feverBtnRect.y, feverBtnRect.w, feverBtnRect.h, 26);
-        ctx.fill();
-
-        const ratio = Math.max(0.06, feverCharge / FEVER_MAX);
-        const fillG = ctx.createLinearGradient(feverBtnRect.x, 0, feverBtnRect.x + feverBtnRect.w, 0);
-        fillG.addColorStop(0, '#DC2626');
-        fillG.addColorStop(1, '#F59E0B');
-        ctx.fillStyle = fillG;
-        roundRectPath(
-          ctx,
-          feverBtnRect.x + 3,
-          feverBtnRect.y + 3,
-          (feverBtnRect.w - 6) * ratio,
-          feverBtnRect.h - 6,
-          23
-        );
-        ctx.fill();
-
-        ctx.strokeStyle = 'rgba(255, 212, 59, 0.65)';
-        ctx.lineWidth = 2.2;
-        roundRectPath(ctx, feverBtnRect.x, feverBtnRect.y, feverBtnRect.w, feverBtnRect.h, 26);
+        // Outer player vacuum ring
+        const vacR = player.r * (currentTierLv >= 5 ? 1.32 : 1.15);
+        ctx.strokeStyle = currentTierLv >= 4 ? 'rgba(253, 224, 71, 0.72)' : 'rgba(74, 222, 128, 0.68)';
+        ctx.lineWidth = 3 / cam.zoom;
+        ctx.beginPath();
+        ctx.arc(0, 4, vacR, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.fillStyle = '#FFF3BF';
-        ctx.font = '900 16.5px "PingFang SC", system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(
-          `🐟 咸鱼震台蓄力 ${feverCharge}/${FEVER_MAX}`,
-          cx,
-          feverBtnRect.y + feverBtnRect.h * 0.5 + 1
-        );
+        // Lv.4 Golden Dragon Aura + Orbiting Ingots!
+        if (currentTierLv >= 4) {
+          const da = ctx.createRadialGradient(0, 0, player.r * 0.3, 0, 0, player.r * 1.45);
+          da.addColorStop(0, 'rgba(253, 224, 71, 0.45)');
+          da.addColorStop(1, 'rgba(245, 158, 11, 0)');
+          ctx.fillStyle = da;
+          ctx.beginPath();
+          ctx.arc(0, 0, player.r * 1.45, 0, Math.PI * 2);
+          ctx.fill();
+
+          for (let k = 0; k < 3; k++) {
+            const ang = time * 2.8 + (k * Math.PI * 2) / 3;
+            const ox = Math.cos(ang) * (player.r * 1.08);
+            const oy = Math.sin(ang) * (player.r * 0.72);
+            ctx.fillStyle = '#FFD43B';
+            ctx.beginPath();
+            ctx.arc(ox, oy, Math.max(7, player.r * 0.11), 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#FFFBEB';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          }
+        }
+
+        // Lv.5 Spinning Rainbow Divine Halo!
+        if (currentTierLv >= 5) {
+          const rainbow = ['#F472B6', '#FDE047', '#4ADE80', '#38BDF8', '#C084FC'];
+          for (let k = 0; k < 5; k++) {
+            ctx.strokeStyle = rainbow[k];
+            ctx.lineWidth = 4.5;
+            ctx.beginPath();
+            ctx.arc(0, -4, player.r * 1.12 + k * 5, time * 2.2 + k * 1.25, time * 2.2 + k * 1.25 + 1.0);
+            ctx.stroke();
+          }
+        }
+
+        const sq = player.squash > 0 ? Math.sin(player.squash * Math.PI) * 0.20 : 0;
+        const moving = Math.hypot(player.vx, player.vy) > 15;
+        const rollWobble = moving ? Math.sin(time * 14) * 0.08 : 0;
+        const eggPose = currentTierLv >= 2 ? 'pose' : (moving ? 'walk' : 'pose');
+        const spriteSize = player.r * 2.28;
+
+        drawSprite(ctx, assets.getEggy('yellow', eggPose), 0, 0, spriteSize, spriteSize, {
+          flipX: player.flipX,
+          scaleX: 1 + sq,
+          scaleY: 1 - sq * 0.82,
+          rot: rollWobble,
+          shadow: true,
+        });
+
+        // Lv.3 & Lv.4: Festive Red-Gold Lion-Dance Crown (威风醒狮帽)!
+        if (currentTierLv === 3 || currentTierLv === 4) {
+          drawLionDanceCrown(ctx, 0, -player.r * 0.82, player.r / 42);
+        } else if (currentTierLv >= 5) {
+          // Lv.5: Grand Caishen Winged Crown (遮天财神冠)!
+          drawCaishenWingedCrown(ctx, 0, -player.r * 0.85, player.r / 40);
+        }
+
+        ctx.restore();
       }
+
       ctx.restore();
+      // --- END WORLD-SPACE CAMERA TRANSFORM ---
+
+      // 6. Off-Screen Blazing-Gold Target Pointers (when Hunters / Boss flip to 🔥 可反吞!)
+      if (currentTierLv >= 4 && phase === 'play') {
+        for (let i = 0; i < roamers.length; i++) {
+          const rm = roamers[i];
+          if (rm.role === 'survivor' || player.r < rm.reqR) continue;
+          const sp = worldToScreen(rm.x, rm.y);
+          if (sp.x >= 28 && sp.x <= w - 28 && sp.y >= safe.top + 60 && sp.y <= h - 36) continue;
+
+          const ang = Math.atan2(sp.y - h * 0.5, sp.x - w * 0.5);
+          const edgeX = Math.max(32, Math.min(w - 32, w * 0.5 + Math.cos(ang) * (w * 0.44)));
+          const edgeY = Math.max(safe.top + 74, Math.min(safe.bottom - 34, h * 0.5 + Math.sin(ang) * (h * 0.40)));
+          ctx.save();
+          ctx.translate(edgeX, edgeY);
+          ctx.fillStyle = rm.role === 'boss' ? '#EC4899' : '#D97706';
+          ctx.beginPath();
+          ctx.arc(0, 0, 16, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#FDE047';
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+          ctx.fillStyle = '#FFFBEB';
+          ctx.font = '900 12px "PingFang SC", system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(rm.role === 'boss' ? '👑' : '🔥', 0, 0.5);
+          ctx.restore();
+        }
+      }
+
+      // 7. Subtle Translucent Floating Thumb-Pad while Steering, or Start Prompt before First Touch!
+      if (!started && phase === 'play') {
+        const pulse = 1 + Math.sin(time * 6) * 0.04;
+        ctx.save();
+        ctx.translate(w * 0.5, h * 0.5 + 82);
+        ctx.scale(pulse, pulse);
+        drawBadge(ctx, 0, 0, '👆 按住任意处滑动 · 先吞绿圈美食进化!', {
+          bg: 'rgba(20, 5, 10, 0.86)',
+          color: '#86EFAC',
+          border: '#4ADE80',
+          fontSize: 14,
+          padX: 14,
+          h: 34,
+        });
+        ctx.restore();
+      } else if (steer.active && phase === 'play') {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 212, 59, 0.35)';
+        ctx.fillStyle = 'rgba(20, 5, 10, 0.25)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(steer.originX, steer.originY, 38, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        const knobX = steer.originX + steer.dirX * 22;
+        const knobY = steer.originY + steer.dirY * 22;
+        ctx.fillStyle = 'rgba(255, 212, 59, 0.72)';
+        ctx.beginPath();
+        ctx.arc(knobX, knobY, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
 
       juice.draw(ctx);
       ctx.restore();
 
-      // === Top HUD: Wealth + Coin Ammo + Timer + Sound ===
-      drawBadge(ctx, safe.left + 72, safe.top + 22, `🧧 ¥${wealth.toLocaleString()}`, {
-        bg: 'rgba(58, 5, 11, 0.85)',
-        color: '#FFD43B',
-        border: '#FFD43B',
-        fontSize: 16.5,
-        padX: 11,
-        h: 34,
-      });
+      // 8. CLEAN SINGLE-ROW TOP HUD: 🪙 分数 | 👑 Lv.X 进化条 | ⏱ 时间 | 🔊
+      const hudY = safe.top + 20;
+      const hudH = 32;
 
-      drawBadge(ctx, cx + 10, safe.top + 22, `🪙 余币 ${ammo}`, {
-        bg: ammo <= 5 ? 'rgba(185, 28, 28, 0.9)' : 'rgba(58, 5, 11, 0.82)',
-        color: '#FFF3BF',
-        border: 'rgba(255, 212, 59, 0.6)',
-        fontSize: 14.5,
-        padX: 10,
-        h: 32,
-      });
+      ctx.save();
+      // Score pill
+      const scoreX = safe.left;
+      const scoreW = 86;
+      ctx.fillStyle = 'rgba(38, 3, 8, 0.82)';
+      roundRectPath(ctx, scoreX, hudY - hudH * 0.5, scoreW, hudH, 16);
+      ctx.fill();
+      ctx.strokeStyle = '#FFD43B';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.fillStyle = '#FFD43B';
+      ctx.font = '900 14.5px "PingFang SC", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`🪙 ${score}`, scoreX + scoreW * 0.5, hudY + 0.5, scoreW - 8);
 
-      const timerX = safe.right - 84;
-      if (endlessMode) {
-        drawBadge(ctx, timerX, safe.top + 22, '♾️ 结算', {
-          bg: 'rgba(217, 119, 6, 0.88)',
-          color: '#FFFBEB',
-          border: '#FFF3BF',
-          fontSize: 13.5,
-          padX: 9,
-          h: 32,
-        });
-        endlessEndRect = { x: timerX - 38, y: safe.top + 4, w: 76, h: 36 };
-      } else {
-        endlessEndRect = null;
-        const urgent = timeLeft <= 8;
-        drawBadge(ctx, timerX, safe.top + 22, urgent ? `🔥${Math.ceil(timeLeft)}s` : `⏱${Math.ceil(timeLeft)}s`, {
-          bg: urgent ? 'rgba(220, 38, 38, 0.92)' : 'rgba(58, 5, 11, 0.82)',
-          color: '#FFF3BF',
-          border: urgent ? '#FFD43B' : 'rgba(255, 212, 59, 0.45)',
-          fontSize: 14.5,
-          padX: 9,
-          h: 32,
-        });
+      // Sound button
+      soundRect = drawSoundButton(ctx, safe.right - 20, hudY, audio.muted);
+
+      // Timer pill
+      const timerW = 56;
+      const timerX = safe.right - 46 - timerW;
+      ctx.fillStyle = frenzy ? 'rgba(220, 38, 38, 0.92)' : 'rgba(38, 3, 8, 0.82)';
+      roundRectPath(ctx, timerX, hudY - hudH * 0.5, timerW, hudH, 16);
+      ctx.fill();
+      ctx.strokeStyle = frenzy ? '#FFD43B' : 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.fillStyle = frenzy ? '#FEF08A' : '#FFFFFF';
+      ctx.font = '900 14px "PingFang SC", system-ui, sans-serif';
+      ctx.fillText(`${frenzy ? '🔥' : '⏱'}${Math.ceil(timeLeft)}s`, timerX + timerW * 0.5, hudY + 0.5, timerW - 6);
+
+      // Growth Evolution Bar pill
+      const evoX = scoreX + scoreW + 6;
+      const evoW = Math.max(120, timerX - 6 - evoX);
+      const growProg = currentTierLv >= 5
+        ? 1
+        : Math.max(0, Math.min(1, (player.r - tier.minR) / Math.max(1, tier.nextR - tier.minR)));
+
+      ctx.fillStyle = 'rgba(38, 3, 8, 0.84)';
+      roundRectPath(ctx, evoX, hudY - hudH * 0.5, evoW, hudH, 16);
+      ctx.fill();
+
+      if (growProg > 0.02) {
+        ctx.fillStyle = tier.accent;
+        ctx.globalAlpha = 0.36;
+        roundRectPath(ctx, evoX + 2, hudY - hudH * 0.5 + 2, Math.max(16, (evoW - 4) * growProg), hudH - 4, 14);
+        ctx.fill();
+        ctx.globalAlpha = 1;
       }
 
-      soundRect = drawSoundButton(ctx, safe.right - 22, safe.top + 22, audio.muted);
+      ctx.strokeStyle = tier.accent;
+      ctx.lineWidth = 1.8;
+      roundRectPath(ctx, evoX, hudY - hudH * 0.5, evoW, hudH, 16);
+      ctx.stroke();
 
-      // End of 45s Match Result Card (`再来一局` & `继续无限狂推`!)
+      ctx.fillStyle = '#FFFBEB';
+      ctx.font = '900 12.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+      ctx.fillText(`👑 Lv.${tier.lv} ${tier.shortName}`, evoX + evoW * 0.5, hudY + 0.5, evoW - 10);
+      ctx.restore();
+
+      // 9. End-of-Match Result Card
       if (phase === 'over') {
-        const tier = RANK_TITLES.find((r) => wealth >= r.min) || RANK_TITLES[RANK_TITLES.length - 1];
+        const bossNote = bossDevoured > 0 ? ` · 吞掉疯象年兽王 ${bossDevoured} 尊` : '';
         resultBtns = drawResultCard(ctx, w, h, {
-          title: '蛋仔新春推币机战报',
-          scoreText: `¥${wealth.toLocaleString()}`,
-          badge: tier.badge,
-          subtitle: `集齐盲盒蛋仔 ${collectedEggies.size}/${EGGY_IDS.length} · 推落宝物 ${prizesWon} 件`,
+          title: '新春庙会吞吞乐 · 满载而归',
+          scoreText: `${score.toLocaleString()} 分`,
+          badge: `👑 进化 Lv.${tier.lv} · ${tier.name}`,
+          subtitle: `横扫美食 ${gobbledCount} 份 · 反吞追捕者 ${huntersDevoured} 名${bossNote}`,
           img: assets.getEggy('yellow', 'pose'),
           accent: '#FFD43B',
-          btnLabel: '再来一局',
-          extraBtnLabel: '继续无限狂推',
+          btnLabel: '再吃一局巨无霸!',
         });
       }
     },
     cancel() {
-      pointerDown = false;
+      steer.active = false;
+      steer.dirX = 0;
+      steer.dirY = 0;
     },
   };
 }

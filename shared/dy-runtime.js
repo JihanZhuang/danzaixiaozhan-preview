@@ -12,9 +12,15 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
   const urlParams = new URLSearchParams(window.location.search);
   const queryScene = urlParams.get('scene');
 
+  const BASE_W = 390;
+  const BASE_H = 720;
+
   const state = {
     visible: true,
     sceneName: hasRealDy ? 'feed' : (queryScene === 'feed' ? 'feed' : defaultBrowserScene),
+    realW: window.innerWidth || 390,
+    realH: window.innerHeight || 844,
+    uiScale: 1,
     width: window.innerWidth || 390,
     height: window.innerHeight || 844,
     dpr: Math.min(2, Math.max(1, window.devicePixelRatio || 1)),
@@ -55,17 +61,19 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
     getSafeRect() {
       const w = state.width;
       const h = state.height;
+      const inv = 1 / (state.uiScale || 1);
       const snap = state.snapshot;
       if (snap && snap.safeArea) {
         const sa = snap.safeArea;
-        const left = sa.left ?? sa.x ?? 12;
-        const top = sa.top ?? sa.y ?? 56;
-        const right = sa.right ?? (left + (sa.width ?? (w - 24)));
-        const bottom = sa.bottom ?? (top + (sa.height ?? (h - 90)));
+        const left = (sa.left ?? sa.x ?? 12) * inv;
+        const top = (sa.top ?? sa.y ?? 56) * inv;
+        const right = (sa.right != null ? sa.right * inv : (left + ((sa.width != null ? sa.width * inv : (w - 24)))));
+        const bottom = (sa.bottom != null ? sa.bottom * inv : (top + ((sa.height != null ? sa.height * inv : (h - 90)))));
         return { left, top, right, bottom, width: right - left, height: bottom - top };
       }
-      const padTop = state.sceneName === 'feed' ? Math.max(64, h * 0.085) : Math.max(48, h * 0.06);
-      const padBottom = state.sceneName === 'feed' ? Math.max(118, h * 0.16) : Math.max(24, h * 0.03);
+      // In browser/workbench preview, parent toolbar sits outside the iframe so avoid wasting 48px at top!
+      const padTop = state.sceneName === 'feed' ? Math.max(52, h * 0.075) : 12;
+      const padBottom = state.sceneName === 'feed' ? Math.max(96, h * 0.135) : 14;
       const padX = state.sceneName === 'feed' ? 18 : 12;
       return {
         left: padX,
@@ -78,21 +86,22 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
     },
     getSymSafeWidth(yCenter, defaultMargin = 18) {
       const w = state.width;
+      const inv = 1 / (state.uiScale || 1);
       const cx = w * 0.5;
       let sL = defaultMargin;
       let sR = w - defaultMargin;
       const snap = state.snapshot;
       if (snap && snap.safeArea) {
-        sL = Math.max(sL, snap.safeArea.left ?? 0);
-        sR = Math.min(sR, snap.safeArea.right ?? w);
+        sL = Math.max(sL, (snap.safeArea.left ?? 0) * inv);
+        sR = Math.min(sR, snap.safeArea.right != null ? snap.safeArea.right * inv : w);
       }
       if (snap && Array.isArray(snap.avoidAreas)) {
         for (const a of snap.avoidAreas) {
-          const ay0 = a.top ?? a.y ?? 0;
-          const ay1 = a.bottom ?? (ay0 + (a.height ?? 0));
+          const ay0 = (a.top ?? a.y ?? 0) * inv;
+          const ay1 = a.bottom != null ? a.bottom * inv : (ay0 + (a.height ?? 0) * inv);
           if (yCenter >= ay0 - 12 && yCenter <= ay1 + 12) {
-            const ax0 = a.left ?? a.x ?? 0;
-            const ax1 = a.right ?? (ax0 + (a.width ?? 0));
+            const ax0 = (a.left ?? a.x ?? 0) * inv;
+            const ax1 = a.right != null ? a.right * inv : (ax0 + (a.width ?? 0) * inv);
             if (ax0 > cx) sR = Math.min(sR, ax0 - 10);
             else if (ax1 < cx) sL = Math.max(sL, ax1 + 10);
           }
@@ -103,24 +112,31 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
   };
 
   function resizeCanvas() {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    if (!(w > 0 && h > 0)) return;
-    state.width = w;
-    state.height = h;
+    const rw = window.innerWidth;
+    const rh = window.innerHeight;
+    if (!(rw > 0 && rh > 0)) return;
+    state.realW = rw;
+    state.realH = rh;
+    // Proportional responsive scaling: guarantees virtualW >= 390 and virtualH >= 720 on short mobile browsers,
+    // and scales up cleanly on large Pro Max / tablet screens!
+    const uiScale = Math.max(0.5, Math.min(rw / BASE_W, rh / BASE_H));
+    state.uiScale = uiScale;
+    state.width = rw / uiScale;
+    state.height = rh / uiScale;
     state.dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
-    canvas.width = Math.round(w * state.dpr);
-    canvas.height = Math.round(h * state.dpr);
-    ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+    canvas.width = Math.round(rw * state.dpr);
+    canvas.height = Math.round(rh * state.dpr);
+    const eff = state.dpr * uiScale;
+    ctx.setTransform(eff, 0, 0, eff, 0, 0);
     if (state.active && typeof state.active.layout === 'function') {
-      state.active.layout(w, h, bridge);
+      state.active.layout(state.width, state.height, bridge);
     }
   }
 
   function pointFromEvent(ev) {
     const rect = canvas.getBoundingClientRect();
-    const rw = rect.width || state.width || 1;
-    const rh = rect.height || state.height || 1;
+    const rw = rect.width || state.realW || 1;
+    const rh = rect.height || state.realH || 1;
     return {
       x: ((ev.clientX - rect.left) / rw) * state.width,
       y: ((ev.clientY - rect.top) / rh) * state.height,
@@ -167,7 +183,8 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
     state.lastTime = now;
     if (state.active) {
       state.active.update?.(dt, now / 1000);
-      ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+      const eff = state.dpr * state.uiScale;
+      ctx.setTransform(eff, 0, 0, eff, 0, 0);
       state.active.draw?.(ctx, state.width, state.height, bridge);
       if (!state.readySent && (!state.active.playable || state.active.playable())) {
         state.readySent = true;

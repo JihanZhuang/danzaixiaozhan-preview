@@ -8,7 +8,13 @@ import {
   hitRect,
 } from '../../../shared/canvas-ui.js';
 
-const FEED_BLESSINGS = ['蛋愿暴富', '万事圆蛋', '逢考必过', '2027大吉'];
+const TIER_PREVIEWS = [
+  { label: '🔥 Lv.1 迎春红鞭炮!', colors: ['#EF233C', '#FFD43B', '#FFF3BF'] },
+  { label: '🎆 Lv.2 孔雀七彩牡丹!', colors: ['#38BDF8', '#34D399', '#FFD43B', '#F472B6'] },
+  { label: '🥚 Lv.3 呆毛蛋仔星座!', colors: ['#C084FC', '#FF7EB6', '#FFD43B', '#FFFFFF'] },
+  { label: '🐉 Lv.4 盘龙连锁金雷!', colors: ['#FDE047', '#F59E0B', '#FFFBEB'] },
+  { label: '👑 Lv.5 星河凤凰礼花皇!', colors: ['#F472B6', '#38BDF8', '#FDE047', '#6EE7B7', '#C084FC'] },
+];
 
 export function createFeed(progress, bridge) {
   const assets = progress.assets || (progress.assets = createAssetBank());
@@ -22,45 +28,46 @@ export function createFeed(progress, bridge) {
   const juice = createJuice();
   let t = 0;
   let taps = 0;
-  let ctaRect = { x: 0, y: 0, w: 230, h: 64 };
-  let skyBanner = { text: '蛋愿暴富', life: 0, x: 195, y: 310 };
-  let sparks = [];
+  let ctaRect = { x: 0, y: 0, w: 244, h: 64 };
+  const sparks = [];
 
-  function triggerDemoBurst(x, y, text) {
-    const colors = ['#FFD43B', '#FF595E', '#FFF3BF', '#4CC9F0', '#FF7EB6'];
-    for (let i = 0; i < 32; i++) {
-      const a = (Math.PI * 2 * i) / 32;
-      const sp = 110 + Math.random() * 140;
+  function triggerDemoBloom(x, y, palette) {
+    const allowed = Math.min(36, Math.max(8, 120 - sparks.length));
+    for (let i = 0; i < allowed; i++) {
+      const a = (Math.PI * 2 * i) / allowed;
+      const ringSpd = (i % 2 === 0 ? 155 : 95) + Math.random() * 45;
       sparks.push({
-        x, y,
-        vx: Math.cos(a) * sp,
-        vy: Math.sin(a) * sp,
-        color: colors[i % colors.length],
+        x,
+        y,
+        vx: Math.cos(a) * ringSpd,
+        vy: Math.sin(a) * ringSpd,
+        color: palette[i % palette.length],
         life: 0.95,
         maxLife: 0.95,
       });
     }
-    skyBanner = { text, life: 1.25, x, y };
   }
 
   return {
     playable() { return true; },
     layout(w, h) {
       const safeW = bridge.getSymSafeWidth(h * 0.75, 22);
-      const bw = Math.min(264, Math.max(170, safeW - 16));
-      ctaRect = { x: w / 2 - bw / 2, y: h * 0.72, w: bw, h: 64 };
+      const bw = Math.min(266, Math.max(174, safeW - 16));
+      ctaRect = { x: w / 2 - bw / 2, y: h * 0.73, w: bw, h: 64 };
     },
     update(dt) {
       t += dt;
       juice.update(dt);
-      if (skyBanner.life > 0) skyBanner.life = Math.max(0, skyBanner.life - dt);
       for (let i = sparks.length - 1; i >= 0; i--) {
         const s = sparks[i];
         s.life -= dt;
-        if (s.life <= 0) { sparks.splice(i, 1); continue; }
+        if (s.life <= 0) {
+          sparks.splice(i, 1);
+          continue;
+        }
         s.x += s.vx * dt;
         s.y += s.vy * dt;
-        s.vy += 120 * dt;
+        s.vy += 110 * dt;
         s.vx *= 0.96;
       }
     },
@@ -68,27 +75,35 @@ export function createFeed(progress, bridge) {
       if (type !== 'pointerdown') return;
       audio.unlock();
       if (hitRect(pt, ctaRect)) {
-        audio.play('firework', 0.75);
+        audio.play('firework', 0.76);
         bridge.enterDetail();
         return;
       }
+      const tier = TIER_PREVIEWS[taps % TIER_PREVIEWS.length];
       taps++;
-      const slogan = FEED_BLESSINGS[taps % FEED_BLESSINGS.length];
-      audio.play('slice', 0.65);
-      audio.play('firework', 0.72, 0.95 + (taps % 3) * 0.08);
-      triggerDemoBurst(pt.x, pt.y, slogan);
-      juice.ring(pt.x, pt.y, 105, '#FFD43B');
+      audio.play('slice', 0.66);
+      audio.play('firework', 0.74, 0.96 + (taps % 4) * 0.07);
+      triggerDemoBloom(pt.x, Math.min(pt.y, ctaRect.y - 80), tier.colors);
+      juice.ring(pt.x, pt.y, 98, tier.colors[0]);
+      juice.floatText(pt.x, pt.y - 22, tier.label, '#FFD43B', 22);
     },
     draw(ctx, w, h) {
       const grad = ctx.createLinearGradient(0, 0, 0, h);
-      grad.addColorStop(0, '#12041E');
-      grad.addColorStop(0.55, '#3E0820');
+      grad.addColorStop(0, '#120422');
+      grad.addColorStop(0.52, '#3B0828');
       grad.addColorStop(1, '#75101F');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
 
-      // Twinkling stars
+      // Subtle aurora glow + twinkling stars
       ctx.save();
+      const aurora = ctx.createRadialGradient(w * 0.5, h * 0.28, 20, w * 0.5, h * 0.28, w * 0.65);
+      aurora.addColorStop(0, 'rgba(192, 132, 252, 0.22)');
+      aurora.addColorStop(0.55, 'rgba(56, 189, 248, 0.10)');
+      aurora.addColorStop(1, 'rgba(20, 5, 31, 0)');
+      ctx.fillStyle = aurora;
+      ctx.fillRect(0, 0, w, h * 0.65);
+
       for (let i = 0; i < 24; i++) {
         const sx = (i * 79 + 19) % w;
         const sy = (i * 97 + 40) % (h * 0.65);
@@ -99,7 +114,7 @@ export function createFeed(progress, bridge) {
       }
 
       // Rooftop silhouette at bottom
-      const roofY = h * 0.66;
+      const roofY = h * 0.65;
       ctx.fillStyle = '#2B040E';
       ctx.beginPath();
       ctx.moveTo(0, h);
@@ -114,83 +129,91 @@ export function createFeed(progress, bridge) {
       ctx.stroke();
 
       // Cheering Eggies on rooftop
-      const bob = Math.abs(Math.sin(t * 4.5)) * 12;
-      drawSprite(ctx, assets.getEggy('yellow', 'pose'), w * 0.24, roofY - 14 - bob * 0.7, 94, 94);
-      drawSprite(ctx, assets.getEggy('red', 'pose'), w * 0.5, roofY - 22 - bob, 118, 118);
-      drawSprite(ctx, assets.getEggy('pink', 'pose'), w * 0.76, roofY - 14 - bob * 0.8, 94, 94);
+      const bob = Math.abs(Math.sin(t * 4.5)) * 11;
+      drawSprite(ctx, assets.getEggy('yellow', 'pose'), w * 0.24, roofY - 14 - bob * 0.7, 92, 92);
+      drawSprite(ctx, assets.getEggy('red', 'pose'), w * 0.5, roofY - 22 - bob, 114, 114);
+      drawSprite(ctx, assets.getEggy('pink', 'pose'), w * 0.76, roofY - 14 - bob * 0.8, 92, 92);
 
-      // Hovering glowing firework shell target
-      const orbY = h * 0.40 + Math.sin(t * 3.1) * 10;
-      const og = ctx.createRadialGradient(w / 2 - 10, orbY - 10, 6, w / 2, orbY, 44);
-      og.addColorStop(0, '#FFF3BF');
-      og.addColorStop(0.5, '#FF595E');
-      og.addColorStop(1, '#9B0A1A');
+      // 3 Staggered Preview Firework Targets (Peacock, Eggy Mortar, Dragon Gold Cannon)
+      const midY = h * 0.41 + Math.sin(t * 3.0) * 8;
+      // Left: Peacock cyan-gold shell
+      ctx.fillStyle = '#0284C7';
+      ctx.beginPath();
+      ctx.arc(w * 0.23, midY + 12, 26, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#6EE7B7';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Center: Phoenix Golden Eggy Shell
+      const og = ctx.createRadialGradient(w / 2 - 10, midY - 12, 6, w / 2, midY - 4, 42);
+      og.addColorStop(0, '#FFFDF0');
+      og.addColorStop(0.45, '#FFD43B');
+      og.addColorStop(1, '#B91C1C');
       ctx.fillStyle = og;
       ctx.beginPath();
-      ctx.arc(w / 2, orbY, 42, 0, Math.PI * 2);
+      ctx.arc(w / 2, midY - 4, 40, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#FFD43B';
+      ctx.strokeStyle = '#FFF9DB';
       ctx.lineWidth = 3.5;
       ctx.stroke();
-      ctx.fillStyle = '#FFD43B';
-      ctx.font = '900 30px "PingFang SC", system-ui, sans-serif';
+      ctx.fillStyle = '#7F0A17';
+      ctx.font = '900 20px "PingFang SC", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('福', w / 2, orbY + 2);
+      ctx.fillText('👑礼花', w / 2, midY - 3);
 
-      // Sparks & giant sky slogan
+      // Right: Violet Eggy Mortar
+      ctx.fillStyle = '#9333EA';
+      ctx.beginPath();
+      ctx.arc(w * 0.77, midY + 12, 26, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FF7EB6';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Sky sparks
       for (const s of sparks) {
         ctx.globalAlpha = Math.max(0, s.life / s.maxLife);
         ctx.fillStyle = s.color;
         ctx.beginPath();
-        ctx.arc(s.x, s.y, 3.5, 0, Math.PI * 2);
+        ctx.arc(s.x, s.y, 3.6, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
-      if (skyBanner.life > 0) {
-        const a = Math.min(1, skyBanner.life * 1.4);
-        ctx.globalAlpha = a;
-        ctx.font = '900 36px "PingFang SC", system-ui, sans-serif';
-        ctx.strokeStyle = '#B91C1C';
-        ctx.lineWidth = 6;
-        ctx.strokeText(skyBanner.text, skyBanner.x, skyBanner.y - (1.25 - skyBanner.life) * 28);
-        ctx.fillStyle = '#FFD43B';
-        ctx.fillText(skyBanner.text, skyBanner.x, skyBanner.y - (1.25 - skyBanner.life) * 28);
-        ctx.globalAlpha = 1;
-      }
 
       const safe = bridge.getSafeRect();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = '900 32px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+      ctx.font = '900 30px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
       ctx.lineWidth = 7;
       ctx.strokeStyle = 'rgba(20,5,31,0.9)';
-      ctx.strokeText('切烟花放鞭炮', w / 2, safe.top + 36);
+      ctx.strokeText('切烟花：五阶进化秀', w / 2, safe.top + 34);
       ctx.fillStyle = '#FFD43B';
-      ctx.fillText('切烟花放鞭炮', w / 2, safe.top + 36);
+      ctx.fillText('切烟花：五阶进化秀', w / 2, safe.top + 34);
 
-      drawBadge(ctx, w / 2, safe.top + 78, '🎆 爽切礼花炸祝福 · 别切臭咸鱼!', {
-        bg: 'rgba(20,5,31,0.65)',
+      drawBadge(ctx, w / 2, safe.top + 74, '🌈 分数越高刀光越炫 · 盘龙连锁引爆凤凰皇!', {
+        bg: 'rgba(20,5,31,0.72)',
         color: '#FFF3BF',
         border: '#FFD43B',
-        fontSize: 15,
-        h: 32,
+        fontSize: 13.5,
+        h: 30,
       });
 
       ctx.fillStyle = '#FFF3BF';
-      ctx.font = '700 15px "PingFang SC", system-ui, sans-serif';
-      ctx.fillText('点夜空先放一发烟花 · 点下方开切!', w / 2, ctaRect.y - 20);
+      ctx.font = '700 14px "PingFang SC", system-ui, sans-serif';
+      ctx.fillText('点夜空试放五阶礼花 · 点按钮开切进化!', w / 2, ctaRect.y - 18);
 
       const pulse = 1 + Math.sin(t * 5.2) * 0.032;
       ctx.translate(w / 2, ctaRect.y + ctaRect.h / 2);
       ctx.scale(pulse, pulse);
       ctx.translate(-w / 2, -(ctaRect.y + ctaRect.h / 2));
-      drawPillButton(ctx, ctaRect, '开切放鞭炮!', {
+      drawPillButton(ctx, ctaRect, '开切进化五阶烟花!', {
         bg: '#FFD43B',
         bgBottom: '#F59E0B',
         text: '#5A0812',
         border: '#FFF3BF',
-        fontSize: 22,
+        fontSize: 21,
         icon: '🎆',
       });
       ctx.restore();

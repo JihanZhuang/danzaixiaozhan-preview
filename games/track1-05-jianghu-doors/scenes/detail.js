@@ -10,9 +10,9 @@ import {
   drawResultCard,
 } from '../../../shared/canvas-ui.js';
 
-// Precomputed 24-Eggy golden-angle Phyllotaxis cluster formation (sorted back-to-front by oy)
-const FORMATION_SLOTS = Array.from({ length: 24 }, (_, i) => {
-  const r = i === 0 ? 0 : Math.sqrt(i) * 10.8;
+// Precomputed 16-Eggy golden-angle Phyllotaxis cluster formation (sorted back-to-front by oy)
+const FORMATION_SLOTS = Array.from({ length: 16 }, (_, i) => {
+  const r = i === 0 ? 0 : Math.sqrt(i) * 11.4;
   const theta = i * 2.399963;
   return {
     idx: i,
@@ -22,6 +22,26 @@ const FORMATION_SLOTS = Array.from({ length: 24 }, (_, i) => {
     phase: i * 0.85,
   };
 }).sort((a, b) => a.oy - b.oy);
+
+// Reusable zero-allocation z-ordered draw pool (1: item, 2: gate, 3: boss)
+const DRAW_POOL = Array.from({ length: 48 }, () => ({ type: 0, ref: null, relZ: 0, sortZ: 0 }));
+const DRAW_ORDER = new Array(48);
+
+function pushDrawSlot(count, type, ref, relZ, sortZ) {
+  if (count >= DRAW_POOL.length) return count;
+  const slot = DRAW_POOL[count];
+  slot.type = type;
+  slot.ref = ref;
+  slot.relZ = relZ;
+  slot.sortZ = sortZ;
+  let pos = count;
+  while (pos > 0 && DRAW_ORDER[pos - 1].sortZ > sortZ) {
+    DRAW_ORDER[pos] = DRAW_ORDER[pos - 1];
+    pos--;
+  }
+  DRAW_ORDER[pos] = slot;
+  return count + 1;
+}
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -754,45 +774,59 @@ export function createDetail(progress, bridge) {
     }
   }
 
+  let bgCacheKey = '';
+  let cachedSkyGrad = null;
+  let cachedSunGrad = null;
+  let cachedRiverGrad = null;
+  let cachedRoadGrad = null;
+
   function drawJianghuBridge(ctx, w, h) {
     const safe = bridge.getSafeRect();
     const horizonY = safe.top + 86;
     const squadY = safe.bottom - 108;
 
+    const key = `${w}|${h}|${horizonY}`;
+    if (key !== bgCacheKey) {
+      bgCacheKey = key;
+      cachedSkyGrad = ctx.createLinearGradient(0, 0, 0, horizonY + 90);
+      cachedSkyGrad.addColorStop(0, '#1a0e0a');
+      cachedSkyGrad.addColorStop(0.55, '#592616');
+      cachedSkyGrad.addColorStop(1, '#d98236');
+
+      cachedSunGrad = ctx.createRadialGradient(w * 0.5, horizonY - 4, 8, w * 0.5, horizonY - 4, 84);
+      cachedSunGrad.addColorStop(0, 'rgba(254, 240, 138, 0.85)');
+      cachedSunGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+
+      cachedRiverGrad = ctx.createLinearGradient(0, horizonY, 0, h);
+      cachedRiverGrad.addColorStop(0, '#1e1b38');
+      cachedRiverGrad.addColorStop(1, '#0b0a18');
+
+      cachedRoadGrad = ctx.createLinearGradient(0, horizonY, 0, h);
+      cachedRoadGrad.addColorStop(0, '#3e271b');
+      cachedRoadGrad.addColorStop(0.5, '#2b1b12');
+      cachedRoadGrad.addColorStop(1, '#1c110b');
+    }
+
     // Sunset Jianghu sky + misty ink mountains
-    const sky = ctx.createLinearGradient(0, 0, 0, horizonY + 90);
-    sky.addColorStop(0, '#1a0e0a');
-    sky.addColorStop(0.55, '#592616');
-    sky.addColorStop(1, '#d98236');
-    ctx.fillStyle = sky;
+    ctx.fillStyle = cachedSkyGrad;
     ctx.fillRect(0, 0, w, h);
 
     // Golden sun disc at horizon
     ctx.save();
-    const sun = ctx.createRadialGradient(w * 0.5, horizonY - 4, 8, w * 0.5, horizonY - 4, 84);
-    sun.addColorStop(0, 'rgba(254, 240, 138, 0.85)');
-    sun.addColorStop(1, 'rgba(251, 146, 60, 0)');
-    ctx.fillStyle = sun;
+    ctx.fillStyle = cachedSunGrad;
     ctx.beginPath();
     ctx.arc(w * 0.5, horizonY - 4, 84, 0, Math.PI * 2);
     ctx.fill();
 
     // River / abyss below bridge
-    const riverGrad = ctx.createLinearGradient(0, horizonY, 0, h);
-    riverGrad.addColorStop(0, '#1e1b38');
-    riverGrad.addColorStop(1, '#0b0a18');
-    ctx.fillStyle = riverGrad;
+    ctx.fillStyle = cachedRiverGrad;
     ctx.fillRect(0, horizonY, w, h - horizonY);
 
     // 2.5D Wooden & Stone Jianghu Bridge Deck
     const topGeo = roadGeometry(0);
     const botGeo = roadGeometry(1.22);
 
-    const roadGrad = ctx.createLinearGradient(0, horizonY, 0, h);
-    roadGrad.addColorStop(0, '#3e271b');
-    roadGrad.addColorStop(0.5, '#2b1b12');
-    roadGrad.addColorStop(1, '#1c110b');
-    ctx.fillStyle = roadGrad;
+    ctx.fillStyle = cachedRoadGrad;
     ctx.beginPath();
     ctx.moveTo(w * 0.5 - topGeo.halfW, horizonY);
     ctx.lineTo(w * 0.5 + topGeo.halfW, horizonY);
@@ -854,21 +888,30 @@ export function createDetail(progress, bridge) {
     ctx.fillRect(gx, gy + 8 * geo.scale, 8 * geo.scale, gh - 8 * geo.scale);
     ctx.fillRect(gx + gw - 8 * geo.scale, gy + 8 * geo.scale, 8 * geo.scale, gh - 8 * geo.scale);
 
-    // Translucent glowing energy gate shield!
-    const grad = ctx.createLinearGradient(gx, gy, gx, gy + gh);
-    if (g.good) {
-      grad.addColorStop(0, 'rgba(34, 211, 238, 0.78)');
-      grad.addColorStop(1, 'rgba(250, 204, 21, 0.42)');
-    } else {
-      grad.addColorStop(0, 'rgba(239, 68, 68, 0.80)');
-      grad.addColorStop(1, 'rgba(126, 34, 206, 0.46)');
-    }
-    ctx.fillStyle = grad;
-    roundRectPath(ctx, gx + 4 * geo.scale, gy + 10 * geo.scale, gw - 8 * geo.scale, gh - 12 * geo.scale, 10 * geo.scale);
+    // Translucent glowing energy gate shield (crisp two-tone solid + top-gloss fill, zero gradient alloc!)
+    const sx = gx + 4 * geo.scale;
+    const sy = gy + 10 * geo.scale;
+    const sw = gw - 8 * geo.scale;
+    const sh = gh - 12 * geo.scale;
+    const sr = 10 * geo.scale;
+
+    ctx.fillStyle = g.good ? 'rgba(14, 165, 196, 0.66)' : 'rgba(190, 24, 93, 0.66)';
+    roundRectPath(ctx, sx, sy, sw, sh, sr);
+    ctx.fill();
+
+    // Lower warm/violet energy band
+    ctx.fillStyle = g.good ? 'rgba(250, 204, 21, 0.24)' : 'rgba(126, 34, 206, 0.34)';
+    roundRectPath(ctx, sx + 2 * geo.scale, sy + sh * 0.54, sw - 4 * geo.scale, sh * 0.44, sr * 0.8);
+    ctx.fill();
+
+    // Top-gloss highlight band
+    ctx.fillStyle = g.good ? 'rgba(103, 232, 249, 0.36)' : 'rgba(252, 165, 165, 0.26)';
+    roundRectPath(ctx, sx + 2 * geo.scale, sy + 2 * geo.scale, sw - 4 * geo.scale, sh * 0.42, sr * 0.8);
     ctx.fill();
 
     ctx.strokeStyle = g.good ? '#FEF08A' : '#FCA5A5';
     ctx.lineWidth = Math.max(1.5, 3 * geo.scale);
+    roundRectPath(ctx, sx, sy, sw, sh, sr);
     ctx.stroke();
 
     // Upturned Jianghu roof bar
@@ -1021,12 +1064,24 @@ export function createDetail(progress, bridge) {
     const geo = roadGeometry(1.0);
     const centerX = W * 0.5 + squadLaneX * (geo.halfW - 22);
     const centerY = geo.squadY;
-    const visible = Math.min(24, squadCount);
-    const spriteSize = visible >= 16 ? 38 : (visible >= 9 ? 42 : 46);
-    const spreadScale = visible >= 16 ? 1.05 : 0.92;
+    const visible = Math.min(16, squadCount);
+    const spriteSize = visible >= 13 ? 40 : (visible >= 8 ? 43 : 46);
+    const spreadScale = visible >= 13 ? 1.04 : 0.92;
 
-    const slots = FORMATION_SLOTS.filter((sl) => sl.idx < visible);
-    for (const sl of slots) {
+    // Single shared soft ground shadow ellipse beneath the cluster instead of 16 individual shadows!
+    const shadowRx = 18 + Math.sqrt(visible) * 12.2 * spreadScale;
+    const shadowRy = 9 + Math.sqrt(visible) * 6.4 * spreadScale;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(centerX, centerY + 12, shadowRx, shadowRy, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    for (let i = 0; i < FORMATION_SLOTS.length; i++) {
+      const sl = FORMATION_SLOTS[i];
+      if (sl.idx >= visible) continue;
+
       let mx = centerX + sl.ox * spreadScale;
       let my = centerY + sl.oy * spreadScale;
       let hop = Math.abs(Math.sin(t * 14 + sl.phase)) * 7;
@@ -1045,7 +1100,7 @@ export function createDetail(progress, bridge) {
 
       drawSprite(ctx, assets.getEggy(sl.eggyId, pose), mx, my - hop, spriteSize, spriteSize, {
         rot: Math.sin(t * 13 + sl.phase) * 0.08,
-        shadow: true,
+        shadow: false,
       });
     }
 
@@ -1065,7 +1120,7 @@ export function createDetail(progress, bridge) {
 
     // Live floating Squad Count Badge right above the crowd!
     const popScale = 1 + badgePop * 0.28;
-    const clusterRadiusY = Math.sqrt(visible) * 6.5;
+    const clusterRadiusY = Math.sqrt(visible) * 6.8;
     ctx.save();
     ctx.translate(centerX, centerY - clusterRadiusY - 34);
     ctx.scale(popScale, popScale);
@@ -1124,35 +1179,42 @@ export function createDetail(progress, bridge) {
     juice.applyShake(ctx);
     drawJianghuBridge(ctx, w, h);
 
-    // Collect visible world objects and draw back-to-front by relZ!
-    const drawList = [];
+    // Collect visible world objects into pre-allocated pool & draw back-to-front with zero closures!
+    let drawCount = 0;
 
-    for (const it of items) {
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
       if (it.taken) continue;
       const relZ = 1 - (it.z - worldZ) / VIEW_DIST;
       if (relZ >= -0.05 && relZ <= 1.15) {
-        drawList.push({ relZ, fn: () => drawItemEntity(ctx, it, relZ) });
+        drawCount = pushDrawSlot(drawCount, 1, it, relZ, relZ);
       }
     }
 
-    for (const g of gates) {
+    for (let i = 0; i < gates.length; i++) {
+      const g = gates[i];
       if (g.triggered) continue;
       const relZ = 1 - (g.z - worldZ) / VIEW_DIST;
       if (relZ >= -0.05 && relZ <= 1.12) {
-        drawList.push({ relZ, fn: () => drawGateEntity(ctx, g, relZ) });
+        drawCount = pushDrawSlot(drawCount, 2, g, relZ, relZ);
       }
     }
 
-    for (const b of bosses) {
+    for (let i = 0; i < bosses.length; i++) {
+      const b = bosses[i];
       if (b.defeated) continue;
       const relZ = 1 - (b.z - worldZ) / VIEW_DIST;
       if ((phase === 'clash' && activeBoss === b) || (relZ >= -0.08 && relZ <= 1.15)) {
-        drawList.push({ relZ: Math.min(0.95, relZ), fn: () => drawBossEntity(ctx, b, relZ) });
+        drawCount = pushDrawSlot(drawCount, 3, b, relZ, Math.min(0.95, relZ));
       }
     }
 
-    drawList.sort((a, b) => a.relZ - b.relZ);
-    for (const d of drawList) d.fn();
+    for (let i = 0; i < drawCount; i++) {
+      const d = DRAW_ORDER[i];
+      if (d.type === 1) drawItemEntity(ctx, d.ref, d.relZ);
+      else if (d.type === 2) drawGateEntity(ctx, d.ref, d.relZ);
+      else drawBossEntity(ctx, d.ref, d.relZ);
+    }
 
     drawEggySquad(ctx);
 

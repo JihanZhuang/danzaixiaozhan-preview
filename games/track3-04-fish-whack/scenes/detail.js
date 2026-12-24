@@ -10,51 +10,180 @@ import {
   roundRectPath,
 } from '../../../shared/canvas-ui.js';
 
-const GAME_DURATION = 35;
+const GAME_DURATION = 45;
 
-const RELATIVE_LINES = [
-  { q: '考几分?', counter: '蛋事别管!' },
-  { q: '有对象?', counter: '明年一定!' },
-  { q: '妈帮存!', counter: '压岁归蛋!' },
-  { q: '工资呢?', counter: '赚亿点点!' },
-  { q: '胖了点?', counter: '这叫福气!' },
-  { q: '表演个?', counter: '咸鱼翻身!' },
-  { q: '买房没?', counter: '蛋岛豪宅!' },
-  { q: '几岁啦?', counter: '永远十八!' },
+const FIRE_TIERS = [
+  { lv: 1, minScore: 0, name: '单发爆竹', fireInterval: 0.095, dmg: 2 },
+  { lv: 2, minScore: 220, name: '双管速射', fireInterval: 0.088, dmg: 2 },
+  { lv: 3, minScore: 650, name: '三道扇形礼花炮', fireInterval: 0.084, dmg: 3 },
+  { lv: 4, minScore: 1300, name: '六小只双僚机护航', fireInterval: 0.080, dmg: 3 },
+  { lv: 5, minScore: 2150, name: '五道彩虹咸鱼加特林', fireInterval: 0.072, dmg: 4 },
 ];
 
-const BOSS_LINES = [
-  { q: '终极催婚!', counter: '本蛋独美!' },
-  { q: '年终奖呢!', counter: '暴富自由!' },
-  { q: '啥时候生!', counter: '先宠自己!' },
+const NIAN_BOSS_WAVES = [
+  { triggerElapsed: 8.5, hunterId: 'clown', title: '惊魂年兽·小丑', hp: 85, reward: 488, scale: 112 },
+  { triggerElapsed: 20.5, hunterId: 'shenzhao', title: '烈焰年兽·沈昭', hp: 165, reward: 888, scale: 118 },
+  { triggerElapsed: 32.0, hunterId: 'elephant', title: '黄金年兽王·疯象', hp: 280, reward: 1688, scale: 132 },
 ];
 
-const TITLES = [
-  { min: 8500, badge: '🏆 双持咸鱼嘴替战神' },
-  { min: 5200, badge: '🐟 咸鱼反杀王' },
-  { min: 2600, badge: '🧧 压岁钱守护神' },
-  { min: 0, badge: '🐣 礼貌微笑蛋' },
-];
-
-function drawStarburst(ctx, cx, cy, rOuter, rInner, points, fill, stroke) {
+function drawNianHorns(ctx, cx, cy, scale = 1) {
   ctx.save();
-  ctx.beginPath();
-  for (let i = 0; i < points * 2; i++) {
-    const r = i % 2 === 0 ? rOuter : rInner;
-    const a = (Math.PI * i) / points;
-    const x = cx + Math.cos(a) * r;
-    const y = cy + Math.sin(a) * r;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+  for (const s of [-1, 1]) {
+    ctx.save();
+    ctx.scale(s, 1);
+    const g = ctx.createLinearGradient(10, 6, 36, -28);
+    g.addColorStop(0, '#D97706');
+    g.addColorStop(0.5, '#FFD43B');
+    g.addColorStop(1, '#FFFBEB');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(10, 4);
+    ctx.quadraticCurveTo(35, -6, 37, -29);
+    ctx.quadraticCurveTo(21, -18, 21, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#92400E';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.restore();
   }
-  ctx.closePath();
-  ctx.fillStyle = fill;
+  ctx.fillStyle = '#EF233C';
+  ctx.beginPath();
+  ctx.arc(0, 4, 7.5, 0, Math.PI * 2);
   ctx.fill();
-  if (stroke) {
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 2.5;
+  ctx.strokeStyle = '#FFD43B';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawNumberedOrb(ctx, orb, time) {
+  const { x, y, r, hp, kind, flash, squash } = orb;
+  const sq = squash > 0 ? Math.sin(squash * Math.PI) * 0.17 : 0;
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(1 + sq, 1 - sq * 0.85);
+
+  if (kind === 'pinata') {
+    // Gold Lantern Pinata (🏮 掉宝金灯笼)
+    const glow = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.45);
+    glow.addColorStop(0, 'rgba(253, 224, 71, 0.65)');
+    glow.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.45, 0, Math.PI * 2);
+    ctx.fill();
+
+    const g = ctx.createRadialGradient(-r * 0.25, -r * 0.25, 3, 0, 0, r);
+    g.addColorStop(0, '#FFFBEB');
+    g.addColorStop(0.5, '#FFD43B');
+    g.addColorStop(1, '#B45309');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 1.06, r * 0.94, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#EF233C';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Tassel
+    ctx.strokeStyle = '#EF233C';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, r * 0.94);
+    ctx.lineTo(Math.sin(time * 7 + orb.seed) * 4, r * 1.32);
+    ctx.stroke();
+  } else {
+    // Festive Numbered Red-Packet Orb
+    const g = ctx.createRadialGradient(-r * 0.28, -r * 0.28, 3, 0, 0, r);
+    if (hp >= 18) {
+      g.addColorStop(0, '#FB7185');
+      g.addColorStop(0.55, '#BE123C');
+      g.addColorStop(1, '#4C0519');
+    } else {
+      g.addColorStop(0, '#FF8787');
+      g.addColorStop(0.55, '#E03131');
+      g.addColorStop(1, '#7F0A17');
+    }
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#FFD43B';
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
+
+    // Subtle golden decorative rim arc
+    ctx.strokeStyle = 'rgba(255, 243, 191, 0.35)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.78, -Math.PI * 0.8, -Math.PI * 0.2);
     ctx.stroke();
   }
+
+  // Hit white flash!
+  if (flash > 0) {
+    ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.82, flash)})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 1.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Bold crisp HP number
+  const fontSize = Math.max(15, Math.min(26, Math.round(r * 0.76)));
+  ctx.font = `900 ${fontSize}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 4.5;
+  ctx.strokeStyle = 'rgba(20, 4, 10, 0.88)';
+  const txt = `${Math.ceil(hp)}`;
+  ctx.strokeText(txt, 0, 1);
+  ctx.fillStyle = kind === 'pinata' ? '#FFFDF0' : '#FFFFFF';
+  ctx.fillText(txt, 0, 1);
+
+  ctx.restore();
+}
+
+function drawCapsule(ctx, cap, time, fishImg, eggyImg) {
+  ctx.save();
+  ctx.translate(cap.x, cap.y);
+  const pulse = 1 + Math.sin(time * 9) * 0.06;
+  ctx.scale(pulse, pulse);
+
+  const isFish = cap.kind === 'fish_spread';
+  const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, 34);
+  aura.addColorStop(0, isFish ? 'rgba(56, 189, 248, 0.82)' : 'rgba(244, 114, 182, 0.82)');
+  aura.addColorStop(1, 'rgba(255, 212, 59, 0)');
+  ctx.fillStyle = aura;
+  ctx.beginPath();
+  ctx.arc(0, 0, 34, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = isFish ? '#0284C7' : '#BE185D';
+  ctx.beginPath();
+  ctx.arc(0, 0, 21, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#FDE047';
+  ctx.lineWidth = 2.8;
+  ctx.stroke();
+
+  if (isFish && fishImg) {
+    drawSprite(ctx, fishImg, 0, 0, 34, 34, { rot: time * 2.5 });
+  } else if (eggyImg) {
+    drawSprite(ctx, eggyImg, 0, 0, 34, 34);
+  }
+
+  drawBadge(ctx, 0, -28, isFish ? '🐟 火力升级!' : '🥚 僚机升级!', {
+    bg: 'rgba(20, 5, 16, 0.88)',
+    color: '#FDE047',
+    border: '#FDE047',
+    fontSize: 11,
+    padX: 7,
+    h: 19,
+  });
   ctx.restore();
 }
 
@@ -62,361 +191,363 @@ export function createDetail(progress, bridge) {
   const assets = progress.assets || (progress.assets = createAssetBank());
   const audio = progress.audio || (progress.audio = createAudio());
   assets.preload([
+    ['eggies', 'red_cheer'],
     ['eggies', 'yellow_pose'],
     ['eggies', 'pink_pose'],
-    ['eggies', 'green_sleep'],
-    ['eggies', 'red_cheer'],
+    ['eggies', 'blue_pose'],
+    ['hunters', 'clown'],
+    ['hunters', 'shenzhao'],
+    ['hunters', 'elephant'],
     ['props', 'prop_fish'],
   ]);
 
   const juice = createJuice();
+  const ORB_GRAVITY = 410;
 
   let width = 390;
-  let height = 844;
+  let height = 720;
+  let cartY = 648;
+  let floorY = 666;
   let time = 0;
 
   let phase = 'play'; // 'play' | 'over'
   let timeLeft = GAME_DURATION;
-  let money = 0;
-  let combo = 0;
-  let maxCombo = 0;
-  let slappedCount = 0;
+  let score = 0;
+  let hearts = 3;
+  let invulnTimer = 0;
+  let fireLv = 1; // 1..5
+  let overdriveTimer = 0;
+  let bossWaveIdx = 0;
   let bossesDefeated = 0;
+  let poppedOrbs = 0;
+
+  const cart = {
+    x: 195,
+    targetX: 195,
+    wheelRot: 0,
+    recoil: 0,
+    dragging: false,
+    dragOffsetX: 0,
+  };
+
+  let fireTimer = 0;
+  let wingmanFireTimer = 0;
+  let orbSpawnTimer = 0.4;
+  let hitSfxTimer = 0;
+
+  const bullets = [];
+  const orbs = [];
+  const magnetCoins = [];
+  const capsules = [];
+  let activeBoss = null;
 
   let soundRect = null;
   let resultBtns = { btnRect: null, extraRect: null };
-  let holes = [];
 
-  let spawnTimer = 0.18;
-  let bossTimer = 6.2; // Spawns ~every 9-10s (first at ~6.2s so 3 bosses appear in 35s!)
-  let bossLineIdx = 0;
-  let fishSwats = []; // { x, y, life, maxLife, impactText, twin }
-  let flyingSigns = []; // { x, y, vx, vy, rot, vrot, q, life, isBoss }
-  let heroState = { action: 'idle', timer: 0, dir: 1, reaction: '咸鱼就绪!' };
-
-  function getComboMultiplier() {
-    if (combo >= 10) return 2.5;
-    if (combo >= 5) return 1.5;
-    return 1.0;
+  function updateLayout(w, h) {
+    width = w;
+    height = h;
+    const safe = bridge.getSafeRect();
+    cartY = safe.bottom - 58;
+    floorY = cartY + 18;
+    cart.x = Math.max(44, Math.min(w - 44, cart.x));
+    cart.targetX = Math.max(44, Math.min(w - 44, cart.targetX));
   }
 
-  function buildGrid() {
-    const safe = bridge.getSafeRect();
-    const topHudH = 112;
-    const bottomHeroH = 114;
-    const availH = Math.max(264, safe.height - topHudH - bottomHeroH);
-    const availW = Math.min(safe.width - 12, 376);
-    const cellW = Math.floor(availW / 3);
-    const cellH = Math.min(118, Math.floor(availH / 3));
-    const gridW = cellW * 3;
-    const gridH = cellH * 3;
-    const startX = (width - gridW) / 2;
-    const startY = safe.top + topHudH + (availH - gridH) * 0.42;
+  function calcRadiusForHp(hp) {
+    return Math.max(20, Math.min(40, 18 + Math.sqrt(Math.max(1, hp)) * 3.8));
+  }
 
-    const prevHoles = holes;
-    holes = [];
-    for (let r = 0; r < 3; r++) {
-      for (let c = 0; c < 3; c++) {
-        const idx = r * 3 + c;
-        const prev = prevHoles[idx];
-        const cx = startX + c * cellW + cellW / 2;
-        const cy = startY + r * cellH + cellH * 0.66;
-        holes.push({
-          idx,
-          cx,
-          cy,
-          cellW,
-          cellH,
-          hitBox: {
-            x: startX + c * cellW + 4,
-            y: startY + r * cellH + 4,
-            w: cellW - 8,
-            h: cellH - 8,
-          },
-          actor: prev ? prev.actor : null,
+  function upgradeFirepower(targetLv, reasonText) {
+    if (targetLv > fireLv && fireLv < 5) {
+      fireLv = Math.min(5, targetLv);
+      const spec = FIRE_TIERS[fireLv - 1];
+      audio.play('win', 0.80, 1.04 + fireLv * 0.04);
+      audio.play('combo', 0.82, 1.18);
+      juice.addShake(10);
+      juice.ring(cart.x, cartY - 18, 115, '#FDE047');
+      juice.floatText(
+        width * 0.5,
+        Math.max(140, cartY - 110),
+        reasonText || `🔥 火力进化 Lv.${fireLv} · ${spec.name}!`,
+        '#FDE047',
+        22
+      );
+    }
+  }
+
+  function addScore(pts) {
+    score += pts;
+    progress.score = score;
+    for (let i = FIRE_TIERS.length - 1; i >= 0; i--) {
+      if (score >= FIRE_TIERS[i].minScore && FIRE_TIERS[i].lv > fireLv) {
+        upgradeFirepower(FIRE_TIERS[i].lv);
+        break;
+      }
+    }
+  }
+
+  function spawnMagnetCoins(ox, oy, count, coinValue) {
+    const allowed = Math.min(count, Math.max(3, 85 - magnetCoins.length));
+    for (let i = 0; i < allowed; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 95 + Math.random() * 195;
+      magnetCoins.push({
+        x: ox + (Math.random() - 0.5) * 16,
+        y: oy + (Math.random() - 0.5) * 16,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - 95,
+        age: 0,
+        val: i === 0 ? coinValue : 0, // Award score cleanly as coins magnetize in!
+        r: 7 + (i % 3) * 1.4,
+        spin: Math.random() * 6.28,
+      });
+    }
+  }
+
+  function spawnPowerCapsule(ox, oy, forcedKind) {
+    if (capsules.length >= 3) return;
+    const kind = forcedKind || (fireLv === 3 ? 'eggy_wingmen' : (Math.random() < 0.5 ? 'fish_spread' : 'eggy_wingmen'));
+    capsules.push({
+      kind,
+      x: Math.max(40, Math.min(width - 40, ox)),
+      y: oy,
+      vy: 145,
+    });
+  }
+
+  function spawnBouncingOrb(customX, customY, isPinata = false) {
+    const safe = bridge.getSafeRect();
+    const elapsed = GAME_DURATION - timeLeft;
+    // Scale orb HP smoothly with firepower so destroying orbs always feels snappy & satisfying!
+    const baseHp = 5 + Math.floor(elapsed * 0.42) + (fireLv - 1) * 4;
+    const hpChoices = [
+      Math.max(4, Math.round(baseHp * 0.65)),
+      Math.max(6, baseHp),
+      Math.max(10, Math.round(baseHp * 1.45)),
+    ];
+    const hp = isPinata
+      ? Math.max(8, Math.round(baseHp * 1.15))
+      : hpChoices[Math.floor(Math.random() * hpChoices.length)];
+    const r = calcRadiusForHp(hp);
+
+    const fromLeft = Math.random() < 0.5;
+    const x = customX != null ? customX : (fromLeft ? r + 18 + Math.random() * 70 : width - r - 18 - Math.random() * 70);
+    const y = customY != null ? customY : safe.top + 66 + Math.random() * 44;
+    const vx = (fromLeft ? 1 : -1) * (66 + Math.random() * 58);
+
+    // Bounce peak height tuned between 0.24 * h and 0.46 * h so cart can weave under high bounces!
+    const peakY = safe.top + 88 + Math.random() * (height * 0.24);
+    const bounceH = Math.max(200, floorY - r - peakY);
+    const bounceVy = -Math.sqrt(2 * ORB_GRAVITY * bounceH);
+
+    orbs.push({
+      kind: isPinata ? 'pinata' : 'orb',
+      x,
+      y,
+      vx,
+      vy: 20 + Math.random() * 40,
+      bounceVy,
+      hp,
+      maxHp: hp,
+      r,
+      reward: hp * 8 + (isPinata ? 88 : 20),
+      flash: 0,
+      squash: 0,
+      seed: Math.random() * 10,
+    });
+  }
+
+  function spawnNianBoss(spec) {
+    const safe = bridge.getSafeRect();
+    activeBoss = {
+      hunterId: spec.hunterId,
+      title: spec.title,
+      x: width * 0.5,
+      y: safe.top + 70,
+      targetY: safe.top + 148,
+      vx: 92,
+      hp: spec.hp,
+      maxHp: spec.hp,
+      reward: spec.reward,
+      size: spec.scale,
+      r: spec.scale * 0.42,
+      flash: 0,
+      squash: 0,
+      tossTimer: 3.2,
+    };
+    audio.play('alarm', 0.72, 1.1);
+    audio.play('rocket', 0.75, 0.92);
+    juice.addShake(11);
+    juice.floatText(width * 0.5, safe.top + 96, `👹 ${spec.title}来袭 · 集火狂轰!`, '#FFD43B', 21);
+  }
+
+  function fireMainCannon() {
+    const spec = FIRE_TIERS[fireLv - 1];
+    const dmg = spec.dmg + (overdriveTimer > 0 ? 2 : 0);
+    const muzzleY = cartY - 52;
+    cart.recoil = 1;
+
+    if (fireLv === 1) {
+      bullets.push({ x: cart.x, y: muzzleY, vx: 0, vy: -760, r: 7, dmg, kind: 'cracker', color: '#FFD43B' });
+    } else if (fireLv === 2) {
+      bullets.push({ x: cart.x - 12, y: muzzleY, vx: 0, vy: -780, r: 7, dmg, kind: 'cracker', color: '#FFD43B' });
+      bullets.push({ x: cart.x + 12, y: muzzleY, vx: 0, vy: -780, r: 7, dmg, kind: 'cracker', color: '#FFD43B' });
+    } else if (fireLv === 3 || fireLv === 4) {
+      const angles = [-0.14, 0, 0.14];
+      for (let i = 0; i < 3; i++) {
+        const a = angles[i];
+        bullets.push({
+          x: cart.x + i * 10 - 10,
+          y: muzzleY,
+          vx: Math.sin(a) * 800,
+          vy: -Math.cos(a) * 800,
+          r: 8.5,
+          dmg,
+          kind: 'gold_shell',
+          color: '#FDE047',
+        });
+      }
+    } else {
+      // Lv.5: 五道彩虹咸鱼 + 爆竹满屏加特林!
+      const angles = [-0.26, -0.13, 0, 0.13, 0.26];
+      const rainbow = ['#F472B6', '#FDE047', '#38BDF8', '#6EE7B7', '#C084FC'];
+      for (let i = 0; i < 5; i++) {
+        const a = angles[i];
+        const isFishShot = (i === 2) || (overdriveTimer > 0 && i % 2 === 0);
+        bullets.push({
+          x: cart.x + (i - 2) * 8,
+          y: muzzleY,
+          vx: Math.sin(a) * 840,
+          vy: -Math.cos(a) * 840,
+          r: isFishShot ? 13 : 8.5,
+          dmg: isFishShot ? dmg + 3 : dmg,
+          kind: isFishShot ? 'rainbow_fish' : 'rainbow_cracker',
+          color: rainbow[i],
+          rot: Math.random() * 6.28,
         });
       }
     }
   }
 
-  function hasActiveBoss() {
-    return holes.some((h) => h.actor && h.actor.kind === 'boss_relative');
+  function fireWingmen() {
+    if (fireLv < 4) return;
+    const wy = cartY - 20;
+    const leftX = Math.max(20, cart.x - 54);
+    const rightX = Math.min(width - 20, cart.x + 54);
+    bullets.push({ x: leftX, y: wy, vx: -18, vy: -760, r: 6.5, dmg: 2, kind: 'wing_pink', color: '#FF7EB6' });
+    bullets.push({ x: rightX, y: wy, vx: 18, vy: -760, r: 6.5, dmg: 2, kind: 'wing_blue', color: '#38BDF8' });
   }
 
-  function spawnBossRelative() {
-    if (hasActiveBoss()) return false;
-    const empty = holes.filter((h) => !h.actor);
-    if (empty.length === 0) return false;
+  function popOrb(index) {
+    const orb = orbs[index];
+    if (!orb) return;
+    orbs.splice(index, 1);
+    poppedOrbs++;
 
-    // Prefer center/mid holes (4, then cross 1/3/5/7)
-    const preferredOrder = [4, 1, 3, 5, 7, 0, 2, 6, 8];
-    let targetHole = null;
-    for (const idx of preferredOrder) {
-      const candidate = empty.find((h) => h.idx === idx);
-      if (candidate) {
-        targetHole = candidate;
-        break;
-      }
+    audio.play('pop', 0.76, 0.98 + Math.random() * 0.24);
+    audio.play('coin', 0.68, 1.12);
+    juice.addShake(orb.kind === 'pinata' ? 9 : 5);
+    juice.burst(
+      orb.x,
+      orb.y,
+      orb.kind === 'pinata' ? 22 : 14,
+      ['#FFD43B', '#FF595E', '#FFF3BF', '#38BDF8'],
+      280,
+      6.2
+    );
+    juice.ring(orb.x, orb.y, orb.r * 2.2, '#FFD43B');
+
+    spawnMagnetCoins(orb.x, orb.y, orb.kind === 'pinata' ? 14 : 7, orb.reward);
+    if (orb.kind === 'pinata' || (fireLv < 5 && poppedOrbs % 6 === 0)) {
+      spawnPowerCapsule(orb.x, orb.y);
     }
-    if (!targetHole) targetHole = empty[0];
-
-    const qa = BOSS_LINES[bossLineIdx % BOSS_LINES.length];
-    bossLineIdx++;
-
-    targetHole.actor = {
-      kind: 'boss_relative',
-      qa,
-      hp: 3,
-      maxHp: 3,
-      dent: 0,
-      hitFlash: 0,
-      pop: 0,
-      age: 0,
-      stay: 2.4,
-      hit: false,
-    };
-
-    audio.play('alarm', 0.65, 1.15);
-    juice.ring(targetHole.cx, targetHole.cy - 28, 92, '#FFD43B');
-    juice.floatText(targetHole.cx, targetHole.cy - 78, '👵 七大姑终极连环炮 · 连拍3下!', '#FFD43B', 18);
-    return true;
   }
 
-  function spawnActor() {
-    const empty = holes.filter((h) => !h.actor);
-    if (empty.length === 0) return;
-    const hole = empty[Math.floor(Math.random() * empty.length)];
-    const elapsed = GAME_DURATION - timeLeft;
-    const progressRatio = elapsed / GAME_DURATION;
+  function defeatActiveBoss() {
+    if (!activeBoss) return;
+    const b = activeBoss;
+    activeBoss = null;
+    bossesDefeated++;
 
-    const roll = Math.random();
-    let kind = 'relative';
-    if (roll < 0.18) kind = 'gold_eggy';
-    else if (roll < 0.30 && elapsed > 2.2) kind = 'sleep_green';
+    audio.play('slam', 0.90, 0.96);
+    audio.play('firework', 0.92, 1.02);
+    audio.play('win', 0.88, 1.06);
+    juice.addShake(22);
+    juice.burst(b.x, b.y, 46, ['#FFD43B', '#FF595E', '#FFFBEB', '#38BDF8', '#F472B6'], 420, 8.5);
+    juice.ring(b.x, b.y, 175, '#FFD43B');
+    juice.ring(b.x, b.y, 120, '#FF595E');
 
-    const stay = kind === 'gold_eggy'
-      ? Math.max(0.85, 1.25 - progressRatio * 0.32)
-      : Math.max(0.74, 1.32 - progressRatio * 0.48);
+    // Explode into 32 vacuum-magnet gold coins & guaranteed power-up capsule!
+    spawnMagnetCoins(b.x, b.y, 32, b.reward);
+    spawnPowerCapsule(b.x - 18, b.y + 10, fireLv === 3 ? 'eggy_wingmen' : 'fish_spread');
+    juice.floatText(width * 0.5, b.y, `💥 轰飞${b.title}! +${b.reward}🪙`, '#FDE047', 25);
+  }
 
-    const qa = RELATIVE_LINES[Math.floor(Math.random() * RELATIVE_LINES.length)];
-    hole.actor = {
-      kind, // 'relative' | 'gold_eggy' | 'sleep_green' | 'boss_relative'
-      qa,
-      eggyId: Math.random() < 0.5 ? 'yellow' : 'pink',
-      pop: 0,
-      age: 0,
-      stay,
-      hit: false,
-    };
+  function triggerCartProtectiveShockwave() {
+    hearts = Math.max(0, hearts - 1);
+    invulnTimer = 1.55;
+
+    audio.play('slam', 0.86, 1.04);
+    audio.play('boing', 0.82, 0.92);
+    juice.addShake(16);
+    juice.ring(cart.x, cartY - 12, 195, '#FFD43B');
+    juice.burst(cart.x, cartY - 16, 26, ['#FFD43B', '#FFFBEB', '#38BDF8'], 340, 7);
+
+    // Push ALL orbs strongly upward & cut their HP so player always recovers cleanly!
+    for (let i = orbs.length - 1; i >= 0; i--) {
+      const o = orbs[i];
+      o.vy = Math.min(o.bounceVy, -460);
+      o.y = Math.min(o.y, cartY - 88);
+      o.hp = Math.max(1, Math.floor(o.hp * 0.55));
+      o.r = calcRadiusForHp(o.hp);
+      o.flash = 1;
+    }
+
+    if (hearts <= 0) {
+      phase = 'over';
+      progress.score = score;
+      audio.play('win', 0.82);
+    } else {
+      juice.floatText(width * 0.5, cartY - 96, `🛡️ 护体震波弹飞全场! 剩余 ❤️×${hearts}`, '#FDE047', 21);
+    }
   }
 
   function resetGame() {
     phase = 'play';
     timeLeft = GAME_DURATION;
-    money = 0;
-    combo = 0;
-    maxCombo = 0;
-    slappedCount = 0;
+    score = 0;
+    hearts = 3;
+    invulnTimer = 0;
+    fireLv = 1;
+    overdriveTimer = 0;
+    bossWaveIdx = 0;
     bossesDefeated = 0;
-    spawnTimer = 0.15;
-    bossTimer = 6.2;
-    bossLineIdx = 0;
-    fishSwats = [];
-    flyingSigns = [];
-    heroState = { action: 'idle', timer: 0, dir: 1, reaction: '咸鱼就绪!' };
-    for (const h of holes) h.actor = null;
+    poppedOrbs = 0;
+    cart.x = width * 0.5;
+    cart.targetX = width * 0.5;
+    cart.recoil = 0;
+    cart.dragging = false;
+    fireTimer = 0.05;
+    wingmanFireTimer = 0.08;
+    orbSpawnTimer = 0.25;
+    bullets.length = 0;
+    orbs.length = 0;
+    magnetCoins.length = 0;
+    capsules.length = 0;
+    activeBoss = null;
     juice.clear();
-  }
 
-  function maybeAnnounceDualFish(prevCombo) {
-    if (prevCombo < 10 && combo >= 10) {
-      audio.play('firework', 0.85);
-      audio.play('combo', 0.85, 1.24);
-      juice.addShake(12);
-      juice.floatText(width * 0.5, height * 0.24, '🔥🔥 双持咸鱼狂暴! 收益×2.5!', '#FFD43B', 25);
-    }
-  }
-
-  function handleHoleTap(hole) {
-    const act = hole.actor;
-    if (!act || act.hit) {
-      heroState = { action: 'whack', timer: 0.22, dir: hole.cx < width * 0.5 ? -1 : 1, reaction: '挥空啦~' };
-      audio.play('click', 0.35, 0.85);
-      return;
-    }
-
-    const ax = hole.cx;
-    const ay = hole.cy - 36;
-
-    // 3-HP Boss Relative Mega-Card!
-    if (act.kind === 'boss_relative') {
-      const prevCombo = combo;
-      combo++;
-      maxCombo = Math.max(maxCombo, combo);
-      maybeAnnounceDualFish(prevCombo);
-
-      const dual = combo >= 10;
-      const mult = getComboMultiplier();
-      act.hp = Math.max(0, act.hp - 1);
-      act.dent = act.maxHp - act.hp;
-      act.hitFlash = 1.0;
-
-      // Ensure rapid combo slapping never loses the boss mid-3rd-tap
-      const inDur = 0.14;
-      act.age = Math.min(act.age, inDur + act.stay - 0.52);
-
-      if (act.hp > 0) {
-        const gain = Math.round(120 * mult);
-        money += gain;
-        heroState = {
-          action: 'whack',
-          timer: 0.38,
-          dir: ax < width * 0.5 ? -1 : 1,
-          reaction: `再拍${act.hp}下!`,
-        };
-        audio.play('fish_slap', 0.88, 1.0 + act.dent * 0.12);
-        audio.play('slam', 0.76, 0.96 + act.dent * 0.12);
-        juice.addShake(12);
-        juice.burst(ax, ay, 18, ['#FFD43B', '#FF595E', '#FFF3BF'], 280, 6.5);
-        juice.ring(ax, ay, 78, '#FFD43B');
-        juice.floatText(ax, ay - 34, `破防! +¥${gain}`, '#FFD43B', 22);
-        fishSwats.push({
-          x: ax,
-          y: ay,
-          life: 0.30,
-          maxLife: 0.30,
-          impactText: `还差${act.hp}!`,
-          twin: dual,
-        });
-      } else {
-        // 3rd slap -> OBLITERATE Boss Plaque off-screen!
-        act.hit = true;
-        slappedCount++;
-        bossesDefeated++;
-        const megaGain = Math.round(688 * (dual ? 2.5 : 1));
-        money += megaGain;
-
-        heroState = {
-          action: 'cheer',
-          timer: 0.65,
-          dir: ax < width * 0.5 ? -1 : 1,
-          reaction: act.qa.counter,
-        };
-        audio.play('fish_slap', 0.92, 1.18);
-        audio.play('firework', 0.88);
-        audio.play('combo', 0.85, 1.22);
-        audio.play('giggle', 0.78, 1.08);
-        juice.addShake(20);
-        // Red-packet & gold explosion!
-        juice.burst(ax, ay, 36, ['#EF233C', '#FFD43B', '#FFF3BF', '#FF4D6D', '#F59E0B'], 390, 8.5);
-        juice.ring(ax, ay, 135, '#FFD43B');
-        juice.ring(ax, ay, 95, '#EF233C');
-        juice.floatText(ax, ay - 40, `💥 嘴替绝杀 +¥${megaGain}!`, '#FFD43B', 26);
-
-        fishSwats.push({
-          x: ax,
-          y: ay,
-          life: 0.38,
-          maxLife: 0.38,
-          impactText: '绝杀!',
-          twin: dual,
-        });
-        flyingSigns.push({
-          x: ax,
-          y: ay,
-          vx: (ax < width * 0.5 ? -1 : 1) * 320,
-          vy: -480,
-          rot: 0,
-          vrot: (Math.random() < 0.5 ? -1 : 1) * 18,
-          q: act.qa.q,
-          life: 0.95,
-          isBoss: true,
-        });
-        hole.actor = null;
-      }
-      return;
-    }
-
-    act.hit = true;
-
-    if (act.kind === 'relative') {
-      const prevCombo = combo;
-      combo++;
-      maxCombo = Math.max(maxCombo, combo);
-      slappedCount++;
-      maybeAnnounceDualFish(prevCombo);
-
-      const dual = combo >= 10;
-      const mult = getComboMultiplier();
-      const gain = Math.round(188 * mult);
-      money += gain;
-
-      heroState = { action: 'whack', timer: 0.42, dir: ax < width * 0.5 ? -1 : 1, reaction: act.qa.counter };
-      audio.play('fish_slap', 0.88, 0.94 + Math.min(0.32, combo * 0.02));
-      audio.play('coin', 0.72, 1.0 + Math.min(0.28, combo * 0.02));
-      juice.addShake(dual ? 14 : 11);
-      juice.burst(ax, ay, dual ? 24 : 18, ['#FFD43B', '#FF595E', '#FFF3BF', '#4CC9F0'], 300, 7);
-      juice.ring(ax, ay, dual ? 92 : 72, '#FFD43B');
-      juice.floatText(ax, ay - 26, `${act.qa.counter} +¥${gain}`, '#FFD43B', 22);
-
-      fishSwats.push({
-        x: ax,
-        y: ay,
-        life: 0.32,
-        maxLife: 0.32,
-        impactText: dual ? '双鱼暴击!' : (combo >= 5 ? '暴击!' : '啪!'),
-        twin: dual,
-      });
-      flyingSigns.push({
-        x: ax,
-        y: ay,
-        vx: (ax < width * 0.5 ? -1 : 1) * (240 + Math.random() * 140),
-        vy: -360 - Math.random() * 120,
-        rot: 0,
-        vrot: (Math.random() < 0.5 ? -1 : 1) * 14,
-        q: act.qa.q,
-        life: 0.75,
-        isBoss: false,
-      });
-      hole.actor = null;
-    } else if (act.kind === 'gold_eggy') {
-      const prevCombo = combo;
-      combo++;
-      maxCombo = Math.max(maxCombo, combo);
-      maybeAnnounceDualFish(prevCombo);
-
-      const mult = getComboMultiplier();
-      const gain = Math.round(288 * mult);
-      money += gain;
-      heroState = { action: 'cheer', timer: 0.55, dir: ax < width * 0.5 ? -1 : 1, reaction: '谢谢红包!' };
-      audio.play('giggle', 0.75, 1.06);
-      audio.play('combo', 0.72);
-      audio.play('coin', 0.8);
-      juice.burst(ax, ay, 22, ['#FFD43B', '#FFF3BF', '#FF7EB6'], 280, 7);
-      juice.ring(ax, ay, 82, '#FFD43B');
-      juice.floatText(ax, ay - 28, `🧧 红包拿来! +¥${gain}`, '#FFD43B', 24);
-      hole.actor = null;
-    } else if (act.kind === 'sleep_green') {
-      combo = 0;
-      money = Math.max(0, money - 150);
-      heroState = { action: 'oops', timer: 0.55, dir: ax < width * 0.5 ? -1 : 1, reaction: '哎呀误伤!' };
-      audio.play('slam', 0.65, 0.85);
-      audio.play('fail', 0.8);
-      juice.addShake(14);
-      juice.burst(ax, ay, 14, ['#8CE99A', '#FFFFFF', '#94A3B8'], 200, 6);
-      juice.floatText(ax, ay - 24, '💤 别打睡觉绿蛋! -¥150', '#8CE99A', 21);
-      fishSwats.push({ x: ax, y: ay, life: 0.28, maxLife: 0.28, impactText: '误伤!', twin: false });
-      hole.actor = null;
-    }
+    // Instant opening targets so action starts at 0.0s!
+    spawnBouncingOrb(width * 0.28, 130, false);
+    spawnBouncingOrb(width * 0.72, 150, true);
   }
 
   return {
     playable() { return true; },
     layout(w, h) {
-      const first = holes.length === 0;
-      width = w;
-      height = h;
-      buildGrid();
+      const first = time === 0 && orbs.length === 0;
+      updateLayout(w, h);
       if (first) resetGame();
     },
     restart() {
@@ -425,529 +556,509 @@ export function createDetail(progress, bridge) {
     update(dt) {
       time += dt;
       juice.update(dt);
-      if (heroState.timer > 0) {
-        heroState.timer = Math.max(0, heroState.timer - dt);
-        if (heroState.timer === 0) heroState.action = 'idle';
-      }
 
-      for (let i = fishSwats.length - 1; i >= 0; i--) {
-        fishSwats[i].life -= dt;
-        if (fishSwats[i].life <= 0) fishSwats.splice(i, 1);
-      }
+      if (invulnTimer > 0) invulnTimer = Math.max(0, invulnTimer - dt);
+      if (overdriveTimer > 0) overdriveTimer = Math.max(0, overdriveTimer - dt);
+      if (hitSfxTimer > 0) hitSfxTimer = Math.max(0, hitSfxTimer - dt);
+      if (cart.recoil > 0) cart.recoil = Math.max(0, cart.recoil - dt * 11);
 
-      for (let i = flyingSigns.length - 1; i >= 0; i--) {
-        const fs = flyingSigns[i];
-        fs.life -= dt;
-        if (fs.life <= 0) { flyingSigns.splice(i, 1); continue; }
-        fs.vy += 1100 * dt;
-        fs.x += fs.vx * dt;
-        fs.y += fs.vy * dt;
-        fs.rot += fs.vrot * dt;
+      // Smooth responsive cart horizontal movement
+      const prevCartX = cart.x;
+      cart.x += (cart.targetX - cart.x) * Math.min(1, dt * 24);
+      cart.x = Math.max(44, Math.min(width - 44, cart.x));
+      cart.wheelRot += (cart.x - prevCartX) * 0.06;
+
+      // Magnetize burst gold coins straight into cart!
+      for (let i = magnetCoins.length - 1; i >= 0; i--) {
+        const c = magnetCoins[i];
+        c.age += dt;
+        c.spin += dt * 14;
+        if (c.age < 0.20) {
+          c.vy += 420 * dt;
+          c.x += c.vx * dt;
+          c.y += c.vy * dt;
+        } else {
+          const dx = cart.x - c.x;
+          const dy = (cartY - 12) - c.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 26 || c.age > 1.35) {
+            if (c.val > 0) addScore(c.val);
+            magnetCoins.splice(i, 1);
+            continue;
+          }
+          const pullSpd = 540 + c.age * 420;
+          c.x += (dx / dist) * pullSpd * dt;
+          c.y += (dy / dist) * pullSpd * dt;
+        }
       }
 
       if (phase !== 'play') return;
 
       timeLeft = Math.max(0, timeLeft - dt);
       if (timeLeft <= 0) {
+        // Flush any remaining coin score cleanly
+        for (let i = 0; i < magnetCoins.length; i++) {
+          if (magnetCoins[i].val > 0) score += magnetCoins[i].val;
+        }
+        magnetCoins.length = 0;
         phase = 'over';
-        progress.score = money;
-        audio.play('win', 0.85);
-        for (const h of holes) h.actor = null;
+        progress.score = score;
+        audio.play('win', 0.86);
+        audio.play('firework', 0.82);
         return;
       }
 
-      // Update active hole pop-ups
-      for (const h of holes) {
-        const a = h.actor;
-        if (!a) continue;
-        a.age += dt;
-        if (a.hitFlash > 0) a.hitFlash = Math.max(0, a.hitFlash - dt * 6);
-        const inDur = 0.13;
-        const outDur = 0.13;
-        if (a.age < inDur) {
-          a.pop = Math.min(1, a.age / inDur);
-        } else if (a.age < inDur + a.stay) {
-          a.pop = 1;
-        } else if (a.age < inDur + a.stay + outDur) {
-          a.pop = Math.max(0, 1 - (a.age - inDur - a.stay) / outDur);
-        } else {
-          h.actor = null;
-        }
-      }
-
-      // Boss Relative Mega-Card spawning (~every 9-10s!)
-      bossTimer -= dt;
-      if (bossTimer <= 0 && timeLeft > 2.2) {
-        if (spawnBossRelative()) {
-          bossTimer = 9.2 + Math.random() * 1.0;
-        } else {
-          bossTimer = 0.5;
-        }
-      }
-
-      // Faster early cadence (~32% tighter baseInterval + 3 active holes after 3s, 4 in final 12s!)
       const elapsed = GAME_DURATION - timeLeft;
-      const maxActive = timeLeft <= 12 ? 4 : (elapsed > 3 ? 3 : 2);
-      const activeCount = holes.reduce((acc, h) => acc + (h.actor ? 1 : 0), 0);
 
-      // Zero dead-air guarantee: if board was cleared completely, spawn next wave almost immediately!
-      if (activeCount === 0 && spawnTimer > 0.13) {
-        spawnTimer = 0.13;
+      // Trigger Nian-Monster Boss waves!
+      if (!activeBoss && bossWaveIdx < NIAN_BOSS_WAVES.length && elapsed >= NIAN_BOSS_WAVES[bossWaveIdx].triggerElapsed) {
+        spawnNianBoss(NIAN_BOSS_WAVES[bossWaveIdx]);
+        bossWaveIdx++;
       }
 
-      spawnTimer -= dt;
-      if (spawnTimer <= 0) {
-        if (activeCount < maxActive) {
-          spawnActor();
-          const newActive = activeCount + 1;
-          if (newActive < maxActive && (activeCount === 0 || timeLeft <= 12) && Math.random() < 0.55) {
-            spawnActor();
+      // Continuous auto-fire from second 0!
+      const tierSpec = FIRE_TIERS[fireLv - 1];
+      const interval = tierSpec.fireInterval * (overdriveTimer > 0 ? 0.68 : 1.0);
+      fireTimer -= dt;
+      if (fireTimer <= 0) {
+        fireTimer = interval;
+        fireMainCannon();
+      }
+
+      if (fireLv >= 4) {
+        wingmanFireTimer -= dt;
+        if (wingmanFireTimer <= 0) {
+          wingmanFireTimer = 0.14;
+          fireWingmen();
+        }
+      }
+
+      // Spawn bouncing numbered orbs & gold lantern pinatas
+      orbSpawnTimer -= dt;
+      const maxOrbs = activeBoss ? 4 : (timeLeft <= 10 ? 7 : 5);
+      if (orbSpawnTimer <= 0 && orbs.length < maxOrbs) {
+        const isPinata = Math.random() < 0.24;
+        spawnBouncingOrb(null, null, isPinata);
+        orbSpawnTimer = activeBoss ? 2.1 : (timeLeft <= 10 ? 1.15 : 1.55);
+      }
+
+      // Update active Nian-Monster Boss
+      if (activeBoss) {
+        const b = activeBoss;
+        if (b.flash > 0) b.flash = Math.max(0, b.flash - dt * 8);
+        if (b.squash > 0) b.squash = Math.max(0, b.squash - dt * 6);
+        b.y += (b.targetY - b.y) * Math.min(1, dt * 3.5);
+        b.x += b.vx * dt;
+        const pad = b.r + 24;
+        if (b.x < pad) { b.x = pad; b.vx = Math.abs(b.vx); }
+        if (b.x > width - pad) { b.x = width - pad; b.vx = -Math.abs(b.vx); }
+
+        b.tossTimer -= dt;
+        if (b.tossTimer <= 0 && orbs.length < 5) {
+          b.tossTimer = 3.4;
+          spawnBouncingOrb(b.x, b.y + 28, false);
+        }
+      }
+
+      // Update falling power-up capsules
+      for (let i = capsules.length - 1; i >= 0; i--) {
+        const cap = capsules[i];
+        cap.y += cap.vy * dt;
+        if (Math.abs(cap.x - cart.x) <= 52 && Math.abs(cap.y - (cartY - 12)) <= 46) {
+          capsules.splice(i, 1);
+          if (fireLv < 5) {
+            const label = cap.kind === 'fish_spread'
+              ? `🐟 吃到咸鱼散弹 · 升至 Lv.${fireLv + 1}!`
+              : `🥚 召唤六小只助战 · 升至 Lv.${fireLv + 1}!`;
+            upgradeFirepower(fireLv + 1, label);
+          } else {
+            overdriveTimer = 4.8;
+            addScore(288);
+            audio.play('combo', 0.85, 1.32);
+            juice.floatText(cart.x, cartY - 76, '🌈 满级狂暴射速 +288!', '#FDE047', 22);
+          }
+          continue;
+        }
+        if (cap.y > height + 40) capsules.splice(i, 1);
+      }
+
+      // Update bouncing orbs + cart collision
+      for (let i = orbs.length - 1; i >= 0; i--) {
+        const o = orbs[i];
+        if (o.flash > 0) o.flash = Math.max(0, o.flash - dt * 8);
+        if (o.squash > 0) o.squash = Math.max(0, o.squash - dt * 6);
+
+        o.vy += ORB_GRAVITY * dt;
+        o.x += o.vx * dt;
+        o.y += o.vy * dt;
+
+        if (o.x - o.r < 12) {
+          o.x = 12 + o.r;
+          o.vx = Math.abs(o.vx);
+        } else if (o.x + o.r > width - 12) {
+          o.x = width - 12 - o.r;
+          o.vx = -Math.abs(o.vx);
+        }
+
+        if (o.y + o.r >= floorY) {
+          o.y = floorY - o.r;
+          o.vy = o.bounceVy;
+          o.squash = 0.75;
+        }
+
+        // Check collision with Hero Cart (forgiving hitbox + 1.5s invuln shockwave!)
+        if (invulnTimer <= 0) {
+          const dx = o.x - cart.x;
+          const dy = o.y - (cartY - 12);
+          const hitDist = o.r + 24;
+          if (dx * dx + dy * dy <= hitDist * hitDist) {
+            triggerCartProtectiveShockwave();
+            if (phase !== 'play') return;
           }
         }
-        const baseInterval = Math.max(0.22, 0.49 - (elapsed / GAME_DURATION) * 0.25);
-        spawnTimer = baseInterval * (0.76 + Math.random() * 0.42);
+      }
+
+      // Update bullets & hit detection against Orbs + Nian-Boss
+      const safeTop = bridge.getSafeRect().top;
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        const b = bullets[i];
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        if (b.rot != null) b.rot += dt * 15;
+
+        if (b.y < safeTop + 26 || b.x < -20 || b.x > width + 20) {
+          bullets.splice(i, 1);
+          continue;
+        }
+
+        let consumed = false;
+
+        // Check Orbs
+        for (let j = orbs.length - 1; j >= 0; j--) {
+          const o = orbs[j];
+          const dx = b.x - o.x;
+          const dy = b.y - o.y;
+          const rr = b.r + o.r;
+          if (dx * dx + dy * dy <= rr * rr) {
+            o.hp -= b.dmg;
+            o.flash = 1;
+            o.squash = 1;
+            o.r = calcRadiusForHp(Math.max(1, o.hp));
+            consumed = true;
+
+            if (hitSfxTimer <= 0) {
+              hitSfxTimer = 0.075;
+              audio.play('crack', 0.34, 1.15 + Math.random() * 0.25);
+            }
+
+            if (o.hp <= 0) {
+              popOrb(j);
+            }
+            break;
+          }
+        }
+
+        if (consumed) {
+          bullets.splice(i, 1);
+          continue;
+        }
+
+        // Check Active Nian-Boss
+        if (activeBoss) {
+          const dx = b.x - activeBoss.x;
+          const dy = b.y - activeBoss.y;
+          const rr = b.r + activeBoss.r;
+          if (dx * dx + dy * dy <= rr * rr) {
+            activeBoss.hp -= b.dmg;
+            activeBoss.flash = 1;
+            activeBoss.squash = 1;
+            bullets.splice(i, 1);
+
+            if (hitSfxTimer <= 0) {
+              hitSfxTimer = 0.075;
+              audio.play(b.kind === 'rainbow_fish' ? 'fish_slap' : 'crack', 0.42, 1.2);
+            }
+
+            // Occasionally pop mini coins straight off the Nian-Boss while shooting it!
+            if (Math.random() < 0.28) {
+              spawnMagnetCoins(b.x, b.y, 1, 12);
+            }
+
+            if (activeBoss.hp <= 0) {
+              defeatActiveBoss();
+            }
+          }
+        }
       }
     },
     pointer(type, pt) {
-      if (type !== 'pointerdown') return;
-      audio.unlock();
-      if (soundRect && hitRect(pt, soundRect)) {
-        audio.toggleMute();
-        audio.play('click', 0.6);
-        return;
-      }
-      if (phase === 'over') {
-        if (resultBtns.btnRect && hitRect(pt, resultBtns.btnRect)) {
-          audio.play('click', 0.7);
-          resetGame();
-        }
-        return;
-      }
-      for (const h of holes) {
-        if (hitRect(pt, h.hitBox)) {
-          handleHoleTap(h);
+      if (type === 'pointerdown') {
+        audio.unlock();
+        if (soundRect && hitRect(pt, soundRect)) {
+          audio.toggleMute();
+          audio.play('click', 0.6);
           return;
         }
+        if (phase === 'over') {
+          if (resultBtns.btnRect && hitRect(pt, resultBtns.btnRect)) {
+            audio.play('click', 0.72);
+            resetGame();
+          }
+          return;
+        }
+
+        cart.dragging = true;
+        // If user taps near cart, preserve relative offset; if far, snap smoothly toward finger X!
+        if (Math.abs(pt.x - cart.x) <= 72) {
+          cart.dragOffsetX = cart.x - pt.x;
+        } else {
+          cart.dragOffsetX = 0;
+          cart.targetX = Math.max(44, Math.min(width - 44, pt.x));
+        }
+      } else if (type === 'pointermove') {
+        if (!cart.dragging || phase !== 'play') return;
+        cart.targetX = Math.max(44, Math.min(width - 44, pt.x + cart.dragOffsetX));
+      } else if (type === 'pointerup' || type === 'pointercancel') {
+        cart.dragging = false;
       }
     },
     draw(ctx, w, h) {
       const safe = bridge.getSafeRect();
-      const frenzy = phase === 'play' && timeLeft <= 12;
-      const dualFish = phase === 'play' && combo >= 10;
+      const frenzy = phase === 'play' && timeLeft <= 10;
 
       ctx.save();
       juice.applyShake(ctx);
 
-      // Rich festive red banquet tablecloth background
+      // 1. Festive Palace Battlefield Night Sky & Floor
       const bg = ctx.createLinearGradient(0, 0, 0, h);
-      bg.addColorStop(0, dualFish ? '#6E0916' : '#590711');
-      bg.addColorStop(0.5, dualFish ? '#A61224' : '#8F0E1D');
-      bg.addColorStop(1, '#4C060E');
+      bg.addColorStop(0, fireLv >= 5 ? '#260834' : '#26040C');
+      bg.addColorStop(0.55, frenzy ? '#7A0B1E' : '#580816');
+      bg.addColorStop(1, '#31040B');
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, w, h);
 
-      // Ornate banquet table circular medallion backdrop behind 3x3 grid
-      if (holes.length === 9) {
-        const mid = holes[4];
-        const tableR = Math.min(w * 0.47, (holes[8].cy - holes[0].cy) * 0.78);
-        ctx.save();
-        const tg = ctx.createRadialGradient(mid.cx, mid.cy - 16, 24, mid.cx, mid.cy - 16, tableR);
-        tg.addColorStop(0, '#B91C1C');
-        tg.addColorStop(0.82, '#7F0A17');
-        tg.addColorStop(1, '#580610');
-        ctx.fillStyle = tg;
-        ctx.beginPath();
-        ctx.arc(mid.cx, mid.cy - 16, tableR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = dualFish || frenzy ? '#FEF08A' : 'rgba(255,212,59,0.72)';
-        ctx.lineWidth = dualFish || frenzy ? 5 : 3.5;
-        ctx.stroke();
+      // Festive palace courtyard floor strip at floorY
+      ctx.fillStyle = '#3B0610';
+      ctx.fillRect(0, floorY, w, h - floorY);
+      ctx.strokeStyle = 'rgba(255, 212, 59, 0.55)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(0, floorY);
+      ctx.lineTo(w, floorY);
+      ctx.stroke();
 
-        ctx.strokeStyle = 'rgba(255,212,59,0.28)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(mid.cx, mid.cy - 16, tableR - 12, 0, Math.PI * 2);
-        ctx.stroke();
+      // Subtle slide track cue on floor
+      ctx.fillStyle = 'rgba(255, 243, 191, 0.48)';
+      ctx.font = '700 12px "PingFang SC", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('◀ 左右滑动操控爆竹加特林战车 ▶', w * 0.5, floorY + 22);
+
+      // 2. Projectiles (Firecrackers, Golden Shells, Wingman Stars, Lv.5 Rainbow Salted Fish!)
+      const fishImg = assets.getProp('prop_fish');
+      for (let i = 0; i < bullets.length; i++) {
+        const b = bullets[i];
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        if (b.kind === 'rainbow_fish' && fishImg) {
+          drawSprite(ctx, fishImg, 0, 0, 32, 32, { rot: b.rot || 0 });
+        } else if (b.kind === 'wing_pink' || b.kind === 'wing_blue') {
+          ctx.fillStyle = b.color;
+          ctx.beginPath();
+          ctx.arc(0, 0, b.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(0, 0, b.r * 0.45, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          const angle = Math.atan2(b.vx, -b.vy);
+          ctx.rotate(angle);
+          ctx.fillStyle = b.color;
+          roundRectPath(ctx, -4.5, -11, 9, 22, 4.5);
+          ctx.fill();
+          ctx.fillStyle = '#EF233C';
+          roundRectPath(ctx, -3, -6, 6, 12, 3);
+          ctx.fill();
+        }
         ctx.restore();
       }
 
-      // Draw all 9 banquet pop-up holes & popping actors
-      for (const hole of holes) {
-        const rx = Math.min(46, hole.cellW * 0.4);
-        const ry = 17;
+      // 3. Active Festive Nian-Monster Boss (`clown`, `shenzhao`, `elephant` + Golden Nian Horns + HP Bar!)
+      if (activeBoss) {
+        const b = activeBoss;
+        const sq = b.squash > 0 ? Math.sin(b.squash * Math.PI) * 0.16 : 0;
 
-        // Back rim of hole
         ctx.save();
-        ctx.fillStyle = '#2B0409';
+        ctx.translate(b.x, b.y);
+
+        const aura = ctx.createRadialGradient(0, 0, 12, 0, 0, b.size * 0.72);
+        aura.addColorStop(0, 'rgba(255, 89, 94, 0.65)');
+        aura.addColorStop(0.6, 'rgba(255, 212, 59, 0.30)');
+        aura.addColorStop(1, 'rgba(255, 89, 94, 0)');
+        ctx.fillStyle = aura;
         ctx.beginPath();
-        ctx.ellipse(hole.cx, hole.cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.arc(0, 0, b.size * 0.72, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#FFD43B';
-        ctx.lineWidth = 2.6;
-        ctx.stroke();
 
-        // Clip actor so it emerges cleanly out of the hole!
-        if (hole.actor) {
-          const act = hole.actor;
-          const ease = 1 - Math.pow(1 - act.pop, 3);
-          const isBoss = act.kind === 'boss_relative';
-          const lift = ease * (isBoss ? 72 : 64);
-          ctx.save();
+        drawSprite(ctx, assets.getHunter(b.hunterId), 0, 0, b.size, b.size, {
+          scaleX: 1 + sq,
+          scaleY: 1 - sq * 0.85,
+          shadow: true,
+        });
+        drawNianHorns(ctx, 0, -b.size * 0.36, b.size / 124);
+
+        if (b.flash > 0) {
+          ctx.globalAlpha = b.flash * 0.48;
+          ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
-          ctx.rect(hole.cx - rx - 34, hole.cy - 144, (rx + 34) * 2, 144 + ry * 0.45);
-          ctx.clip();
-
-          const ay = hole.cy + 34 - lift;
-
-          if (isBoss) {
-            // 3-HP Boss Relative Mega-Card (`👵 七大姑终极连环炮`)!
-            const bw = Math.min(hole.cellW - 4, 112);
-            const bh = 74;
-            const dentRot = act.dent > 0 ? Math.sin(time * 28) * 0.08 * act.dent : Math.sin(time * 10) * 0.05;
-
-            ctx.save();
-            ctx.translate(hole.cx, ay - 4);
-            ctx.rotate(dentRot);
-
-            // Golden boss aura
-            const aura = ctx.createRadialGradient(0, 0, 10, 0, 0, bw * 0.72);
-            aura.addColorStop(0, 'rgba(255, 236, 153, 0.75)');
-            aura.addColorStop(1, 'rgba(255, 212, 59, 0)');
-            ctx.fillStyle = aura;
-            ctx.beginPath();
-            ctx.arc(0, 0, bw * 0.72, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Golden pillar handle
-            ctx.fillStyle = '#FFD43B';
-            ctx.fillRect(-7, 24, 14, 38);
-
-            // Ornate golden-crimson boss plaque
-            const sg = ctx.createLinearGradient(0, -bh / 2, 0, bh / 2);
-            sg.addColorStop(0, '#991B1B');
-            sg.addColorStop(0.45, '#DC2626');
-            sg.addColorStop(1, '#7F1D1D');
-            ctx.fillStyle = sg;
-            roundRectPath(ctx, -bw / 2, -bh / 2, bw, bh, 16);
-            ctx.fill();
-            ctx.strokeStyle = '#FDE047';
-            ctx.lineWidth = 4;
-            ctx.stroke();
-
-            // Inner imperial trim
-            ctx.strokeStyle = 'rgba(255, 243, 191, 0.55)';
-            ctx.lineWidth = 1.4;
-            roundRectPath(ctx, -bw / 2 + 5, -bh / 2 + 5, bw - 10, bh - 10, 12);
-            ctx.stroke();
-
-            // Top crown header ribbon
-            ctx.fillStyle = '#FFD43B';
-            roundRectPath(ctx, -bw * 0.4, -bh / 2 - 9, bw * 0.8, 18, 9);
-            ctx.fill();
-            ctx.fillStyle = '#5A0812';
-            ctx.font = '900 10.5px "PingFang SC", system-ui, sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText('👵 终极连环炮', 0, -bh / 2);
-
-            // Killer Boss Question
-            ctx.fillStyle = '#FFFBEB';
-            ctx.font = `900 ${bw < 98 ? 16 : 18}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
-            ctx.fillText(act.qa.q, 0, -2);
-
-            // 3 visible heart / shield HP pips + 连拍3下!
-            for (let k = 0; k < act.maxHp; k++) {
-              const px = (k - 1) * 18;
-              const py = 18;
-              const alive = k < act.hp;
-              ctx.fillStyle = alive ? '#FDE047' : 'rgba(15, 23, 42, 0.65)';
-              ctx.beginPath();
-              ctx.arc(px, py, 6.5, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.strokeStyle = alive ? '#FFFBEB' : 'rgba(255,255,255,0.28)';
-              ctx.lineWidth = 1.6;
-              ctx.stroke();
-            }
-
-            ctx.fillStyle = '#FEF08A';
-            ctx.font = '900 10px "PingFang SC", system-ui, sans-serif';
-            ctx.fillText(`连拍${act.hp}下!`, 0, 31);
-
-            // Visible dent / crack lines as Boss takes hits!
-            if (act.dent >= 1) {
-              ctx.strokeStyle = '#FFF9DB';
-              ctx.lineWidth = 2.4;
-              ctx.beginPath();
-              ctx.moveTo(-bw * 0.36, -bh * 0.25);
-              ctx.lineTo(-bw * 0.08, -2);
-              ctx.lineTo(-bw * 0.22, bh * 0.22);
-              ctx.stroke();
-            }
-            if (act.dent >= 2) {
-              ctx.strokeStyle = '#FFF9DB';
-              ctx.lineWidth = 2.8;
-              ctx.beginPath();
-              ctx.moveTo(bw * 0.38, -bh * 0.28);
-              ctx.lineTo(bw * 0.05, 4);
-              ctx.lineTo(bw * 0.26, bh * 0.28);
-              ctx.stroke();
-            }
-
-            if (act.hitFlash > 0) {
-              ctx.globalAlpha = act.hitFlash * 0.65;
-              ctx.fillStyle = '#FFFFFF';
-              roundRectPath(ctx, -bw / 2, -bh / 2, bw, bh, 16);
-              ctx.fill();
-            }
-            ctx.restore();
-          } else if (act.kind === 'relative') {
-            // Mischievous red relative question bubble sign
-            const bw = Math.min(hole.cellW - 14, 96);
-            const bh = 64;
-            ctx.save();
-            ctx.translate(hole.cx, ay);
-            ctx.rotate(Math.sin(time * 12 + hole.idx) * 0.06);
-
-            ctx.fillStyle = '#FFD43B';
-            ctx.fillRect(-5, 22, 10, 32);
-
-            const sg = ctx.createLinearGradient(0, -bh / 2, 0, bh / 2);
-            sg.addColorStop(0, '#FF4D6D');
-            sg.addColorStop(1, '#BE123C');
-            ctx.fillStyle = sg;
-            roundRectPath(ctx, -bw / 2, -bh / 2, bw, bh, 16);
-            ctx.fill();
-            ctx.strokeStyle = '#FFD43B';
-            ctx.lineWidth = 3;
-            ctx.stroke();
-
-            ctx.strokeStyle = '#4A0410';
-            ctx.lineWidth = 2.5;
-            ctx.beginPath();
-            ctx.moveTo(-20, -20); ctx.lineTo(-8, -15);
-            ctx.moveTo(20, -20); ctx.lineTo(8, -15);
-            ctx.stroke();
-
-            ctx.fillStyle = '#FFFFFF';
-            ctx.font = `900 ${bw < 84 ? 17 : 19}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(act.qa.q, 0, 2);
-
-            ctx.fillStyle = '#FFD43B';
-            ctx.font = '800 11px "PingFang SC", system-ui, sans-serif';
-            ctx.fillText('拍飞!', 0, 21);
-            ctx.restore();
-          } else if (act.kind === 'gold_eggy') {
-            const glow = ctx.createRadialGradient(hole.cx, ay, 8, hole.cx, ay, 48);
-            glow.addColorStop(0, 'rgba(255,212,59,0.65)');
-            glow.addColorStop(1, 'rgba(255,212,59,0)');
-            ctx.fillStyle = glow;
-            ctx.beginPath();
-            ctx.arc(hole.cx, ay, 48, 0, Math.PI * 2);
-            ctx.fill();
-
-            drawSprite(ctx, assets.getEggy(act.eggyId, 'pose'), hole.cx, ay - 2, 78, 78);
-            drawBadge(ctx, hole.cx, ay - 38, '🧧 领红包', {
-              bg: '#EF233C',
-              color: '#FFD43B',
-              border: '#FFD43B',
-              fontSize: 12,
-              padX: 8,
-              h: 22,
-            });
-          } else if (act.kind === 'sleep_green') {
-            drawSprite(ctx, assets.getEggy('green', 'sleep'), hole.cx, ay + 4, 76, 76);
-            drawBadge(ctx, hole.cx, ay - 34, '💤别打绿蛋', {
-              bg: 'rgba(15,23,42,0.82)',
-              color: '#8CE99A',
-              border: '#8CE99A',
-              fontSize: 11,
-              padX: 7,
-              h: 21,
-            });
-          }
-          ctx.restore();
+          ctx.arc(0, 0, b.r + 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
         }
 
-        // Front lip highlight of hole
-        ctx.strokeStyle = 'rgba(255,232,120,0.8)';
-        ctx.lineWidth = 3;
+        // Crisp Boss HP Bar above Nian Horns
+        const bw = 112;
+        const bh = 11;
+        const by = -b.size * 0.56 - 10;
+        ctx.fillStyle = 'rgba(20, 4, 10, 0.85)';
+        roundRectPath(ctx, -bw * 0.5, by, bw, bh, 5.5);
+        ctx.fill();
+        const ratio = Math.max(0, b.hp / b.maxHp);
+        ctx.fillStyle = '#FDE047';
+        if (ratio > 0) {
+          roundRectPath(ctx, -bw * 0.5 + 1.5, by + 1.5, Math.max(6, (bw - 3) * ratio), bh - 3, 4);
+          ctx.fill();
+        }
+        ctx.strokeStyle = '#FFD43B';
+        ctx.lineWidth = 1.6;
+        roundRectPath(ctx, -bw * 0.5, by, bw, bh, 5.5);
+        ctx.stroke();
+
+        ctx.fillStyle = '#FFF3BF';
+        ctx.font = '900 11px "PingFang SC", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(`👹 ${b.title}`, 0, by - 3);
+        ctx.restore();
+      }
+
+      // 4. Bouncing Numbered Red-Packet Orbs & Gold Lantern Pinatas
+      for (let i = 0; i < orbs.length; i++) {
+        drawNumberedOrb(ctx, orbs[i], time);
+      }
+
+      // 5. Falling Power-Up Capsules (`🐟 咸鱼散弹` / `🥚 六小只僚机盲盒`)
+      const pinkEggy = assets.getEggy('pink', 'pose');
+      const blueEggy = assets.getEggy('blue', 'pose');
+      for (let i = 0; i < capsules.length; i++) {
+        drawCapsule(ctx, capsules[i], time, fishImg, pinkEggy);
+      }
+
+      // 6. Vacuum-Magnet Gold Coins flying into Cart
+      for (let i = 0; i < magnetCoins.length; i++) {
+        const c = magnetCoins[i];
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.scale(Math.max(0.25, Math.abs(Math.cos(c.spin))), 1);
+        ctx.fillStyle = '#FFD43B';
         ctx.beginPath();
-        ctx.ellipse(hole.cx, hole.cy, rx, ry, 0, 0.1 * Math.PI, 0.9 * Math.PI);
+        ctx.arc(0, 0, c.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FFFBEB';
+        ctx.lineWidth = 1.6;
         ctx.stroke();
         ctx.restore();
       }
 
-      // Permanent lively Hero Eggy standing guard at bottom (DUAL-WIELDING 2 Salted Fishes at combo >= 10!)
-      const fishImg = assets.getProp('prop_fish');
-      const heroX = w * 0.5;
-      const heroY = safe.bottom - 52;
-      const actFrac = heroState.timer > 0 ? Math.min(1, heroState.timer / 0.42) : 0;
-      const heroBounce = heroState.action === 'cheer'
-        ? Math.abs(Math.sin(time * 18)) * 12
-        : (heroState.action === 'whack' ? actFrac * 9 : Math.sin(time * 4.2) * 3);
-      const heroTilt = heroState.action === 'whack'
-        ? heroState.dir * actFrac * 0.24
-        : (heroState.action === 'oops' ? Math.sin(time * 36) * 0.18 : Math.sin(time * 2.4) * 0.04);
-      const heroSx = heroState.action === 'whack' ? 1 + actFrac * 0.16 : 1;
-      const heroSy = heroState.action === 'whack' ? 1 - actFrac * 0.1 : 1;
-      const heroSprite = dualFish || heroState.action === 'cheer'
-        ? assets.getEggy('red', 'cheer')
-        : assets.getEggy('yellow', 'pose');
+      // 7. Hero Golden Dragon Firecracker Cart + Lv.4/5 Pink & Blue Official Eggy Wingmen!
+      if (fireLv >= 4) {
+        const hoverY = cartY - 14 + Math.sin(time * 6) * 5;
+        const lx = Math.max(22, cart.x - 54);
+        const rx = Math.min(w - 22, cart.x + 54);
+        // Golden cloud platforms under wingmen
+        for (const wx of [lx, rx]) {
+          ctx.fillStyle = 'rgba(255, 212, 59, 0.35)';
+          ctx.beginPath();
+          ctx.ellipse(wx, hoverY + 18, 18, 6, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        drawSprite(ctx, pinkEggy, lx, hoverY, 44, 44);
+        drawSprite(ctx, blueEggy, rx, hoverY, 44, 44);
+      }
 
-      ctx.save();
-      // Warm golden spotlight stage under Hero Eggy
-      const spotG = ctx.createRadialGradient(heroX, heroY + 28, 12, heroX, heroY + 28, dualFish ? 155 : 125);
-      spotG.addColorStop(0, dualFish ? 'rgba(255, 212, 59, 0.72)' : 'rgba(255,212,59,0.42)');
-      spotG.addColorStop(0.55, dualFish ? 'rgba(239, 35, 60, 0.35)' : 'rgba(255,212,59,0.12)');
-      spotG.addColorStop(1, 'rgba(255,212,59,0)');
-      ctx.fillStyle = spotG;
-      ctx.beginPath();
-      ctx.ellipse(heroX, heroY + 28, dualFish ? 155 : 125, 36, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Fiery Golden Aura around Hero Eggy during 10-Combo Dual-Fish Frenzy!
-      if (dualFish) {
+      // Invulnerability golden protective bubble when shield active
+      const blinkShow = invulnTimer <= 0 || Math.floor(time * 18) % 2 === 0;
+      if (invulnTimer > 0) {
         ctx.save();
-        const auraR = 56 + Math.sin(time * 16) * 5;
-        const fg = ctx.createRadialGradient(heroX, heroY - heroBounce, 12, heroX, heroY - heroBounce, auraR + 18);
-        fg.addColorStop(0, 'rgba(255, 249, 219, 0.75)');
-        fg.addColorStop(0.5, 'rgba(255, 146, 43, 0.48)');
-        fg.addColorStop(1, 'rgba(239, 35, 60, 0)');
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.85)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(cart.x, cartY - 10, 52, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      {
+        ctx.save();
+        ctx.globalAlpha = blinkShow ? 1 : 0.48;
+        ctx.translate(cart.x, cartY);
+
+        const recY = cart.recoil * 6;
+        const barrelOffsets = fireLv === 1 ? [0] : (fireLv === 2 ? [-11, 11] : [-15, 0, 15]);
+        for (let k = 0; k < barrelOffsets.length; k++) {
+          const bx = barrelOffsets[k];
+          ctx.fillStyle = fireLv >= 5 ? '#F472B6' : '#FFD43B';
+          roundRectPath(ctx, bx - 4.5, -50 + recY, 9, 24, 4);
+          ctx.fill();
+          ctx.strokeStyle = '#FFFBEB';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+
+        // Muzzle flash
+        const flashR = 11 + cart.recoil * 8;
+        const fg = ctx.createRadialGradient(0, -54 + recY, 2, 0, -54 + recY, flashR);
+        fg.addColorStop(0, '#FFFFFF');
+        fg.addColorStop(0.5, fireLv >= 5 ? 'rgba(56, 189, 248, 0.85)' : 'rgba(255, 212, 59, 0.85)');
+        fg.addColorStop(1, 'rgba(255, 89, 94, 0)');
         ctx.fillStyle = fg;
         ctx.beginPath();
-        ctx.arc(heroX, heroY - heroBounce, auraR + 18, 0, Math.PI * 2);
+        ctx.arc(0, -54 + recY, flashR, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.strokeStyle = '#FDE047';
-        ctx.lineWidth = 3;
-        ctx.setLineDash([10, 6]);
-        ctx.beginPath();
-        ctx.arc(heroX, heroY - heroBounce, auraR, time * 5, time * 5 + Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
+        const heroImg = fireLv >= 3 ? assets.getEggy('red', 'pose') : assets.getEggy('yellow', 'pose');
+        drawSprite(ctx, heroImg, 0, -17 + recY * 0.35, 66, 66);
 
-      // Ground contact shadow
-      ctx.fillStyle = 'rgba(24,2,6,0.45)';
-      ctx.beginPath();
-      ctx.ellipse(heroX, heroY + 34, 42, 11, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Hero Eggy body
-      drawSprite(ctx, heroSprite, heroX, heroY - heroBounce, 94, 94, {
-        rot: heroTilt,
-        scaleX: heroSx,
-        scaleY: heroSy,
-        flipX: heroState.dir < 0 && heroState.action === 'whack',
-      });
-
-      if (dualFish) {
-        // TWO official Salted Fishes held proudly in LEFT & RIGHT hands!
-        const swing = heroState.action === 'whack' ? (1 - actFrac) * 1.35 : Math.sin(time * 8.5) * 0.22;
-        drawSprite(ctx, fishImg, heroX - 48, heroY - 8 - heroBounce, 76, 76, {
-          rot: 0.45 - swing,
-          flipX: true,
-        });
-        drawSprite(ctx, fishImg, heroX + 48, heroY - 8 - heroBounce, 76, 76, {
-          rot: -0.45 + swing,
-        });
-      } else {
-        // Single official Salted Fish
-        const fishSwingAngle = heroState.action === 'whack'
-          ? (-0.8 + (1 - actFrac) * 1.45) * heroState.dir
-          : Math.sin(time * 5.2) * 0.14 - 0.35;
-        drawSprite(
-          ctx,
-          fishImg,
-          heroX + (heroState.action === 'whack' ? heroState.dir * 44 : 44),
-          heroY - 6 - heroBounce,
-          74,
-          74,
-          { rot: fishSwingAngle }
-        );
-      }
-
-      // Reactive banter bubble beside Hero Eggy
-      const bubbleText = dualFish
-        ? `🔥🔥 双持狂暴 ×2.5`
-        : (heroState.timer > 0
-          ? `🐟 ${heroState.reaction}`
-          : (combo >= 3 ? `🔥 连拍 ×${combo}!` : '🐟 拍飞亲戚红牌!'));
-      drawBadge(ctx, heroX - 102, heroY - 2, bubbleText, {
-        bg: heroState.action === 'oops' ? 'rgba(15,23,42,0.88)' : (dualFish ? 'rgba(217,119,6,0.95)' : 'rgba(185,28,28,0.9)'),
-        color: heroState.action === 'oops' ? '#8CE99A' : (dualFish ? '#FFFBEB' : '#FFD43B'),
-        border: heroState.action === 'oops' ? '#8CE99A' : '#FFD43B',
-        fontSize: 12.5,
-        padX: 9,
-        h: 28,
-      });
-      ctx.restore();
-
-      // Flying slapped question signs spinning off-screen!
-      for (const fs of flyingSigns) {
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, fs.life / (fs.isBoss ? 0.95 : 0.75));
-        ctx.translate(fs.x, fs.y);
-        ctx.rotate(fs.rot);
-        const fw = fs.isBoss ? 104 : 80;
-        const fh = fs.isBoss ? 64 : 48;
-        ctx.fillStyle = fs.isBoss ? '#991B1B' : '#FF4D6D';
-        roundRectPath(ctx, -fw / 2, -fh / 2, fw, fh, 12);
+        // Chariot body
+        const cg = ctx.createLinearGradient(-38, -4, 38, 20);
+        cg.addColorStop(0, fireLv >= 5 ? '#9333EA' : '#EF233C');
+        cg.addColorStop(1, '#7F0A17');
+        ctx.fillStyle = cg;
+        roundRectPath(ctx, -38, -4, 76, 22, 9);
         ctx.fill();
         ctx.strokeStyle = '#FFD43B';
-        ctx.lineWidth = fs.isBoss ? 3.5 : 2.5;
+        ctx.lineWidth = 2.5;
         ctx.stroke();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = `900 ${fs.isBoss ? 19 : 17}px "PingFang SC", system-ui, sans-serif`;
+
+        ctx.fillStyle = '#FFD43B';
+        ctx.font = '900 10.5px "PingFang SC", system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(fs.q, 0, 0);
-        ctx.restore();
-      }
+        ctx.fillText(`Lv.${fireLv} 战车`, 0, 7);
 
-      // Swinging official Salted Fish (`prop_fish.png`) — TWIN CROSSED FISH SWATS when combo >= 10!
-      for (const sw of fishSwats) {
-        const p = 1 - sw.life / sw.maxLife;
-        ctx.save();
-        if (p < 0.68) {
-          drawStarburst(
-            ctx,
-            sw.x,
-            sw.y,
-            (sw.twin ? 56 : 44) * (0.6 + p * 0.8),
-            sw.twin ? 28 : 22,
-            sw.twin ? 12 : 9,
-            '#FFD43B',
-            '#EF233C'
-          );
-          ctx.fillStyle = '#5A0812';
-          ctx.font = `900 ${sw.twin ? 20 : 22}px "PingFang SC", system-ui, sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(sw.impactText, sw.x, sw.y + 1);
-        }
-        const alpha = Math.max(0, 1 - p * 0.9);
-        if (sw.twin) {
-          // Twin crossed fish swats from left & right!
-          const rotR = -1.25 + p * 1.9;
-          const rotL = 1.25 - p * 1.9;
-          drawSprite(ctx, fishImg, sw.x - 36 + p * 18, sw.y - 16 + p * 12, 108, 108, {
-            rot: rotL,
-            flipX: true,
-            alpha,
-          });
-          drawSprite(ctx, fishImg, sw.x + 36 - p * 18, sw.y - 16 + p * 12, 108, 108, {
-            rot: rotR,
-            alpha,
-          });
-        } else {
-          const rot = -1.25 + p * 1.9;
-          drawSprite(ctx, fishImg, sw.x + 34 - p * 18, sw.y - 16 + p * 12, 108, 108, {
-            rot,
-            alpha,
-          });
+        for (const wx of [-30, 30]) {
+          ctx.save();
+          ctx.translate(wx, 16);
+          ctx.rotate(cart.wheelRot);
+          ctx.fillStyle = '#FFD43B';
+          ctx.beginPath();
+          ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#7F0A17';
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+          ctx.restore();
         }
         ctx.restore();
       }
@@ -955,49 +1066,63 @@ export function createDetail(progress, bridge) {
       juice.draw(ctx);
       ctx.restore();
 
-      // Top HUD: Defended lucky money + timer + sound + legend
-      drawBadge(ctx, safe.left + 88, safe.top + 22, `🧧 ¥${money.toLocaleString()}`, {
-        bg: 'rgba(58,5,11,0.78)',
+      // 8. CLEAN SINGLE-ROW TOP HUD: 🪙 分数 | ❤️❤️❤️ + Lv.X | ⏱ 时间 | 🔊
+      const hudY = safe.top + 20;
+      drawBadge(ctx, safe.left + 64, hudY, `🪙 ${score.toLocaleString()}`, {
+        bg: 'rgba(38, 4, 10, 0.82)',
         color: '#FFD43B',
         border: '#FFD43B',
-        fontSize: 18,
-        h: 36,
+        fontSize: 15.5,
+        padX: 12,
+        h: 32,
       });
-      drawBadge(ctx, w / 2 + 26, safe.top + 22, frenzy ? `🔥 ${Math.ceil(timeLeft)}s!` : `⏱ ${Math.ceil(timeLeft)}s`, {
-        bg: frenzy ? 'rgba(220,38,38,0.9)' : 'rgba(58,5,11,0.78)',
+
+      const heartStr = '❤️'.repeat(hearts) + '🖤'.repeat(Math.max(0, 3 - hearts));
+      drawBadge(ctx, w * 0.5 - 8, hudY, `${heartStr} Lv.${fireLv}`, {
+        bg: 'rgba(38, 4, 10, 0.80)',
         color: '#FFF3BF',
-        border: frenzy ? '#FFD43B' : 'rgba(255,212,59,0.45)',
-        fontSize: 17,
-        h: 36,
-      });
-      soundRect = drawSoundButton(ctx, safe.right - 22, safe.top + 22, audio.muted);
-
-      // Legend / Frenzy combo banner
-      const statusBanner = dualFish
-        ? `🔥🔥 双持咸鱼狂暴 ×${combo}连击 · 压岁钱×2.5倍!`
-        : (combo >= 5 ? `🐟 连拍暴击 ×${combo} · 收益×1.5!` : '🔴拍红牌  👵终极牌连拍3下  💤别打绿蛋');
-      drawBadge(ctx, w / 2, safe.top + 68, statusBanner, {
-        bg: dualFish ? 'rgba(217, 119, 6, 0.94)' : (combo >= 5 ? 'rgba(220,38,38,0.85)' : 'rgba(43,4,9,0.68)'),
-        color: dualFish ? '#FFFBEB' : '#FFD43B',
-        border: dualFish ? '#FFF3BF' : 'rgba(255,212,59,0.55)',
-        fontSize: 13.5,
-        h: 30,
+        border: fireLv >= 5 ? '#F472B6' : 'rgba(255,212,59,0.55)',
+        fontSize: 13,
+        padX: 10,
+        h: 32,
       });
 
+      drawBadge(
+        ctx,
+        safe.right - 76,
+        hudY,
+        `${frenzy ? '🔥' : '⏱'}${Math.ceil(timeLeft)}s`,
+        {
+          bg: frenzy ? 'rgba(220, 38, 38, 0.90)' : 'rgba(38, 4, 10, 0.80)',
+          color: frenzy ? '#FEF08A' : '#FFFFFF',
+          border: frenzy ? '#FFD43B' : 'rgba(255,255,255,0.35)',
+          fontSize: 14,
+          padX: 9,
+          h: 32,
+        }
+      );
+
+      soundRect = drawSoundButton(ctx, safe.right - 20, hudY, audio.muted);
+
+      // 9. Result Card
       if (phase === 'over') {
-        const tier = TITLES.find((tr) => money >= tr.min) || TITLES[TITLES.length - 1];
-        const bossNote = bossesDefeated > 0 ? ` · 绝杀大牌 ${bossesDefeated} 块` : '';
+        const tierSpec = FIRE_TIERS[fireLv - 1];
+        const rank = score >= 3200
+          ? '降服年兽王的加特林战神'
+          : (score >= 1600 ? '爆竹火力大师' : '迎春镇兽先锋');
         resultBtns = drawResultCard(ctx, w, h, {
-          title: '护住压岁钱 · 防亲戚战报',
-          scoreText: `¥${money.toLocaleString()}`,
-          badge: tier.badge,
-          subtitle: `拍飞亲戚炮 ${slappedCount} 发${bossNote} · 最高连拍 ×${maxCombo}`,
-          img: assets.getEggy('yellow', 'pose'),
+          title: '新春打年兽 · 凯旋战报',
+          scoreText: `${score.toLocaleString()} 分`,
+          badge: `🧨 Lv.${fireLv} ${tierSpec.name} · ${rank}`,
+          subtitle: `击爆红包球 ${poppedOrbs} 个 · 轰飞年兽首领 ${bossesDefeated} 尊`,
+          img: assets.getEggy('red', 'pose'),
           accent: '#FFD43B',
-          btnLabel: '再来一局',
+          btnLabel: '再轰一局年兽!',
         });
       }
     },
-    cancel() {},
+    cancel() {
+      cart.dragging = false;
+    },
   };
 }

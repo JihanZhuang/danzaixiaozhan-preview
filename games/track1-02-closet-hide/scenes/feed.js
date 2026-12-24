@@ -1,34 +1,235 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank } from '../../../shared/assets.js';
-import { createStandardFeed } from '../../../shared/canvas-ui.js';
+import {
+  roundRectPath,
+  hitRect,
+  drawSprite,
+  drawPillButton,
+  drawBadge,
+  createJuice,
+} from '../../../shared/canvas-ui.js';
+
+const EGGY_CYCLE = ['yellow', 'red', 'pink', 'blue', 'black'];
 
 export function createFeed(progress, bridge) {
   const audio = progress._audio || (progress._audio = createAudio());
   const assets = progress._assets || (progress._assets = createAssetBank());
+  const juice = createJuice();
 
   assets.preload([
-    ['eggies', 'yellow_look'],
-    ['eggies', 'pink_look'],
-    ['hunters', 'eileen'],
-    ['hunters', 'stella'],
+    ['eggies', 'yellow_pose'],
+    ['eggies', 'red_angry'],
+    ['eggies', 'pink_pose'],
+    ['eggies', 'blue_pose'],
+    ['eggies', 'black_pose'],
+    ['props', 'prop_fish'],
+    ['hunters', 'clown'],
+    ['hunters', 'catgirl'],
   ]);
 
-  const imgs = [
-    () => assets.getEggy('yellow', 'look'),
-    () => assets.getEggy('pink', 'look'),
-  ];
+  let t = 0;
+  let bounce = 0;
+  let taps = 0;
+  let ctaRect = { x: 0, y: 0, w: 244, h: 64 };
+  let bgCacheKey = '';
+  let bgGrad = null;
 
-  const factory = createStandardFeed({
-    title: '躲进衣柜：屏息求生',
-    tagline: '🚪 选躲藏点 · 按住屏息躲追捕',
-    cta: '马上躲藏',
-    bgTop: '#070b18',
-    bgBottom: '#1a1538',
-    accent: '#38BDF8',
-    getHeroImg: (taps) => imgs[taps % imgs.length](),
-    getSubImg: () => assets.getHunter('stella'),
-    audio,
-  });
+  return {
+    playable() { return true; },
+    layout(w, h) {
+      const safe = bridge.getSafeRect();
+      const ctaY = Math.min(safe.bottom - 70, h * 0.76);
+      const safeW = bridge.getSymSafeWidth(ctaY + 32, 22);
+      const bw = Math.min(262, Math.max(176, safeW - 16));
+      ctaRect = { x: w * 0.5 - bw * 0.5, y: ctaY, w: bw, h: 64 };
+    },
+    update(dt) {
+      t += dt;
+      bounce = Math.max(0, bounce - dt * 3.8);
+      juice.update(dt);
+    },
+    pointer(type, pt) {
+      // Strictly independent single-tap only in Douyin Feed
+      if (type !== 'pointerdown') return;
+      audio.unlock();
+      if (hitRect(pt, ctaRect)) {
+        audio.play('win', 0.68);
+        bridge.enterDetail();
+        return;
+      }
+      taps++;
+      progress.feedTaps = taps;
+      bounce = 1;
+      audio.play('boing', 0.78, 1.05);
+      juice.burst(pt.x, pt.y, 14, ['#FFD43B', '#FF595E', '#38BDF8', '#FFFFFF']);
+      juice.ring(pt.x, pt.y, 70, '#FFD43B');
+      juice.floatText(pt.x, pt.y - 24, '蓄力待发!', '#FFD43B', 23);
+    },
+    draw(ctx, w, h) {
+      const safe = bridge.getSafeRect();
+      const key = `${w}|${h}`;
+      if (key !== bgCacheKey) {
+        bgCacheKey = key;
+        bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+        bgGrad.addColorStop(0, '#0f172a');
+        bgGrad.addColorStop(0.55, '#1e1b4b');
+        bgGrad.addColorStop(1, '#111827');
+      }
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, w, h);
 
-  return factory(progress, bridge);
+      const cx = w * 0.5;
+      const towerY = safe.top + 195;
+      const slingY = ctaRect.y - 84;
+
+      // --- Mini Castle Hunter Tower at Upper-Middle ---
+      ctx.save();
+      // Stone foundation ledge
+      ctx.fillStyle = '#334155';
+      roundRectPath(ctx, cx - 116, towerY + 26, 232, 14, 7);
+      ctx.fill();
+      ctx.strokeStyle = '#64748B';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Wood & Ice pillars
+      ctx.fillStyle = '#B45309';
+      roundRectPath(ctx, cx - 92, towerY - 30, 22, 56, 5);
+      ctx.fill();
+      roundRectPath(ctx, cx + 70, towerY - 30, 22, 56, 5);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.72)';
+      roundRectPath(ctx, cx - 98, towerY - 46, 196, 16, 5);
+      ctx.fill();
+
+      // Center TNT Barrel!
+      ctx.fillStyle = '#DC2626';
+      roundRectPath(ctx, cx - 20, towerY - 18, 40, 44, 8);
+      ctx.fill();
+      ctx.strokeStyle = '#FEF08A';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.font = '700 20px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('💣', cx, towerY + 5);
+
+      // Perched Hunters trembling on top!
+      const wobble = Math.sin(t * 7) * 0.07;
+      drawSprite(ctx, assets.getHunter('clown'), cx - 52, towerY - 78, 72, 80, {
+        rot: wobble,
+        shadow: true,
+      });
+      drawSprite(ctx, assets.getHunter('catgirl'), cx + 52, towerY - 76, 70, 78, {
+        rot: -wobble,
+        flipX: true,
+        shadow: true,
+      });
+
+      // --- Golden Dotted Trajectory Arc from Slingshot to TNT! ---
+      const pullOffX = Math.sin(t * 2.2) * 22;
+      const pullOffY = 26 + Math.cos(t * 4.4) * 6;
+      const pouchX = cx + pullOffX;
+      const pouchY = slingY + pullOffY;
+
+      for (let i = 1; i <= 11; i++) {
+        const p = i / 12;
+        const dx = cx - pullOffX * 1.9 - pouchX;
+        const tx = pouchX + dx * p;
+        const ty = pouchY + (towerY - pouchY) * p - Math.sin(p * Math.PI) * 26;
+        const dotR = 5.2 - p * 2.2;
+        ctx.fillStyle = i % 2 === 0 ? '#FEF08A' : '#FFD43B';
+        ctx.beginPath();
+        ctx.arc(tx, ty, dotR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // --- Big Golden Slingshot (Back Elastic + Y-Fork + Eggy + Front Elastic) ---
+      ctx.strokeStyle = '#FDE047';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - 34, slingY - 18);
+      ctx.lineTo(pouchX, pouchY);
+      ctx.stroke();
+
+      // Golden Y-Fork post
+      ctx.strokeStyle = '#D97706';
+      ctx.lineWidth = 13;
+      ctx.beginPath();
+      ctx.moveTo(cx, slingY + 52);
+      ctx.lineTo(cx, slingY + 8);
+      ctx.moveTo(cx - 34, slingY - 22);
+      ctx.quadraticCurveTo(cx - 30, slingY + 10, cx, slingY + 10);
+      ctx.quadraticCurveTo(cx + 30, slingY + 10, cx + 34, slingY - 22);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+
+      // Chubby Official Eggy poised in the taut slingshot pouch!
+      const eggyId = EGGY_CYCLE[taps % EGGY_CYCLE.length];
+      const pose = eggyId === 'red' ? 'angry' : 'pose';
+      const squash = bounce > 0 ? Math.sin(bounce * Math.PI) * 0.22 : 0;
+      drawSprite(ctx, assets.getEggy(eggyId, pose), pouchX, pouchY - 4, 78, 78, {
+        scaleX: 1 + squash,
+        scaleY: 1 - squash * 0.8,
+        shadow: true,
+      });
+
+      // Front elastic band + leather pouch
+      ctx.strokeStyle = '#FEF08A';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(cx + 34, slingY - 18);
+      ctx.lineTo(pouchX, pouchY + 4);
+      ctx.stroke();
+
+      ctx.fillStyle = '#78350F';
+      roundRectPath(ctx, pouchX - 16, pouchY + 2, 32, 11, 5);
+      ctx.fill();
+      ctx.restore();
+
+      // --- Title, Badge & CTA ---
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '900 28px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.92)';
+      ctx.strokeText('愤怒的蛋仔：一炮轰飞追捕者', cx, safe.top + 32, w - 24);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText('愤怒的蛋仔：一炮轰飞追捕者', cx, safe.top + 32, w - 24);
+
+      drawBadge(ctx, cx, safe.top + 74, '🏹 拉弹弓反弹爆破 · 一炮轰塌追捕堡垒!', {
+        bg: 'rgba(15, 23, 42, 0.82)',
+        color: '#FFD43B',
+        border: 'rgba(255, 212, 59, 0.48)',
+        fontSize: 13.5,
+        h: 32,
+      });
+
+      ctx.fillStyle = 'rgba(255,255,255,0.82)';
+      ctx.font = '700 14px "PingFang SC", system-ui, sans-serif';
+      ctx.fillText('点一下换炮弹蛋仔 · 点按钮开轰', cx, ctaRect.y - 18);
+
+      const pulse = 1 + Math.sin(t * 5.2) * 0.032;
+      ctx.translate(cx, ctaRect.y + ctaRect.h * 0.5);
+      ctx.scale(pulse, pulse);
+      ctx.translate(-cx, -(ctaRect.y + ctaRect.h * 0.5));
+      drawPillButton(ctx, ctaRect, '拉满弹弓开轰!', {
+        icon: '💥',
+        bg: '#FFD43B',
+        bgBottom: '#F59E0B',
+        text: '#111827',
+        fontSize: 22,
+      });
+      ctx.restore();
+
+      juice.draw(ctx);
+    },
+    cancel() {},
+  };
 }

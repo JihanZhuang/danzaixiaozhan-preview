@@ -66,6 +66,7 @@ export function createDetail(progress, bridge) {
   let selectedEggy = progress.selectedEggy || 'yellow';
   let phase = 'ready'; // 'ready' | 'playing' | 'knocked' | 'gameover'
   let camY = 0;
+  let camAnchorFrac = 0.44;
   let highestY = 0;
   let bonusMeters = 0;
   let maxAltitude = 0;
@@ -255,6 +256,7 @@ export function createDetail(progress, bridge) {
   function resetGame() {
     phase = 'ready';
     camY = 0;
+    camAnchorFrac = 0.44;
     bonusMeters = 0;
     maxAltitude = 0;
     comboStreak = 0;
@@ -311,14 +313,14 @@ export function createDetail(progress, bridge) {
 
   function computeChips() {
     const safe = bridge.getSafeRect();
-    const cy = Math.min(h - 46, safe.bottom - 26);
+    const cy = Math.min(h - 38, safe.bottom - 22);
     const step = Math.min(54, (w - 36) / EGGY_IDS.length);
     const sx = w / 2 - ((EGGY_IDS.length - 1) * step) / 2;
     chipRects = EGGY_IDS.map((id, i) => ({
       id,
       cx: sx + i * step,
       cy,
-      r: 22,
+      r: 21,
       rect: { x: sx + i * step - 24, y: cy - 24, w: 48, h: 48 },
     }));
   }
@@ -337,10 +339,27 @@ export function createDetail(progress, bridge) {
     playable() { return true; },
     layout(width, height) {
       const first = platforms.length === 0;
+      const prevW = w || width;
       w = width;
       h = height;
       computeChips();
-      if (first) resetGame();
+      if (first) {
+        resetGame();
+      } else {
+        const xRatio = w / Math.max(1, prevW);
+        player.x = Math.max(-20, Math.min(w + 20, player.x * xRatio));
+        for (const p of platforms) {
+          if (p.type === 'launch') {
+            p.x = 16;
+            p.w = w - 32;
+          } else {
+            p.x = Math.max(10, Math.min(Math.max(10, w - p.w - 10), p.x * xRatio));
+          }
+        }
+        for (const it of items) it.x = Math.max(24, Math.min(w - 24, it.x * xRatio));
+        for (const cn of cannons) cn.x = Math.max(36, Math.min(w - 36, cn.x * xRatio));
+        for (const hz of hazards) hz.x = Math.max(34, Math.min(w - 34, hz.x * xRatio));
+      }
     },
     restart() {
       audio.play('click', 0.6);
@@ -572,7 +591,7 @@ export function createDetail(progress, bridge) {
           juice.ring(cn.x, cn.y - camY - 12, 145, '#FFD43B');
           juice.ring(cn.x, cn.y - camY - 12, 105, '#C084FC');
           juice.burst(cn.x, cn.y - camY - 14, 34, ['#FFD43B', '#C084FC', '#FF7EB6', '#4CC9F0', '#8CE99A', '#FFFFFF'], 430, 8.5);
-          juice.floatText(cn.x, cn.y - camY - 42, '🎪 派对大炮冲天! +150m', '#FFD43B', 26);
+          juice.floatText(cn.x, (player.y - camY) + 44, '🎪 派对大炮冲天! +150m', '#FFD43B', 24);
         }
       } else {
         // Party Cannon 1.4s Invincible Skyward Blast OR Salted Fish Rocket OR Normal Gravity
@@ -679,7 +698,7 @@ export function createDetail(progress, bridge) {
               juice.addShake(8);
               juice.ring(player.x, p.y - camY, 86, '#FFD43B');
               juice.burst(player.x, p.y - camY, 18, ['#FFD43B', '#4CC9F0', '#FFFFFF'], 280, 7);
-              juice.floatText(player.x, p.y - camY - 26, '超级弹簧!!', '#FFD43B', 24);
+              juice.floatText(player.x, (player.y - camY) + 44, '超级弹簧!!', '#FFD43B', 23);
             } else {
               player.vy = JUMP_VY;
               player.sx = 1.28;
@@ -707,12 +726,12 @@ export function createDetail(progress, bridge) {
               audio.play('boing', 0.75, 1.18);
               juice.addShake(11);
               juice.ring(player.x, it.y - camY, 110, '#FFD43B');
-              juice.floatText(player.x, it.y - camY - 30, '🐟 咸鱼喷射冲天!!', '#FFD43B', 26);
+              juice.floatText(player.x, (player.y - camY) + 44, '🐟 咸鱼喷射冲天!!', '#FFD43B', 24);
             } else if (it.kind === 'headphones') {
               player.shield = true;
               audio.play('combo', 0.85, 1.1);
               juice.ring(player.x, it.y - camY, 90, '#4CC9F0');
-              juice.floatText(player.x, it.y - camY - 30, '🎧 电音护盾 GET!', '#4CC9F0', 24);
+              juice.floatText(player.x, (player.y - camY) + 44, '🎧 电音护盾 GET!', '#4CC9F0', 22);
             }
           }
         }
@@ -747,7 +766,7 @@ export function createDetail(progress, bridge) {
                 audio.play('combo', 0.9, Math.min(1.5, 1.0 + comboStreak * 0.08));
                 juice.addShake(10);
                 juice.burst(hz.x, hz.y - camY, 22, ['#FFD43B', '#FF595E', '#FFFFFF'], 310, 7);
-                juice.floatText(hz.x, hz.y - camY - 24, '踩飞! +100m', '#FFD43B', 26);
+                juice.floatText(hz.x, (player.y - camY) + 44, '踩飞! +100m', '#FFD43B', 24);
               } else if (player.shield) {
                 // Shield absorbs hit!
                 player.shield = false;
@@ -758,7 +777,7 @@ export function createDetail(progress, bridge) {
                 audio.play('combo', 0.85, 0.82);
                 juice.addShake(12);
                 juice.ring(player.x, player.y - camY, 105, '#4CC9F0');
-                juice.floatText(player.x, player.y - camY - 28, '🎧 护盾挡下啦!', '#4CC9F0', 25);
+                juice.floatText(player.x, (player.y - camY) + 44, '🎧 护盾挡下啦!', '#4CC9F0', 23);
               } else if (player.invulnTimer <= 0) {
                 // Side hit -> dizzy knockoff!
                 phase = 'knocked';
@@ -778,16 +797,21 @@ export function createDetail(progress, bridge) {
         }
       }
 
-      // Smooth upward-only camera follow
+      // Smooth upward-only camera follow:
+      // Lower Eggy's screen anchor to h * 0.58 during high-speed skyward flight so ~60% above Eggy is clear!
+      const highSpeedSkyward = player.cannonBlastTimer > 0 || player.rocketTimer > 0 || player.vy < -750;
+      const targetAnchor = highSpeedSkyward ? 0.58 : 0.44;
+      camAnchorFrac += (targetAnchor - camAnchorFrac) * Math.min(1, dt * (highSpeedSkyward ? 8.5 : 3.6));
+
       if (player.y < highestY) highestY = player.y;
-      const desiredCam = Math.min(camY, player.y - h * 0.42);
-      camY += (desiredCam - camY) * Math.min(1, dt * 12);
+      const desiredCam = Math.min(camY, player.y - h * camAnchorFrac);
+      camY += (desiredCam - camY) * Math.min(1, dt * (highSpeedSkyward ? 16 : 12));
 
       const alt = currentMeters();
       if (alt > maxAltitude) maxAltitude = alt;
 
-      // Spawn new platforms ahead & prune below camera
-      spawnPlatformsUpTo(camY - h * 0.9);
+      // Spawn new platforms well ahead of extra lookahead & prune below camera
+      spawnPlatformsUpTo(camY - h * 1.15);
       const cullY = camY + h + 120;
       platforms = platforms.filter((p) => p.y < cullY && !p.broken);
       items = items.filter((it) => it.y < cullY && !it.taken);
@@ -1196,32 +1220,40 @@ export function createDetail(progress, bridge) {
       juice.draw(ctx);
       ctx.restore();
 
-      // 6. Top HUD subtle gradient scrim so scrolling platforms never clash with altitude badge
-      const hudScrim = ctx.createLinearGradient(0, 0, 0, safe.top + 66);
-      hudScrim.addColorStop(0, 'rgba(15, 23, 42, 0.45)');
-      hudScrim.addColorStop(1, 'rgba(15, 23, 42, 0)');
-      ctx.fillStyle = hudScrim;
-      ctx.fillRect(0, 0, width, safe.top + 66);
-
-      drawBadge(ctx, 76, safe.top + 28, `🚀 ${maxAltitude.toLocaleString()}m`, {
-        bg: 'rgba(15,23,42,0.76)', color: '#FFD43B', border: 'rgba(255,212,59,0.55)', fontSize: 19, h: 40, padX: 14,
+      // 6. Single-row unobstructed Top HUD (y = safe.top + 22): Altitude + Compact Buff Pill + Sound
+      const topHudY = safe.top + 22;
+      const altText = `🚀 ${maxAltitude.toLocaleString()}m`;
+      ctx.save();
+      ctx.font = '800 17.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+      const altW = ctx.measureText(altText).width + 24;
+      ctx.restore();
+      const altCx = 12 + altW * 0.5;
+      drawBadge(ctx, altCx, topHudY, altText, {
+        bg: 'rgba(15,23,42,0.72)', color: '#FFD43B', border: 'rgba(255,212,59,0.52)', fontSize: 17.5, h: 34, padX: 12,
       });
 
+      let buffText = '';
+      let buffOpts = null;
       if (player.cannonBlastTimer > 0) {
-        drawBadge(ctx, width / 2, safe.top + 74, `🎪 派对大炮冲天 ${player.cannonBlastTimer.toFixed(1)}s`, {
-          bg: 'rgba(147,51,234,0.92)', color: '#FEF08A', border: '#FFD43B', fontSize: 15, h: 30,
-        });
+        buffText = `🎪 ${player.cannonBlastTimer.toFixed(1)}s${player.shield ? ' · 🎧' : ''}`;
+        buffOpts = { bg: 'rgba(147,51,234,0.88)', color: '#FEF08A', border: '#FFD43B', fontSize: 13.5, h: 30, padX: 10 };
       } else if (player.rocketTimer > 0) {
-        drawBadge(ctx, width / 2, safe.top + 74, `🐟 咸鱼喷射 ${player.rocketTimer.toFixed(1)}s`, {
-          bg: 'rgba(245,158,11,0.9)', color: '#111827', fontSize: 15, h: 30,
-        });
+        buffText = `🐟 ${player.rocketTimer.toFixed(1)}s${player.shield ? ' · 🎧' : ''}`;
+        buffOpts = { bg: 'rgba(245,158,11,0.90)', color: '#111827', border: '#FEF08A', fontSize: 13.5, h: 30, padX: 10 };
       } else if (player.shield) {
-        drawBadge(ctx, width / 2, safe.top + 74, '🎧 电音护盾保护中', {
-          bg: 'rgba(14,165,233,0.85)', color: '#FFFFFF', fontSize: 14, h: 28,
-        });
+        buffText = '🎧 护盾';
+        buffOpts = { bg: 'rgba(14,165,233,0.85)', color: '#FFFFFF', border: 'rgba(255,255,255,0.42)', fontSize: 13.5, h: 30, padX: 10 };
+      }
+      if (buffText && buffOpts) {
+        ctx.save();
+        ctx.font = `800 ${buffOpts.fontSize}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
+        const buffW = ctx.measureText(buffText).width + buffOpts.padX * 2;
+        ctx.restore();
+        const buffCx = Math.min(width - 66 - buffW * 0.5, 12 + altW + 8 + buffW * 0.5);
+        drawBadge(ctx, buffCx, topHudY, buffText, buffOpts);
       }
 
-      soundRect = drawSoundButton(ctx, width - 34, safe.top + 28, audio.muted);
+      soundRect = drawSoundButton(ctx, width - 32, topHudY, audio.muted);
 
       // 7. Quick 6 Eggy Selector Chips at launchpad (slides smoothly away after 80m)
       if (maxAltitude < 80 && phase !== 'gameover') {

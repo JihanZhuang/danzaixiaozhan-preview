@@ -503,10 +503,32 @@ export function createDetail(progress, bridge) {
   function layout(w, h) {
     const prevW = W;
     const prevH = H;
+    const sizeChanged = Math.abs(w - prevW) > 1 || Math.abs(h - prevH) > 1;
     updateLayoutBounds(w, h);
+    if (sizeChanged && !hasSteered && elapsed === 0 && phase === 'play') {
+      buildRun();
+      return;
+    }
     if (prevW > 0 && prevH > 0) {
       hero.x = Math.max(bounds.left + 18, Math.min(bounds.right - 18, hero.x));
       hero.y = Math.max(bounds.top + 18, Math.min(bounds.bottom - 18, hero.y));
+      for (let i = 0; i < fieldSurvivors.length; i++) {
+        const fs = fieldSurvivors[i];
+        fs.x = Math.max(bounds.left + 24, Math.min(bounds.right - 24, fs.x));
+        fs.y = Math.max(bounds.top + 30, Math.min(bounds.bottom - 30, fs.y));
+      }
+      for (let i = 0; i < hunters.length; i++) {
+        const hu = hunters[i];
+        hu.x = Math.max(bounds.left + 24, Math.min(bounds.right - 24, hu.x));
+        hu.y = Math.max(bounds.top + 30, Math.min(bounds.bottom - 30, hu.y));
+        hu.tx = Math.max(bounds.left + 24, Math.min(bounds.right - 24, hu.tx));
+        hu.ty = Math.max(bounds.top + 30, Math.min(bounds.bottom - 30, hu.ty));
+      }
+      for (let i = 0; i < pickups.length; i++) {
+        const pk = pickups[i];
+        pk.x = Math.max(bounds.left + 24, Math.min(bounds.right - 24, pk.x));
+        pk.y = Math.max(bounds.top + 30, Math.min(bounds.bottom - 30, pk.y));
+      }
     }
   }
 

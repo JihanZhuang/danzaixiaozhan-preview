@@ -121,7 +121,7 @@ export function createDetail(progress, bridge) {
   let activePtrId = null;
 
   function worldScale() {
-    return Math.min(1.08, Math.max(0.76, w / 390));
+    return Math.min(1.12, Math.max(0.76, Math.min(w / 390, h / 750)));
   }
 
   function project(wx, wy, wz = 0) {
@@ -605,9 +605,14 @@ export function createDetail(progress, bridge) {
       w = width;
       h = height;
       const safe = bridge.getSafeRect();
-      avatarRect = { x: 14, y: safe.top + 8, w: 48, h: 48 };
-      if (first) resetGame();
-      else updateCamTarget();
+      avatarRect = { x: 14, y: safe.top + 2, w: 44, h: 44 };
+      if (first) {
+        resetGame();
+      } else {
+        updateCamTarget();
+        camX = camTargetX;
+        camY = camTargetY;
+      }
     },
     restart() {
       audio.play('click', 0.6);
@@ -938,8 +943,8 @@ export function createDetail(progress, bridge) {
         ctx.textBaseline = 'middle';
         ctx.fillText('🎁', ringCx, ringCy + 1);
 
-        // Crisp floating/pulsing prompt pill above the filling ring
-        const pillY = ringCy - 35 + Math.sin(t * 10) * 3;
+        // Crisp floating/pulsing prompt pill above the filling ring (clamped below single-row top HUD)
+        const pillY = Math.max(safe.top + 62, ringCy - 35 + Math.sin(t * 10) * 3);
         const pillPulse = 1 + Math.sin(t * 11) * 0.045;
         const clampedPillX = Math.max(96, Math.min(width - 96, ringCx));
         ctx.translate(clampedPillX, pillY);
@@ -980,44 +985,65 @@ export function createDetail(progress, bridge) {
       juice.draw(ctx);
       ctx.restore();
 
-      // 3. Clean Minimal HUD
+      // 3. Single-Row Compact Minimal Top HUD (y = safe.top + 24)
+      const topHudY = safe.top + 24;
+      avatarRect = { x: 14, y: topHudY - 22, w: 44, h: 44 };
+
       // Top-left Eggy avatar switch button
       ctx.save();
-      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.fillStyle = 'rgba(255,255,255,0.88)';
       ctx.beginPath();
-      ctx.arc(avatarRect.x + 24, avatarRect.y + 24, 23, 0, Math.PI * 2);
+      ctx.arc(avatarRect.x + 22, topHudY, 21, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = EGGY_INFO[selectedEggy].color;
       ctx.lineWidth = 3;
       ctx.stroke();
-      drawSprite(ctx, assets.getEggy(selectedEggy, 'std'), avatarRect.x + 24, avatarRect.y + 24, 38, 38);
+      drawSprite(ctx, assets.getEggy(selectedEggy, 'std'), avatarRect.x + 22, topHudY, 35, 35);
       ctx.restore();
 
-      // Big centered crisp score
+      // Centered crisp score (+ same-row compact combo pill when combo > 0!)
       ctx.save();
-      ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = '900 52px "PingFang SC", system-ui, sans-serif';
-      ctx.lineWidth = 7;
-      ctx.strokeStyle = 'rgba(255,255,255,0.92)';
-      ctx.strokeText(String(score), width / 2, safe.top + 38);
-      ctx.fillStyle = '#1E293B';
-      ctx.fillText(String(score), width / 2, safe.top + 38);
-      ctx.restore();
+      const scoreStr = String(score);
+      ctx.font = '900 42px "PingFang SC", system-ui, sans-serif';
+      const scoreW = ctx.measureText(scoreStr).width;
 
       if (combo > 0) {
-        drawBadge(ctx, width / 2, safe.top + 82, `🔥 中心连击 x${combo}`, {
-          bg: 'rgba(245, 158, 11, 0.92)', color: '#111827', fontSize: 15, h: 30,
+        const comboStr = `🔥 x${combo}`;
+        ctx.font = '800 14px "PingFang SC", system-ui, sans-serif';
+        const pillW = ctx.measureText(comboStr).width + 20;
+        const gap = 10;
+        const groupW = scoreW + gap + pillW;
+        const startGroupX = Math.max(66, Math.round(width / 2 - groupW / 2));
+
+        ctx.font = '900 42px "PingFang SC", system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.lineWidth = 6.5;
+        ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+        ctx.strokeText(scoreStr, startGroupX, topHudY + 2);
+        ctx.fillStyle = '#1E293B';
+        ctx.fillText(scoreStr, startGroupX, topHudY + 2);
+
+        drawBadge(ctx, startGroupX + scoreW + gap + pillW / 2, topHudY, comboStr, {
+          bg: 'rgba(245, 158, 11, 0.92)', color: '#111827', border: '#FEF08A', fontSize: 14, h: 28, padX: 10,
         });
+      } else {
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 6.5;
+        ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+        ctx.strokeText(scoreStr, width / 2, topHudY + 2);
+        ctx.fillStyle = '#1E293B';
+        ctx.fillText(scoreStr, width / 2, topHudY + 2);
       }
+      ctx.restore();
 
       if (jumpsMade === 0 && state === 'idle') {
-        drawBadge(ctx, width / 2, Math.min(height - 56, safe.bottom - 24), '👆 按住屏幕蓄力 · 松手跳上盲盒', {
-          bg: 'rgba(15,23,42,0.68)', color: '#FFFFFF', fontSize: 15, h: 36,
+        drawBadge(ctx, width / 2, Math.min(height - 46, safe.bottom - 22), '👆 按住屏幕蓄力 · 松手跳上盲盒', {
+          bg: 'rgba(15,23,42,0.68)', color: '#FFFFFF', fontSize: 14.5, h: 34, padX: 16,
         });
       }
 
-      soundRect = drawSoundButton(ctx, width - 34, safe.top + 28, audio.muted);
+      soundRect = drawSoundButton(ctx, width - 32, topHudY, audio.muted);
 
       // 4. Result Card
       if (state === 'gameover') {

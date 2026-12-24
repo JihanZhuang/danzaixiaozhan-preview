@@ -92,38 +92,54 @@ export function createDetail(progress, bridge) {
   }
 
   function computeLayout() {
+    const prevJar = initialized ? { ...jar } : null;
     const safe = bridge.getSafeRect();
-    const bottomPad = Math.min(h - 14, safe.bottom);
-    const btnY = bottomPad - 56;
-    const jarTop = safe.top + 132;
-    const jarBot = btnY - 22;
-    const availH = Math.max(290, jarBot - jarTop);
-    const maxJarW = Math.min(w - 28, 356, availH * 0.78);
+    const bottomPad = Math.min(h - 12, safe.bottom);
+    const btnH = 48;
+    const btnY = bottomPad - btnH - 2;
+    const jarTopMin = safe.top + 122;
+    const jarBotMax = btnY - 14;
+    const availH = Math.max(280, jarBotMax - jarTopMin);
+    const maxJarW = Math.min(w - 28, 384, availH * 0.74);
+    const jarH = Math.min(availH, Math.round(maxJarW * 1.46));
+    const extraSlack = Math.max(0, availH - jarH);
+    const jarTop = jarTopMin + Math.round(extraSlack * 0.42);
     const jx = (w - maxJarW) / 2;
 
     jar = {
       x: jx,
       y: jarTop,
       w: maxJarW,
-      h: availH,
-      scale: maxJarW / 332,
-      dangerY: jarTop + Math.max(44, availH * 0.13),
-      spawnY: jarTop - 16,
+      h: jarH,
+      scale: maxJarW / 344,
+      dangerY: jarTop + Math.max(42, jarH * 0.13),
+      spawnY: jarTop - 12,
     };
 
     const btnGap = 12;
-    const bw = Math.min(168, (maxJarW - btnGap) / 2);
-    fishBtnRect = { x: w / 2 - bw - btnGap / 2, y: btnY, w: bw, h: 52 };
-    shakeBtnRect = { x: w / 2 + btnGap / 2, y: btnY, w: bw, h: 52 };
+    const bw = Math.min(174, (maxJarW - btnGap) / 2);
+    fishBtnRect = { x: w / 2 - bw - btnGap / 2, y: btnY, w: bw, h: btnH };
+    shakeBtnRect = { x: w / 2 + btnGap / 2, y: btnY, w: bw, h: btnH };
 
-    for (const b of balls) {
-      b.r = tierRadius(b.tier);
-      b.x = Math.max(jar.x + b.r + 1, Math.min(jar.x + jar.w - b.r - 1, b.x));
-      b.y = Math.min(jar.y + jar.h - b.r - 1, b.y);
+    if (prevJar && prevJar.w > 0 && prevJar.h > 0) {
+      const scaleRatio = jar.scale / Math.max(0.1, prevJar.scale);
+      for (const b of balls) {
+        const nx = (b.x - prevJar.x) / prevJar.w;
+        const distFromFloor = (prevJar.y + prevJar.h) - b.y;
+        b.r = tierRadius(b.tier);
+        b.x = Math.max(jar.x + b.r + 1, Math.min(jar.x + jar.w - b.r - 1, jar.x + nx * jar.w));
+        b.y = Math.max(jar.y + b.r, Math.min(jar.y + jar.h - b.r - 1, (jar.y + jar.h) - distFromFloor * scaleRatio));
+      }
+      const aimNorm = (aimX - prevJar.x) / prevJar.w;
+      aimX = clampAimX(jar.x + aimNorm * jar.w);
+    } else {
+      for (const b of balls) {
+        b.r = tierRadius(b.tier);
+        b.x = Math.max(jar.x + b.r + 1, Math.min(jar.x + jar.w - b.r - 1, b.x));
+        b.y = Math.min(jar.y + jar.h - b.r - 1, b.y);
+      }
+      aimX = clampAimX(aimX || w * 0.5);
     }
-
-    // Clamp aimX cleanly inside new jar walls
-    aimX = clampAimX(aimX || w * 0.5);
   }
 
   function resetGame() {
@@ -622,17 +638,24 @@ export function createDetail(progress, bridge) {
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, width, height);
 
-      // 2. Top HUD: Score + Next Preview + Sound
-      drawBadge(ctx, 72, safe.top + 26, `🍉 ${score}`, {
-        bg: 'rgba(15,23,42,0.72)', color: '#FFD43B', fontSize: 21, h: 42, padX: 16,
+      // 2. Compact Single-Row Top HUD: Score + Next Preview + Sound
+      const topHudY = safe.top + 22;
+      const scoreText = `🍉 ${score}`;
+      ctx.save();
+      ctx.font = '800 19px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+      const scoreW = ctx.measureText(scoreText).width + 28;
+      ctx.restore();
+      const scoreCx = Math.max(14, jar.x) + scoreW * 0.5;
+      drawBadge(ctx, scoreCx, topHudY, scoreText, {
+        bg: 'rgba(15,23,42,0.72)', color: '#FFD43B', fontSize: 19, h: 38, padX: 14,
       });
 
       // Next ball preview pill beside sound button
-      const prevX = width - 98;
-      const prevY = safe.top + 28;
+      const prevX = width - 96;
+      const prevY = topHudY;
       ctx.save();
       ctx.fillStyle = 'rgba(15,23,42,0.65)';
-      roundRectPath(ctx, prevX - 36, prevY - 22, 72, 44, 22);
+      roundRectPath(ctx, prevX - 35, prevY - 19, 70, 38, 19);
       ctx.fill();
       ctx.strokeStyle = 'rgba(255,255,255,0.28)';
       ctx.lineWidth = 2;
@@ -641,19 +664,20 @@ export function createDetail(progress, bridge) {
       ctx.font = '800 11px "PingFang SC", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('下个', prevX - 16, prevY + 4);
-      drawCandyBall(ctx, prevX + 14, prevY, 15, nextTier);
+      drawCandyBall(ctx, prevX + 14, prevY, 13.5, nextTier);
       ctx.restore();
 
-      // Evolution ladder mini-dots right above jar!
-      const ladY = safe.top + 68;
-      const ladStep = Math.min(27, (jar.w - 10) / TIERS.length);
+      // Evolution ladder mini-dots harmoniously positioned between top HUD and spawn preview!
+      const ladY = Math.max(safe.top + 54, Math.round((topHudY + 20 + (jar.spawnY - 36 * jar.scale)) * 0.5));
+      const ladStep = Math.min(28 * jar.scale, (jar.w - 12) / TIERS.length);
       const ladX0 = width / 2 - ((TIERS.length - 1) * ladStep) / 2;
+      const dotBaseR = Math.max(8.5, Math.min(11, 9.5 * jar.scale));
       for (let i = 0; i < TIERS.length; i++) {
         const lx = ladX0 + i * ladStep;
         const unlocked = i <= highestTier;
         ctx.save();
         ctx.globalAlpha = unlocked ? 1 : 0.35;
-        drawCandyBall(ctx, lx, ladY, 9.5 + (i >= 6 ? 1.5 : 0), i);
+        drawCandyBall(ctx, lx, ladY, dotBaseR + (i >= 6 ? 1.4 : 0), i);
         ctx.restore();
       }
 
@@ -807,7 +831,7 @@ export function createDetail(progress, bridge) {
       juice.draw(ctx);
       ctx.restore();
 
-      soundRect = drawSoundButton(ctx, width - 34, safe.top + 28, audio.muted);
+      soundRect = drawSoundButton(ctx, width - 32, safe.top + 22, audio.muted);
 
       // 5. Game Over Result Card
       if (gameOver) {

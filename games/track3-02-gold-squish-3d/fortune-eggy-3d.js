@@ -9,26 +9,30 @@ export const EGGY_3D_PALETTE = [
   { id: 'black', name: '黑金蛋小黑', body: '#373F4D', cheek: '#FFD43B', eye: '#FFFFFF', belly: '#64748B', darkFace: true },
 ];
 
+export const AURA_CRIT_STEPS = [100, 168, 238, 288, 388, 518, 688, 888];
+export const AURA_MAX_TAPS = 8;
+
 export const FORTUNE_SLIPS = [
-  { rank: '上上签', pun: '暴富不蛋疼', sub: '2027 财运滚滚 · 红包拿到手软' },
-  { rank: '大吉签', pun: '万事都圆蛋', sub: '顺风顺水顺财神 · 烦恼全退散' },
-  { rank: '锦鲤签', pun: '蛋愿人长久', sub: '欧气爆棚一整年 · 十连必出金' },
-  { rank: '好运签', pun: '排位连胜不掉星', sub: '巅峰凤凰蛋附体 · 局局拿MVP' },
-  { rank: '财神签', pun: '金蛋滚滚来', sub: '压岁钱翻倍涨 · 暴富就在今年' },
-  { rank: '鸿运签', pun: '逢考必过蛋', sub: '思路丝滑开挂 · 学业事业双丰收' },
+  { rank: '上上吉签', pun: '暴富不蛋疼', sub: '财运亨通 · 压岁红包拿到手软' },
+  { rank: '八方暴富签', pun: '金蛋滚滚来', sub: '正财偏财双开花 · 年终翻倍涨' },
+  { rank: '天选锦鲤签', pun: '十连必出金', sub: '欧气爆棚一整年 · 水逆全退散' },
+  { rank: '上上吉签', pun: '逢考必过蛋', sub: '文昌附体思路开挂 · 榜上有名' },
+  { rank: '八方暴富签', pun: '万事都圆蛋', sub: '顺风顺水顺财神 · 贵人常相伴' },
+  { rank: '天选锦鲤签', pun: '桃花朵朵开', sub: '人见人爱好运来 · 喜事接连不断' },
 ];
 
-export const PRISMATIC_FORTUNE_SLIP = {
-  rank: '特等欧皇签',
-  pun: '天选暴富锦鲤蛋',
-  sub: '2027 隐藏七彩欧气加身 · 万事暴富翻三倍!',
+export const SSR_FORTUNE_SLIP = {
+  rank: 'SSR欧皇神签·万事胜意',
+  pun: '天选财神附体',
+  sub: '888%满丹欧气暴击 · 全年暴富翻倍!',
+  ssr: true,
 };
 
 export const SHELL_RARITIES = {
   gold: {
     id: 'gold',
-    name: '赤金招财蛋',
-    badge: '🪙 赤金招财蛋',
+    name: '赤金招财宝壳',
+    shortTag: '🪙 赤金宝壳',
     mult: 1,
     pitchBoost: 0,
     borderColor: '#FFD43B',
@@ -41,10 +45,10 @@ export const SHELL_RARITIES = {
   },
   jade: {
     id: 'jade',
-    name: '翡翠玉福蛋',
-    badge: '💚 稀有·翡翠玉福蛋 ×2金币',
+    name: '翡翠灵玉宝壳',
+    shortTag: '💚 翡翠宝壳×2',
     mult: 2,
-    pitchBoost: 0.18,
+    pitchBoost: 0.16,
     borderColor: '#34D399',
     bgColor: 'rgba(6, 58, 42, 0.88)',
     textColor: '#6EE7B7',
@@ -55,10 +59,10 @@ export const SHELL_RARITIES = {
   },
   prismatic: {
     id: 'prismatic',
-    name: '七彩欧皇蛋',
-    badge: '🌈 隐藏·七彩欧皇蛋 ×3金币!',
+    name: '七彩欧皇宝壳',
+    shortTag: '🌈 七彩宝壳×3',
     mult: 3,
-    pitchBoost: 0.28,
+    pitchBoost: 0.26,
     borderColor: '#F472B6',
     bgColor: 'rgba(68, 12, 74, 0.90)',
     textColor: '#FDE047',
@@ -70,8 +74,7 @@ export const SHELL_RARITIES = {
 };
 
 function shapeEggVertex(v, scale = 1.0) {
-  // Plump iconic Eggy Party silhouette: slightly narrower dome crown, chubby lower belly
-  const ny = v.y; // -1..1
+  const ny = v.y;
   const bellyBoost = 1.0 + 0.14 * Math.sin((0.35 - ny) * Math.PI * 0.55);
   const topTaper = ny > 0 ? 1.0 - 0.12 * ny * ny : 1.0 - 0.06 * ny * ny;
   const rx = v.x * bellyBoost * topTaper * 1.15 * scale;
@@ -85,19 +88,18 @@ function makeBackdropTexture() {
   c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d');
-  const g = ctx.createRadialGradient(256, 220, 30, 256, 256, 360);
-  g.addColorStop(0, '#B91C1C');
-  g.addColorStop(0.45, '#7A0A17');
+  const g = ctx.createRadialGradient(256, 232, 28, 256, 256, 360);
+  g.addColorStop(0, '#C91D22');
+  g.addColorStop(0.46, '#7A0A17');
   g.addColorStop(1, '#2B0409');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 512, 512);
 
-  // Festive radiating golden rays
   ctx.save();
-  ctx.translate(256, 230);
+  ctx.translate(256, 236);
   for (let i = 0; i < 16; i++) {
     ctx.rotate((Math.PI * 2) / 16);
-    ctx.fillStyle = 'rgba(255,212,59,0.06)';
+    ctx.fillStyle = 'rgba(255,212,59,0.065)';
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(-18, -360);
@@ -119,7 +121,6 @@ function makeEggyFaceTexture(palette, expression = 'happy') {
   const ctx = c.getContext('2d');
   ctx.scale(2, 2);
 
-  // Base smooth glossy color gradient
   const bg = ctx.createLinearGradient(0, 0, 0, 256);
   bg.addColorStop(0, palette.belly);
   bg.addColorStop(0.22, palette.body);
@@ -128,18 +129,15 @@ function makeEggyFaceTexture(palette, expression = 'happy') {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, 512, 256);
 
-  // Soft golden festive collar ribbon around bottom belly
   ctx.fillStyle = 'rgba(220, 38, 38, 0.92)';
   ctx.fillRect(0, 178, 512, 24);
   ctx.fillStyle = '#FFD43B';
   ctx.fillRect(0, 176, 512, 4);
   ctx.fillRect(0, 200, 512, 4);
 
-  // Face center is at u = 0.25 -> x = 128, equator y = 114
   const fx = 128;
   const fy = 108;
 
-  // Golden fortune medallion on scarf front
   ctx.fillStyle = '#FFD43B';
   ctx.beginPath();
   ctx.arc(fx, 190, 14, 0, Math.PI * 2);
@@ -153,7 +151,6 @@ function makeEggyFaceTexture(palette, expression = 'happy') {
   ctx.textBaseline = 'middle';
   ctx.fillText('福', fx, 191);
 
-  // Rosy cheeks
   ctx.fillStyle = palette.cheek;
   ctx.globalAlpha = 0.58;
   ctx.beginPath();
@@ -162,7 +159,6 @@ function makeEggyFaceTexture(palette, expression = 'happy') {
   ctx.fill();
   ctx.globalAlpha = 1;
 
-  // Eyes
   const eyeColor = palette.eye;
   if (expression === 'ecstatic') {
     ctx.strokeStyle = eyeColor;
@@ -194,7 +190,6 @@ function makeEggyFaceTexture(palette, expression = 'happy') {
     ctx.ellipse(fx + 28, fy, 11, rY, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Cute white glossy eye catchlights
     ctx.fillStyle = palette.darkFace ? '#1A1A2E' : '#FFFFFF';
     ctx.beginPath();
     ctx.arc(fx - 31, fy - 5, 4.5, 0, Math.PI * 2);
@@ -206,7 +201,6 @@ function makeEggyFaceTexture(palette, expression = 'happy') {
     ctx.fill();
   }
 
-  // Mouth
   ctx.strokeStyle = eyeColor;
   ctx.fillStyle = '#EF4444';
   ctx.lineWidth = 5;
@@ -229,7 +223,6 @@ function makeEggyFaceTexture(palette, expression = 'happy') {
     ctx.quadraticCurveTo(fx + 7, fy + 32, fx + 14, fy + 25);
     ctx.stroke();
   } else {
-    // Classic cute Eggy W-smile
     ctx.beginPath();
     ctx.arc(fx - 7, fy + 18, 7, 0.1 * Math.PI, 0.92 * Math.PI);
     ctx.stroke();
@@ -259,19 +252,16 @@ function buildCaishenHat() {
     emissiveIntensity: 0.25,
   });
 
-  // Crimson rounded Caishen cap crown
   const crownGeo = new THREE.SphereGeometry(0.62, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.58);
   const crown = new THREE.Mesh(crownGeo, redVelvet);
   crown.scale.set(1.05, 0.92, 1.0);
   hat.add(crown);
 
-  // Golden headband trim
   const band = new THREE.Mesh(new THREE.TorusGeometry(0.61, 0.075, 12, 32), goldMat);
   band.rotation.x = Math.PI / 2;
   band.position.y = 0.06;
   hat.add(band);
 
-  // Caishen hat side wing flaps (帽翅)
   for (const side of [-1, 1]) {
     const wingGroup = new THREE.Group();
     const stem = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.09, 0.08), goldMat);
@@ -292,7 +282,6 @@ function buildCaishenHat() {
     hat.add(wingGroup);
   }
 
-  // Sculpted Golden Ingot (金元宝) on front center of hat
   const ingot = new THREE.Group();
   const boat = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.16, 0.14, 14), goldMat);
   boat.scale.set(1.45, 1.0, 0.75);
@@ -305,7 +294,6 @@ function buildCaishenHat() {
   ingot.rotation.x = -0.18;
   hat.add(ingot);
 
-  // Cute top red silk pom-pom
   const pom = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 12), goldMat);
   pom.position.y = 0.58;
   hat.add(pom);
@@ -313,8 +301,7 @@ function buildCaishenHat() {
   return hat;
 }
 
-function buildShellChunks(shellRadius = 1.055) {
-  // Create 12 evenly distributed Voronoi directions via Fibonacci lattice
+function buildShellChunks(shellRadius = 1.058) {
   const count = 12;
   const dirs = [];
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));
@@ -325,7 +312,6 @@ function buildShellChunks(shellRadius = 1.055) {
     dirs.push(new THREE.Vector3(Math.cos(theta) * r, y, Math.sin(theta) * r).normalize());
   }
 
-  // High-facet icosahedron partitioned cleanly into 12 crispy faceted gold plates
   const ico = new THREE.IcosahedronGeometry(1.0, 2);
   const nonIndexed = ico.index ? ico.toNonIndexed() : ico;
   const posAttr = nonIndexed.getAttribute('position');
@@ -365,20 +351,15 @@ function buildShellChunks(shellRadius = 1.055) {
     const verts = buckets[k];
     if (verts.length === 0) continue;
 
-    // Compute local pivot center so shattering tumbles naturally
     const pivot = new THREE.Vector3();
     for (const v of verts) pivot.add(v);
     pivot.divideScalar(verts.length);
 
     const arr = new Float32Array(verts.length * 3);
     for (let i = 0; i < verts.length; i++) {
-      // Slightly shrink toward pivot by 1.5% to create crisp golden foil seam lines!
-      const lx = (verts[i].x - pivot.x) * 0.985;
-      const ly = (verts[i].y - pivot.y) * 0.985;
-      const lz = (verts[i].z - pivot.z) * 0.985;
-      arr[i * 3] = lx;
-      arr[i * 3 + 1] = ly;
-      arr[i * 3 + 2] = lz;
+      arr[i * 3] = (verts[i].x - pivot.x) * 0.985;
+      arr[i * 3 + 1] = (verts[i].y - pivot.y) * 0.985;
+      arr[i * 3 + 2] = (verts[i].z - pivot.z) * 0.985;
     }
 
     const geo = new THREE.BufferGeometry();
@@ -414,23 +395,25 @@ function buildShellChunks(shellRadius = 1.055) {
   return chunks;
 }
 
-export function createFortuneEggyStage(initialEggyIndex = 0) {
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(42, 390 / 844, 0.1, 100);
-  camera.position.set(0, 0.25, 5.5);
-  camera.lookAt(0, 0.05, 0);
+export function createFortuneEggyStage(initialEggyIndex = 0, opts = {}) {
+  const enableAuraLayer = opts.enableAuraLayer !== false;
 
-  // Festive crimson-gold backdrop plane behind everything
+  const scene = new THREE.Scene();
+  // Camera framed so 3D Caishen Eggy & Winged Hat sit cleanly in center stage (screen y ~ 0.46 * h)
+  // leaving top HUD (<= safe.top + 66) and bottom docked Fortune Scroll 100% unobstructed!
+  const camera = new THREE.PerspectiveCamera(42, 390 / 720, 0.1, 100);
+  camera.position.set(0, 0.08, 7.15);
+  camera.lookAt(0, -0.10, 0);
+
   const bgTex = makeBackdropTexture();
   const bgPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(18, 22),
+    new THREE.PlaneGeometry(22, 26),
     new THREE.MeshBasicMaterial({ map: bgTex, depthWrite: false })
   );
-  bgPlane.position.set(0, 0, -6.5);
+  bgPlane.position.set(0, 0, -7.2);
   scene.add(bgPlane);
 
-  // Warm three-point festive studio lighting
-  scene.add(new THREE.HemisphereLight(0xfff6d6, 0x6b0b18, 1.25));
+  scene.add(new THREE.HemisphereLight(0xfff6d6, 0x6b0b18, 1.28));
 
   const keyLight = new THREE.DirectionalLight(0xfff1c1, 2.2);
   keyLight.position.set(3.2, 4.8, 5.0);
@@ -440,33 +423,32 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
   rimLight.position.set(-4.2, 1.8, -2.5);
   scene.add(rimLight);
 
-  const goldPoint = new THREE.PointLight(0xffd43b, 2.2, 14);
-  goldPoint.position.set(0.2, 1.2, 3.2);
+  const goldPoint = new THREE.PointLight(0xffd43b, 2.2, 15);
+  goldPoint.position.set(0.2, 1.1, 3.4);
   scene.add(goldPoint);
 
-  // Ambient floating golden bokeh lanterns in background
   const lanternOrbs = [];
   const orbGeo = new THREE.SphereGeometry(0.11, 12, 10);
   for (let i = 0; i < 18; i++) {
     const mat = new THREE.MeshBasicMaterial({
       color: i % 3 === 0 ? 0xffd43b : (i % 3 === 1 ? 0xff922b : 0xfff3bf),
       transparent: true,
-      opacity: 0.35 + (i % 4) * 0.12,
+      opacity: 0.34 + (i % 4) * 0.11,
     });
     const m = new THREE.Mesh(orbGeo, mat);
-    const x = (Math.random() - 0.5) * 6.4;
-    const y = (Math.random() - 0.5) * 8.0;
-    const z = -2.2 - Math.random() * 3.0;
+    const x = (Math.random() - 0.5) * 6.8;
+    const y = (Math.random() - 0.5) * 8.4;
+    const z = -2.4 - Math.random() * 3.0;
     m.position.set(x, y, z);
-    const s = 0.55 + Math.random() * 1.15;
-    m.scale.setScalar(s);
+    m.scale.setScalar(0.55 + Math.random() * 1.15);
     scene.add(m);
     lanternOrbs.push({ mesh: m, speed: 0.25 + Math.random() * 0.35, phase: Math.random() * Math.PI * 2, baseX: x });
   }
 
   // Festive lacquer red & gold pedestal ring
+  const BASE_EGGY_Y = -0.06;
   const pedestal = new THREE.Group();
-  pedestal.position.y = -1.62;
+  pedestal.position.y = BASE_EGGY_Y - 1.48;
   const pedBase = new THREE.Mesh(
     new THREE.CylinderGeometry(1.42, 1.58, 0.24, 36),
     new THREE.MeshStandardMaterial({ color: 0x8f0d1c, roughness: 0.32, metalness: 0.35 })
@@ -483,10 +465,9 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
 
   // Main Fortune Eggy root group
   const eggyRoot = new THREE.Group();
-  eggyRoot.position.y = -0.1;
+  eggyRoot.position.y = BASE_EGGY_Y;
   scene.add(eggyRoot);
 
-  // Build deformable plump 3D Eggy body
   const bodyGeo = new THREE.SphereGeometry(1.0, 34, 26);
   const bPos = bodyGeo.getAttribute('position');
   const baseBodyPositions = new Float32Array(bPos.count * 3);
@@ -505,7 +486,6 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
   }
   bodyGeo.computeVertexNormals();
 
-  // Pre-build face textures for current Eggy
   let eggyIndex = initialEggyIndex % EGGY_3D_PALETTE.length;
   let currentExpression = 'happy';
   const texCache = new Map();
@@ -525,7 +505,6 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
   const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
   eggyRoot.add(bodyMesh);
 
-  // Cute nubby 3D arms & stubby feet
   const limbMat = new THREE.MeshStandardMaterial({
     color: EGGY_3D_PALETTE[eggyIndex].body,
     roughness: 0.28,
@@ -551,12 +530,11 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
   rightFoot.position.set(0.46, -1.24, 0.22);
   eggyRoot.add(rightFoot);
 
-  // Caishen Red-Gold Ingot Hat on top!
   const hat = buildCaishenHat();
   hat.position.set(0, 1.15, 0.02);
   eggyRoot.add(hat);
 
-  // Multi-piece golden crispy foil shell group
+  // Layer 1: 12-Piece Faceted Crispy Golden Treasure Shell
   const shellGroup = new THREE.Group();
   eggyRoot.add(shellGroup);
   const debrisGroup = new THREE.Group();
@@ -567,7 +545,41 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
     shellGroup.add(ch.mesh);
   }
 
-  // 3D Flying Gold Coins & 3D Fireworks Particles pools
+  // Layer 2: 3D Translucent Golden/Prismatic Energy Aura Sphere (聚气灵丹内罩)
+  const auraGroup = new THREE.Group();
+  auraGroup.position.set(0, BASE_EGGY_Y + 0.10, 0);
+  auraGroup.visible = false;
+  scene.add(auraGroup);
+
+  const auraMat = new THREE.MeshStandardMaterial({
+    color: 0xffd43b,
+    emissive: 0xff922b,
+    emissiveIntensity: 0.72,
+    roughness: 0.12,
+    metalness: 0.25,
+    transparent: true,
+    opacity: 0.30,
+    depthWrite: false,
+  });
+  const auraSphere = new THREE.Mesh(new THREE.SphereGeometry(1.52, 28, 20), auraMat);
+  auraGroup.add(auraSphere);
+
+  const auraRingMat = new THREE.MeshBasicMaterial({
+    color: 0xfde047,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+  });
+  const auraRing1 = new THREE.Mesh(new THREE.TorusGeometry(1.62, 0.032, 10, 48), auraRingMat);
+  auraRing1.rotation.x = 1.12;
+  auraGroup.add(auraRing1);
+
+  const auraRing2 = new THREE.Mesh(new THREE.TorusGeometry(1.68, 0.026, 10, 48), auraRingMat);
+  auraRing2.rotation.y = 0.85;
+  auraRing2.rotation.x = -0.75;
+  auraGroup.add(auraRing2);
+
+  // 3D Flying Gold Coins & 3D Fireworks Particles
   const coinGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.045, 16);
   const coinMat = new THREE.MeshStandardMaterial({
     color: 0xffd43b,
@@ -582,9 +594,10 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
   const sparks3D = [];
 
   function spawnCoins3D(origin, count = 8, speed = 4.2) {
-    for (let i = 0; i < count; i++) {
+    const allowed = Math.min(count, Math.max(2, 72 - coins3D.length));
+    for (let i = 0; i < allowed; i++) {
       const m = new THREE.Mesh(coinGeo, coinMat);
-      m.position.copy(origin);
+      m.position.set(origin.x, origin.y, origin.z);
       m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
       scene.add(m);
       const theta = Math.random() * Math.PI * 2;
@@ -592,40 +605,40 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
       coins3D.push({
         mesh: m,
         vx: Math.cos(theta) * speed * spread,
-        vy: 2.4 + Math.random() * 3.4,
+        vy: 2.3 + Math.random() * 3.3,
         vz: Math.sin(theta) * speed * spread + 0.6,
         rx: (Math.random() - 0.5) * 14,
         ry: (Math.random() - 0.5) * 14,
-        life: 1.4 + Math.random() * 0.5,
+        life: 1.35 + Math.random() * 0.45,
       });
     }
   }
 
-  function spawnFirework3D(origin, count = 26, palette = [0xffd43b, 0xff595e, 0xfff3bf, 0x4cc9f0, 0xff7eb6]) {
-    for (let i = 0; i < count; i++) {
+  function spawnFirework3D(origin, count = 24, palette = [0xffd43b, 0xff595e, 0xfff3bf, 0x4cc9f0, 0xff7eb6]) {
+    const allowed = Math.min(count, Math.max(4, 110 - sparks3D.length));
+    for (let i = 0; i < allowed; i++) {
       const color = palette[i % palette.length];
       const m = new THREE.Mesh(
         sparkGeo,
         new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1 })
       );
-      m.position.copy(origin);
+      m.position.set(origin.x, origin.y, origin.z);
       scene.add(m);
       const u = Math.random() * 2 - 1;
       const phi = Math.random() * Math.PI * 2;
       const s = Math.sqrt(1 - u * u);
-      const sp = 2.6 + Math.random() * 3.6;
+      const sp = 2.5 + Math.random() * 3.5;
       sparks3D.push({
         mesh: m,
         vx: Math.cos(phi) * s * sp,
-        vy: u * sp + 1.2,
+        vy: u * sp + 1.1,
         vz: Math.sin(phi) * s * sp,
-        life: 0.95 + Math.random() * 0.5,
-        maxLife: 1.45,
+        life: 0.9 + Math.random() * 0.45,
+        maxLife: 1.35,
       });
     }
   }
 
-  // Spring-mass jelly physics state
   const spring = {
     sx: 1, sy: 1, sz: 1,
     vsx: 0, vsy: 0, vsz: 0,
@@ -633,10 +646,13 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
     rotX: 0, vRotX: 0,
     jumpY: 0, vJumpY: 0,
     exprTimer: 0,
+    auraPulse: 0,
   };
-  const dents = []; // { dir: Vector3, depth, vel }
+  const dents = [];
   let t = 0;
   let intactCount = shellChunks.length;
+  let layerPhase = 'shell'; // 'shell' | 'aura' | 'opened'
+  let auraTaps = 0;
   let currentRarity = SHELL_RARITIES.gold;
 
   const PRISMATIC_SHADES = [0xf472b6, 0x38bdf8, 0xfde047, 0xc084fc];
@@ -705,7 +721,6 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
     chunk.intact = false;
     intactCount = Math.max(0, intactCount - 1);
 
-    // Move chunk from eggyRoot/shellGroup into world debrisGroup cleanly
     const worldPos = new THREE.Vector3();
     const worldQuat = new THREE.Quaternion();
     chunk.mesh.getWorldPosition(worldPos);
@@ -716,25 +731,57 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
     chunk.mesh.quaternion.copy(worldQuat);
 
     const out = chunk.outDir.clone().applyQuaternion(eggyRoot.quaternion).normalize();
-    chunk.vel.copy(out).multiplyScalar(3.4 + Math.random() * 2.2);
-    chunk.vel.y += 2.2 + Math.random() * 1.4;
+    chunk.vel.copy(out).multiplyScalar(3.4 + Math.random() * 2.1);
+    chunk.vel.y += 2.2 + Math.random() * 1.3;
     chunk.vel.z += 0.9;
     chunk.angVel.set((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14);
-    chunk.life = 1.65;
+    chunk.life = 1.55;
 
     const fxOrigin = worldHit || worldPos;
-    spawnCoins3D(fxOrigin, 4 + currentRarity.mult * 2, 3.8);
-    spawnFirework3D(fxOrigin, 11, currentRarity.fx3D);
+    spawnCoins3D(fxOrigin, 3 + currentRarity.mult * 2, 3.8);
+    spawnFirework3D(fxOrigin, 10, currentRarity.fx3D);
     return true;
+  }
+
+  function activateAuraPhase() {
+    layerPhase = 'aura';
+    auraTaps = 0;
+    auraGroup.visible = true;
+    auraGroup.scale.setScalar(0.86);
+    spring.auraPulse = 1.0;
+    spring.vJumpY = 3.8;
+    spring.vRotY = 9.0;
+    setExpression('surprised', 0.9);
+    spawnFirework3D(new THREE.Vector3(0, 0.3, 0.8), 26, currentRarity.fx3D);
+  }
+
+  function burstAuraToOpened() {
+    layerPhase = 'opened';
+    auraGroup.visible = false;
+    spring.vJumpY = 6.6;
+    spring.vRotY = 15.5;
+    spring.vsx = 4.2;
+    spring.vsy = 5.4;
+    setExpression('ecstatic', 4.0);
+    spawnCoins3D(new THREE.Vector3(0, 0.35, 0.7), 22 + currentRarity.mult * 8, 5.5);
+    spawnFirework3D(new THREE.Vector3(-1.3, 1.4, -0.7), 30, [0xffd43b, 0xf472b6, 0x38bdf8, 0xfff3bf]);
+    spawnFirework3D(new THREE.Vector3(1.3, 1.3, -0.7), 30, [0xffd43b, 0xff595e, 0x6ee7b7, 0xffffff]);
+    spawnFirework3D(new THREE.Vector3(0, 1.8, -0.9), 34, currentRarity.fx3D);
+  }
+
+  function getCritPercent() {
+    if (auraTaps <= 0) return 100;
+    const idx = Math.min(AURA_CRIT_STEPS.length - 1, auraTaps - 1);
+    return AURA_CRIT_STEPS[idx];
   }
 
   function hitInteract(ndcX, ndcY, isRub = false) {
     ndcVec.set(ndcX, ndcY);
     raycaster.setFromCamera(ndcVec, camera);
 
-    const targets = intactCount > 0
+    const targets = layerPhase === 'shell'
       ? shellChunks.filter((c) => c.intact).map((c) => c.mesh).concat([bodyMesh])
-      : [bodyMesh, hat];
+      : (layerPhase === 'aura' ? [auraSphere, bodyMesh, hat] : [bodyMesh, hat]);
     const hits = raycaster.intersectObjects(targets, true);
 
     let hitPoint = new THREE.Vector3(ndcX * 1.1, ndcY * 1.1, 1.0);
@@ -746,19 +793,17 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
       hitPoint = hits[0].point.clone();
       const invMat = new THREE.Matrix4().copy(eggyRoot.matrixWorld).invert();
       localDir = hitPoint.clone().applyMatrix4(invMat).normalize();
-    } else if (!isRub && Math.abs(ndcX) < 0.72 && Math.abs(ndcY) < 0.62) {
-      // Generous forgiving tap radius around center Eggy
+    } else if (!isRub && Math.abs(ndcX) < 0.72 && Math.abs(ndcY) < 0.60) {
       hitEggy = true;
     }
 
     if (!hitEggy) return { hit: false };
 
-    // Always visibly dent & squish the plump Eggy underneath!
-    addPokeDent(localDir, isRub ? 0.16 : 0.30);
-    applySquish(isRub ? 1.8 : 4.2, isRub ? -2.2 : -5.4, ndcX * (isRub ? 2.5 : 5.5), -ndcY * 2.4);
+    addPokeDent(localDir, isRub ? 0.16 : 0.28);
+    applySquish(isRub ? 1.8 : 4.0, isRub ? -2.2 : -5.0, ndcX * (isRub ? 2.5 : 5.2), -ndcY * 2.2);
 
-    if (intactCount > 0) {
-      // Find nearest intact chunk to localDir and crack it off!
+    // LAYER 1: Strictly crack 1 chunk per tap so all 12 chunks give rich lucky ceremony!
+    if (layerPhase === 'shell' && intactCount > 0) {
       let best = null;
       let bestDot = -2;
       for (const ch of shellChunks) {
@@ -773,57 +818,91 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
       let cracked = 0;
       if (best) {
         detachChunk(best, hitPoint);
-        cracked++;
-      }
-      // On tap (not light rub), if <=2 chunks left or randomly 35%, pop an extra adjacent shard for 8-10 tap pacing!
-      if (!isRub && intactCount > 0 && (intactCount === 1 || Math.random() < 0.35)) {
-        let second = null;
-        let secondDot = -2;
-        for (const ch of shellChunks) {
-          if (!ch.intact) continue;
-          const d = ch.outDir.dot(localDir);
-          if (d > secondDot) {
-            secondDot = d;
-            second = ch;
-          }
-        }
-        if (second) {
-          detachChunk(second, hitPoint);
-          cracked++;
-        }
+        cracked = 1;
       }
 
-      // Shake remaining chunks with golden tension
       for (const ch of shellChunks) {
         if (ch.intact) ch.jitter = 1.0;
       }
-
       setExpression('surprised', 0.42);
 
-      // Did we just shatter 100% of the shell?!
       if (intactCount === 0) {
-        spring.vJumpY = 6.8;
-        spring.vRotY = 15.5;
-        spring.vsx = 4.0;
-        spring.vsy = 5.5;
-        setExpression('ecstatic', 3.5);
-        spawnCoins3D(new THREE.Vector3(0, 0.3, 0.6), 18 + currentRarity.mult * 8, 5.4);
-        spawnFirework3D(new THREE.Vector3(-1.3, 1.5, -0.8), 32, currentRarity.fx3D);
-        spawnFirework3D(new THREE.Vector3(1.3, 1.3, -0.8), 32, currentRarity.fx3D);
-        spawnFirework3D(new THREE.Vector3(0, 1.9, -1.0), 36);
-        return { hit: true, cracked, shatteredAll: true, intactCount: 0, totalChunks: shellChunks.length };
+        if (enableAuraLayer) {
+          activateAuraPhase();
+          return {
+            hit: true,
+            phase: 'shell_to_aura',
+            cracked,
+            intactCount: 0,
+            totalChunks: shellChunks.length,
+          };
+        }
+        burstAuraToOpened();
+        return {
+          hit: true,
+          phase: 'aura_burst',
+          shatteredAll: true,
+          cracked,
+          intactCount: 0,
+          totalChunks: shellChunks.length,
+        };
       }
 
-      return { hit: true, cracked, shatteredAll: false, intactCount, totalChunks: shellChunks.length };
-    } else {
-      // Soft post-crack free squishing!
-      setExpression(isRub ? 'ecstatic' : 'surprised', 0.55);
-      if (!isRub) {
-        spring.vJumpY = Math.max(spring.vJumpY, 2.2);
-        spawnFirework3D(hitPoint, 7, [0xffd43b, 0xfff3bf, 0xff7eb6]);
-      }
-      return { hit: true, cracked: 0, shatteredAll: false, freeSquish: true, intactCount: 0, totalChunks: shellChunks.length };
+      return {
+        hit: true,
+        phase: 'shell',
+        cracked,
+        shatteredAll: false,
+        intactCount,
+        totalChunks: shellChunks.length,
+      };
     }
+
+    // LAYER 2: 8-Tap Glowing 3D Translucent Energy Aura Charge (聚气灵丹内罩)
+    if (layerPhase === 'aura') {
+      auraTaps = Math.min(AURA_MAX_TAPS, auraTaps + 1);
+      spring.auraPulse = 1.0;
+      spring.vJumpY = Math.max(spring.vJumpY, 1.8 + auraTaps * 0.25);
+      setExpression(auraTaps >= 6 ? 'ecstatic' : 'surprised', 0.55);
+
+      const critPct = getCritPercent();
+      spawnCoins3D(hitPoint, 3 + Math.floor(auraTaps * 0.7), 4.0);
+      spawnFirework3D(hitPoint, 10 + auraTaps, [0xffd43b, 0xf472b6, 0x38bdf8, 0xfff3bf]);
+
+      if (auraTaps >= AURA_MAX_TAPS) {
+        burstAuraToOpened();
+        return {
+          hit: true,
+          phase: 'aura_burst',
+          auraTaps,
+          maxAuraTaps: AURA_MAX_TAPS,
+          critPct: 888,
+        };
+      }
+
+      return {
+        hit: true,
+        phase: 'aura_charge',
+        auraTaps,
+        maxAuraTaps: AURA_MAX_TAPS,
+        critPct,
+      };
+    }
+
+    // LAYER 3: Post-burst free elastic squishing & rubbing!
+    setExpression(isRub ? 'ecstatic' : 'surprised', 0.55);
+    if (!isRub) {
+      spring.vJumpY = Math.max(spring.vJumpY, 2.2);
+      spawnFirework3D(hitPoint, 7, [0xffd43b, 0xfff3bf, 0xff7eb6]);
+    }
+    return {
+      hit: true,
+      phase: 'free_squish',
+      freeSquish: true,
+      cracked: 0,
+      intactCount: 0,
+      totalChunks: shellChunks.length,
+    };
   }
 
   function slapWithFish() {
@@ -831,8 +910,31 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
     spring.vJumpY = 4.6;
     addPokeDent(new THREE.Vector3(0.85, 0.1, 0.52), 0.38);
     setExpression('dizzy', 0.95);
-    spawnCoins3D(new THREE.Vector3(0, 0.4, 0.7), 22, 5.0);
-    spawnFirework3D(new THREE.Vector3(0, 0.5, 0.8), 22, [0xffd43b, 0xfff3bf, 0x4cc9f0]);
+    spawnCoins3D(new THREE.Vector3(0, 0.35, 0.7), 20, 5.0);
+    spawnFirework3D(new THREE.Vector3(0, 0.45, 0.8), 22, [0xffd43b, 0xfff3bf, 0x4cc9f0]);
+
+    // Also advance current layer cleanly when slapped with fish!
+    if (layerPhase === 'shell' && intactCount > 0) {
+      for (const ch of shellChunks) {
+        if (ch.intact) {
+          detachChunk(ch, new THREE.Vector3(0, 0.3, 0.9));
+          break;
+        }
+      }
+      if (intactCount === 0 && enableAuraLayer) {
+        activateAuraPhase();
+        return { advancedTo: 'aura' };
+      }
+    } else if (layerPhase === 'aura') {
+      auraTaps = Math.min(AURA_MAX_TAPS, auraTaps + 2);
+      spring.auraPulse = 1.0;
+      if (auraTaps >= AURA_MAX_TAPS) {
+        burstAuraToOpened();
+        return { advancedTo: 'aura_burst', critPct: 888 };
+      }
+      return { advancedTo: 'aura_charge', critPct: getCritPercent() };
+    }
+    return { advancedTo: null };
   }
 
   function wrapNewEgg(nextIndex, rarityId = 'gold') {
@@ -845,7 +947,6 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
 
     applyShellRarity(rarityId);
 
-    // Reattach all 12 shell chunks cleanly
     for (const ch of shellChunks) {
       debrisGroup.remove(ch.mesh);
       shellGroup.add(ch.mesh);
@@ -857,31 +958,35 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
       ch.jitter = 0.6;
     }
     intactCount = shellChunks.length;
+    layerPhase = 'shell';
+    auraTaps = 0;
+    auraGroup.visible = false;
+
     spring.vJumpY = 4.2;
     spring.vRotY = 9.0;
     spring.vsx = 3.5;
     spring.vsy = -3.5;
-    spawnFirework3D(new THREE.Vector3(0, 0.2, 0.8), 26, currentRarity.fx3D);
+    spawnFirework3D(new THREE.Vector3(0, 0.2, 0.8), 24, currentRarity.fx3D);
     return pal;
   }
 
   function resize(w, h) {
     camera.aspect = w / Math.max(1, h);
-    camera.position.z = Math.max(6.0, 4.25 / Math.max(0.42, camera.aspect));
+    const camZ = Math.max(7.1, 3.85 / Math.max(0.42, camera.aspect));
+    camera.position.set(0, 0.08, camZ);
+    camera.lookAt(0, -0.10, 0);
     camera.updateProjectionMatrix();
   }
 
   function update(dt, autoSpin = false) {
     t += dt;
 
-    // Float background golden orbs
     for (const o of lanternOrbs) {
       o.mesh.position.y += o.speed * dt;
       o.mesh.position.x = o.baseX + Math.sin(t * 1.1 + o.phase) * 0.25;
-      if (o.mesh.position.y > 4.2) o.mesh.position.y = -4.2;
+      if (o.mesh.position.y > 4.4) o.mesh.position.y = -4.4;
     }
 
-    // Expression timer reset
     if (spring.exprTimer > 0) {
       spring.exprTimer -= dt;
       if (spring.exprTimer <= 0 && currentExpression !== 'happy') {
@@ -891,7 +996,6 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
       }
     }
 
-    // Spring-mass jelly bounce physics
     const k = 165;
     const damp = 10.5;
     spring.vsx += ((1 - spring.sx) * k - spring.vsx * damp) * dt;
@@ -901,7 +1005,6 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
     spring.sy = Math.max(0.64, Math.min(1.45, spring.sy + spring.vsy * dt));
     spring.sz = Math.max(0.68, Math.min(1.42, spring.sz + spring.vsz * dt));
 
-    // Jump gravity + landing squish
     if (spring.jumpY > 0 || spring.vJumpY > 0) {
       spring.vJumpY -= 19.5 * dt;
       spring.jumpY += spring.vJumpY * dt;
@@ -915,14 +1018,12 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
       }
     }
 
-    // Rotation damping & gentle idle showcase wobble
     if (autoSpin) {
       spring.rotY += dt * 0.78 + spring.vRotY * dt;
       spring.vRotY *= Math.pow(0.08, dt);
     } else {
       spring.rotY += spring.vRotY * dt;
       spring.vRotY *= Math.pow(0.05, dt);
-      // Gently return toward front-facing when near rest so face stays visible!
       if (Math.abs(spring.vRotY) < 0.8) {
         const wrapped = ((spring.rotY + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
         spring.rotY = wrapped * Math.pow(0.18, dt);
@@ -931,22 +1032,48 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
     spring.vRotX += (-spring.rotX * 42 - spring.vRotX * 8) * dt;
     spring.rotX += spring.vRotX * dt;
 
-    // Apply transforms to root
     const idleBob = Math.sin(t * 2.6) * 0.055;
-    eggyRoot.position.y = -0.14 + idleBob + spring.jumpY;
+    eggyRoot.position.y = BASE_EGGY_Y + idleBob + spring.jumpY;
     eggyRoot.rotation.y = spring.rotY + Math.sin(t * 1.4) * 0.14;
     eggyRoot.rotation.x = spring.rotX;
     eggyRoot.scale.set(spring.sx, spring.sy, spring.sz);
 
-    // Cute arm & hat secondary wiggle
+    // Update Layer 2 Glowing 3D Energy Aura Sphere!
+    if (auraGroup.visible) {
+      if (spring.auraPulse > 0) {
+        spring.auraPulse = Math.max(0, spring.auraPulse - dt * 3.8);
+      }
+      const prog = auraTaps / AURA_MAX_TAPS;
+      const swell = 1.0 + prog * 0.22 + Math.sin(spring.auraPulse * Math.PI) * 0.11 + Math.sin(t * 7) * 0.025;
+      auraGroup.position.set(0, eggyRoot.position.y + 0.12, 0);
+      auraGroup.scale.setScalar(swell);
+
+      auraRing1.rotation.z += dt * (2.4 + prog * 4.5);
+      auraRing2.rotation.x += dt * (2.0 + prog * 4.0);
+      auraRing2.rotation.z -= dt * 1.8;
+
+      // Color shifts from Golden -> Crimson-Gold -> Rainbow Prismatic as 欧气 climbs to 888%!
+      if (prog >= 0.6) {
+        const hue = ((t * 0.45) % 1 + 1) % 1;
+        auraMat.color.setHSL(hue, 0.9, 0.64);
+        auraMat.emissive.setHSL((hue + 0.25) % 1, 0.9, 0.52);
+        auraRingMat.color.setHSL((hue + 0.5) % 1, 0.95, 0.72);
+      } else {
+        auraMat.color.setHex(0xffd43b);
+        auraMat.emissive.setHex(prog >= 0.3 ? 0xff595e : 0xff922b);
+        auraRingMat.color.setHex(0xfde047);
+      }
+      auraMat.opacity = 0.25 + prog * 0.16 + spring.auraPulse * 0.14;
+      auraMat.emissiveIntensity = 0.68 + prog * 0.65 + spring.auraPulse * 0.45;
+    }
+
     const armSwing = Math.sin(t * 4.2) * 0.14 + Math.abs(spring.vsy) * 0.04;
     leftArm.position.y = -0.05 + armSwing;
     rightArm.position.y = -0.05 - armSwing * 0.8;
     hat.rotation.z = Math.sin(t * 3.1) * 0.05 - spring.vRotY * 0.015;
     hat.position.y = 1.15 + Math.max(0, spring.vsy * 0.014);
 
-    // Update localized vertex dents on 3D Eggy mesh
-    let needVertexUpdate = dents.length > 0;
+    const needVertexUpdate = dents.length > 0;
     for (let i = dents.length - 1; i >= 0; i--) {
       const d = dents[i];
       d.vel += (-d.depth * 140 - d.vel * 11) * dt;
@@ -958,15 +1085,15 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
     if (needVertexUpdate) {
       const pos = bodyGeo.getAttribute('position');
       for (let i = 0; i < pos.count; i++) {
-        let bx = baseBodyPositions[i * 3];
-        let by = baseBodyPositions[i * 3 + 1];
-        let bz = baseBodyPositions[i * 3 + 2];
+        const bx = baseBodyPositions[i * 3];
+        const by = baseBodyPositions[i * 3 + 1];
+        const bz = baseBodyPositions[i * 3 + 2];
         const nx = baseBodyNormals[i * 3];
         const ny = baseBodyNormals[i * 3 + 1];
         const nz = baseBodyNormals[i * 3 + 2];
         let offset = 0;
-        for (let k = 0; k < dents.length; k++) {
-          const d = dents[k];
+        for (let m = 0; m < dents.length; m++) {
+          const d = dents[m];
           const dot = nx * d.dir.x + ny * d.dir.y + nz * d.dir.z;
           if (dot > 0.35) {
             const w = (dot - 0.35) / 0.65;
@@ -979,7 +1106,6 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
       bodyGeo.computeVertexNormals();
     }
 
-    // Update shell chunks (intact shimmer jitter + prismatic iridescence + detached flying physics!)
     const stressGlow = (currentRarity.id === 'gold' ? 0.22 : 0.34) + (1 - intactCount / shellChunks.length) * 0.45;
     for (const ch of shellChunks) {
       if (ch.intact) {
@@ -1014,7 +1140,6 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
       }
     }
 
-    // Update 3D spinning coins
     for (let i = coins3D.length - 1; i >= 0; i--) {
       const c = coins3D[i];
       c.life -= dt;
@@ -1032,7 +1157,6 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
       c.mesh.scale.setScalar(Math.min(1, c.life * 2));
     }
 
-    // Update 3D fireworks sparks
     for (let i = sparks3D.length - 1; i >= 0; i--) {
       const s = sparks3D[i];
       s.life -= dt;
@@ -1054,7 +1178,6 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
       s.mesh.scale.setScalar(0.4 + ratio * 0.9);
     }
 
-    // Warm flickering gold light
     goldPoint.intensity = 2.1 + Math.sin(t * 5.4) * 0.35;
   }
 
@@ -1070,6 +1193,9 @@ export function createFortuneEggyStage(initialEggyIndex = 0) {
     spawnFirework3D,
     getIntactCount: () => intactCount,
     getTotalChunks: () => shellChunks.length,
+    getLayerPhase: () => layerPhase,
+    getAuraTaps: () => auraTaps,
+    getCritPercent,
     getCurrentPalette: () => EGGY_3D_PALETTE[eggyIndex],
     getCurrentRarity: () => currentRarity,
     getEggyIndex: () => eggyIndex,

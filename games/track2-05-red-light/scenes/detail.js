@@ -62,22 +62,26 @@ export function createDetail(progress, bridge) {
 
   function trackGeom() {
     const safe = bridge.getSafeRect();
-    const stageTop = safe.top + 56;
-    const finishY = stageTop + Math.max(150, h * 0.22);
-    const startY = Math.min(h - 96, safe.bottom - 72);
-    return { stageTop, finishY, startY };
+    const stageTop = safe.top + 46;
+    const balconyH = Math.min(168, Math.max(134, h * 0.195));
+    const finishY = stageTop + balconyH + 14;
+    const startY = Math.min(h - 92, safe.bottom - 76);
+    const topHalfW = Math.min(w * 0.37, 162);
+    const botHalfW = Math.min(w * 0.47, 208);
+    return { stageTop, balconyH, finishY, startY, topHalfW, botHalfW };
   }
 
   function racerScreenPos(r) {
-    const { finishY, startY } = trackGeom();
+    const { finishY, startY, topHalfW, botHalfW } = trackGeom();
     const prog = Math.max(0, Math.min(1.06, r.progress));
+    const clampedProg = Math.max(0, Math.min(1, prog));
     const y = startY + (finishY - startY) * prog;
-    // Subtle perspective narrowing toward the top finish line!
-    const widthScale = 1 - prog * 0.24;
-    const laneOffset = (r.lane - 1.5) * Math.min(82, (w - 48) / 4) * widthScale;
+    const curHalfW = botHalfW + (topHalfW - botHalfW) * clampedProg;
+    const laneOffset = (r.lane - 1.5) * ((curHalfW * 2) / 4.15);
     const x = w * 0.5 + laneOffset + r.blastX;
     const skidOffY = r.skidTimer > 0 ? r.skidLagPx * Math.pow(r.skidTimer / 0.10, 2) : 0;
-    return { x, y: y + r.blastY + skidOffY, scale: 1 - prog * 0.16 };
+    const baseScale = Math.min(1.08, Math.max(0.88, Math.min(w / 390, h / 760)));
+    return { x, y: y + r.blastY + skidOffY, scale: (1 - clampedProg * 0.18) * baseScale };
   }
 
   function buildRacers() {
@@ -528,7 +532,7 @@ export function createDetail(progress, bridge) {
     },
     draw(ctx, width, height) {
       const safe = bridge.getSafeRect();
-      const { stageTop, finishY, startY } = trackGeom();
+      const { stageTop, balconyH, finishY, startY, topHalfW, botHalfW } = trackGeom();
       const hunterInfo = HUNTER_MAP[curHunterId] || HUNTERS[0];
       const pr = playerRacer();
 
@@ -554,8 +558,6 @@ export function createDetail(progress, bridge) {
       ctx.fillRect(0, 0, width, height);
 
       // 2. Perspective Race Track
-      const topHalfW = Math.min(width * 0.37, 148);
-      const botHalfW = Math.min(width * 0.47, 190);
       ctx.save();
       ctx.fillStyle = 'rgba(255,255,255,0.08)';
       ctx.beginPath();
@@ -611,19 +613,19 @@ export function createDetail(progress, bridge) {
 
       // 3. Top Spotlight Balcony + Giant High-Res Hunter!
       const hunterCx = width / 2;
-      const hunterCy = stageTop + (finishY - stageTop) * 0.48;
-      const hunterSize = Math.min(165, (finishY - stageTop) * 0.98);
+      const hunterSize = Math.min(138, balconyH * 0.80);
+      const hunterCy = stageTop + hunterSize * 0.48 + 2;
 
       // Sweeping red laser eyes cones when RED LIGHT is active!
       if (light === 'red') {
         const sweep = Math.sin(t * 7.5) * (width * 0.34);
         ctx.save();
-        const beamGrad = ctx.createLinearGradient(hunterCx, hunterCy - 18, hunterCx + sweep, startY);
+        const beamGrad = ctx.createLinearGradient(hunterCx, hunterCy - 16, hunterCx + sweep, startY);
         beamGrad.addColorStop(0, 'rgba(239, 68, 68, 0.65)');
         beamGrad.addColorStop(1, 'rgba(239, 68, 68, 0.04)');
         ctx.fillStyle = beamGrad;
         ctx.beginPath();
-        ctx.moveTo(hunterCx, hunterCy - 20);
+        ctx.moveTo(hunterCx, hunterCy - 18);
         ctx.lineTo(hunterCx + sweep - 95, startY + 20);
         ctx.lineTo(hunterCx + sweep + 95, startY + 20);
         ctx.closePath();
@@ -634,7 +636,7 @@ export function createDetail(progress, bridge) {
       // Spotlight glow behind Hunter
       ctx.save();
       const spotCol = light === 'red' ? 'rgba(239,68,68,0.48)' : light === 'warn' ? 'rgba(249,115,22,0.52)' : 'rgba(52,211,153,0.3)';
-      const spot = ctx.createRadialGradient(hunterCx, hunterCy, 14, hunterCx, hunterCy, hunterSize * 0.76);
+      const spot = ctx.createRadialGradient(hunterCx, hunterCy, 12, hunterCx, hunterCy, hunterSize * 0.76);
       spot.addColorStop(0, spotCol);
       spot.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = spot;
@@ -648,13 +650,13 @@ export function createDetail(progress, bridge) {
         const wave = (t * 4.2) % 1;
         ctx.save();
         ctx.strokeStyle = `rgba(249, 115, 22, ${0.85 * (1 - wave)})`;
-        ctx.lineWidth = 4.5;
+        ctx.lineWidth = 4;
         ctx.beginPath();
-        ctx.arc(hunterCx, hunterCy, hunterSize * (0.44 + wave * 0.26), 0, Math.PI * 2);
+        ctx.arc(hunterCx, hunterCy, hunterSize * (0.44 + wave * 0.24), 0, Math.PI * 2);
         ctx.stroke();
 
         ctx.strokeStyle = '#FACC15';
-        ctx.lineWidth = 3.5;
+        ctx.lineWidth = 3;
         ctx.setLineDash([10, 6]);
         ctx.beginPath();
         ctx.arc(hunterCx, hunterCy, hunterSize * (0.48 + Math.sin(t * 28) * 0.035 + warnProg * 0.04), 0, Math.PI * 2);
@@ -663,11 +665,11 @@ export function createDetail(progress, bridge) {
         ctx.restore();
       }
 
-      // Hunter sprite: darkened back-turned aura during green, shoulder-shuddering + tilting + swelling during warn, full bright HD during red!
+      // Hunter sprite
       const shakeX = light === 'warn' ? Math.sin(t * 60) * (7 + warnProg * 5) : 0;
       const warnTilt = light === 'warn' ? Math.sin(t * 42) * (0.14 + warnProg * 0.09) : 0;
-      const warnSwell = light === 'warn' ? (1.07 + warnProg * 0.11 + Math.sin(t * 32) * 0.035) : 1.0;
-      const flipScaleX = Math.cos((1 - hunterFlipAnim) * Math.PI); // -1 facing away -> +1 facing player!
+      const warnSwell = light === 'warn' ? (1.06 + warnProg * 0.09 + Math.sin(t * 32) * 0.03) : 1.0;
+      const flipScaleX = Math.cos((1 - hunterFlipAnim) * Math.PI);
       const safeSX = Math.abs(flipScaleX) < 0.14 ? 0.14 : flipScaleX;
       const hImg = assets.getHunter(curHunterId);
       drawSprite(ctx, hImg, hunterCx + shakeX, hunterCy, hunterSize, hunterSize, {
@@ -683,36 +685,38 @@ export function createDetail(progress, bridge) {
         ctx.shadowColor = '#FF2A4B';
         ctx.shadowBlur = 14;
         ctx.beginPath();
-        ctx.arc(hunterCx - 11, hunterCy - hunterSize * 0.14, 4.5, 0, Math.PI * 2);
-        ctx.arc(hunterCx + 11, hunterCy - hunterSize * 0.14, 4.5, 0, Math.PI * 2);
+        ctx.arc(hunterCx - 10, hunterCy - hunterSize * 0.14, 4, 0, Math.PI * 2);
+        ctx.arc(hunterCx + 10, hunterCy - hunterSize * 0.14, 4, 0, Math.PI * 2);
         ctx.fill();
         ctx.shadowBlur = 0;
       }
 
-      // Pulsing "!" Warning icon above Hunter on Yellow Warning!
+      // Pulsing "!" Warning icon beside Hunter's upper shoulder (never overlaps Top HUD!)
       if (light === 'warn') {
-        ctx.font = '900 44px "PingFang SC", system-ui, sans-serif';
+        ctx.font = '900 38px "PingFang SC", system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.lineWidth = 6;
         ctx.strokeStyle = '#7F1D1D';
-        ctx.strokeText('!', hunterCx + shakeX, hunterCy - hunterSize * 0.46);
+        const bangX = hunterCx + shakeX + hunterSize * 0.42;
+        const bangY = Math.max(stageTop + 18, hunterCy - hunterSize * 0.28);
+        ctx.strokeText('!', bangX, bangY);
         ctx.fillStyle = '#FACC15';
-        ctx.fillText('!', hunterCx + shakeX, hunterCy - hunterSize * 0.46);
+        ctx.fillText('!', bangX, bangY);
       }
       ctx.restore();
 
-      // Traffic Light Status Pill right at edge of balcony
+      // Traffic Light Status Pill cleanly seated between Hunter base and checkered finish line
       const statusText = light === 'red'
         ? `🔴 ${hunterInfo.short}回头了! 别动!`
         : light === 'warn'
           ? '🟡 要回头了!! 快松手!'
           : `🟢 ${hunterInfo.short}背过身 · 按住狂奔!`;
       const statusBg = light === 'red' ? 'rgba(220,38,38,0.92)' : light === 'warn' ? 'rgba(234,179,8,0.94)' : 'rgba(16,185,129,0.88)';
-      drawBadge(ctx, width / 2, finishY - 26, statusText, {
+      drawBadge(ctx, width / 2, finishY - 24, statusText, {
         bg: statusBg,
         color: light === 'warn' ? '#111827' : '#FFFFFF',
-        fontSize: 15, h: 32, padX: 16,
+        fontSize: 14, h: 29, padX: 14,
       });
 
       // Comedic white brake-skid smoke puffs at Eggy's shoes!
@@ -810,29 +814,42 @@ export function createDetail(progress, bridge) {
       juice.draw(ctx);
       ctx.restore();
 
-      // 5. Top HUD: Timer + Progress Bar + Sound
+      // 5. Single-Row Compact Top HUD (y = safe.top + 22): Timer + Progress Bar + Sound
+      const topHudY = safe.top + 22;
       const timerColor = timeLeft <= 8 ? '#FF595E' : '#FFD43B';
-      drawBadge(ctx, 68, safe.top + 24, `⏱ ${timeLeft.toFixed(1)}s`, {
-        bg: 'rgba(15,23,42,0.75)', color: timerColor, fontSize: 19, h: 38, padX: 14,
+      const timerStr = `⏱ ${timeLeft.toFixed(1)}s`;
+      ctx.save();
+      ctx.font = '800 17.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+      const timerW = ctx.measureText(timerStr).width + 24;
+      ctx.restore();
+      const timerCx = 12 + timerW * 0.5;
+      drawBadge(ctx, timerCx, topHudY, timerStr, {
+        bg: 'rgba(15,23,42,0.75)', color: timerColor, fontSize: 17.5, h: 34, padX: 12,
       });
 
       const pct = Math.min(100, Math.round((pr?.progress || 0) * 100));
-      const pBarW = Math.min(148, width - 210);
-      const pBarX = width / 2 - pBarW / 2 + 8;
-      const pBarY = safe.top + 14;
+      const barAvailLeft = 12 + timerW + 10;
+      const barAvailRight = width - 64;
+      const pBarW = Math.min(186, Math.max(96, barAvailRight - barAvailLeft));
+      const pBarX = Math.round((barAvailLeft + barAvailRight) * 0.5 - pBarW * 0.5);
+      const pBarH = 22;
+      const pBarY = topHudY - pBarH * 0.5;
       ctx.fillStyle = 'rgba(15,23,42,0.68)';
-      roundRectPath(ctx, pBarX, pBarY, pBarW, 20, 10);
+      roundRectPath(ctx, pBarX, pBarY, pBarW, pBarH, 11);
       ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
       ctx.fillStyle = '#4ADE80';
-      roundRectPath(ctx, pBarX + 2, pBarY + 2, Math.max(8, (pBarW - 4) * (pct / 100)), 16, 8);
+      roundRectPath(ctx, pBarX + 2, pBarY + 2, Math.max(8, (pBarW - 4) * (pct / 100)), pBarH - 4, 9);
       ctx.fill();
       ctx.fillStyle = '#FFFFFF';
       ctx.font = '900 12px "PingFang SC", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`进度 ${pct}%`, pBarX + pBarW / 2, pBarY + 10);
+      ctx.fillText(`进度 ${pct}%`, pBarX + pBarW / 2, topHudY + 0.5);
 
-      soundRect = drawSoundButton(ctx, width - 34, safe.top + 24, audio.muted);
+      soundRect = drawSoundButton(ctx, width - 32, topHudY, audio.muted);
 
       // 6. Bottom Interactive Cue + Ready Eggy Color Selector Dots
       if (phase === 'ready') {

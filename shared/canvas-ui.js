@@ -143,7 +143,8 @@ export function createJuice() {
   }
 
   function burst(x, y, count = 16, colors = ['#FFD43B', '#FF6B6B', '#4CC9F0', '#FFFFFF'], speed = 260, size = 7) {
-    for (let i = 0; i < count; i++) {
+    const allowed = Math.min(count, Math.max(4, 110 - particles.length));
+    for (let i = 0; i < allowed; i++) {
       const a = Math.random() * Math.PI * 2;
       const sp = speed * (0.35 + Math.random() * 0.85);
       particles.push({
@@ -163,10 +164,12 @@ export function createJuice() {
   }
 
   function ring(x, y, maxR = 90, color = '#FFD43B') {
+    if (rings.length >= 16) rings.shift();
     rings.push({ x, y, r: 10, maxR, color, life: 0.36, maxLife: 0.36 });
   }
 
   function floatText(x, y, text, color = '#FFF59D', size = 28) {
+    if (texts.length >= 14) texts.shift();
     texts.push({ x, y, vy: -95, text, color, size, life: 0.85, maxLife: 0.85 });
   }
 
