@@ -1283,7 +1283,6 @@ export function createDetail(progress, bridge) {
         ctx.strokeStyle = 'rgba(15, 23, 42, 0.38)';
         ctx.lineWidth = 5;
         ctx.setLineDash([7, 7]);
-        ctx.lineDashOffset = -t * 36;
         ctx.beginPath();
         ctx.moveTo(startArcX, startArcY);
         ctx.quadraticCurveTo(ctrlX, ctrlY, endArcX, endArcY);

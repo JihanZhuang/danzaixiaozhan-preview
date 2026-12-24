@@ -108,11 +108,6 @@ export function createAudio(basePath = '../../shared/sfx/') {
       .then((arr) => {
         if (!arr) return;
         rawBytes.set(name, arr);
-        if (!blobUrls.has(name) && typeof Blob !== 'undefined' && typeof URL !== 'undefined' && URL.createObjectURL) {
-          try {
-            blobUrls.set(name, URL.createObjectURL(new Blob([arr], { type: 'audio/mpeg' })));
-          } catch (_) {}
-        }
         // Silently decode into AudioBuffer right away (zero audio output until unlock + play!)
         decodeFromBytes(name, arr);
       })
@@ -132,20 +127,15 @@ export function createAudio(basePath = '../../shared/sfx/') {
   }
 
   function ensureHtmlPool(name) {
-    const srcUrl = blobUrls.get(name) || `${basePath}${name}.mp3`;
     const existing = htmlPools.get(name);
-    if (existing && (existing.fromBlob || !blobUrls.has(name))) {
-      return existing;
-    }
+    if (existing) return existing;
+    const srcUrl = `${basePath}${name}.mp3`;
     const list = [];
     for (let i = 0; i < 4; i++) {
       const a = new Audio(srcUrl);
-      a.preload = 'auto';
-      if ('preservesPitch' in a) a.preservesPitch = false;
-      if ('webkitPreservesPitch' in a) a.webkitPreservesPitch = false;
       list.push(a);
     }
-    const pool = { list, idx: 0, fromBlob: blobUrls.has(name) };
+    const pool = { list, idx: 0 };
     htmlPools.set(name, pool);
     return pool;
   }

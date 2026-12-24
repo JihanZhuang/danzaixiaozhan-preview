@@ -602,10 +602,12 @@ export function createDetail(progress, bridge) {
         pc.height = size;
         const pctx = pc.getContext('2d');
         pctx.save();
+        drawSprite(pctx, img, cx, cy, R * 1.78, R * 1.78);
+        pctx.globalCompositeOperation = 'destination-in';
+        pctx.fillStyle = '#FFFFFF';
         pctx.beginPath();
         pctx.arc(cx, cy, R * 0.89, 0, Math.PI * 2);
-        pctx.clip();
-        drawSprite(pctx, img, cx, cy, R * 1.78, R * 1.78);
+        pctx.fill();
         pctx.restore();
         entry.portraitCanvas = pc;
 

@@ -1125,10 +1125,10 @@ export function createDetail(progress, bridge) {
       ctx.stroke();
       if (pct > 0) {
         ctx.save();
-        roundRectPath(ctx, pBarX + 2, pBarY + 2, pBarW - 4, pBarH - 4, 9);
-        ctx.clip();
         ctx.fillStyle = '#4ADE80';
-        roundRectPath(ctx, pBarX - 7, pBarY + 2, (pBarW - 4) * (pct / 100) + 9, pBarH - 4, 9);
+        const innerH = pBarH - 4;
+        const innerW = Math.min(pBarW - 4, Math.max(innerH, (pBarW - 4) * (pct / 100)));
+        roundRectPath(ctx, pBarX + 2, pBarY + 2, innerW, innerH, innerH * 0.5);
         ctx.fill();
         ctx.restore();
       }

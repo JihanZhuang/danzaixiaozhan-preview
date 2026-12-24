@@ -709,10 +709,9 @@ export function createDetail(progress, bridge) {
       }
       if (fillW >= 1.5) {
         ctx.save();
-        roundRectPath(ctx, barX, barY, barW, barH, 12);
-        ctx.clip();
         ctx.fillStyle = cachedBarGrad;
-        roundRectPath(ctx, barX - 12, barY, fillW + 12, barH, 12);
+        const visW = Math.min(barW, Math.max(barH, fillW));
+        roundRectPath(ctx, barX, barY, visW, barH, 12);
         ctx.fill();
         ctx.restore();
       }

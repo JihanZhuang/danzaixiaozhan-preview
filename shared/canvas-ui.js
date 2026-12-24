@@ -67,27 +67,31 @@ export function drawPillButton(ctx, rect, label, opts = {}) {
   roundRectPath(ctx, rect.x + 8, rect.y + dy + 4, rect.w - 16, rect.h * 0.38, radius);
   ctx.fill();
 
-  // Animated diagonal specular light-sweep (standard clip + alpha gradient, 100% Douyin Canvas2D compliant)
-  if (typeof shimmer === 'number') {
+  // Animated diagonal specular light-sweep (clamped strictly inside straight pill interior — zero ctx.clip()!)
+  if (typeof shimmer === 'number' && rect.w > radius * 1.4) {
     const cycle = (shimmer * 0.62) % 1.45;
     if (cycle <= 1.0) {
-      ctx.save();
-      roundRectPath(ctx, rect.x, rect.y + dy, rect.w, rect.h, radius);
-      ctx.clip();
-      const sx = rect.x - 48 + cycle * (rect.w + 96);
-      const sg = ctx.createLinearGradient(sx - 26, rect.y, sx + 26, rect.y + rect.h * 0.6);
-      sg.addColorStop(0, 'rgba(255,255,255,0)');
-      sg.addColorStop(0.5, 'rgba(255,255,255,0.44)');
-      sg.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = sg;
-      ctx.beginPath();
-      ctx.moveTo(sx - 24, rect.y + dy);
-      ctx.lineTo(sx + 14, rect.y + dy);
-      ctx.lineTo(sx - 6, rect.y + dy + rect.h);
-      ctx.lineTo(sx - 44, rect.y + dy + rect.h);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+      const innerL = rect.x + Math.min(20, radius * 0.72);
+      const innerR = rect.x + rect.w - Math.min(20, radius * 0.72);
+      const topY = rect.y + dy + 3;
+      const botY = rect.y + dy + rect.h - 3;
+      const sx = innerL - 10 + cycle * (innerR - innerL + 20);
+      const x0Top = Math.max(innerL, Math.min(innerR, sx - 12));
+      const x1Top = Math.max(innerL, Math.min(innerR, sx + 14));
+      const x1Bot = Math.max(innerL, Math.min(innerR, sx + 2));
+      const x0Bot = Math.max(innerL, Math.min(innerR, sx - 24));
+      if (x1Top - x0Top > 1.5 || x1Bot - x0Bot > 1.5) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(255,255,255,0.34)';
+        ctx.beginPath();
+        ctx.moveTo(x0Top, topY);
+        ctx.lineTo(x1Top, topY);
+        ctx.lineTo(x1Bot, botY);
+        ctx.lineTo(x0Bot, botY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
     }
   }
 

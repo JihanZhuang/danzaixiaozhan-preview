@@ -966,23 +966,22 @@ export function createDetail(progress, bridge) {
     roundRectPath(ctx, padX, padY, pw, ph, 20);
     ctx.fill();
 
-    // Tiled cobblestone pattern
+    // Tiled cobblestone pattern (inset cleanly from rounded corners — zero ctx.clip())
     ctx.save();
-    roundRectPath(ctx, padX, padY, pw, ph, 20);
-    ctx.clip();
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.11)';
     ctx.lineWidth = 1.5;
     const step = 44;
-    for (let x = padX; x <= padX + pw; x += step) {
+    const inset = 14;
+    for (let x = padX + step; x <= padX + pw - step * 0.4; x += step) {
       ctx.beginPath();
-      ctx.moveTo(x, padY);
-      ctx.lineTo(x, padY + ph);
+      ctx.moveTo(x, padY + inset);
+      ctx.lineTo(x, padY + ph - inset);
       ctx.stroke();
     }
-    for (let y = padY; y <= padY + ph; y += step) {
+    for (let y = padY + step; y <= padY + ph - step * 0.4; y += step) {
       ctx.beginPath();
-      ctx.moveTo(padX, y);
-      ctx.lineTo(padX + pw, y);
+      ctx.moveTo(padX + inset, y);
+      ctx.lineTo(padX + pw - inset, y);
       ctx.stroke();
     }
     ctx.restore();

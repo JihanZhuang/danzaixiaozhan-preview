@@ -95,15 +95,29 @@ def export_game(game_id: str):
             '  <script src="douyin-interact-bridge-sdk.js"></script>\n</head>',
         )
     idx_path.write_text(idx_html, encoding="utf-8")
-    (dst / "douyin-interact-bridge-sdk.js").write_text(BRIDGE_SHIM, encoding="utf-8")
+    shutil.copy2(ROOT / "shared/douyin-interact-bridge-sdk.js", dst / "douyin-interact-bridge-sdk.js")
+    (dst / "openplay.json").write_text(
+        '{\n  "detailEntry": "scenes/detail.js",\n  "orientation": "portrait",\n  "feedOrientation": "portrait",\n  "customDetailEntryButton": true\n}\n',
+        encoding="utf-8",
+    )
 
-    # Copy shared core files
+    # Copy shared core files (omit 2D dy-runtime.js in Three.js games to prevent h5.canvas-context-conflict)
     sh_dst = dst / "shared"
     sh_dst.mkdir(exist_ok=True)
-    for fname in ["dy-runtime.js", "audio.js", "assets.js", "canvas-ui.js"]:
+    for fname in ["audio.js", "assets.js", "canvas-ui.js"]:
         shutil.copy2(ROOT / "shared" / fname, sh_dst / fname)
+    rt_name = "dy-three-runtime.js" if uses_three else "dy-runtime.js"
+    rt_txt = (ROOT / "shared" / rt_name).read_text(encoding="utf-8")
+    rt_txt = re.sub(
+        r"const readyFn = [\s\S]*?: \(\) => \{\}\);",
+        "const readyFn = dy.deferFeedReady();",
+        rt_txt,
+        count=1,
+    )
+    rt_txt = rt_txt.replace("try { readyFn(); } catch (_) {}", "readyFn();")
+    rt_txt = rt_txt.replace("window.dy.", "dy.")
+    (sh_dst / rt_name).write_text(rt_txt, encoding="utf-8")
     if uses_three:
-        shutil.copy2(ROOT / "shared/dy-three-runtime.js", sh_dst / "dy-three-runtime.js")
         shutil.copytree(ROOT / "shared/vendor", sh_dst / "vendor")
 
     # Copy ONLY used MP3 SFX (prevents h5.unused-audio warnings!)

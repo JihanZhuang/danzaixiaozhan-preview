@@ -1051,7 +1051,6 @@ export function createDetail(progress, bridge) {
             else ctx.lineTo(ptS.x, ptS.y);
           }
           ctx.setLineDash([5, 6]);
-          ctx.lineDashOffset = -t * 28;
           ctx.strokeStyle = 'rgba(15, 23, 42, 0.34)';
           ctx.lineWidth = 4.5;
           ctx.stroke();

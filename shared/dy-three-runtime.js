@@ -62,14 +62,15 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
   };
 
   const progress = { selectedEggy: 'yellow', squishes: 0, feedTaps: 0 };
-  const readyFn = hasRealDy && typeof window.dy.deferFeedReady === 'function' ? window.dy.deferFeedReady() : () => {};
+  const readyFn = typeof dy !== 'undefined' && typeof dy.deferFeedReady === 'function'
+    ? dy.deferFeedReady()
+    : (hasRealDy && typeof window.dy.deferFeedReady === 'function' ? window.dy.deferFeedReady() : () => {});
 
   const bridge = {
     isDouyinHost: hasRealDy,
     isDetailActive() {
       return state.visible && state.sceneName === 'detail';
     },
-    THREE,
     renderer,
     enterDetail() {
       if (hasRealDy && typeof window.dy.enterDetail === 'function') {
@@ -199,6 +200,21 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
       state.lastTime = performance.now();
     }
     resizeAll();
+    if (state.visible && state.active) {
+      renderer.clear();
+      state.active.render3D?.(renderer);
+      const eff = state.dpr * state.uiScale;
+      hudCtx.setTransform(eff, 0, 0, eff, 0, 0);
+      hudCtx.clearRect(0, 0, state.width, state.height);
+      state.active.drawHUD?.(hudCtx, state.width, state.height, bridge);
+      hudTex.needsUpdate = true;
+      renderer.clearDepth();
+      renderer.render(hudScene, hudCam);
+      if (!state.readySent) {
+        state.readySent = true;
+        try { readyFn(); } catch (_) {}
+      }
+    }
   }
 
   function syncScene() {

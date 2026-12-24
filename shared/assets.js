@@ -79,13 +79,13 @@ export function assetUrl(category, id, basePath = '../../shared/assets/') {
 
 export function createAssetBank(basePath = '../../shared/assets/') {
   const cache = new Map();
+  const loadedSet = new WeakSet();
 
   function get(category, id) {
     const key = `${category}/${id}`;
     if (cache.has(key)) return cache.get(key);
     const img = new Image();
-    img._loaded = false;
-    img.onload = () => { img._loaded = true; };
+    img.onload = () => { loadedSet.add(img); };
     img.src = assetUrl(category, id, basePath);
     cache.set(key, img);
     return img;
@@ -94,12 +94,15 @@ export function createAssetBank(basePath = '../../shared/assets/') {
   function preload(specs) {
     return Promise.all(specs.map(([cat, id]) => new Promise((resolve) => {
       const img = get(cat, id);
-      if (img._loaded || (img.complete && img.naturalWidth > 0)) {
-        img._loaded = true;
+      if (loadedSet.has(img) || (img.complete && img.naturalWidth > 0)) {
+        loadedSet.add(img);
         resolve(img);
         return;
       }
-      const done = () => { img._loaded = img.naturalWidth > 0; resolve(img); };
+      const done = () => {
+        if (img.naturalWidth > 0) loadedSet.add(img);
+        resolve(img);
+      };
       img.addEventListener('load', done, { once: true });
       img.addEventListener('error', done, { once: true });
     })));

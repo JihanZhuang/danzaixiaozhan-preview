@@ -48,9 +48,9 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
     score: 0,
   };
 
-  const readyFn = hasRealDy && typeof window.dy.deferFeedReady === 'function'
-    ? window.dy.deferFeedReady()
-    : () => {};
+  const readyFn = typeof dy !== 'undefined' && typeof dy.deferFeedReady === 'function'
+    ? dy.deferFeedReady()
+    : (hasRealDy && typeof window.dy.deferFeedReady === 'function' ? window.dy.deferFeedReady() : () => {});
 
   const bridge = {
     isDouyinHost: hasRealDy,
@@ -179,6 +179,15 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
       state.lastTime = performance.now();
     }
     resizeCanvas();
+    if (state.visible && state.active) {
+      const eff = state.dpr * state.uiScale;
+      ctx.setTransform(eff, 0, 0, eff, 0, 0);
+      state.active.draw?.(ctx, state.width, state.height, bridge);
+      if (!state.readySent && (!state.active.playable || state.active.playable())) {
+        state.readySent = true;
+        try { readyFn(); } catch (_) {}
+      }
+    }
   }
 
   function syncScene() {
