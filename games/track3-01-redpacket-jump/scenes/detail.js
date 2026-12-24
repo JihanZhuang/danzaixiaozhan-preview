@@ -751,7 +751,10 @@ export function createDetail(progress, bridge) {
   function triggerTntExplosion(barrel) {
     audio.play('slam', 0.88, 0.96);
     audio.play('firework', 0.90, 1.02);
-    juice.addShake(18);
+    juice.hitStop(0.048);
+    juice.flash('#FEF08A', 0.28, 0.10);
+    juice.slash(barrel.x, barrel.y, claw.angle + 0.25, 138, '#FFFBEB', 9, true);
+    juice.punch(14, -Math.sin(claw.angle), -Math.cos(claw.angle), 0.028);
     juice.burst(barrel.x, barrel.y, 34, ['#FF595E', '#FFD43B', '#FF922B', '#FFF3BF'], 380, 7.5);
     juice.ring(barrel.x, barrel.y, 132, '#FF922B');
     juice.ring(barrel.x, barrel.y, 92, '#FFD43B');
@@ -806,9 +809,10 @@ export function createDetail(progress, bridge) {
       fishSlapAnim = 1;
       audio.play('fish_slap', 0.88, 1.04);
       audio.play('rocket', 0.82, 1.12);
-      juice.addShake(13);
       const hx = pivotX + Math.sin(claw.angle) * claw.len;
       const hy = pivotY + Math.cos(claw.angle) * claw.len;
+      juice.slash(hx, hy, claw.angle + Math.PI * 0.5, 112, '#7DD3FC', 8, true);
+      juice.punch(12, -Math.sin(claw.angle), -Math.cos(claw.angle), 0.024);
       juice.burst(hx, hy, 22, ['#38BDF8', '#FFD43B', '#FFF3BF'], 320, 6.5);
       juice.ring(hx, hy, 96, '#38BDF8');
       juice.floatText(width * 0.5, deckY + 46, '🐟 咸鱼神力秒拉! +188福分暴击!', '#7DD3FC', 23);
@@ -846,7 +850,7 @@ export function createDetail(progress, bridge) {
         crew.push(nextEggy);
         audio.play('win', 0.82, 1.06);
         audio.play('giggle', 0.82, 1.08);
-        juice.addShake(10);
+        juice.punch(9, 0, -1, 0.020);
         juice.burst(pivotX, deckY - 18, 26, ['#FF7EB6', '#4CC9F0', '#FFD43B', '#8CE99A'], 310, 7);
         awardWealth(
           it.value + fishBonus,
@@ -864,7 +868,9 @@ export function createDetail(progress, bridge) {
       audio.play('win', 0.90, 1.04);
       audio.play('firework', 0.88);
       audio.play('coin', 0.88, 1.15);
-      juice.addShake(20);
+      juice.flash('#FEF08A', 0.25, 0.10);
+      juice.punch(16, 0, -1, 0.032);
+      juice.slash(pivotX, deckY + 20, 0.35, 145, '#FFFBEB', 9, true);
       juice.burst(width * 0.5, deckY + 34, 42, ['#FFD43B', '#FFFBEB', '#F472B6', '#38BDF8'], 420, 8.5);
       juice.ring(width * 0.5, deckY + 24, 175, '#FFD43B');
       awardWealth(
@@ -878,7 +884,7 @@ export function createDetail(progress, bridge) {
     } else if (it.type === 'dragon_pearl' || it.type === 'jade_ruyi') {
       audio.play('coin', 0.86, 1.18);
       audio.play('combo', 0.80, 1.16);
-      juice.addShake(11);
+      juice.punch(10, 0, -1, 0.022);
       const col = it.type === 'dragon_pearl' ? '#7DD3FC' : '#6EE7B7';
       juice.burst(pivotX, deckY + 12, 24, [col, '#FFD43B', '#FFFFFF'], 310, 6.5);
       awardWealth(
@@ -893,10 +899,12 @@ export function createDetail(progress, bridge) {
       audio.play('crack', 0.65, 0.85);
       awardWealth(it.value + fishBonus, pivotX, deckY + 18, `🪨 +${it.value + fishBonus}福分`, '#CBD5E1', 4);
     } else {
-      audio.play('coin', 0.85, it.type === 'gold_giant' ? 0.96 : 1.12);
+      audio.playCombo('coin', Math.min(9, grabsCount - 1), 0.85);
       if (it.type === 'gold_giant') {
         audio.play('combo', 0.72, 1.05);
-        juice.addShake(9);
+        juice.punch(8, 0, -1, 0.018);
+      } else {
+        juice.punch(5, 0, -1, 0.010);
       }
       juice.burst(pivotX, deckY + 12, it.type === 'gold_giant' ? 24 : 14, ['#FFD43B', '#FFF3BF', '#FF595E'], 280, 6.5);
       awardWealth(
@@ -927,7 +935,9 @@ export function createDetail(progress, bridge) {
         yankTapsOnCurrent++;
         const hx = pivotX + Math.sin(claw.angle) * claw.len;
         const hy = pivotY + Math.cos(claw.angle) * claw.len;
-        audio.play('pop', 0.46, 1.18 + Math.min(0.24, yankTapsOnCurrent * 0.03));
+        audio.playCombo('pop', Math.min(9, yankTapsOnCurrent - 1), 0.50);
+        juice.slash(hx, hy, claw.angle + Math.PI * 0.5, 52, '#FFFBEB', 5, false);
+        juice.punch(3.5, -Math.sin(claw.angle), -Math.cos(claw.angle), 0.008);
         juice.burst(hx, hy, 8, ['#FFD43B', '#FFFBEB', '#FDE047'], 195, 4.6);
         juice.ring(hx, hy, 36, '#FFD43B');
         juice.ring(pivotX, pivotY + 8, 28, '#FFD43B');
@@ -1005,35 +1015,36 @@ export function createDetail(progress, bridge) {
       resetGame();
     },
     update(dt) {
-      time += dt;
+      const simDt = juice.consumeDt(dt);
+      time += simDt;
       juice.update(dt);
-      if (wealthPop > 0) wealthPop = Math.max(0, wealthPop - dt * 3.5);
-      if (fishSlapAnim > 0) fishSlapAnim = Math.max(0, fishSlapAnim - dt * 2.6);
-      if (yankSurge > 0) yankSurge = Math.max(0, yankSurge - dt * 5.2);
+      if (wealthPop > 0) wealthPop = Math.max(0, wealthPop - simDt * 3.5);
+      if (fishSlapAnim > 0) fishSlapAnim = Math.max(0, fishSlapAnim - simDt * 2.6);
+      if (yankSurge > 0) yankSurge = Math.max(0, yankSurge - simDt * 5.2);
 
       // Animate spawned treasure pop-in
       for (let i = 0; i < items.length; i++) {
         if (items[i].popIn < 1) {
-          items[i].popIn = Math.min(1, items[i].popIn + dt * 3.8);
+          items[i].popIn = Math.min(1, items[i].popIn + simDt * 3.8);
         }
       }
 
       // Animate coin fountain flying into wealth badge
       for (let i = coinArcs.length - 1; i >= 0; i--) {
         const c = coinArcs[i];
-        c.t += dt;
-        c.spin += dt * 14;
+        c.t += simDt;
+        c.spin += simDt * 14;
         if (c.t >= c.dur) {
           coinArcs.splice(i, 1);
           continue;
         }
         const p = c.t / c.dur;
         if (p < 0.35) {
-          c.vy += 420 * dt;
-          c.x += c.vx * dt;
-          c.y += c.vy * dt;
+          c.vy += 420 * simDt;
+          c.x += c.vx * simDt;
+          c.y += c.vy * simDt;
         } else {
-          const pull = Math.min(1, dt * 14);
+          const pull = Math.min(1, simDt * 14);
           c.x += (c.tx - c.x) * pull;
           c.y += (c.ty - c.y) * pull;
         }
@@ -1041,7 +1052,7 @@ export function createDetail(progress, bridge) {
 
       if (phase !== 'play') return;
 
-      timeLeft = Math.max(0, timeLeft - dt);
+      timeLeft = Math.max(0, timeLeft - simDt);
       if (timeLeft <= 0) {
         phase = 'over';
         progress.score = wealth;
@@ -1053,7 +1064,7 @@ export function createDetail(progress, bridge) {
       // Claw state machine
       const crewMult = getCrewMultiplier();
       if (claw.state === 'swing') {
-        claw.swingPhase += dt * 2.15;
+        claw.swingPhase += simDt * 2.15;
         claw.angle = Math.sin(claw.swingPhase) * 1.18;
         claw.len = claw.minLen;
         if (claw.bufferedTap) {
@@ -1061,7 +1072,7 @@ export function createDetail(progress, bridge) {
         }
       } else if (claw.state === 'shoot') {
         const shootSpd = 660 * (1 + crew.length * 0.06);
-        claw.len += shootSpd * dt;
+        claw.len += shootSpd * simDt;
         const cx = pivotX + Math.sin(claw.angle) * claw.len;
         const cy = pivotY + Math.cos(claw.angle) * claw.len;
 
@@ -1093,8 +1104,24 @@ export function createDetail(progress, bridge) {
             if (caught.reelSpeed <= 300) {
               heavyCatchCount++;
             }
-            audio.play('pop', 0.72, caught.reelSpeed < 240 ? 0.86 : 1.12);
-            juice.ring(caught.x, caught.y, caught.r * 1.8, '#FFD43B');
+
+            const dirX = Math.sin(claw.angle);
+            const dirY = Math.cos(claw.angle);
+            if (caught.value >= 500) {
+              // Metallic high-value latch crunch: 42ms hitstop + cross-spark + directional camera kick!
+              const sparkCol = ITEM_SPECS[caught.type]?.color || '#FFD43B';
+              juice.hitStop(0.042);
+              juice.slash(caught.x, caught.y, claw.angle + 0.35, caught.r * 3.2, '#FFFBEB', 7.5, true);
+              juice.punch(9, dirX, dirY, 0.022);
+              juice.burst(caught.x, caught.y, 14, ['#FFFBEB', sparkCol, '#FFD43B'], 260, 6);
+              audio.play('crack', 0.62, 1.32);
+            } else if (caught.type !== 'rock') {
+              juice.slash(caught.x, caught.y, claw.angle, caught.r * 2.3, '#FFD43B', 5.5, false);
+              juice.punch(5, dirX, dirY, 0.012);
+            }
+
+            audio.play('pop', 0.74, caught.reelSpeed < 240 ? 0.86 : 1.12);
+            juice.ring(caught.x, caught.y, caught.r * 1.9, '#FFD43B');
             if (fishArmed && fishCharge >= 3) {
               activateSupersonicYank();
             }
@@ -1114,7 +1141,7 @@ export function createDetail(progress, bridge) {
         if (claw.supersonic) {
           baseSpd = 1780;
         }
-        claw.len -= baseSpd * dt;
+        claw.len -= baseSpd * simDt;
         if (claw.len <= claw.minLen) {
           completeReelCapture();
         }
@@ -1154,7 +1181,7 @@ export function createDetail(progress, bridge) {
       const frenzy = phase === 'play' && timeLeft <= 10;
 
       ctx.save();
-      juice.applyShake(ctx);
+      juice.applyShake(ctx, w, h);
 
       // 60fps Gradient Cache (keyed by w|h and layout anchors)
       const cacheKey = `${w}|${h}|${deckY}|${mineTop}|${mineBottom}`;

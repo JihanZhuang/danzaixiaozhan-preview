@@ -256,6 +256,7 @@ export function createDetail(progress, bridge) {
     jarShakeOffset = 1.0;
     audio.play('boing', 0.9, 0.9);
     audio.play('squish', 0.7, 1.1);
+    juice.punch(14, 0, -1, 0.026);
     juice.addShake(16);
     juice.floatText(w / 2, jar.y + 45, '📳 强力摇罐子!!', '#4CC9F0', 26);
     for (const b of balls) {
@@ -291,14 +292,38 @@ export function createDetail(progress, bridge) {
     });
     fishSwingFx = { x: best.x, y: best.y, timer: 0.42 };
     audio.play('fish_slap', 0.95);
-    juice.addShake(14);
+    juice.hitStop(0.038);
+    juice.punch(12, best.x < w / 2 ? -1 : 1, -0.3, 0.024);
+    juice.slash(best.x, best.y, -0.35, 92, '#FEF08A', 7.5);
+    juice.flash('#FEF08A', 0.18, 0.07);
     juice.ring(best.x, best.y, best.r * 2.2, '#FFD43B');
     juice.burst(best.x, best.y, 24, ['#FFD43B', '#FFFFFF', TIERS[best.tier].rim], 340, 7);
     juice.floatText(best.x, best.y - 26, '啪!! 咸鱼拍飞!', '#FFD43B', 26);
     return true;
   }
 
+  function applyRadialMergeImpulse(cx, cy, newTier, newRadius) {
+    const pushRange = newRadius * 2.6;
+    const pushSpeed = (110 + newTier * 18) * jar.scale;
+    for (const nb of balls) {
+      if (nb.merged) continue;
+      const ndx = nb.x - cx;
+      const ndy = nb.y - cy;
+      const nd = Math.hypot(ndx, ndy);
+      if (nd < pushRange) {
+        const falloff = 1 - (nd / pushRange) * 0.45;
+        const ux = nd > 0.5 ? ndx / nd : (Math.random() < 0.5 ? -1 : 1);
+        const uy = nd > 0.5 ? ndy / nd : -1;
+        nb.vx += ux * pushSpeed * falloff;
+        nb.vy += (uy * pushSpeed - 22 * jar.scale) * falloff;
+        nb.omega += (Math.random() - 0.5) * 4.2 * falloff;
+        nb.squash = Math.max(nb.squash, 0.25);
+      }
+    }
+  }
+
   function stepPhysics(dt) {
+    if (dt <= 0) return;
     const SUBSTEPS = 8;
     const subDt = dt / SUBSTEPS;
     const g = 1220 * jar.scale;
@@ -419,12 +444,21 @@ export function createDetail(progress, bridge) {
         const my = (a.y + b.y) * 0.5;
         mergeChain++;
         chainTimer = 1.6;
+        const mergeChainStep = Math.max(0, mergeChain - 1);
 
         if (a.tier >= TIERS.length - 1) {
           // Two Ultimate Elephants merged -> MEGA JACKPOT!!
+          const maxTier = TIERS.length - 1;
+          const maxRadius = tierRadius(maxTier);
+          applyRadialMergeImpulse(mx, my, maxTier, maxRadius);
           score += 500;
           audio.play('firework', 0.95);
           audio.play('win', 0.85);
+          audio.playCombo('pop', mergeChainStep, 0.9);
+          juice.hitStop(0.055);
+          juice.punch(6 + maxTier * 1.2, 0, 1, 0.014 + maxTier * 0.002);
+          juice.slash(mx, my, Math.random() * Math.PI, 64 + maxTier * 8, '#FFFBEB', 7);
+          juice.flash('#FEF08A', 0.26, 0.10);
           juice.addShake(18);
           juice.burst(mx, my, 42, ['#FFD43B', '#FF7EB6', '#4CC9F0', '#FFFFFF'], 420, 9);
           juice.ring(mx, my, 160, '#FFD43B');
@@ -438,37 +472,49 @@ export function createDetail(progress, bridge) {
             juice.floatText(mx, Math.max(jar.y + 34, my - 56), '🐟 连合奖励 · 咸鱼+1!', '#FFD43B', 22);
           }
         } else {
-          const nt = a.tier + 1;
-          const nr = tierRadius(nt);
-          const cx = Math.max(jar.x + nr + 2, Math.min(jar.x + jar.w - nr - 2, mx));
-          const cy = Math.min(jar.y + jar.h - nr - 1, my);
+          const newTier = a.tier + 1;
+          const newRadius = tierRadius(newTier);
+          const cx = Math.max(jar.x + newRadius + 2, Math.min(jar.x + jar.w - newRadius - 2, mx));
+          const cy = Math.min(jar.y + jar.h - newRadius - 1, my);
+
+          // Radial jelly shockwave pushes neighboring balls within newRadius * 2.6 outward & triggers squash wobble!
+          applyRadialMergeImpulse(cx, cy, newTier, newRadius);
+
           balls.push({
             id: nextId++,
-            tier: nt,
+            tier: newTier,
             x: cx,
             y: cy,
             vx: (a.vx + b.vx) * 0.35,
             vy: Math.min(-60, (a.vy + b.vy) * 0.35 - 55),
-            r: nr,
+            r: newRadius,
             rot: 0,
             omega: (Math.random() - 0.5) * 2,
             age: 0.4,
             squash: 0.36,
             merged: false,
           });
-          const isNewBigEggy = nt >= 6;
-          if (nt > highestTier) highestTier = nt;
-          const bonus = TIERS[nt].pts + (mergeChain > 1 ? mergeChain * 5 : 0);
+          const isNewBigEggy = newTier >= 6;
+          if (newTier > highestTier) highestTier = newTier;
+          const bonus = TIERS[newTier].pts + (mergeChain > 1 ? mergeChain * 5 : 0);
           score += bonus;
-          const sfx = nt >= 6 || mergeChain >= 2 ? 'combo' : 'pop';
-          audio.play(sfx, 0.85, Math.min(1.6, 0.92 + nt * 0.05 + mergeChain * 0.05));
-          juice.addShake(Math.min(12, 3 + nt * 0.8));
-          juice.ring(cx, cy, nr * 1.9, TIERS[nt].rim);
-          juice.burst(cx, cy, 12 + nt * 2, [TIERS[nt].rim, TIERS[nt].fill, '#FFFFFF', '#FFD43B'], 210 + nt * 16, 5 + nt * 0.3);
-          const lbl = mergeChain >= 2 ? `${mergeChain}连合! +${bonus}` : `${TIERS[nt].name} +${bonus}`;
-          juice.floatText(cx, cy - nr * 0.6, lbl, nt >= 6 ? '#FFD43B' : '#FFFFFF', nt >= 6 ? 25 : 21);
 
-          // Dynamic Salted-Fish Recharge on 2+ chain merges OR merging into Main Six-Eggy tier (nt >= 6)!
+          juice.hitStop(0.028 + Math.min(0.035, newTier * 0.004));
+          juice.punch(6 + newTier * 1.2, 0, 1, 0.014 + newTier * 0.002);
+          juice.slash(cx, cy, Math.random() * Math.PI, 64 + newTier * 8, '#FFFBEB', 6);
+          if (newTier >= 6 || mergeChain >= 3) {
+            juice.flash(TIERS[newTier].fill, 0.16, 0.07);
+          }
+          audio.playCombo('pop', mergeChainStep, 0.88);
+          if (isNewBigEggy || mergeChain >= 2) {
+            audio.playCombo('combo', mergeChainStep, 0.76);
+          }
+          juice.ring(cx, cy, newRadius * 1.9, TIERS[newTier].rim);
+          juice.burst(cx, cy, 12 + newTier * 2, [TIERS[newTier].rim, TIERS[newTier].fill, '#FFFFFF', '#FFD43B'], 210 + newTier * 16, 5 + newTier * 0.3);
+          const lbl = mergeChain >= 2 ? `${mergeChain}连合! +${bonus}` : `${TIERS[newTier].name} +${bonus}`;
+          juice.floatText(cx, cy - newRadius * 0.6, lbl, newTier >= 6 ? '#FFD43B' : '#FFFFFF', newTier >= 6 ? 25 : 21);
+
+          // Dynamic Salted-Fish Recharge on 2+ chain merges OR merging into Main Six-Eggy tier (newTier >= 6)!
           const isChainCombo = mergeChain >= 2 && !dropChainFishRewarded;
           if (isChainCombo || isNewBigEggy) {
             if (isChainCombo) dropChainFishRewarded = true;
@@ -478,7 +524,7 @@ export function createDetail(progress, bridge) {
               audio.play('giggle', 0.78, 1.06);
               audio.play('coin', 0.84, 1.12);
               juice.ring(fishBtnRect.x + fishBtnRect.w / 2, fishBtnRect.y + fishBtnRect.h / 2, 72, '#FFD43B');
-              juice.floatText(cx, Math.max(jar.y + 32, cy - nr - 30), '🐟 连合奖励 · 咸鱼+1!', '#FFD43B', 22);
+              juice.floatText(cx, Math.max(jar.y + 32, cy - newRadius - 30), '🐟 连合奖励 · 咸鱼+1!', '#FFD43B', 22);
             }
           }
         }
@@ -704,6 +750,8 @@ export function createDetail(progress, bridge) {
     update(dt) {
       t += dt;
       juice.update(dt);
+      const simDt = juice.consumeDt(dt);
+
       if (dropCooldown > 0) {
         dropCooldown = Math.max(0, dropCooldown - dt);
         if (dropCooldown <= 0 && queuedDropX !== null && !gameOver && !slapMode) {
@@ -714,13 +762,13 @@ export function createDetail(progress, bridge) {
       }
       if (fishBtnPulse > 0) fishBtnPulse = Math.max(0, fishBtnPulse - dt * 2.4);
       if (chainTimer > 0) {
-        chainTimer -= dt;
+        chainTimer -= simDt;
         if (chainTimer <= 0) {
           mergeChain = 0;
           dropChainFishRewarded = false;
         }
       }
-      if (jarShakeOffset > 0) jarShakeOffset = Math.max(0, jarShakeOffset - dt * 3.2);
+      if (jarShakeOffset > 0) jarShakeOffset = Math.max(0, jarShakeOffset - simDt * 3.2);
       if (fishSwingFx) {
         fishSwingFx.timer -= dt;
         if (fishSwingFx.timer <= 0) fishSwingFx = null;
@@ -740,11 +788,11 @@ export function createDetail(progress, bridge) {
       if (gameOver) return;
 
       for (const b of balls) {
-        b.age += dt;
-        b.squash *= Math.exp(-dt * 12);
+        b.age += simDt;
+        b.squash *= Math.exp(-simDt * 12);
       }
 
-      stepPhysics(dt);
+      stepPhysics(simDt);
 
       // Danger line check (2.5s grace timer on settled balls > 1.2s old!)
       let overLine = false;
@@ -759,22 +807,23 @@ export function createDetail(progress, bridge) {
           dangerAlarmPlayed = true;
           audio.play('alarm', 0.55, 1.15);
         }
-        dangerTimer += dt;
+        dangerTimer += simDt;
         if (dangerTimer >= 2.5) {
           gameOver = true;
           progress.score = score;
           audio.play('fail', 0.85);
-          juice.addShake(14);
+          juice.punch(12, 0, 1, 0.024);
+          juice.flash('#FF595E', 0.22, 0.09);
         }
       } else {
-        dangerTimer = Math.max(0, dangerTimer - dt * 2.5);
+        dangerTimer = Math.max(0, dangerTimer - simDt * 2.5);
         if (dangerTimer === 0) dangerAlarmPlayed = false;
       }
     },
     draw(ctx, width, height) {
       const safe = bridge.getSafeRect();
       ctx.save();
-      juice.applyShake(ctx);
+      juice.applyShake(ctx, width, height);
 
       // 1. Cozy midnight-party gradient background (cached by width|height!)
       const nextBgKey = `${width}|${height}`;
@@ -1040,10 +1089,14 @@ export function createDetail(progress, bridge) {
       if (gameOver) {
         const best = TIERS[highestTier];
         resultBtns = drawResultCard(ctx, width, height, {
-          title: '🍉 Q弹合合乐战报',
+          title: '🍉 Q弹合合战报',
           scoreText: `${score} 分`,
           badge: `最高合成 · ${best.name}`,
-          subtitle: highestTier >= 10 ? '传说级! 居然合出了巨型疯象!' : '善用底部咸鱼一拍与摇一摇冲刺巨型疯象!',
+          subtitle: highestTier >= 10
+            ? '传说达成 · 合出巨型疯象莫比!'
+            : highestTier >= 6
+              ? '已解锁主角蛋仔 · 冲刺巨型疯象!'
+              : '巧用咸鱼拍飞与摇罐 · 冲刺大蛋仔!',
           img: assets.get(best.cat, best.id),
           accent: '#FFD43B',
           btnLabel: '再来一局',

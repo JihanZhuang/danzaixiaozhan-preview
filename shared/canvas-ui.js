@@ -1,9 +1,9 @@
 /**
- * Canvas 2D UI, Juice, Particle, ScreenShake & Result Card helpers.
+ * Canvas 2D UI, Game-Feel (Hitstop / Recoil / Camera Punch / Slash Sparks), & Result Card helpers.
  * Everything renders onto the single <canvas> (no HTML DOM overlays inside games).
  */
 export function roundRectPath(ctx, x, y, w, h, r) {
-  const rr = Math.min(r, w / 2, h / 2);
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
   ctx.beginPath();
   ctx.moveTo(x + rr, y);
   ctx.arcTo(x + w, y, x + w, y + h, rr);
@@ -51,7 +51,6 @@ export function drawPillButton(ctx, rect, label, opts = {}) {
   } = opts;
   const dy = pressed ? 4 : 0;
   ctx.save();
-  // Drop shadow / 3D lip
   if (!pressed) {
     ctx.fillStyle = 'rgba(0,0,0,0.28)';
     roundRectPath(ctx, rect.x, rect.y + 6, rect.w, rect.h, radius);
@@ -64,7 +63,6 @@ export function drawPillButton(ctx, rect, label, opts = {}) {
   roundRectPath(ctx, rect.x, rect.y + dy, rect.w, rect.h, radius);
   ctx.fill();
 
-  // Gloss top rim
   ctx.fillStyle = 'rgba(255,255,255,0.26)';
   roundRectPath(ctx, rect.x + 8, rect.y + dy + 4, rect.w - 16, rect.h * 0.38, radius);
   ctx.fill();
@@ -80,26 +78,57 @@ export function drawPillButton(ctx, rect, label, opts = {}) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const fullText = icon ? `${icon} ${label}` : label;
+  const maxTextW = Math.max(40, rect.w - 20);
   ctx.font = `900 ${fontSize}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
   if (subLabel) {
-    ctx.fillText(fullText, rect.x + rect.w / 2, rect.y + dy + rect.h * 0.39);
-    ctx.font = `700 ${Math.max(12, fontSize - 7)}px "PingFang SC", system-ui, sans-serif`;
+    ctx.fillText(fullText, rect.x + rect.w / 2, rect.y + dy + rect.h * 0.39, maxTextW);
+    ctx.font = `700 ${Math.max(11, fontSize - 7)}px "PingFang SC", system-ui, sans-serif`;
     ctx.globalAlpha = 0.85;
-    ctx.fillText(subLabel, rect.x + rect.w / 2, rect.y + dy + rect.h * 0.72);
+    ctx.fillText(subLabel, rect.x + rect.w / 2, rect.y + dy + rect.h * 0.72, maxTextW);
   } else {
-    ctx.fillText(fullText, rect.x + rect.w / 2, rect.y + dy + rect.h * 0.52);
+    ctx.fillText(fullText, rect.x + rect.w / 2, rect.y + dy + rect.h * 0.52, maxTextW);
   }
   ctx.restore();
 }
 
 export function drawBadge(ctx, cx, cy, text, opts = {}) {
-  const { bg = 'rgba(15,23,42,0.72)', color = '#FFFFFF', fontSize = 18, padX = 16, h = 36, border = 'rgba(255,255,255,0.25)' } = opts;
+  const {
+    bg = 'rgba(15,23,42,0.72)',
+    color = '#FFFFFF',
+    fontSize = 18,
+    padX = 16,
+    h = 36,
+    border = 'rgba(255,255,255,0.25)',
+    maxWidth = 0,
+  } = opts;
   ctx.save();
-  ctx.font = `800 ${fontSize}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
-  const tw = ctx.measureText(text).width;
-  const bw = tw + padX * 2;
+  let effSize = fontSize;
+  ctx.font = `800 ${effSize}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
+  let tw = ctx.measureText(text).width;
+
+  const xf = ctx.getTransform();
+  const scaleA = xf.a || 1;
+  const absScaleA = Math.abs(scaleA);
+  const canvasLogicW = ctx.canvas ? ctx.canvas.width / absScaleA : 390;
+  const limitW = maxWidth > 0 ? maxWidth : Math.max(120, canvasLogicW - 16);
+
+  // Auto-shrink font size smoothly before clamping so long badges never overflow mobile boundaries!
+  while (tw + padX * 2 > limitW && effSize > 11.5) {
+    effSize -= 0.75;
+    ctx.font = `800 ${effSize}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
+    tw = ctx.measureText(text).width;
+  }
+
+  const bw = Math.min(limitW, tw + padX * 2);
+  const devW = ctx.canvas ? ctx.canvas.width : 390 * absScaleA;
+  const devCx = scaleA * cx + (xf.c || 0) * cy + (xf.e || 0);
+  const devMin = absScaleA * (bw * 0.5 + 6);
+  const devMax = Math.max(devMin, devW - devMin);
+  const clampedDevCx = Math.max(devMin, Math.min(devMax, devCx));
+  const clampedCx = (clampedDevCx - (xf.c || 0) * cy - (xf.e || 0)) / scaleA;
+
   ctx.fillStyle = bg;
-  roundRectPath(ctx, cx - bw / 2, cy - h / 2, bw, h, h / 2);
+  roundRectPath(ctx, clampedCx - bw / 2, cy - h / 2, bw, h, h / 2);
   ctx.fill();
   if (border) {
     ctx.strokeStyle = border;
@@ -109,8 +138,9 @@ export function drawBadge(ctx, cx, cy, text, opts = {}) {
   ctx.fillStyle = color;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, cx, cy + 1);
+  ctx.fillText(text, clampedCx, cy + 1, Math.max(32, bw - padX * 1.5));
   ctx.restore();
+  return { x: clampedCx - bw / 2, y: cy - h / 2, w: bw, h };
 }
 
 export function drawSoundButton(ctx, x, y, muted) {
@@ -132,44 +162,109 @@ export function drawSoundButton(ctx, x, y, muted) {
   return { x: x - r - 6, y: y - r - 6, w: (r + 6) * 2, h: (r + 6) * 2 };
 }
 
+/**
+ * Industry Game-Feel & Combat Juice Engine:
+ * - Hitstop / Freeze-Frame (`hitStop(sec)`, `consumeDt(dt)`)
+ * - Directional Spring Recoil + Camera Zoom Kick (`punch(amount, dx, dy, zoomKick)`)
+ * - Razor Impact Cross-Slashes & Hit-Sparks (`slash(x, y, angle, len, color, width)`)
+ * - Crisp Impact Screen Flash (`flash(color, alpha, dur)`)
+ * - Waterfall Anti-Overlap Floating Callouts (`floatText`)
+ */
 export function createJuice() {
   const particles = [];
   const texts = [];
   const rings = [];
+  const slashes = [];
   let shake = 0;
+  let hitStopTimer = 0;
+  let kickX = 0;
+  let kickY = 0;
+  let kickVx = 0;
+  let kickVy = 0;
+  let zoomKick = 0;
+  let zoomVel = 0;
+  let flashAlpha = 0;
+  let flashMaxDur = 0.08;
+  let flashTimer = 0;
+  let flashColor = '#FFFFFF';
 
   function addShake(amount) {
     shake = Math.min(26, Math.max(shake, amount));
+    if (amount >= 10) {
+      zoomKick = Math.min(0.036, Math.max(zoomKick, amount * 0.0014));
+    }
+  }
+
+  function hitStop(duration = 0.042) {
+    hitStopTimer = Math.min(0.085, Math.max(hitStopTimer, duration));
+  }
+
+  function consumeDt(dt) {
+    if (hitStopTimer > 0) {
+      hitStopTimer = Math.max(0, hitStopTimer - dt);
+      return dt * 0.06; // Near-freeze simulation frame while keeping micro-vibration!
+    }
+    return dt;
+  }
+
+  function punch(amount = 10, dirX = 0, dirY = 1, zoomAmt = 0.022) {
+    const len = Math.hypot(dirX, dirY) || 1;
+    kickX = Math.max(-18, Math.min(18, kickX + (dirX / len) * amount * 0.85));
+    kickY = Math.max(-18, Math.min(18, kickY + (dirY / len) * amount * 0.85));
+    shake = Math.min(24, Math.max(shake, amount * 0.65));
+    zoomKick = Math.min(0.045, Math.max(zoomKick, zoomAmt));
+  }
+
+  function flash(color = '#FFFFFF', alpha = 0.25, dur = 0.09) {
+    flashColor = color;
+    flashAlpha = Math.min(0.55, Math.max(flashAlpha, alpha));
+    flashMaxDur = Math.max(0.04, dur);
+    flashTimer = flashMaxDur;
+  }
+
+  function slash(x, y, angle = 0, len = 88, color = '#FFFBEB', width = 7, cross = true) {
+    if (slashes.length >= 20) slashes.shift();
+    slashes.push({ x, y, angle, len, color, width, life: 0.16, maxLife: 0.16 });
+    if (cross && slashes.length < 20) {
+      slashes.push({
+        x, y,
+        angle: angle + Math.PI * 0.5,
+        len: len * 0.62,
+        color: '#FFD43B',
+        width: width * 0.72,
+        life: 0.14,
+        maxLife: 0.14,
+      });
+    }
   }
 
   function burst(x, y, count = 16, colors = ['#FFD43B', '#FF6B6B', '#4CC9F0', '#FFFFFF'], speed = 260, size = 7) {
-    const allowed = Math.min(count, Math.max(4, 110 - particles.length));
+    const allowed = Math.min(count, Math.max(4, 118 - particles.length));
     for (let i = 0; i < allowed; i++) {
       const a = Math.random() * Math.PI * 2;
-      const sp = speed * (0.35 + Math.random() * 0.85);
+      const sp = speed * (0.35 + Math.random() * 0.88);
       particles.push({
         x, y,
         vx: Math.cos(a) * sp,
-        vy: Math.sin(a) * sp - 60,
-        g: 520,
-        r: size * (0.5 + Math.random() * 0.8),
+        vy: Math.sin(a) * sp - 65,
+        g: 540,
+        r: size * (0.5 + Math.random() * 0.82),
         color: colors[i % colors.length],
-        life: 0.45 + Math.random() * 0.45,
-        maxLife: 0.9,
+        life: 0.42 + Math.random() * 0.44,
+        maxLife: 0.86,
         rot: Math.random() * Math.PI * 2,
-        vrot: (Math.random() - 0.5) * 10,
-        shape: Math.random() < 0.45 ? 'rect' : 'circle',
+        vrot: (Math.random() - 0.5) * 11,
+        shape: i % 5 === 0 ? 'star' : (Math.random() < 0.45 ? 'rect' : 'circle'),
       });
     }
   }
 
   function ring(x, y, maxR = 90, color = '#FFD43B') {
-    if (rings.length >= 16) rings.shift();
-    rings.push({ x, y, r: 10, maxR, color, life: 0.36, maxLife: 0.36 });
+    if (rings.length >= 18) rings.shift();
+    rings.push({ x, y, r: 10, maxR, color, life: 0.34, maxLife: 0.34 });
   }
 
   function floatText(x, y, text, color = '#FFF59D', size = 28) {
-    // Push nearby active callouts upward into a clean waterfall so rapid combos never overlap!
     const minGap = Math.max(26, size + 5);
     for (let i = texts.length - 1; i >= 0; i--) {
       const old = texts[i];
@@ -185,7 +280,34 @@ export function createJuice() {
   }
 
   function update(dt) {
-    shake = Math.max(0, shake - dt * 55);
+    shake = Math.max(0, shake - dt * 58);
+
+    // Damped spring recovery for directional kick & camera zoom punch
+    const kSpring = 240;
+    const cDamp = 22;
+    kickVx += (-kickX * kSpring - kickVx * cDamp) * dt;
+    kickVy += (-kickY * kSpring - kickVy * cDamp) * dt;
+    kickX += kickVx * dt;
+    kickY += kickVy * dt;
+    if (Math.abs(kickX) < 0.05 && Math.abs(kickVx) < 0.1) { kickX = 0; kickVx = 0; }
+    if (Math.abs(kickY) < 0.05 && Math.abs(kickVy) < 0.1) { kickY = 0; kickVy = 0; }
+
+    zoomVel += (-zoomKick * 220 - zoomVel * 20) * dt;
+    zoomKick += zoomVel * dt;
+    if (Math.abs(zoomKick) < 0.0005 && Math.abs(zoomVel) < 0.002) { zoomKick = 0; zoomVel = 0; }
+
+    if (flashTimer > 0) {
+      flashTimer = Math.max(0, flashTimer - dt);
+    }
+
+    for (let i = slashes.length - 1; i >= 0; i--) {
+      slashes[i].life -= dt;
+      if (slashes[i].life <= 0) {
+        slashes[i] = slashes[slashes.length - 1];
+        slashes.pop();
+      }
+    }
+
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.life -= dt;
@@ -220,24 +342,74 @@ export function createJuice() {
     }
   }
 
-  function applyShake(ctx) {
+  function applyShake(ctx, w = 0, h = 0) {
+    if (Math.abs(zoomKick) > 0.001) {
+      const cw = w > 0 ? w : (ctx.canvas ? ctx.canvas.width / (ctx.getTransform().a || 1) : 390);
+      const ch = h > 0 ? h : (ctx.canvas ? ctx.canvas.height / (ctx.getTransform().d || 1) : 720);
+      const sc = 1 + zoomKick;
+      ctx.translate(cw * 0.5, ch * 0.5);
+      ctx.scale(sc, sc);
+      ctx.translate(-cw * 0.5, -ch * 0.5);
+    }
+    let ox = kickX;
+    let oy = kickY;
     if (shake > 0.2) {
-      ctx.translate((Math.random() - 0.5) * shake * 1.4, (Math.random() - 0.5) * shake * 1.4);
+      const vib = hitStopTimer > 0 ? shake * 1.65 : shake * 1.35;
+      ox += (Math.random() - 0.5) * vib;
+      oy += (Math.random() - 0.5) * vib;
+    }
+    if (Math.abs(ox) > 0.05 || Math.abs(oy) > 0.05) {
+      ctx.translate(ox, oy);
     }
   }
 
   function draw(ctx) {
+    if (flashTimer > 0 && ctx.canvas) {
+      const cw = ctx.canvas.width / (ctx.getTransform().a || 1);
+      const ch = ctx.canvas.height / (ctx.getTransform().d || 1);
+      ctx.save();
+      ctx.globalAlpha = flashAlpha * (flashTimer / flashMaxDur);
+      ctx.fillStyle = flashColor;
+      ctx.fillRect(-30, -30, cw + 60, ch + 60);
+      ctx.restore();
+    }
+
     for (const r of rings) {
       const a = Math.max(0, r.life / r.maxLife);
       ctx.save();
-      ctx.globalAlpha = a * 0.85;
+      ctx.globalAlpha = a * 0.88;
       ctx.strokeStyle = r.color;
-      ctx.lineWidth = 4 * a + 1;
+      ctx.lineWidth = 4.5 * a + 1.2;
       ctx.beginPath();
       ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
+
+    // Razor-sharp impact streaks / anime hit crosses
+    for (let i = 0; i < slashes.length; i++) {
+      const s = slashes[i];
+      const a = Math.max(0, s.life / s.maxLife);
+      const halfL = s.len * (0.55 + (1 - a) * 0.55) * 0.5;
+      const halfW = s.width * a * 0.5;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, a * 1.25);
+      ctx.translate(s.x, s.y);
+      ctx.rotate(s.angle);
+      ctx.fillStyle = s.color;
+      ctx.beginPath();
+      ctx.moveTo(-halfL, 0);
+      ctx.quadraticCurveTo(0, -halfW, halfL, 0);
+      ctx.quadraticCurveTo(0, halfW, -halfL, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(2, halfW * 0.85), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     for (const p of particles) {
       const a = Math.max(0, Math.min(1, p.life / 0.35));
       ctx.save();
@@ -247,6 +419,18 @@ export function createJuice() {
       ctx.fillStyle = p.color;
       if (p.shape === 'rect') {
         ctx.fillRect(-p.r, -p.r * 0.6, p.r * 2, p.r * 1.2);
+      } else if (p.shape === 'star') {
+        ctx.beginPath();
+        ctx.moveTo(0, -p.r * 1.35);
+        ctx.lineTo(p.r * 0.38, -p.r * 0.38);
+        ctx.lineTo(p.r * 1.35, 0);
+        ctx.lineTo(p.r * 0.38, p.r * 0.38);
+        ctx.lineTo(0, p.r * 1.35);
+        ctx.lineTo(-p.r * 0.38, p.r * 0.38);
+        ctx.lineTo(-p.r * 1.35, 0);
+        ctx.lineTo(-p.r * 0.38, -p.r * 0.38);
+        ctx.closePath();
+        ctx.fill();
       } else {
         ctx.beginPath();
         ctx.arc(0, 0, p.r, 0, Math.PI * 2);
@@ -254,27 +438,30 @@ export function createJuice() {
       }
       ctx.restore();
     }
+
+    const cw = ctx.canvas ? ctx.canvas.width / (ctx.getTransform().a || 1) : 390;
     for (const t of texts) {
       const a = Math.max(0, Math.min(1, t.life / 0.35));
-      const pop = 1 + Math.max(0, (t.life / t.maxLife - 0.75) * 1.6);
+      const pop = 1 + Math.max(0, (t.life / t.maxLife - 0.72) * 1.75);
       ctx.save();
       ctx.globalAlpha = a;
       ctx.font = `900 ${t.size}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
       if (t.measuredW < 0) {
         t.measuredW = ctx.measureText(t.text).width;
       }
-      const halfW = (t.measuredW * pop) * 0.5 + 10;
-      const cw = ctx.canvas ? ctx.canvas.width / (ctx.getTransform().a || 1) : 390;
+      const maxTextW = Math.max(120, cw - 24);
+      const effW = Math.min(maxTextW, t.measuredW);
+      const halfW = (effW * pop) * 0.5 + 10;
       const drawX = cw > halfW * 2 ? Math.max(halfW, Math.min(cw - halfW, t.x)) : cw * 0.5;
       ctx.translate(drawX, t.y);
       ctx.scale(pop, pop);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineWidth = 6;
-      ctx.strokeStyle = 'rgba(15,23,42,0.85)';
-      ctx.strokeText(t.text, 0, 0);
+      ctx.strokeStyle = 'rgba(15,23,42,0.88)';
+      ctx.strokeText(t.text, 0, 0, maxTextW);
       ctx.fillStyle = t.color;
-      ctx.fillText(t.text, 0, 0);
+      ctx.fillText(t.text, 0, 0, maxTextW);
       ctx.restore();
     }
   }
@@ -283,10 +470,82 @@ export function createJuice() {
     particles.length = 0;
     texts.length = 0;
     rings.length = 0;
+    slashes.length = 0;
     shake = 0;
+    hitStopTimer = 0;
+    kickX = 0;
+    kickY = 0;
+    kickVx = 0;
+    kickVy = 0;
+    zoomKick = 0;
+    zoomVel = 0;
+    flashTimer = 0;
   }
 
-  return { addShake, burst, ring, floatText, update, applyShake, draw, clear };
+  return {
+    addShake,
+    hitStop,
+    consumeDt,
+    punch,
+    flash,
+    slash,
+    burst,
+    ring,
+    floatText,
+    update,
+    applyShake,
+    draw,
+    clear,
+    get inHitStop() { return hitStopTimer > 0; },
+  };
+}
+
+function wrapChineseLines(ctx, text, maxWidth, maxLines = 2) {
+  if (!text) return [];
+  if (ctx.measureText(text).width <= maxWidth) return [text];
+
+  // Prefer breaking cleanly around Chinese punctuation / separator dots when near midpoint
+  const mid = Math.floor(text.length * 0.5);
+  let bestSplit = -1;
+  let bestDist = 999;
+  for (let i = 3; i < text.length - 3; i++) {
+    const ch = text[i];
+    if (ch === '·' || ch === '，' || ch === '！' || ch === '!' || ch === ' ' || ch === '、') {
+      const left = text.slice(0, ch === ' ' || ch === '·' ? i : i + 1).trim();
+      const right = text.slice(i + 1).trim();
+      if (ctx.measureText(left).width <= maxWidth && ctx.measureText(right).width <= maxWidth) {
+        const d = Math.abs(i - mid);
+        if (d < bestDist) {
+          bestDist = d;
+          bestSplit = i;
+        }
+      }
+    }
+  }
+  if (bestSplit > 0) {
+    const ch = text[bestSplit];
+    const left = text.slice(0, ch === ' ' || ch === '·' ? bestSplit : bestSplit + 1).trim();
+    const right = text.slice(bestSplit + 1).trim();
+    return [left, right];
+  }
+
+  const lines = [];
+  let cur = '';
+  for (let i = 0; i < text.length; i++) {
+    const next = cur + text[i];
+    if (ctx.measureText(next).width > maxWidth && cur.length > 0) {
+      lines.push(cur);
+      cur = text[i];
+      if (lines.length >= maxLines - 1) {
+        lines.push(text.slice(i));
+        return lines;
+      }
+    } else {
+      cur = next;
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines.slice(0, maxLines);
 }
 
 export function drawResultCard(ctx, w, h, cfg) {
@@ -301,15 +560,14 @@ export function drawResultCard(ctx, w, h, cfg) {
     extraBtnLabel = '',
   } = cfg;
   ctx.save();
-  ctx.fillStyle = 'rgba(10, 14, 28, 0.76)';
+  ctx.fillStyle = 'rgba(10, 14, 28, 0.78)';
   ctx.fillRect(0, 0, w, h);
 
-  const cw = Math.min(w - 36, 350);
-  const ch = Math.min(h - 90, extraBtnLabel ? 490 : 440);
+  const cw = Math.min(w - 32, 348);
+  const ch = Math.min(h - 84, extraBtnLabel ? 496 : 450);
   const cx = (w - cw) / 2;
   const cy = (h - ch) / 2;
 
-  // Card body
   const grad = ctx.createLinearGradient(cx, cy, cx, cy + ch);
   grad.addColorStop(0, '#1E293B');
   grad.addColorStop(1, '#0F172A');
@@ -320,42 +578,58 @@ export function drawResultCard(ctx, w, h, cfg) {
   ctx.lineWidth = 4;
   ctx.stroke();
 
-  // Top banner
+  // Top banner (strictly fitted within card top)
+  const bannerW = cw - 44;
   ctx.fillStyle = accent;
-  roundRectPath(ctx, cx + 24, cy - 20, cw - 48, 42, 21);
+  roundRectPath(ctx, cx + 22, cy - 20, bannerW, 42, 21);
   ctx.fill();
   ctx.fillStyle = '#111827';
-  ctx.font = '900 20px "PingFang SC", system-ui, sans-serif';
+  ctx.font = '900 19px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(title, w / 2, cy + 1, cw - 60);
+  ctx.fillText(title, w / 2, cy + 1, bannerW - 22);
 
   if (img) {
-    drawSprite(ctx, img, w / 2, cy + 120, 175, 165, { shadow: true });
+    drawSprite(ctx, img, w / 2, cy + 114, 166, 156, { shadow: true });
   }
 
   if (scoreText) {
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = '900 42px "PingFang SC", system-ui, sans-serif';
-    ctx.fillText(scoreText, w / 2, cy + 236, cw - 36);
+    ctx.font = '900 40px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+    ctx.fillText(scoreText, w / 2, cy + 226, cw - 32);
   }
   if (badge) {
-    drawBadge(ctx, w / 2, cy + 286, badge, { bg: 'rgba(255,212,59,0.2)', color: accent, border: accent, fontSize: 18, h: 36 });
+    drawBadge(ctx, w / 2, cy + 276, badge, {
+      bg: 'rgba(255,212,59,0.18)',
+      color: accent,
+      border: accent,
+      fontSize: 16.5,
+      padX: 14,
+      h: 34,
+      maxWidth: cw - 24,
+    });
   }
   if (subtitle) {
     ctx.fillStyle = '#CBD5E1';
-    ctx.font = '700 15px "PingFang SC", system-ui, sans-serif';
-    ctx.fillText(subtitle, w / 2, cy + 332, cw - 32);
+    ctx.font = '700 14px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+    const maxSubW = cw - 34;
+    const lines = wrapChineseLines(ctx, subtitle, maxSubW, 2);
+    if (lines.length === 1) {
+      ctx.fillText(lines[0], w / 2, cy + 324, maxSubW);
+    } else {
+      ctx.fillText(lines[0], w / 2, cy + 315, maxSubW);
+      ctx.fillText(lines[1], w / 2, cy + 336, maxSubW);
+    }
   }
 
-  const btnW = Math.min(cw - 48, 250);
-  const btnRect = { x: w / 2 - btnW / 2, y: cy + ch - (extraBtnLabel ? 128 : 76), w: btnW, h: 56 };
-  drawPillButton(ctx, btnRect, btnLabel, { bg: accent, bgBottom: '#F59E0B', text: '#111827', fontSize: 22 });
+  const btnW = Math.min(cw - 44, 248);
+  const btnRect = { x: w / 2 - btnW / 2, y: cy + ch - (extraBtnLabel ? 124 : 74), w: btnW, h: 54 };
+  drawPillButton(ctx, btnRect, btnLabel, { bg: accent, bgBottom: '#F59E0B', text: '#111827', fontSize: 21 });
 
   let extraRect = null;
   if (extraBtnLabel) {
-    extraRect = { x: w / 2 - btnW / 2, y: cy + ch - 62, w: btnW, h: 46 };
-    drawPillButton(ctx, extraRect, extraBtnLabel, { bg: '#334155', bgBottom: '#1E293B', text: '#F8FAFC', border: 'rgba(255,255,255,0.35)', fontSize: 17 });
+    extraRect = { x: w / 2 - btnW / 2, y: cy + ch - 60, w: btnW, h: 44 };
+    drawPillButton(ctx, extraRect, extraBtnLabel, { bg: '#334155', bgBottom: '#1E293B', text: '#F8FAFC', border: 'rgba(255,255,255,0.35)', fontSize: 16 });
   }
 
   ctx.restore();
@@ -372,7 +646,6 @@ export function createStandardFeed({ title, tagline, cta = '点击开玩', bgTop
     let t = 0;
     let bounce = 0;
     let ctaRect = { x: 0, y: 0, w: 220, h: 64 };
-    let heroRect = { x: 0, y: 0, w: 220, h: 220 };
     let taps = 0;
     let cachedFeedH = 0;
     let cachedFeedGrad = null;
@@ -383,7 +656,6 @@ export function createStandardFeed({ title, tagline, cta = '点击开玩', bgTop
         const safeW = bridge.getSymSafeWidth(h * 0.74, 24);
         const bw = Math.min(256, Math.max(160, safeW - 20));
         ctaRect = { x: w / 2 - bw / 2, y: h * 0.72, w: bw, h: 62 };
-        heroRect = { x: w / 2 - 120, y: h * 0.30, w: 240, h: 240 };
       },
       update(dt) {
         t += dt;
@@ -398,11 +670,12 @@ export function createStandardFeed({ title, tagline, cta = '点击开玩', bgTop
           bridge.enterDetail();
           return;
         }
-        // Pure independent single-tap preview bounce in Feed (no combo/multi-tap escalation)
         taps++;
         progress.feedTaps = taps;
         bounce = 1;
         audio?.play?.('pop', 0.75, 1.0);
+        juice.punch(6, 0, 1, 0.015);
+        juice.slash(pt.x, pt.y, 0.4, 58, accent, 5);
         juice.burst(pt.x, pt.y, 14, [accent, '#FFFFFF', '#FF7EB6', '#4CC9F0']);
         juice.ring(pt.x, pt.y, 70, accent);
         juice.floatText(pt.x, pt.y - 24, 'Q弹!', accent, 24);
@@ -417,7 +690,6 @@ export function createStandardFeed({ title, tagline, cta = '点击开玩', bgTop
         ctx.fillStyle = cachedFeedGrad;
         ctx.fillRect(0, 0, w, h);
 
-        // Ambient sparkles
         ctx.save();
         for (let i = 0; i < 16; i++) {
           const sx = ((i * 73.1 + t * 8) % (w + 40)) - 20;
@@ -430,29 +702,34 @@ export function createStandardFeed({ title, tagline, cta = '点击开玩', bgTop
         ctx.restore();
 
         const safe = bridge.getSafeRect();
-        // Title
         ctx.save();
+        juice.applyShake(ctx, w, h);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.font = '900 32px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+        ctx.font = '900 30px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
         ctx.lineWidth = 7;
         ctx.strokeStyle = 'rgba(15,23,42,0.75)';
         ctx.strokeText(title, w / 2, safe.top + 38, w - 32);
         ctx.fillStyle = '#FFFFFF';
         ctx.fillText(title, w / 2, safe.top + 38, w - 32);
 
-        drawBadge(ctx, w / 2, safe.top + 82, tagline, { bg: 'rgba(0,0,0,0.38)', color: accent, fontSize: 16, h: 32 });
+        drawBadge(ctx, w / 2, safe.top + 82, tagline, {
+          bg: 'rgba(0,0,0,0.38)',
+          color: accent,
+          fontSize: 15.5,
+          h: 32,
+          maxWidth: w - 28,
+        });
 
-        // Hero animated sprite
         const squash = bounce > 0 ? Math.sin(bounce * Math.PI) * 0.22 : 0;
         const bobY = Math.sin(t * 3.2) * 10;
         const heroImg = getHeroImg?.(taps);
-        drawSprite(ctx, heroImg, w / 2, h * 0.48 + bobY, 232, 232, {
+        drawSprite(ctx, heroImg, w / 2, h * 0.48 + bobY, 228, 228, {
           scaleX: 1 + squash,
           scaleY: 1 - squash * 0.85,
           shadow: true,
         });
-        // Foreground prop badge cleanly offset at upper-right so it is never obscured behind Eggy!
+
         if (getSubImg) {
           const sx = Math.min(w - 58, w / 2 + 104);
           const sy = h * 0.36 + Math.cos(t * 2.6) * 7;
@@ -468,16 +745,15 @@ export function createStandardFeed({ title, tagline, cta = '点击开玩', bgTop
           drawSprite(ctx, getSubImg(), sx, sy, 74, 74, { rot: Math.sin(t * 3) * 0.22 });
         }
 
-        // Subtle tap cue
         ctx.fillStyle = 'rgba(255,255,255,0.78)';
-        ctx.font = '700 15px "PingFang SC", system-ui, sans-serif';
-        ctx.fillText('点一下蛋仔试试 · 点按钮进完整版', w / 2, ctaRect.y - 22);
+        ctx.font = '700 14.5px "PingFang SC", system-ui, sans-serif';
+        ctx.fillText('点一下蛋仔试试 · 点按钮进完整版', w / 2, ctaRect.y - 22, w - 32);
 
         const pulse = 1 + Math.sin(t * 5) * 0.03;
         ctx.translate(w / 2, ctaRect.y + ctaRect.h / 2);
         ctx.scale(pulse, pulse);
         ctx.translate(-w / 2, -(ctaRect.y + ctaRect.h / 2));
-        drawPillButton(ctx, ctaRect, cta, { bg: accent, bgBottom: '#F59E0B', text: '#111827', fontSize: 23 });
+        drawPillButton(ctx, ctaRect, cta, { bg: accent, bgBottom: '#F59E0B', text: '#111827', fontSize: 22 });
         ctx.restore();
 
         juice.draw(ctx);

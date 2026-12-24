@@ -13,12 +13,12 @@ import {
 const HERO_POOL = ['yellow', 'red', 'pink', 'blue'];
 const BOSS_ROTATION = ['clown', 'eileen', 'catgirl', 'elephant'];
 const RING_GAP = 112;
-const MAX_VISIBLE_RINGS = 4; // Active ring + 2 upcoming + 1 soft-faded horizon ring (zero 12-layer clutter!)
+const MAX_VISIBLE_RINGS = 4; // Active ring + 2 upcoming + 1 soft-faded horizon ring
 const MAX_HEARTS = 3;
 const FEVER_REQ = 9;
 const FEVER_DURATION = 3.2;
 
-// 4 Flashy Neon Tower Color Chapters (single unified glossy safe color per ring for 0.1s readability!)
+// 4 Flashy Neon Tower Color Chapters
 const CHAPTER_PALETTES = [
   {
     bgTop: '#090d22',
@@ -29,7 +29,7 @@ const CHAPTER_PALETTES = [
     accent: '#38BDF8',
     safeTop: '#38BDF8',
     safeSide: '#0284C7',
-    safeRim: 'rgba(224, 242, 254, 0.75)',
+    safeRim: 'rgba(224, 242, 254, 0.78)',
   },
   {
     bgTop: '#160724',
@@ -40,7 +40,7 @@ const CHAPTER_PALETTES = [
     accent: '#F472B6',
     safeTop: '#F472B6',
     safeSide: '#BE185D',
-    safeRim: 'rgba(252, 231, 243, 0.75)',
+    safeRim: 'rgba(252, 231, 243, 0.78)',
   },
   {
     bgTop: '#061a1c',
@@ -51,7 +51,7 @@ const CHAPTER_PALETTES = [
     accent: '#34D399',
     safeTop: '#34D399',
     safeSide: '#047857',
-    safeRim: 'rgba(209, 250, 229, 0.75)',
+    safeRim: 'rgba(209, 250, 229, 0.78)',
   },
   {
     bgTop: '#1c0c08',
@@ -59,15 +59,22 @@ const CHAPTER_PALETTES = [
     bgBot: '#170a18',
     pillar: '#3F1D2B',
     pillarHi: '#701A3C',
-    accent: '#FBBF24',
-    safeTop: '#FBBF24',
-    safeSide: '#B45309',
-    safeRim: 'rgba(254, 249, 195, 0.78)',
+    accent: '#60A5FA',
+    safeTop: '#60A5FA',
+    safeSide: '#1D4ED8',
+    safeRim: 'rgba(219, 234, 254, 0.80)',
   },
 ];
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
+}
+
+function normPosAngle(a) {
+  const twoPi = Math.PI * 2;
+  let r = a % twoPi;
+  if (r < 0) r += twoPi;
+  return r;
 }
 
 function hunterShort(id) {
@@ -99,7 +106,7 @@ export function createDetail(progress, bridge) {
   let layoutReady = false;
   let t = 0;
 
-  // Responsive 2.5D Tower Metrics (centered in natural hand-eye focal zone!)
+  // Responsive 2.5D Tower Metrics
   let cx = 195;
   let anchorY = 320;
   let colHalfW = 35;
@@ -122,32 +129,38 @@ export function createDetail(progress, bridge) {
   let nextFloorToGen = 1;
   let activeChapter = 0;
 
-  // Eggy vertical physics, tactile thumb-spin & Fever state
+  // Eggy vertical physics, 1:1 horizontal dodge, Helix Freefall Meteor & Swipe-Down Ground-Pound
   let eggyWorldY = RING_GAP;
   let camWorldY = RING_GAP;
-  let bounceCycle = 0; // 0..1 parabolic hop
-  let holding = false;
-  let smashing = false;
-  let steerHoldDelay = 0;
+  let bounceCycle = 0.25; // 0..1 parabolic hop (touchdown at 1.0 -> 0.0)
+  let touching = false;
   let holdPointerId = null;
-  let keyHolding = false;
   let keySpinDir = 0;
   let lastPtX = 195;
+  let lastPtY = 420;
+  let swipeAnchorX = 195;
+  let swipeAnchorY = 420;
   let touchX = 195;
   let manualSpinVel = 0;
-  let hasHeldEver = false;
+  let hasInteracted = false;
+
+  let inFreefall = false;
+  let freefallVel = 0;
+  let gapStreak = 0; // 2+ consecutive gaps -> ☄️ 烈焰流星 (explodes next solid ring, even fire!)
+  let meteorActive = false;
+  let poundActive = false; // 👇 Swipe-Down Salted-Fish Ground-Pound!
   let smashStreak = 0;
-  let feverCharge = 0; // 0..9 continuous rings -> 3.2s Golden Invincible Meteor!
+  let feverCharge = 0; // 0..9 -> 3.2s 黄金无敌陨石!
   let feverTimer = 0;
   let graceTimer = 0;
   let redFlash = 0;
   let goldFlash = 0;
   let fishSpin = 0;
 
-  // Ring Queue & Flying Shatter Effects (flat zero-closure arrays)
-  const rings = []; // { floorNum, worldY, nSectors, rot, rotSpeed, gapIdx, traps, bossId, chapter }
-  const wedgeDebris = []; // { x, y, vx, vy, w, h, rot, vrot, topCol, sideCol, life }
-  const bossFlys = []; // { id, x, y, vx, vy, rot, vrot, life }
+  // Ring Queue & Flying Shatter Effects
+  const rings = []; // { floorNum, worldY, nSectors, rot, rotSpeed, gapIdx, traps, cooled, bossId, chapter }
+  const wedgeDebris = [];
+  const bossFlys = [];
 
   let soundRect = null;
   let resultBtnRect = null;
@@ -155,30 +168,29 @@ export function createDetail(progress, bridge) {
   let bgGrad = null;
   let colFadeGrad = null;
 
+  function triggerGroundPound() {
+    if (phase !== 'play' || graceTimer > 0 || poundActive || feverTimer > 0) return;
+    poundActive = true;
+    hasInteracted = true;
+    fishSpin = 0;
+    audio.play('rocket', 0.55, 1.32);
+  }
+
   function onKeyDown(e) {
     if (!bridge.isDetailActive?.()) return;
     if (e.key === ' ' || e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
-      if (phase === 'play' && graceTimer <= 0) {
-        keyHolding = true;
-        holding = true;
-        smashing = true;
-        hasHeldEver = true;
-      }
+      triggerGroundPound();
     } else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
       keySpinDir = 1;
+      hasInteracted = true;
     } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
       keySpinDir = -1;
+      hasInteracted = true;
     }
   }
 
   function onKeyUp(e) {
-    if (e.key === ' ' || e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
-      keyHolding = false;
-      if (holdPointerId === null) {
-        holding = false;
-        smashing = false;
-      }
-    } else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A' || e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A' || e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
       keySpinDir = 0;
     }
   }
@@ -191,14 +203,20 @@ export function createDetail(progress, bridge) {
   function computeTowerMetrics() {
     const safe = bridge.getSafeRect();
     cx = W * 0.5;
-    // Place active ring & Eggy right in the central hand-eye focal zone (~46% height)!
-    anchorY = safe.top + Math.round(clamp((safe.bottom - safe.top) * 0.46, 255, 345));
+    anchorY = safe.top + Math.round(clamp((safe.bottom - safe.top) * 0.45, 250, 340));
     ringRx = Math.round(clamp(W * 0.39, 130, 166));
     ringRy = Math.round(ringRx * 0.34);
     colHalfW = Math.round(clamp(ringRx * 0.24, 30, 38));
     innerRx = colHalfW + 3;
     innerRy = Math.round(innerRx * 0.34);
-    if (!holding) touchX = cx;
+    if (!touching) touchX = cx;
+  }
+
+  function sectorAtWorldAngle(rot, nSectors, targetWorldAng) {
+    const twoPi = Math.PI * 2;
+    const step = twoPi / nSectors;
+    const rel = normPosAngle(targetWorldAng - rot);
+    return Math.floor(rel / step) % nSectors;
   }
 
   function generateNextRing() {
@@ -206,7 +224,6 @@ export function createDetail(progress, bridge) {
     const worldY = floorNum * RING_GAP;
     const chapter = Math.floor((floorNum - 1) / 15) % CHAPTER_PALETTES.length;
 
-    // Boss Floor every 15 rings: 15 小丑, 30 艾琳, 45 猫女, 60+ 疯象·莫比!
     let bossId = null;
     if (floorNum % 15 === 0) {
       const bossIdx = Math.min(BOSS_ROTATION.length - 1, Math.floor(floorNum / 15) - 1);
@@ -215,34 +232,80 @@ export function createDetail(progress, bridge) {
         : BOSS_ROTATION[bossIdx];
     }
 
-    const nSectors = floorNum < 15 ? 6 : (floorNum < 40 ? 7 : 8);
+    const nSectors = floorNum < 16 ? 6 : (floorNum < 40 ? 7 : 8);
+    const step = (Math.PI * 2) / nSectors;
     const gapIdx = bossId ? -1 : ((floorNum * 2) % nSectors);
     const traps = new Array(nSectors).fill(false);
+    const cooled = new Array(nSectors).fill(false);
 
-    // Floor 1 & Boss Floors have 0 traps; Floor 2+ have 1-2 dark-crimson spiked trap sectors (trapIdx !== gapIdx)!
-    if (floorNum >= 2 && !bossId) {
-      let firstTrap = (floorNum * 5) % nSectors;
-      if (firstTrap === gapIdx) firstTrap = (firstTrap + 2) % nSectors;
-      traps[firstTrap] = true;
-      if (floorNum >= 10 && (floorNum % 3 !== 0)) {
-        let secondTrap = (firstTrap + Math.floor(nSectors * 0.5)) % nSectors;
-        if (secondTrap === gapIdx) secondTrap = (secondTrap + 1) % nSectors;
-        if (secondTrap !== gapIdx) traps[secondTrap] = true;
-      }
+    // Floors 1..10 have ZERO forced auto-spin! Floors 11+ have gentle slow drift (0.35..0.65 rad/s) that pauses on touch!
+    let rotSpeed = 0;
+    if (floorNum >= 11 && !bossId) {
+      const gentleSpd = clamp(0.35 + (floorNum - 11) * 0.008, 0.35, 0.65);
+      rotSpeed = (floorNum % 2 === 0 ? 1 : -1) * gentleSpd;
     }
 
-    const baseSpd = 1.18 + Math.min(0.95, floorNum * 0.012);
-    const dir = floorNum % 2 === 0 ? 1 : -1;
-    const initRot = floorNum === 1 ? 0.18 : ((floorNum * 0.77) % (Math.PI * 2));
+    let initRot = 0;
+    if (floorNum === 1) {
+      // Floor 1 starts with a Safe Tile directly under Eggy (front = PI/2), Open Gap 1 sector to the side, AND 1 visible Flame Wedge on the other side!
+      const safeFrontIdx = (gapIdx + 1) % nSectors;
+      initRot = normPosAngle(Math.PI * 0.5 - (safeFrontIdx + 0.5) * step);
+      const demoFireIdx = (safeFrontIdx + 2) % nSectors;
+      if (demoFireIdx !== gapIdx) traps[demoFireIdx] = true;
+    } else if (floorNum === 2) {
+      // Place Floor 2's gap just ~0.55 sector shifted from Floor 1's gap so players easily chain a 2-layer ☄️烈焰流星!
+      const prev = rings[rings.length - 1];
+      const prevGapWorld = prev ? (prev.rot + (prev.gapIdx + 0.5) * ((Math.PI * 2) / prev.nSectors)) : Math.PI * 0.5;
+      initRot = normPosAngle(prevGapWorld + 0.42 - (gapIdx + 0.5) * step);
+    } else {
+      initRot = normPosAngle(floorNum * 1.13 + (floorNum % 3) * 0.62);
+    }
+
+    // Place 1-2 Burning Fire Wedges (never on gapIdx, and never unfair-ambush directly under previous ring's open gap!)
+    const prevRing = rings.length > 0 ? rings[rings.length - 1] : null;
+    let protectedIdx = -1;
+    if (prevRing && prevRing.gapIdx >= 0) {
+      const prevStep = (Math.PI * 2) / prevRing.nSectors;
+      const prevGapCenter = prevRing.rot + (prevRing.gapIdx + 0.5) * prevStep;
+      protectedIdx = sectorAtWorldAngle(initRot, nSectors, prevGapCenter);
+    }
+    // On static rings (floors 1..10), also avoid spawning fire dead-center at PI/2 initial rot unless rotated
+    const frontAtInit = rotSpeed === 0 ? sectorAtWorldAngle(initRot, nSectors, Math.PI * 0.5) : -1;
+
+    if (floorNum >= 2 && !bossId) {
+      let firstTrap = (floorNum * 5 + 1) % nSectors;
+      for (let tries = 0; tries < nSectors; tries++) {
+        const cand = (firstTrap + tries) % nSectors;
+        if (cand !== gapIdx && cand !== protectedIdx && (floorNum > 3 || cand !== frontAtInit)) {
+          firstTrap = cand;
+          break;
+        }
+      }
+      if (firstTrap !== gapIdx && firstTrap !== protectedIdx) {
+        traps[firstTrap] = true;
+      }
+
+      if (floorNum >= 7 && (floorNum % 3 !== 0)) {
+        const half = Math.floor(nSectors * 0.5);
+        for (let tries = 0; tries < nSectors; tries++) {
+          const cand = (firstTrap + half + tries) % nSectors;
+          if (cand !== gapIdx && cand !== protectedIdx && !traps[cand]) {
+            traps[cand] = true;
+            break;
+          }
+        }
+      }
+    }
 
     rings.push({
       floorNum,
       worldY,
       nSectors,
       rot: initRot,
-      rotSpeed: dir * baseSpd,
+      rotSpeed,
       gapIdx,
       traps,
+      cooled,
       bossId,
       chapter,
     });
@@ -278,16 +341,19 @@ export function createDetail(progress, bridge) {
 
     eggyWorldY = rings[0].worldY;
     camWorldY = eggyWorldY;
-    bounceCycle = 0.25;
-    holding = false;
-    smashing = false;
-    steerHoldDelay = 0;
+    bounceCycle = 0.18;
+    touching = false;
     holdPointerId = null;
-    keyHolding = false;
     keySpinDir = 0;
     touchX = cx;
     manualSpinVel = 0;
-    hasHeldEver = false;
+    hasInteracted = false;
+
+    inFreefall = false;
+    freefallVel = 0;
+    gapStreak = 0;
+    meteorActive = false;
+    poundActive = false;
     smashStreak = 0;
     feverCharge = 0;
     feverTimer = 0;
@@ -302,14 +368,15 @@ export function createDetail(progress, bridge) {
     const n = ring.nSectors;
     for (let k = 0; k < n; k++) {
       if (k === ring.gapIdx) continue;
-      if (wedgeDebris.length >= 64) break;
+      if (wedgeDebris.length >= 68) break;
       const midA = ring.rot + ((k + 0.5) * Math.PI * 2) / n;
       const wx = cx + Math.cos(midA) * ringRx * 0.68;
       const wy = screenY + Math.sin(midA) * ringRy * 0.68;
       const isTrap = ring.traps[k];
+      const isCooled = ring.cooled[k];
 
-      const outVx = Math.cos(midA) * (175 + Math.random() * 140);
-      const outVy = -110 - Math.random() * 130 + Math.sin(midA) * 55;
+      const outVx = Math.cos(midA) * (185 + Math.random() * 145);
+      const outVy = -115 - Math.random() * 135 + Math.sin(midA) * 55;
 
       wedgeDebris.push({
         x: wx,
@@ -320,9 +387,9 @@ export function createDetail(progress, bridge) {
         h: 16 + Math.random() * 6,
         rot: midA,
         vrot: (Math.cos(midA) >= 0 ? 1 : -1) * (10 + Math.random() * 8),
-        topCol: fiery ? '#FDE047' : (isTrap ? '#1F0910' : pal.safeTop),
-        sideCol: fiery ? '#EA580C' : (isTrap ? '#991B1B' : pal.safeSide),
-        life: 0.58,
+        topCol: fiery ? '#FDE047' : (isTrap ? '#EA580C' : (isCooled ? '#475569' : pal.safeTop)),
+        sideCol: fiery ? '#DC2626' : (isTrap ? '#991B1B' : (isCooled ? '#334155' : pal.safeSide)),
+        life: 0.60,
       });
     }
   }
@@ -331,108 +398,148 @@ export function createDetail(progress, bridge) {
     if (ring.bossId || ring.gapIdx < 0) return false;
     const twoPi = Math.PI * 2;
     const step = twoPi / ring.nSectors;
-    let rel = (Math.PI * 0.5 - ring.rot) % twoPi;
-    if (rel < 0) rel += twoPi;
+    const rel = normPosAngle(Math.PI * 0.5 - ring.rot);
     const idx = Math.floor(rel / step) % ring.nSectors;
     return idx === ring.gapIdx;
   }
 
-  function isFrontSectorTrap(ring) {
-    if (ring.bossId) return false;
+  function getFrontTrapIndex(ring) {
+    if (!ring || ring.bossId) return -1;
     const twoPi = Math.PI * 2;
     const step = twoPi / ring.nSectors;
-    let rel = (Math.PI * 0.5 - ring.rot) % twoPi;
-    if (rel < 0) rel += twoPi;
+    const rel = normPosAngle(Math.PI * 0.5 - ring.rot);
     const idx = Math.floor(rel / step) % ring.nSectors;
-    if (idx === ring.gapIdx || !ring.traps[idx]) return false;
+    if (idx === ring.gapIdx || !ring.traps[idx]) return -1;
 
     // Generous 0.085 rad (~4.8 deg) grazing-edge forgiveness toward adjacent safe wedges / open gap!
     const localPos = rel - idx * step;
     const prevSafe = !ring.traps[(idx - 1 + ring.nSectors) % ring.nSectors];
     const nextSafe = !ring.traps[(idx + 1) % ring.nSectors];
-    if (prevSafe && localPos < 0.085) return false;
-    if (nextSafe && step - localPos < 0.085) return false;
+    if (prevSafe && localPos < 0.085) return -1;
+    if (nextSafe && step - localPos < 0.085) return -1;
 
-    return true;
+    return idx;
   }
 
-  function handleGapDropTopRing() {
+  function checkAndTriggerFever(frontY) {
+    if (feverTimer <= 0 && feverCharge >= FEVER_REQ) {
+      feverCharge = 0;
+      feverTimer = FEVER_DURATION;
+      feversTriggered++;
+      goldFlash = 1.0;
+      poundActive = false;
+      inFreefall = false;
+      meteorActive = false;
+      gapStreak = 0;
+      audio.play('rocket', 0.90, 1.06);
+      audio.play('combo', 0.88, 1.22);
+      juice.hitStop(0.05);
+      juice.flash('#FDE047', 0.25, 0.08);
+      juice.punch(14, 0, 1, 0.028);
+      juice.ring(cx, frontY, 132, '#FFD43B');
+      juice.floatText(cx, anchorY - 66, '🔥 黄金无敌陨石! 烈焰全碾碎!', '#FFD43B', 23);
+    }
+  }
+
+  function burnHeroOnFlame(ring, trapIdx, frontY) {
+    hearts = Math.max(0, hearts - 1);
+    redFlash = 1.0;
+    smashStreak = 0;
+    gapStreak = 0;
+    feverCharge = 0;
+    inFreefall = false;
+    freefallVel = 0;
+    meteorActive = false;
+    poundActive = false;
+    graceTimer = 0.88;
+    bounceCycle = 0.08;
+    eggyWorldY = ring.worldY;
+
+    // Extinguish ONLY that single touched fire wedge into safe cooled stone (never double-burns!)
+    if (trapIdx >= 0 && trapIdx < ring.traps.length) {
+      ring.traps[trapIdx] = false;
+      ring.cooled[trapIdx] = true;
+    }
+
+    audio.play('slam', 0.88, 0.90);
+    audio.play('alarm', 0.78, 1.06);
+    audio.play('boing', 0.72, 1.18);
+    juice.hitStop(0.05);
+    juice.flash('#EF4444', 0.28, 0.09);
+    juice.punch(12, 0, -1, 0.024);
+    juice.slash(cx, frontY, 0.4, 78, '#F97316', 7);
+    juice.burst(cx, frontY, 22, ['#F97316', '#EF4444', '#FDE047', '#CBD5E1'], 260, 7);
+
+    if (hearts <= 0) {
+      phase = 'ko';
+      phaseTimer = 0;
+      audio.play('fail', 0.88, 0.92);
+      juice.floatText(cx, anchorY - 58, '💥 烈焰灼尽 · 战绩结算!', '#FF595E', 24);
+    } else {
+      juice.floatText(cx, anchorY - 54, `🔥 烈焰烫脚! -1❤️ (剩${hearts}心)`, '#FF595E', 21);
+    }
+  }
+
+  function passThroughOpenGap() {
     if (rings.length === 0) return;
     const topRing = rings[0];
     const ringScreenY = anchorY + (topRing.worldY - camWorldY);
     const frontY = ringScreenY + (ringRy + innerRy) * 0.5;
     const pal = CHAPTER_PALETTES[topRing.chapter % CHAPTER_PALETTES.length];
 
-    spawnRingShatter(topRing, ringScreenY, false);
+    inFreefall = true;
+    poundActive = false;
+    freefallVel = Math.max(freefallVel, 520);
+    gapStreak++;
+    smashStreak++;
+    if (smashStreak > maxStreak) maxStreak = smashStreak;
     floorsCleared = topRing.floorNum;
-    score += 25;
-    audio.play('pop', 0.55, 1.15);
-    juice.ring(cx, frontY, 92, pal.accent);
-    juice.burst(cx, frontY, 10, ['#FEF08A', pal.accent, '#FFFFFF'], 185, 5);
+
+    spawnRingShatter(topRing, ringScreenY, gapStreak >= 2);
+
+    if (gapStreak >= 2) {
+      const justIgnited = !meteorActive;
+      meteorActive = true;
+      const pts = 40 + gapStreak * 25;
+      score += pts;
+      feverCharge += 1.2;
+      audio.playCombo('combo', Math.min(9, gapStreak), 0.84);
+      if (justIgnited) {
+        audio.play('rocket', 0.86, 1.12);
+      }
+      juice.punch(6, 0, 1, 0.014);
+      juice.ring(cx, frontY, 106, '#F97316');
+      juice.burst(cx, frontY, 14, ['#FDE047', '#F97316', '#FFFFFF'], 230, 6);
+      juice.floatText(cx, anchorY - 56, `☄️ ${gapStreak}连穿! 破甲火球!`, '#FDE047', 22);
+    } else {
+      score += 30;
+      feverCharge += 0.8;
+      audio.playCombo('pop', 1, 0.66);
+      juice.ring(cx, frontY, 88, pal.accent);
+      juice.burst(cx, frontY, 10, ['#FEF08A', pal.accent, '#FFFFFF'], 185, 5);
+    }
 
     rings.shift();
     ensureRingsAhead();
+    checkAndTriggerFever(frontY);
   }
 
-  function handleSmashTopRing() {
+  function shatterSolidTopRing(mode) {
+    // mode: 'meteor' | 'pound' | 'fever'
     if (rings.length === 0) return;
     const topRing = rings[0];
     const ringScreenY = anchorY + (topRing.worldY - camWorldY);
     const frontY = ringScreenY + (ringRy + innerRy) * 0.5;
-    const hitTrap = isFrontSectorTrap(topRing);
+    const isMeteor = mode === 'meteor';
+    const isFever = mode === 'fever';
+    const hitTrap = getFrontTrapIndex(topRing) >= 0;
 
-    if (hitTrap && feverTimer <= 0) {
-      // Hit a Dark-Crimson Spiked Trap Sector while normal -> costs 1 Shield Heart & knocks Eggy into safe grace bounce!
-      hearts = Math.max(0, hearts - 1);
-      redFlash = 1.0;
-      smashStreak = 0;
-      feverCharge = 0;
-      holding = false;
-      smashing = false;
-      steerHoldDelay = 0;
-      holdPointerId = null;
-      keyHolding = false;
-      graceTimer = 1.0;
-      bounceCycle = 0.06;
-
-      // Shatter the offending trap ring so player never gets stuck!
-      spawnRingShatter(topRing, ringScreenY, false);
-      floorsCleared = topRing.floorNum;
-      rings.shift();
-      ensureRingsAhead();
-      eggyWorldY = rings[0].worldY;
-
-      audio.play('slam', 0.88, 0.90);
-      audio.play('alarm', 0.78, 1.04);
-      juice.addShake(20);
-      juice.burst(cx, frontY, 20, ['#EF4444', '#FCA5A5', '#FFFFFF'], 270, 7);
-
-      if (hearts <= 0) {
-        phase = 'ko';
-        phaseTimer = 0;
-        audio.play('fail', 0.88, 0.92);
-        juice.floatText(cx, anchorY - 56, '💥 护盾耗尽 · 战绩结算!', '#FF595E', 24);
-      } else {
-        juice.floatText(cx, anchorY - 52, `⚡ 踩中尖刺! 护盾剩 ${hearts}❤️`, '#FF595E', 21);
-      }
-      return;
-    }
-
-    // --- SUCCESSFUL SMASH! ---
-    const isFever = feverTimer > 0;
-    spawnRingShatter(topRing, ringScreenY, isFever && hitTrap);
+    spawnRingShatter(topRing, ringScreenY, isMeteor || (isFever && hitTrap));
     floorsCleared = topRing.floorNum;
     smashStreak++;
     if (smashStreak > maxStreak) maxStreak = smashStreak;
 
-    const pitch = 0.96 + Math.min(0.76, smashStreak * 0.055);
-    audio.play('crack', 0.72, pitch);
-    if (smashStreak % 2 === 1) {
-      audio.play('pop', 0.62, Math.min(1.75, pitch + 0.08));
-    }
-
     if (topRing.bossId) {
-      // 15-Floor BOSS RING OBLITERATED!
       bossesBlasted++;
       score += 600;
       if (hearts < MAX_HEARTS) hearts++;
@@ -450,7 +557,6 @@ export function createDetail(progress, bridge) {
         life: 1.35,
       });
 
-      // Shift Tower into flashier Neon Chapter!
       activeChapter = (activeChapter + 1) % CHAPTER_PALETTES.length;
       bgCacheKey = '';
       goldFlash = 1.0;
@@ -458,54 +564,81 @@ export function createDetail(progress, bridge) {
       audio.play('firework', 0.92, 1.02);
       audio.play('win', 0.88, 1.08);
       audio.play('fish_slap', 0.88, 1.05);
-      juice.addShake(24);
-      juice.ring(cx, frontY, 136, '#FFD43B');
+      juice.hitStop(0.06);
+      juice.flash('#FDE047', 0.26, 0.09);
+      juice.punch(16, 0, 1, 0.034);
+      juice.slash(cx, frontY, 0.38, 120, '#FFD43B', 9);
+      juice.ring(cx, frontY, 138, '#FFD43B');
       juice.burst(cx, frontY, 36, ['#FFD43B', '#38BDF8', '#FF7EB6', '#8CE99A'], 360, 8);
-      juice.floatText(cx, anchorY - 64, `💥 砸飞${topRing.floorNum}层${bName}! +600`, '#FFD43B', 25);
+      juice.floatText(cx, anchorY - 64, `💥 轰飞${topRing.floorNum}层${bName}! +600`, '#FFD43B', 25);
+    } else if (isMeteor) {
+      const pts = 110 + gapStreak * 30 + (hitTrap ? 40 : 0);
+      score += pts;
+      audio.play('slam', 0.92, 0.94);
+      audio.play('firework', 0.86, 1.06);
+      audio.play('crack', 0.86, 1.05);
+      juice.hitStop(0.055);
+      juice.punch(14, 0, 1, 0.030);
+      juice.flash('#FDE047', 0.24, 0.08);
+      juice.slash(cx, frontY, 0.35, 112, '#FEF08A', 8);
+      juice.ring(cx, frontY, 132, '#F97316');
+      juice.burst(cx, frontY, 30, ['#FDE047', '#F97316', '#EF4444', '#FFFFFF'], 330, 8);
+      const label = hitTrap ? `☄️ 流星碾碎烈焰环! +${pts}` : `☄️ 烈焰流星炸环! +${pts}`;
+      juice.floatText(cx, anchorY - 60, label, '#FFD43B', 23);
+    } else if (mode === 'pound') {
+      score += 45 + Math.min(45, smashStreak * 5);
+      audio.playCombo('crack', Math.min(9, smashStreak), 0.78);
+      audio.play('fish_slap', 0.78, 1.08);
+      juice.hitStop(0.032);
+      juice.punch(9, 0, 1, 0.018);
+      juice.slash(cx, frontY, -0.35, 80, '#38BDF8', 7);
+      juice.burst(cx, frontY, 14, ['#38BDF8', '#FEF08A', '#FFFFFF'], 230, 6);
+      juice.floatText(cx + 38, frontY - 16, '🐟 咔嚓! +45', '#FEF08A', 19);
     } else {
-      const trapBonus = isFever && hitTrap ? 35 : 0;
-      score += 25 + Math.min(85, smashStreak * 8) + trapBonus;
-      juice.addShake(isFever ? 7 : 4);
-      if (smashStreak % 4 === 0) {
-        juice.floatText(cx + (smashStreak % 8 === 0 ? -42 : 42), frontY - 20, `🔥${smashStreak}连砸!`, '#FEF08A', 21);
-      }
-    }
-
-    // Charge Continuous Smash Fever Ring!
-    if (feverTimer <= 0) {
-      feverCharge++;
-      if (feverCharge >= FEVER_REQ) {
-        feverCharge = 0;
-        feverTimer = FEVER_DURATION;
-        feversTriggered++;
-        goldFlash = 1.0;
-        audio.play('rocket', 0.9, 1.06);
-        audio.play('combo', 0.88, 1.2);
-        juice.addShake(16);
-        juice.ring(cx, frontY, 128, '#FFD43B');
-        juice.floatText(cx, anchorY - 66, '🔥 黄金无敌陨石! 无视陷阱!', '#FFD43B', 23);
-      }
+      // Fever continuous crush
+      const trapBonus = hitTrap ? 40 : 0;
+      score += 35 + trapBonus;
+      audio.playCombo('crack', Math.min(9, smashStreak), 0.74);
+      juice.punch(7, 0, 1, 0.014);
+      juice.slash(cx, frontY, (smashStreak % 2 === 0 ? 0.35 : -0.35), 76, '#FDE047', 6);
     }
 
     rings.shift();
     ensureRingsAhead();
+
+    if (!isFever) {
+      feverCharge += isMeteor ? 1.8 : 1.5;
+      checkAndTriggerFever(frontY);
+    }
+
+    if (feverTimer <= 0) {
+      // Land cleanly onto a safe high bounce on the next ring so player has full control!
+      meteorActive = false;
+      inFreefall = false;
+      poundActive = false;
+      freefallVel = 0;
+      gapStreak = 0;
+      eggyWorldY = rings[0].worldY;
+      bounceCycle = 0.06;
+      graceTimer = Math.max(graceTimer, isMeteor ? 0.24 : 0.16);
+    }
   }
 
   function computeEnding() {
     if (floorsCleared >= 45) {
       return {
-        title: '👑 千层塔咸鱼战神',
-        badge: `☄️ 狂砸 ${floorsCleared} 层 · 轰飞 ${bossesBlasted} 大Boss!`,
-        subtitle: `最高连续一指砸穿 ${maxStreak} 层 · 惊魂电梯被你干碎啦!`,
+        title: '👑 千层塔烈焰战神',
+        badge: `☄️ 突破 ${floorsCleared} 层 · 轰飞 ${bossesBlasted} 大Boss!`,
+        subtitle: `最高连击 ${maxStreak} 层 · 连穿火球+咸鱼重砸干碎惊魂塔!`,
         img: assets.getEggy(heroId, 'pose'),
         accent: '#FFD43B',
       };
     }
     if (floorsCleared >= 15) {
       return {
-        title: '🔥 黄金陨石破塔王',
-        badge: `💥 砸穿 ${floorsCleared} 层 · 连击 ${maxStreak} 层!`,
-        subtitle: '连砸9层触发黄金无敌陨石，连黑红尖刺也能一路碾碎!',
+        title: '☄️ 流星破甲破塔王',
+        badge: `💥 突破 ${floorsCleared} 层 · 连击 ${maxStreak} 层!`,
+        subtitle: '连穿2个缺口化作破甲流星，连烈焰熔岩块也能整层炸飞!',
         img: assets.getProp('prop_fish'),
         accent: '#38BDF8',
       };
@@ -513,7 +646,7 @@ export function createDetail(progress, bridge) {
     return {
       title: '🥚 惊魂电梯试炼生',
       badge: `✨ 突破 ${floorsCleared} 层 · ${score} 分`,
-      subtitle: '左右滑屏把彩色安全区转到蛋仔脚下，按住一路狂砸!',
+      subtitle: '左右滑屏转开烈焰对准缺口秒落，或在蓝板上往下滑屏重砸!',
       img: assets.getHunter('clown'),
       accent: '#FF595E',
     };
@@ -531,9 +664,9 @@ export function createDetail(progress, bridge) {
   }
 
   function rotateVisibleRings(deltaRad) {
-    const cnt = Math.min(rings.length, MAX_VISIBLE_RINGS + 2);
+    const cnt = Math.min(rings.length, MAX_VISIBLE_RINGS + 3);
     for (let i = 0; i < cnt; i++) {
-      rings[i].rot = (rings[i].rot + deltaRad) % (Math.PI * 2);
+      rings[i].rot = normPosAngle(rings[i].rot + deltaRad);
     }
   }
 
@@ -544,48 +677,52 @@ export function createDetail(progress, bridge) {
     goldFlash = Math.max(0, goldFlash - dt * 2.4);
     juice.update(dt);
 
-    // Update flying 2.5D wedge debris & sky-blasted Bosses
+    const simDt = juice.consumeDt(dt);
+
     for (let i = wedgeDebris.length - 1; i >= 0; i--) {
       const wd = wedgeDebris[i];
-      wd.life -= dt;
+      wd.life -= simDt;
       if (wd.life <= 0) {
         wedgeDebris[i] = wedgeDebris[wedgeDebris.length - 1];
         wedgeDebris.pop();
         continue;
       }
-      wd.x += wd.vx * dt;
-      wd.y += wd.vy * dt;
-      wd.vy += 560 * dt;
-      wd.rot += wd.vrot * dt;
+      wd.x += wd.vx * simDt;
+      wd.y += wd.vy * simDt;
+      wd.vy += 560 * simDt;
+      wd.rot += wd.vrot * simDt;
     }
 
     for (let i = bossFlys.length - 1; i >= 0; i--) {
       const bf = bossFlys[i];
-      bf.life -= dt;
+      bf.life -= simDt;
       if (bf.life <= 0) {
         bossFlys[i] = bossFlys[bossFlys.length - 1];
         bossFlys.pop();
         continue;
       }
-      bf.x += bf.vx * dt;
-      bf.y += bf.vy * dt;
-      bf.vy += 420 * dt;
-      bf.rot += bf.vrot * dt;
+      bf.x += bf.vx * simDt;
+      bf.y += bf.vy * simDt;
+      bf.vy += 420 * simDt;
+      bf.rot += bf.vrot * simDt;
     }
 
-    // Rotate ONLY the focused rings + apply smooth tactile thumb-flick momentum!
+    // 1:1 Horizontal Tower Rotation + Flick Momentum
     if (keySpinDir !== 0) {
-      rotateVisibleRings(keySpinDir * 3.1 * dt);
+      rotateVisibleRings(keySpinDir * 3.1 * simDt);
     }
-    if (Math.abs(manualSpinVel) > 0.02) {
-      rotateVisibleRings(manualSpinVel * dt);
-      manualSpinVel *= Math.exp(-9.5 * dt);
+    if (!touching && Math.abs(manualSpinVel) > 0.02) {
+      rotateVisibleRings(manualSpinVel * simDt);
+      manualSpinVel *= Math.exp(-10.5 * simDt);
     }
-    const rotCount = Math.min(rings.length, MAX_VISIBLE_RINGS + 2);
-    // While player actively steers horizontally before smashing, gently damp auto-spin so thumb control feels 1:1!
-    const autoSpinScale = (holding && !smashing) ? 0.35 : 1.0;
-    for (let i = 0; i < rotCount; i++) {
-      rings[i].rot = (rings[i].rot + rings[i].rotSpeed * autoSpinScale * dt) % (Math.PI * 2);
+    // Auto-spin is 0 on Floors 1..10, and pauses 100% (0.0) whenever player's finger is touching the screen!
+    if (!touching && keySpinDir === 0) {
+      const rotCount = Math.min(rings.length, MAX_VISIBLE_RINGS + 3);
+      for (let i = 0; i < rotCount; i++) {
+        if (rings[i].rotSpeed !== 0) {
+          rings[i].rot = normPosAngle(rings[i].rot + rings[i].rotSpeed * simDt);
+        }
+      }
     }
 
     if (phase === 'ko') {
@@ -600,74 +737,125 @@ export function createDetail(progress, bridge) {
     if (phase !== 'play') return;
 
     if (graceTimer > 0) {
-      graceTimer = Math.max(0, graceTimer - dt);
+      graceTimer = Math.max(0, graceTimer - simDt);
     }
+
     if (feverTimer > 0) {
-      feverTimer = Math.max(0, feverTimer - dt);
-    }
-
-    if (holding && !smashing && graceTimer <= 0) {
-      steerHoldDelay -= dt;
-      if (steerHoldDelay <= 0) {
-        smashing = true;
-      }
-    }
-
-    const activeSmash = holding && smashing && graceTimer <= 0;
-    const topTargetY = rings.length > 0 ? rings[0].worldY : eggyWorldY;
-
-    if (activeSmash) {
-      // Hold-to-Smash Salted-Fish Meteor Descent! (scaled to RING_GAP = 112 for ~7.2 rings/s!)
-      const smashSpeed = (feverTimer > 0 ? 1.65 : 1.0) * 810;
-      fishSpin += (feverTimer > 0 ? 24 : 16) * dt;
+      feverTimer = Math.max(0, feverTimer - simDt);
+      fishSpin += 24 * simDt;
       bounceCycle = 0;
-      eggyWorldY += smashSpeed * dt;
-
-      // Smash every ring crossed during this frame
-      while (rings.length > 0 && eggyWorldY >= rings[0].worldY && phase === 'play' && holding && smashing && graceTimer <= 0) {
-        handleSmashTopRing();
+      eggyWorldY += 680 * simDt;
+      while (rings.length > 0 && eggyWorldY >= rings[0].worldY && phase === 'play' && feverTimer > 0) {
+        shatterSolidTopRing('fever');
       }
-    } else {
-      smashStreak = 0;
-      if (feverTimer <= 0 && feverCharge > 0) {
-        feverCharge = Math.max(0, feverCharge - dt * 3.8);
+      if (feverTimer <= 0 && rings.length > 0) {
+        eggyWorldY = rings[0].worldY;
+        bounceCycle = 0.06;
+        graceTimer = 0.42;
       }
+    } else if (poundActive) {
+      // Way B: 👇 Swipe-Down Salted-Fish Ground-Pound!
+      fishSpin += 20 * simDt;
+      bounceCycle = 0;
+      eggyWorldY += 940 * simDt;
 
-      if (eggyWorldY < topTargetY - 1.5) {
-        // Smoothly whooshing downward through an Open Gap to the next ring!
-        eggyWorldY = Math.min(topTargetY, eggyWorldY + 780 * dt);
-        bounceCycle = 0.05;
-      } else {
-        eggyWorldY = topTargetY;
-        const prevBounce = bounceCycle;
-        bounceCycle += dt * (graceTimer > 0 ? 2.0 : 2.55);
-        if (bounceCycle >= 1) {
-          bounceCycle -= 1;
-          if (hasHeldEver || prevBounce < 1) {
-            audio.play('boing', 0.32, 1.15);
+      if (rings.length > 0 && eggyWorldY >= rings[0].worldY) {
+        const topRing = rings[0];
+        if (isFrontSectorGap(topRing)) {
+          passThroughOpenGap();
+        } else {
+          const trapIdx = getFrontTrapIndex(topRing);
+          if (trapIdx >= 0) {
+            const frontY = anchorY + (topRing.worldY - camWorldY) + (ringRy + innerRy) * 0.5;
+            burnHeroOnFlame(topRing, trapIdx, frontY);
+          } else {
+            shatterSolidTopRing('pound');
           }
         }
+      }
+    } else if (inFreefall) {
+      // Way A: Helix Open-Gap Accelerating Freefall -> 2+ gaps ignites ☄️ 烈焰流星!
+      freefallVel = Math.min(1220, freefallVel + 1750 * simDt);
+      if (meteorActive) fishSpin += 22 * simDt;
+      bounceCycle = 0;
+      eggyWorldY += freefallVel * simDt;
 
-        // Auto-Drop Through Open Gap when near the ring surface (even when NOT holding!)
-        if (
-          rings.length > 0 &&
-          graceTimer <= 0 &&
-          (bounceCycle < 0.22 || bounceCycle > 0.78) &&
-          isFrontSectorGap(rings[0])
-        ) {
-          handleGapDropTopRing();
-          bounceCycle = 0.05;
+      while (rings.length > 0 && eggyWorldY >= rings[0].worldY && phase === 'play' && inFreefall) {
+        const topRing = rings[0];
+        if (isFrontSectorGap(topRing)) {
+          passThroughOpenGap();
+          if (feverTimer > 0) break;
+        } else if (meteorActive || topRing.bossId) {
+          // ☄️ 烈焰流星 (or falling onto Boss ring) EXPLODES THE ENTIRE RING — even Burning Fire!
+          shatterSolidTopRing('meteor');
+          break;
+        } else {
+          // Landed after a 1-gap drop onto a solid sector: check if it's Fire or Safe Tile!
+          const trapIdx = graceTimer <= 0 ? getFrontTrapIndex(topRing) : -1;
+          if (trapIdx >= 0) {
+            const frontY = anchorY + (topRing.worldY - camWorldY) + (ringRy + innerRy) * 0.5;
+            burnHeroOnFlame(topRing, trapIdx, frontY);
+          } else {
+            eggyWorldY = topRing.worldY;
+            inFreefall = false;
+            freefallVel = 0;
+            gapStreak = 0;
+            bounceCycle = 0.04;
+            audio.play('boing', 0.36, 1.16);
+          }
+          break;
+        }
+      }
+    } else {
+      // Normal Hopping State on rings[0] (100% controllable horizontal dodge!)
+      const topTargetY = rings.length > 0 ? rings[0].worldY : eggyWorldY;
+      eggyWorldY = topTargetY;
+
+      if (feverCharge > 0) {
+        feverCharge = Math.max(0, feverCharge - simDt * 0.55);
+      }
+
+      // Drop immediately if the Open Gap is rotated under Eggy near the ring surface!
+      if (
+        rings.length > 0 &&
+        (bounceCycle < 0.25 || bounceCycle > 0.75) &&
+        isFrontSectorGap(rings[0])
+      ) {
+        passThroughOpenGap();
+      } else {
+        bounceCycle += simDt * (graceTimer > 0 ? 1.85 : 2.05);
+        if (bounceCycle >= 1.0) {
+          bounceCycle -= 1.0;
+          if (rings.length > 0) {
+            const topRing = rings[0];
+            if (isFrontSectorGap(topRing)) {
+              passThroughOpenGap();
+            } else if (topRing.bossId) {
+              shatterSolidTopRing('pound');
+            } else {
+              // Bottom of bounce touchdown: REAL FIRE CHECK!
+              const trapIdx = graceTimer <= 0 ? getFrontTrapIndex(topRing) : -1;
+              if (trapIdx >= 0) {
+                const frontY = anchorY + (topRing.worldY - camWorldY) + (ringRy + innerRy) * 0.5;
+                burnHeroOnFlame(topRing, trapIdx, frontY);
+              } else {
+                smashStreak = 0;
+                if (hasInteracted) {
+                  audio.play('boing', 0.30, 1.15);
+                }
+              }
+            }
+          }
         }
       }
 
-      if (!holding) {
-        touchX += (cx - touchX) * (1 - Math.exp(-10 * dt));
+      if (!touching) {
+        touchX += (cx - touchX) * (1 - Math.exp(-10 * simDt));
       }
     }
 
-    // Smooth frame-rate independent downward-tracking camera
     const desiredCamY = Math.max(camWorldY, eggyWorldY);
-    camWorldY += (desiredCamY - camWorldY) * (1 - Math.exp(-20 * dt));
+    camWorldY += (desiredCamY - camWorldY) * (1 - Math.exp(-20 * simDt));
   }
 
   function pointer(type, pt) {
@@ -686,50 +874,54 @@ export function createDetail(progress, bridge) {
         return;
       }
       if (phase === 'play') {
-        holding = true;
+        // Touching ONLY grabs the carousel for 1:1 horizontal dodge — ZERO forced downward plunge!
+        touching = true;
         holdPointerId = pt.id;
         lastPtX = pt.x;
+        lastPtY = pt.y;
+        swipeAnchorX = pt.x;
+        swipeAnchorY = pt.y;
         touchX = pt.x;
-        hasHeldEver = true;
-        graceTimer = 0;
-        // Zero-Lag Hold-to-Smash: over any safe wedge or open gap, ignite smashing IMMEDIATELY (0ms lag)!
-        // Only apply 0.14s steer forgiveness if pressing right over a spiked trap so player can swipe away!
-        const dangerRightNow = rings.length > 0 && feverTimer <= 0 && isFrontSectorTrap(rings[0]);
-        if (dangerRightNow) {
-          smashing = false;
-          steerHoldDelay = 0.14;
-        } else {
-          smashing = true;
-          steerHoldDelay = 0;
-        }
+        manualSpinVel = 0;
+        hasInteracted = true;
       }
     } else if (type === 'pointermove') {
-      if (holding && phase === 'play' && (holdPointerId === null || pt.id === holdPointerId)) {
-        const dx = pt.x - lastPtX;
+      if (touching && phase === 'play' && (holdPointerId === null || pt.id === holdPointerId)) {
+        const stepDx = pt.x - lastPtX;
+        const stepDy = pt.y - lastPtY;
         lastPtX = pt.x;
+        lastPtY = pt.y;
         touchX = pt.x;
-        if (Math.abs(dx) > 0.4) {
-          // 1:1 physical carousel drag: front wedge moves directly with player's thumb!
-          rotateVisibleRings(-dx * 0.0138);
-          manualSpinVel = clamp(-dx * 0.34, -5.2, 5.2);
-          // While actively swiping away from a spike before diving, hold off plunge until swipe settles!
-          if (!smashing && Math.abs(dx) > 4.2) {
-            steerHoldDelay = Math.max(steerHoldDelay, 0.10);
+
+        // 1:1 Horizontal Carousel Dodge
+        if (Math.abs(stepDx) > 0.35) {
+          rotateVisibleRings(-stepDx * 0.0142);
+          manualSpinVel = clamp(-stepDx * 0.28, -4.5, 4.5);
+        }
+
+        // Reset swipe-down anchor during horizontal steering or upward motion so horizontal dodging NEVER misfires a pound!
+        if (stepDy < -1.0 || Math.abs(stepDx) > Math.abs(stepDy) * 1.35) {
+          swipeAnchorX = pt.x;
+          swipeAnchorY = pt.y;
+        } else {
+          const dy = pt.y - swipeAnchorY;
+          const dx = pt.x - swipeAnchorX;
+          if (dy > 24 && dy > Math.abs(dx) * 1.15) {
+            triggerGroundPound();
+            swipeAnchorX = pt.x;
+            swipeAnchorY = pt.y;
           }
         }
       }
     } else if (type === 'pointerup' || type === 'pointercancel') {
       if (holdPointerId === null || pt.id === holdPointerId) {
         holdPointerId = null;
-        if (!keyHolding) {
-          holding = false;
-          smashing = false;
-        }
+        touching = false;
       }
     }
   }
 
-  function drawWedge(ctx, ringY, a0, a1, topCol, sideCol, rimCol, isTrap, isBossRing) {
+  function drawWedge(ctx, ringY, a0, a1, topCol, sideCol, rimCol, isTrap, isCooled, isBossRing) {
     const midA = (a0 + a1) * 0.5;
     const sinMid = Math.sin(midA);
 
@@ -752,12 +944,11 @@ export function createDetail(progress, bridge) {
     ctx.fill();
 
     ctx.strokeStyle = isTrap
-      ? '#EF4444'
-      : (isBossRing ? '#FEF08A' : rimCol);
-    ctx.lineWidth = isTrap ? 2.4 : 1.7;
+      ? '#F97316'
+      : (isBossRing ? '#FEF08A' : (isCooled ? 'rgba(203, 213, 225, 0.6)' : rimCol));
+    ctx.lineWidth = isTrap ? 2.6 : 1.7;
     ctx.stroke();
 
-    // Subtle glossy rim highlight arc on unified safe tiles
     if (!isTrap) {
       ctx.save();
       ctx.strokeStyle = isBossRing ? 'rgba(255, 255, 255, 0.65)' : 'rgba(255, 255, 255, 0.36)';
@@ -766,36 +957,58 @@ export function createDetail(progress, bridge) {
       ctx.ellipse(cx, ringY, ringRx - 4, Math.max(4, ringRy - 1.5), 0, a0 + 0.03, a1 - 0.03, false);
       ctx.stroke();
       ctx.restore();
+      return;
     }
 
-    // Spiked Hazard Teeth & ⚡ Icon on Dark-Crimson Trap Wedges!
-    if (isTrap) {
-      const midRx = (ringRx + innerRx) * 0.52;
-      const midRy = (ringRy + innerRy) * 0.52;
+    // 🔥 VIVID ANIMATED BURNING FLAME TONGUES on Every Fire Wedge!
+    const midRx = (ringRx + innerRx) * 0.54;
+    const midRy = (ringRy + innerRy) * 0.54;
+
+    // Glowing molten magma fissure arc across the fire tile
+    ctx.save();
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.68)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(cx, ringY, midRx, midRy, 0, a0 + 0.08, a1 - 0.08, false);
+    ctx.stroke();
+
+    // 4 dancing layered orange/gold/crimson flame tongues!
+    for (let sp = -1.5; sp <= 1.5; sp += 1.0) {
+      const sa = midA + sp * 0.13;
+      const px = cx + Math.cos(sa) * midRx;
+      const py = ringY + Math.sin(sa) * midRy;
+      const flicker = Math.sin(t * 18 + sp * 2.3 + midA * 4);
+      const sway = Math.cos(t * 15 + sp * 1.9) * 3.5;
+      const flameH = 16 + flicker * 4.5;
+
+      // Outer crimson-orange flame tongue
+      ctx.fillStyle = sp % 2 === 0 ? '#EA580C' : '#EF4444';
+      ctx.beginPath();
+      ctx.moveTo(px - 6.5, py + 2);
+      ctx.quadraticCurveTo(px - 5, py - flameH * 0.55, px + sway, py - flameH);
+      ctx.quadraticCurveTo(px + 5, py - flameH * 0.55, px + 6.5, py + 2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Inner blazing golden-yellow flame core
+      ctx.fillStyle = '#FDE047';
+      ctx.beginPath();
+      ctx.moveTo(px - 3.2, py + 1);
+      ctx.lineTo(px + sway * 0.6, py - flameH * 0.62);
+      ctx.lineTo(px + 3.2, py + 1);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    if (sinMid > 0.10) {
       const sx = cx + Math.cos(midA) * midRx;
       const sy = ringY + sinMid * midRy;
-
-      // 3 sharp crimson-gold spikes sticking straight up!
-      ctx.fillStyle = '#EF4444';
-      for (let sp = -1; sp <= 1; sp++) {
-        const sa = midA + sp * 0.14;
-        const px = cx + Math.cos(sa) * midRx;
-        const py = ringY + Math.sin(sa) * midRy;
-        ctx.beginPath();
-        ctx.moveTo(px - 5, py + 1);
-        ctx.lineTo(px, py - 12);
-        ctx.lineTo(px + 5, py + 1);
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      if (sinMid > 0.15) {
-        ctx.font = '700 14px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('⚡', sx, sy + 1);
-      }
+      ctx.font = '700 14px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🔥', sx, sy - 2);
     }
+    ctx.restore();
   }
 
   function getRingDepthAlpha(idx) {
@@ -821,7 +1034,6 @@ export function createDetail(progress, bridge) {
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, w, h);
 
-    // Strictly cap visible rings to MAX_VISIBLE_RINGS (4 bold, well-spaced rings — zero clutter!)
     let maxVisIdx = -1;
     const cap = Math.min(rings.length, MAX_VISIBLE_RINGS);
     for (let i = 0; i < cap; i++) {
@@ -834,7 +1046,7 @@ export function createDetail(progress, bridge) {
       ? Math.min(h, anchorY + (rings[maxVisIdx].worldY - camWorldY) + 78)
       : h;
 
-    // --- PASS 1: Back Halves of the 4 Focused Rings (behind Central Column!) ---
+    // --- PASS 1: Back Halves of the 4 Focused Rings ---
     for (let i = maxVisIdx; i >= 0; i--) {
       const r = rings[i];
       const ryScreen = anchorY + (r.worldY - camWorldY);
@@ -845,20 +1057,21 @@ export function createDetail(progress, bridge) {
       ctx.save();
       ctx.globalAlpha = getRingDepthAlpha(i);
       for (let k = 0; k < r.nSectors; k++) {
-        if (k === r.gapIdx) continue; // Open Drop-Through Gap sector!
+        if (k === r.gapIdx) continue;
         const a0 = r.rot + k * step + 0.028;
         const a1 = r.rot + (k + 1) * step - 0.028;
         if (Math.sin((a0 + a1) * 0.5) < 0) {
           const isTrap = r.traps[k];
-          const topCol = r.bossId ? '#FACC15' : (isTrap ? '#1A060D' : rPal.safeTop);
-          const sideCol = r.bossId ? '#B45309' : (isTrap ? '#7F1D1D' : rPal.safeSide);
-          drawWedge(ctx, ryScreen, a0, a1, topCol, sideCol, rPal.safeRim, isTrap, !!r.bossId);
+          const isCooled = !isTrap && r.cooled[k];
+          const topCol = r.bossId ? '#FACC15' : (isTrap ? '#2B0908' : (isCooled ? '#475569' : rPal.safeTop));
+          const sideCol = r.bossId ? '#B45309' : (isTrap ? '#9A3412' : (isCooled ? '#334155' : rPal.safeSide));
+          drawWedge(ctx, ryScreen, a0, a1, topCol, sideCol, rPal.safeRim, isTrap, isCooled, !!r.bossId);
         }
       }
       ctx.restore();
     }
 
-    // --- PASS 2: Central Haunted-Castle Stone Elevator Column (fades cleanly into abyss below 4th ring!) ---
+    // --- PASS 2: Central Haunted-Castle Stone Elevator Column ---
     ctx.save();
     ctx.fillStyle = pal.pillar;
     ctx.fillRect(cx - colHalfW, 0, colHalfW * 2, lastRingY);
@@ -880,7 +1093,7 @@ export function createDetail(progress, bridge) {
 
       const courseNum = Math.round((y - offset + camWorldY) / brickStep);
       if (courseNum % 2 === 0 && y + 38 < lastRingY) {
-        ctx.fillStyle = feverTimer > 0 ? 'rgba(253, 224, 71, 0.35)' : 'rgba(56, 189, 248, 0.16)';
+        ctx.fillStyle = (feverTimer > 0 || meteorActive) ? 'rgba(253, 224, 71, 0.35)' : 'rgba(56, 189, 248, 0.16)';
         roundRectPath(ctx, cx - 8, y + 14, 16, 24, 8);
         ctx.fill();
       }
@@ -895,7 +1108,6 @@ export function createDetail(progress, bridge) {
     ctx.lineTo(cx + colHalfW, lastRingY);
     ctx.stroke();
 
-    // Cached abyss fade cap at bottom of visible column (zero per-frame createLinearGradient!)
     if (lastRingY < h && colFadeGrad) {
       ctx.save();
       ctx.translate(0, lastRingY - 70);
@@ -905,7 +1117,7 @@ export function createDetail(progress, bridge) {
     }
     ctx.restore();
 
-    // --- PASS 3: Front Halves of the 4 Focused Rings + Perched 15-Floor Bosses! ---
+    // --- PASS 3: Front Halves of the 4 Focused Rings + Open-Gap Drop Beacons + 15-Floor Bosses ---
     for (let i = maxVisIdx; i >= 0; i--) {
       const r = rings[i];
       const ryScreen = anchorY + (r.worldY - camWorldY);
@@ -915,15 +1127,35 @@ export function createDetail(progress, bridge) {
 
       ctx.save();
       ctx.globalAlpha = getRingDepthAlpha(i);
+
+      // Subtle glowing green drop arrow inside Ring #1's Open Gap when visible in front!
+      if (i === 0 && r.gapIdx >= 0 && !r.bossId) {
+        const gapMid = r.rot + (r.gapIdx + 0.5) * step;
+        if (Math.sin(gapMid) > 0.05) {
+          const gx = cx + Math.cos(gapMid) * (ringRx + innerRx) * 0.52;
+          const gy = ryScreen + Math.sin(gapMid) * (ringRy + innerRy) * 0.52;
+          ctx.fillStyle = 'rgba(74, 222, 128, 0.22)';
+          ctx.beginPath();
+          ctx.ellipse(gx, gy, 20, 9, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#4ADE80';
+          ctx.font = '900 13px "PingFang SC", system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('▼缺口', gx, gy + Math.sin(t * 9) * 2.5);
+        }
+      }
+
       for (let k = 0; k < r.nSectors; k++) {
-        if (k === r.gapIdx) continue; // Open Drop-Through Gap sector!
+        if (k === r.gapIdx) continue;
         const a0 = r.rot + k * step + 0.028;
         const a1 = r.rot + (k + 1) * step - 0.028;
         if (Math.sin((a0 + a1) * 0.5) >= 0) {
           const isTrap = r.traps[k];
-          const topCol = r.bossId ? '#FACC15' : (isTrap ? '#1A060D' : rPal.safeTop);
-          const sideCol = r.bossId ? '#B45309' : (isTrap ? '#991B1B' : rPal.safeSide);
-          drawWedge(ctx, ryScreen, a0, a1, topCol, sideCol, rPal.safeRim, isTrap, !!r.bossId);
+          const isCooled = !isTrap && r.cooled[k];
+          const topCol = r.bossId ? '#FACC15' : (isTrap ? '#2B0908' : (isCooled ? '#475569' : rPal.safeTop));
+          const sideCol = r.bossId ? '#B45309' : (isTrap ? '#C2410C' : (isCooled ? '#334155' : rPal.safeSide));
+          drawWedge(ctx, ryScreen, a0, a1, topCol, sideCol, rPal.safeRim, isTrap, isCooled, !!r.bossId);
         }
       }
 
@@ -946,7 +1178,7 @@ export function createDetail(progress, bridge) {
       ctx.restore();
     }
 
-    // --- PASS 4: Shattered Flying 2.5D Wedge Pieces & Sky-Blasted Bosses ---
+    // --- PASS 4: Shattered Flying 2.5D Wedge Chunks & Sky-Blasted Bosses ---
     for (let i = 0; i < wedgeDebris.length; i++) {
       const wd = wedgeDebris[i];
       ctx.save();
@@ -971,42 +1203,41 @@ export function createDetail(progress, bridge) {
   }
 
   function drawHeroMeteor(ctx, w, h) {
-    const activeSmash = holding && smashing && graceTimer <= 0 && phase === 'play';
-    const isDroppingGap = !activeSmash && rings.length > 0 && eggyWorldY < rings[0].worldY - 2;
     const isFever = feverTimer > 0;
+    const activePlunge = (poundActive || inFreefall || isFever) && phase === 'play';
     const frontOffsetY = (ringRy + innerRy) * 0.5;
     const topRingFrontY = rings.length > 0
       ? anchorY + (rings[0].worldY - camWorldY) + frontOffsetY
       : anchorY + frontOffsetY;
     const baseScreenY = anchorY + (eggyWorldY - camWorldY) + frontOffsetY - 27;
-    const hopOffset = (activeSmash || isDroppingGap) ? 0 : Math.sin(bounceCycle * Math.PI) * (graceTimer > 0 ? 64 : 46);
+    const hopOffset = activePlunge ? 0 : Math.sin(bounceCycle * Math.PI) * (graceTimer > 0 ? 64 : 52);
     const ey = baseScreenY - hopOffset;
 
     ctx.save();
 
-    // 1. Tactile Hand-Eye Target Reticle + Direct Vertical Sightline Beam on Active Ring #1!
+    // 1. Tactile Hand-Eye Target Reticle + Sightline Beam on Active Ring #1!
     if (rings.length > 0 && phase === 'play') {
-      const dangerUnder = !isFever && isFrontSectorTrap(rings[0]);
+      const dangerUnder = !isFever && !meteorActive && getFrontTrapIndex(rings[0]) >= 0;
       const gapUnder = isFrontSectorGap(rings[0]);
-      const reticleColor = isFever ? '#FDE047' : (dangerUnder ? '#EF4444' : (gapUnder ? '#4ADE80' : '#38BDF8'));
+      const reticleColor = (isFever || meteorActive)
+        ? '#FDE047'
+        : (dangerUnder ? '#EF4444' : (gapUnder ? '#4ADE80' : '#38BDF8'));
 
-      // Vertical laser guide linking airborne Eggy straight to its exact landing spot on Ring #1
       ctx.strokeStyle = dangerUnder
-        ? 'rgba(239, 68, 68, 0.48)'
-        : (gapUnder ? 'rgba(74, 222, 128, 0.55)' : 'rgba(254, 240, 138, 0.42)');
-      ctx.lineWidth = (activeSmash || gapUnder) ? 3.6 : 2.2;
-      ctx.setLineDash(activeSmash ? [] : [5, 5]);
+        ? 'rgba(239, 68, 68, 0.55)'
+        : (gapUnder ? 'rgba(74, 222, 128, 0.62)' : 'rgba(254, 240, 138, 0.44)');
+      ctx.lineWidth = (activePlunge || gapUnder) ? 3.8 : 2.2;
+      ctx.setLineDash(activePlunge ? [] : [5, 5]);
       ctx.beginPath();
       ctx.moveTo(cx, ey + 18);
       ctx.lineTo(cx, topRingFrontY);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Pulsing landing bullseye right on the front wedge / open gap
       const pulseR = 22 + Math.sin(t * 10) * 2.5;
       ctx.fillStyle = dangerUnder
-        ? 'rgba(239, 68, 68, 0.25)'
-        : (gapUnder ? 'rgba(74, 222, 128, 0.22)' : 'rgba(250, 204, 21, 0.22)');
+        ? 'rgba(239, 68, 68, 0.28)'
+        : (gapUnder ? 'rgba(74, 222, 128, 0.24)' : 'rgba(250, 204, 21, 0.22)');
       ctx.beginPath();
       ctx.ellipse(cx, topRingFrontY, pulseR, pulseR * 0.42, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -1014,10 +1245,22 @@ export function createDetail(progress, bridge) {
       ctx.lineWidth = 2.8;
       ctx.stroke();
 
-      // Tactile Curved Thumb-Turn Dial Arc right under Active Ring #1 (locks hand action & visual focus together!)
+      // Live warning badge right when hovering over Fire so player sees they can simply slide left/right!
+      if (dangerUnder && !activePlunge) {
+        drawBadge(ctx, cx, topRingFrontY + 26, '🔥 左右滑转开烈焰!', {
+          bg: 'rgba(153, 27, 27, 0.92)',
+          color: '#FEF08A',
+          border: '#F97316',
+          fontSize: 11,
+          h: 21,
+          padX: 8,
+        });
+      }
+
+      // Curved Thumb-Turn Dial Arc right under Active Ring #1
       const dialY = topRingFrontY + RING_DEPTH + 18;
       const trackHalfW = ringRx * 0.72;
-      ctx.strokeStyle = holding ? 'rgba(56, 189, 248, 0.55)' : 'rgba(255, 255, 255, 0.20)';
+      ctx.strokeStyle = touching ? 'rgba(56, 189, 248, 0.58)' : 'rgba(255, 255, 255, 0.20)';
       ctx.lineWidth = 4;
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -1025,46 +1268,53 @@ export function createDetail(progress, bridge) {
       ctx.quadraticCurveTo(cx, dialY + 10, cx + trackHalfW, dialY - 6);
       ctx.stroke();
 
-      // Live glowing thumb puck mirroring player's horizontal finger position right under Ring #1!
-      const demoSway = !hasHeldEver ? Math.sin(t * 2.8) * 44 : 0;
-      const normX = clamp(((holding ? touchX : cx + demoSway) - cx) / (ringRx * 0.9), -1, 1);
+      const demoSway = floorsCleared === 0 && !touching ? Math.sin(t * 2.8) * 44 : 0;
+      const normX = clamp(((touching ? touchX : cx + demoSway) - cx) / (ringRx * 0.9), -1, 1);
       const puckX = cx + normX * trackHalfW;
       const puckY = dialY - 6 + (1 - normX * normX) * 8;
 
-      ctx.fillStyle = activeSmash ? '#FDE047' : (dangerUnder ? '#FB7185' : (gapUnder ? '#4ADE80' : '#38BDF8'));
+      ctx.fillStyle = (isFever || meteorActive) ? '#FDE047' : (dangerUnder ? '#FB7185' : (gapUnder ? '#4ADE80' : '#38BDF8'));
       ctx.beginPath();
-      ctx.arc(puckX, puckY, holding ? 9 : 7, 0, Math.PI * 2);
+      ctx.arc(puckX, puckY, touching ? 9 : 7, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#FFFFFF';
       ctx.lineWidth = 2;
       ctx.stroke();
     }
 
-    // 2. Vertical Meteor Comet Flame Tail while smashing downward!
-    if (activeSmash || isFever) {
-      const tailH = isFever ? 136 : 92;
-      ctx.fillStyle = isFever ? 'rgba(250, 204, 21, 0.38)' : 'rgba(56, 189, 248, 0.30)';
+    // 2. Blazing Comet Flame Tail during ☄️ 烈焰流星 / 👇 咸鱼重砸 / 🔥 黄金无敌陨石!
+    if (meteorActive || isFever || poundActive) {
+      const fiery = meteorActive || isFever;
+      const tailH = isFever ? 142 : (meteorActive ? 128 : 88);
+      ctx.fillStyle = fiery ? 'rgba(249, 115, 22, 0.48)' : 'rgba(56, 189, 248, 0.34)';
       ctx.beginPath();
-      ctx.moveTo(cx - 26, ey);
+      ctx.moveTo(cx - 28, ey);
       ctx.lineTo(cx, ey - tailH);
-      ctx.lineTo(cx + 26, ey);
+      ctx.lineTo(cx + 28, ey);
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = isFever ? 'rgba(254, 240, 138, 0.60)' : 'rgba(186, 230, 253, 0.48)';
+      ctx.fillStyle = fiery ? 'rgba(253, 224, 71, 0.72)' : 'rgba(186, 230, 253, 0.55)';
       ctx.beginPath();
-      ctx.moveTo(cx - 14, ey);
+      ctx.moveTo(cx - 15, ey);
       ctx.lineTo(cx, ey - tailH * 0.7);
-      ctx.lineTo(cx + 14, ey);
+      ctx.lineTo(cx + 15, ey);
       ctx.closePath();
       ctx.fill();
+
+      if (meteorActive) {
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
+        ctx.beginPath();
+        ctx.arc(cx, ey, 46 + Math.sin(t * 22) * 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
-    // 3. Circular 🔥 黄金无敌陨石环 around Eggy
+    // 3. Circular 🔥 黄金无敌陨石 Charge Ring around Eggy
     const ringR = 44;
     if (isFever) {
       const remFrac = clamp(feverTimer / FEVER_DURATION, 0, 1);
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.24)';
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.26)';
       ctx.beginPath();
       ctx.arc(cx, ey, ringR + 6 + Math.sin(t * 18) * 3, 0, Math.PI * 2);
       ctx.fill();
@@ -1089,34 +1339,31 @@ export function createDetail(progress, bridge) {
       ctx.stroke();
     }
 
-    // 4. Hero Eggy Sprite (scaled up to 76x76 for clear central presence!)
+    // 4. Hero Eggy Sprite with Squash & Stretch
     let scaleX = 1;
     let scaleY = 1;
-    if (isDroppingGap) {
-      scaleX = 0.95;
-      scaleY = 1.06;
-    } else if (!activeSmash && bounceCycle < 0.14) {
+    if (activePlunge) {
+      scaleX = 0.91;
+      scaleY = 1.11;
+    } else if (bounceCycle < 0.14) {
       const sq = (0.14 - bounceCycle) / 0.14;
-      scaleX = 1 + sq * 0.18;
-      scaleY = 1 - sq * 0.16;
-    } else if (activeSmash) {
-      scaleX = 0.92;
-      scaleY = 1.1;
+      scaleX = 1 + sq * 0.20;
+      scaleY = 1 - sq * 0.17;
     }
 
-    const pose = phase === 'ko' ? 'sit' : (activeSmash && heroId === 'red' ? 'angry' : 'pose');
-    const blinkAlpha = graceTimer > 0 && Math.floor(t * 16) % 2 === 0 ? 0.55 : 1;
+    const pose = phase === 'ko' ? 'sit' : ((activePlunge && heroId === 'red') ? 'angry' : 'pose');
+    const blinkAlpha = graceTimer > 0.3 && Math.floor(t * 16) % 2 === 0 ? 0.55 : 1;
     drawSprite(ctx, assets.getEggy(heroId, pose), cx, ey, 76, 76, {
       scaleX,
       scaleY,
-      rot: activeSmash ? Math.sin(t * 28) * 0.14 : 0,
+      rot: activePlunge ? Math.sin(t * 28) * 0.14 : 0,
       alpha: blinkAlpha,
-      shadow: !(activeSmash || isDroppingGap),
+      shadow: !activePlunge,
     });
 
-    // Spinning Salted-Fish Meteor Blades when holding or in Fever!
-    if (activeSmash || isFever) {
-      const bladeCount = isFever ? 2 : 1;
+    // Spinning Salted-Fish Blades during Ground-Pound / Meteor / Fever!
+    if (poundActive || meteorActive || isFever) {
+      const bladeCount = (isFever || meteorActive) ? 2 : 1;
       for (let b = 0; b < bladeCount; b++) {
         const ang = fishSpin + b * Math.PI;
         drawSprite(
@@ -1132,31 +1379,40 @@ export function createDetail(progress, bridge) {
     }
     ctx.restore();
 
-    // 5. Right-at-Focus Finger Cue before first hold (docked cleanly under the active ring, not disconnected!)
+    // 5. Crisp Focus Tutorial Prompt & Animated Horizontal-Turn + Gap-Drop / Swipe-Down Guide!
     const safe = bridge.getSafeRect();
-    if (phase === 'play' && !hasHeldEver) {
-      const cueY = Math.min(safe.bottom - 38, topRingFrontY + 62);
-      const swayX = cx + Math.sin(t * 2.8) * 32;
+    if (phase === 'play' && floorsCleared < 2) {
+      const cueY = Math.min(safe.bottom - 38, topRingFrontY + 66);
+      const swayX = cx + Math.sin(t * 2.8) * 34;
       ctx.save();
       ctx.font = '700 22px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('👆', swayX, cueY - 22);
+      ctx.fillText('◀ 👆 ▶', swayX, cueY - 22);
 
-      drawBadge(ctx, cx, cueY + 6, '◀ 滑向缺口秒落 · 按住彩块狂砸 ▶', {
-        bg: 'rgba(15, 23, 42, 0.90)',
+      drawBadge(ctx, cx, cueY + 6, '◀ 左右滑转塔落缺口 · 连穿2层变无敌火球 / 下滑重砸 ▶', {
+        bg: 'rgba(15, 23, 42, 0.92)',
         color: '#FEF08A',
-        border: 'rgba(255, 212, 59, 0.65)',
+        border: 'rgba(255, 212, 59, 0.68)',
+        fontSize: 12,
+        h: 28,
+        padX: 10,
+      });
+      ctx.restore();
+    } else if (isFever && phase === 'play') {
+      drawBadge(ctx, cx, safe.bottom - 24, `🔥 黄金无敌陨石 ${feverTimer.toFixed(1)}s · 烈焰全碾碎!`, {
+        bg: 'rgba(161, 98, 7, 0.92)',
+        color: '#FEF08A',
+        border: '#FFD43B',
         fontSize: 13,
         h: 28,
         padX: 12,
       });
-      ctx.restore();
-    } else if (isFever && phase === 'play') {
-      drawBadge(ctx, cx, safe.bottom - 24, `🔥 黄金无敌陨石 ${feverTimer.toFixed(1)}s · 陷阱全碾碎!`, {
-        bg: 'rgba(161, 98, 7, 0.92)',
+    } else if (meteorActive && phase === 'play') {
+      drawBadge(ctx, cx, safe.bottom - 24, `☄️ ${gapStreak}连穿破甲火球 · 下一层整环爆破!`, {
+        bg: 'rgba(180, 83, 9, 0.92)',
         color: '#FEF08A',
-        border: '#FFD43B',
+        border: '#F97316',
         fontSize: 13,
         h: 28,
         padX: 12,
@@ -1169,7 +1425,6 @@ export function createDetail(progress, bridge) {
     const y = safe.top + 22;
     const pillH = 32;
 
-    // 1. Floor & Next Boss Progress Pill (Left)
     const floorW = 86;
     const floorX = safe.left;
     const bossProg = (floorsCleared % 15) / 15;
@@ -1182,7 +1437,6 @@ export function createDetail(progress, bridge) {
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Mini 15-floor Boss progress bar inside floor pill
     ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
     roundRectPath(ctx, floorX + 10, y + pillH * 0.5 - 7, floorW - 20, 4, 2);
     ctx.fill();
@@ -1196,15 +1450,12 @@ export function createDetail(progress, bridge) {
     ctx.textBaseline = 'middle';
     ctx.fillText(`🏰 ${floorsCleared}层`, floorX + floorW * 0.5, y - 3);
 
-    // 4. Sound Button (Far Right)
     const soundCx = safe.right - 22;
     soundRect = drawSoundButton(ctx, soundCx, y, audio.muted);
 
-    // Middle span for Score + 3 Shield Hearts
     const spanL = floorX + floorW + 6;
     const spanR = soundCx - 28;
 
-    // 3. 3 Shield Hearts Pill (Right-Center): ❤️❤️❤️
     const heartsW = 74;
     const heartsX = spanR - heartsW;
     ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
@@ -1221,13 +1472,12 @@ export function createDetail(progress, bridge) {
     }
     ctx.globalAlpha = 1;
 
-    // 2. Score Pill (Center)
     const scoreX = spanL;
     const scoreW = Math.max(78, heartsX - 6 - scoreX);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
     roundRectPath(ctx, scoreX, y - pillH * 0.5, scoreW, pillH, 16);
     ctx.fill();
-    ctx.strokeStyle = feverTimer > 0 ? '#FFD43B' : 'rgba(56, 189, 248, 0.45)';
+    ctx.strokeStyle = (feverTimer > 0 || meteorActive) ? '#FFD43B' : 'rgba(56, 189, 248, 0.45)';
     ctx.lineWidth = 2;
     ctx.stroke();
 
@@ -1241,7 +1491,7 @@ export function createDetail(progress, bridge) {
     if (!layoutReady) layout(w, h);
 
     ctx.save();
-    juice.applyShake(ctx);
+    juice.applyShake(ctx, w, h);
     drawTowerAndRings(ctx, w, h);
     drawHeroMeteor(ctx, w, h);
     juice.draw(ctx);
@@ -1280,10 +1530,9 @@ export function createDetail(progress, bridge) {
   }
 
   function cancel() {
-    holding = false;
-    smashing = false;
+    touching = false;
+    poundActive = false;
     holdPointerId = null;
-    keyHolding = false;
     keySpinDir = 0;
   }
 

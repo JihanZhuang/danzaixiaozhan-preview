@@ -405,7 +405,10 @@ export function createDetail(progress, bridge) {
 
     audio.play('win', 0.85, 1.08);
     audio.play('firework', 0.78, 1.05);
-    juice.addShake(12);
+    juice.hitStop(0.05);
+    juice.flash('#FFD43B', 0.20, 0.08);
+    juice.punch(12, 0, -1, 0.026);
+    juice.slash(gx, gy + 14, 0.35, 96, '#FFD43B', 7);
     juice.burst(gx, gy + 16, 34, ['#FFD43B', '#38BDF8', '#FF7EB6', '#8CE99A'], 340, 8);
     juice.ring(gx, gy + 16, 130, '#FFD43B');
     juice.floatText(W * 0.5, gy + 44, `⛩️ ${n}人撤离成功! +${pts}`, '#FFD43B', 25);
@@ -419,7 +422,10 @@ export function createDetail(progress, bridge) {
     redFlash = 0.82;
     audio.play('slam', 0.88, 0.96);
     audio.play('alarm', 0.78, 1.12);
-    juice.addShake(20);
+    juice.hitStop(0.048);
+    juice.flash('#EF4444', 0.24, 0.08);
+    juice.punch(13, 0, 1, 0.025);
+    juice.slash(hero.x, hero.y, 0.5, 78, '#FF595E', 7);
     juice.burst(hero.x, hero.y, 24, ['#EF4444', '#FFD43B', '#FFFFFF'], 300, 7);
 
     // Scatter up to 2 tail survivors on hit if squad has tail
@@ -563,6 +569,8 @@ export function createDetail(progress, bridge) {
     redFlash = Math.max(0, redFlash - dt * 2.2);
     juice.update(dt);
 
+    const simDt = juice.consumeDt(dt);
+
     if (phase === 'caught') {
       phaseTimer += dt;
       if (phaseTimer >= 1.2) {
@@ -574,12 +582,12 @@ export function createDetail(progress, bridge) {
     if (phase !== 'play') return;
 
     if (hasSteered) {
-      elapsed += dt;
+      elapsed += simDt;
     }
     timeLeft = Math.max(0, RUN_DURATION - elapsed);
-    invulnTimer = Math.max(0, invulnTimer - dt);
-    fishTimer = Math.max(0, fishTimer - dt);
-    speedTimer = Math.max(0, speedTimer - dt);
+    invulnTimer = Math.max(0, invulnTimer - simDt);
+    fishTimer = Math.max(0, fishTimer - simDt);
+    speedTimer = Math.max(0, speedTimer - simDt);
 
     // Spawn 3rd patrolling Hunter at 22s!
     if (!thirdHunterSpawned && elapsed >= 22.0) {
@@ -591,7 +599,7 @@ export function createDetail(progress, bridge) {
 
     // Respawn knocked-out Hunters
     for (let i = respawnTimers.length - 1; i >= 0; i--) {
-      respawnTimers[i] -= dt;
+      respawnTimers[i] -= simDt;
       if (respawnTimers[i] <= 0) {
         respawnTimers.splice(i, 1);
         spawnHunter(null, Math.floor(Math.random() * 4));
@@ -599,13 +607,13 @@ export function createDetail(progress, bridge) {
     }
 
     // Spawn power-ups (prop_fish & prop_headphones)
-    pickupSpawnTimer -= dt;
+    pickupSpawnTimer -= simDt;
     if (pickupSpawnTimer <= 0) {
       pickupSpawnTimer = 6.2;
       spawnPickup();
     }
     for (let i = pickups.length - 1; i >= 0; i--) {
-      pickups[i].life -= dt;
+      pickups[i].life -= simDt;
       if (pickups[i].life <= 0) pickups.splice(i, 1);
     }
 
@@ -615,6 +623,7 @@ export function createDetail(progress, bridge) {
       gateOpen = true;
       audio.play('firework', 0.72, 1.15);
       audio.play('coin', 0.72, 1.2);
+      juice.punch(6, 0, -1, 0.014);
       juice.ring(gateRect.x + gateRect.w * 0.5, gateRect.y + gateRect.h * 0.5, 110, '#FFD43B');
       juice.floatText(W * 0.5, gateRect.y + 62, '⛩️ 逃生大门已开! 可冲门或继续连救!', '#FFD43B', 20);
     } else if (!shouldOpen) {
@@ -672,7 +681,7 @@ export function createDetail(progress, bridge) {
 
     if (activeInput) {
       const targetAngle = Math.atan2(inputY, inputX);
-      hero.angle = lerpAngle(hero.angle, targetAngle, 1 - Math.exp(-22 * dt));
+      hero.angle = lerpAngle(hero.angle, targetAngle, 1 - Math.exp(-22 * simDt));
       hero.speed = maxSpeed;
     } else {
       // Lifting thumb stops cleanly for stealth positioning!
@@ -680,8 +689,8 @@ export function createDetail(progress, bridge) {
     }
 
     if (hero.speed > 0) {
-      hero.x += Math.cos(hero.angle) * hero.speed * dt;
-      hero.y += Math.sin(hero.angle) * hero.speed * dt;
+      hero.x += Math.cos(hero.angle) * hero.speed * simDt;
+      hero.y += Math.sin(hero.angle) * hero.speed * simDt;
 
       // Keep inside courtyard walls (allow reaching top Escape Gate alcove when gateOpen!)
       const r = 18;
@@ -721,7 +730,7 @@ export function createDetail(progress, bridge) {
       const fs = fieldSurvivors[i];
       const dist = Math.hypot(fs.x - hero.x, fs.y - hero.y);
       if (magnetRadius > 0 && dist < magnetRadius && dist > 22) {
-        const pull = 340 * dt;
+        const pull = 340 * simDt;
         fs.x += ((hero.x - fs.x) / dist) * pull;
         fs.y += ((hero.y - fs.y) / dist) * pull;
       }
@@ -729,9 +738,11 @@ export function createDetail(progress, bridge) {
         fieldSurvivors.splice(i, 1);
         snakeTail.push({ id: fs.id, info: fs.info, pop: 1.0 });
         score += 90;
-        audio.play('pop', 0.78, 1.0 + Math.min(0.45, snakeTail.length * 0.04));
-        audio.play('coin', 0.62, 1.05 + Math.min(0.4, snakeTail.length * 0.03));
+        audio.playCombo('pop', snakeTail.length, 0.80);
+        audio.playCombo('coin', snakeTail.length - 1, 0.60);
         if (snakeTail.length % 3 === 0) audio.play('giggle', 0.6, 1.1);
+        juice.punch(4, 0, -1, 0.008);
+        juice.slash(fs.x, fs.y, 0.4, 48, '#FEF08A', 5);
         juice.burst(fs.x, fs.y, 14, ['#FFD43B', '#38BDF8', '#FFFFFF'], 210, 6);
         juice.ring(fs.x, fs.y, 64, '#FFD43B');
         juice.floatText(fs.x, fs.y - 22, `${fs.info.icon}${fs.info.name}入队! +90`, '#FEF08A', 19);
@@ -748,6 +759,9 @@ export function createDetail(progress, bridge) {
       const pk = pickups[i];
       if (Math.hypot(pk.x - hero.x, pk.y - hero.y) <= 44) {
         pickups.splice(i, 1);
+        juice.hitStop(0.032);
+        juice.punch(7, 0, -1, 0.015);
+        juice.slash(pk.x, pk.y, 0.4, 62, pk.type === 'prop_fish' ? '#FFD43B' : '#38BDF8', 6);
         if (pk.type === 'prop_fish') {
           fishTimer = 4.5;
           audio.play('rocket', 0.82, 1.05);
@@ -779,9 +793,9 @@ export function createDetail(progress, bridge) {
         hu.ty = wp.y;
       } else {
         const desiredAng = Math.atan2(dyw, dxw);
-        hu.angle = lerpAngle(hu.angle, desiredAng, 1 - Math.exp(-3.6 * dt));
-        hu.x += Math.cos(hu.angle) * hu.speed * dt;
-        hu.y += Math.sin(hu.angle) * hu.speed * dt;
+        hu.angle = lerpAngle(hu.angle, desiredAng, 1 - Math.exp(-3.6 * simDt));
+        hu.x += Math.cos(hu.angle) * hu.speed * simDt;
+        hu.y += Math.sin(hu.angle) * hu.speed * simDt;
       }
 
       const dHero = Math.hypot(hero.x - hu.x, hero.y - hu.y);
@@ -804,7 +818,10 @@ export function createDetail(progress, bridge) {
         });
         audio.play('fish_slap', 0.92, 1.02);
         audio.play('slam', 0.85, 1.08);
-        juice.addShake(20);
+        juice.hitStop(0.05);
+        juice.flash('#FEF08A', 0.22, 0.08);
+        juice.punch(12, Math.cos(outAng), Math.sin(outAng), 0.026);
+        juice.slash(hu.x, hu.y, outAng + 0.5, 94, '#FEF08A', 8);
         juice.burst(hu.x, hu.y, 28, ['#FFD43B', '#4CC9F0', '#FF7EB6', '#FFFFFF'], 360, 8);
         juice.ring(hu.x, hu.y, 120, '#FFD43B');
         juice.floatText(hu.x, hu.y - 26, '🐟 +350 反杀追捕者!', '#FFD43B', 24);
@@ -818,13 +835,13 @@ export function createDetail(progress, bridge) {
           handleHeroHit(hu);
           if (phase !== 'play') return;
         } else if (inCone) {
-          hu.detect += dt;
+          hu.detect += simDt;
           if (hu.detect >= 0.50) {
             handleHeroHit(hu);
             if (phase !== 'play') return;
           }
         } else {
-          hu.detect = Math.max(0, hu.detect - dt * 2.5);
+          hu.detect = Math.max(0, hu.detect - simDt * 2.5);
         }
       } else {
         hu.detect = 0;
@@ -834,25 +851,25 @@ export function createDetail(progress, bridge) {
     // Update flying KO'd Hunters, scattered chibi anims, and gate dives
     for (let i = flyingHunters.length - 1; i >= 0; i--) {
       const fh = flyingHunters[i];
-      fh.life -= dt;
+      fh.life -= simDt;
       if (fh.life <= 0) { flyingHunters.splice(i, 1); continue; }
-      fh.x += fh.vx * dt;
-      fh.y += fh.vy * dt;
-      fh.rot += 15 * dt;
+      fh.x += fh.vx * simDt;
+      fh.y += fh.vy * simDt;
+      fh.rot += 15 * simDt;
     }
 
     for (let i = scatteredAnims.length - 1; i >= 0; i--) {
       const sc = scatteredAnims[i];
-      sc.life -= dt;
+      sc.life -= simDt;
       if (sc.life <= 0) { scatteredAnims.splice(i, 1); continue; }
-      sc.x += sc.vx * dt;
-      sc.y += sc.vy * dt;
-      sc.vy += 260 * dt;
+      sc.x += sc.vx * simDt;
+      sc.y += sc.vy * simDt;
+      sc.vy += 260 * simDt;
     }
 
     for (let i = gateDives.length - 1; i >= 0; i--) {
       const gd = gateDives[i];
-      gd.p += dt * 2.4;
+      gd.p += simDt * 2.4;
       if (gd.p >= 1) gateDives.splice(i, 1);
     }
 
@@ -1443,7 +1460,7 @@ export function createDetail(progress, bridge) {
 
   function draw(ctx, w, h) {
     ctx.save();
-    juice.applyShake(ctx);
+    juice.applyShake(ctx, w, h);
     drawCourtyard(ctx, w, h);
     drawEntities(ctx);
     juice.draw(ctx);

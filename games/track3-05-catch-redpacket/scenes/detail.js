@@ -220,7 +220,7 @@ function drawTempleFoodVisual(ctx, it, time, fishImg) {
     ctx.ellipse(3, -r * 0.72, 6, 3.2, -0.35, 0, Math.PI * 2);
     ctx.fill();
   } else if (kind === 'redpacket_pile') {
-    // 🧧 红包堆
+    // 🧧 福袋堆
     for (const ang of [-0.24, 0.20]) {
       ctx.save();
       ctx.rotate(ang);
@@ -314,6 +314,8 @@ export function createDetail(progress, bridge) {
   let huntersDevoured = 0;
   let bossDevoured = 0;
   let currentTierLv = 1;
+  let gobbleCombo = 0;
+  let gobbleComboTimer = 0;
 
   const player = {
     x: WORLD_SIZE * 0.5,
@@ -545,7 +547,8 @@ export function createDetail(progress, bridge) {
     if (nextTier.lv > prevTier.lv) {
       audio.play('win', 0.85, 1.0 + nextTier.lv * 0.05);
       audio.play('combo', 0.84, 1.18);
-      juice.addShake(14);
+      juice.flash(nextTier.accent, 0.22, 0.09);
+      juice.punch(11, 0, -1, 0.024);
       const pScreen = worldToScreen(player.x, player.y);
       juice.ring(pScreen.x, pScreen.y, 145, nextTier.accent);
       juice.burst(pScreen.x, pScreen.y, 28, ['#FFD43B', nextTier.accent, '#FFFBEB'], 340, 7.5);
@@ -574,9 +577,15 @@ export function createDetail(progress, bridge) {
       prog: 0,
     });
 
-    const pitch = Math.min(1.55, 0.96 + (it.tierGroup - 1) * 0.14 + Math.random() * 0.12);
-    audio.play(it.tierGroup >= 2 ? 'coin' : 'pop', 0.68, pitch);
-    if (it.tierGroup >= 2) audio.play('squish', 0.55, pitch);
+    gobbleCombo = gobbleComboTimer > 0 ? gobbleCombo + 1 : 0;
+    gobbleComboTimer = 1.15;
+    audio.playCombo('pop', Math.min(9, gobbleCombo), 0.72);
+    if (it.tierGroup >= 2) {
+      audio.playCombo('coin', Math.min(9, gobbleCombo), 0.68);
+      const sp = worldToScreen(it.x, it.y);
+      juice.slash(sp.x, sp.y, Math.random() * 3.14, 56, '#FDE047', 5.5, false);
+      juice.punch(4.5, steer.dirX, steer.dirY || -1, 0.010);
+    }
 
     applyGrowthAndScore(
       it.grow,
@@ -607,12 +616,19 @@ export function createDetail(progress, bridge) {
     });
 
     const sp = worldToScreen(rm.x, rm.y);
+    const ldx = rm.x - player.x;
+    const ldy = rm.y - player.y;
+    const lungeAng = Math.atan2(ldy, ldx);
+
     if (rm.role === 'boss') {
       bossDevoured++;
       audio.play('slam', 0.90, 0.96);
       audio.play('firework', 0.90, 1.04);
       audio.play('win', 0.88, 1.08);
-      juice.addShake(22);
+      juice.hitStop(0.062);
+      juice.flash('#FEF08A', 0.34, 0.12);
+      juice.slash(sp.x, sp.y, lungeAng, 168, '#FFFBEB', 10, true);
+      juice.punch(18, ldx, ldy, 0.036);
       juice.burst(sp.x, sp.y, 42, ['#FFD43B', '#F472B6', '#38BDF8', '#FFFBEB'], 420, 8.5);
       juice.ring(sp.x, sp.y, 175, '#FFD43B');
       applyGrowthAndScore(rm.grow, rm.pts, rm.x, rm.y, `👑 反吞疯象年兽王 +${rm.pts}!`, '#FDE047');
@@ -637,17 +653,24 @@ export function createDetail(progress, bridge) {
       }
     } else if (rm.role === 'hunter') {
       huntersDevoured++;
-      audio.play('slam', 0.78, 1.1);
+      audio.play('slam', 0.80, 1.10);
       audio.play('coin', 0.84, 1.18);
-      audio.play('giggle', 0.70, 1.08);
-      juice.addShake(12);
-      juice.burst(sp.x, sp.y, 24, ['#FFD43B', '#FF595E', '#FFFBEB'], 310, 7);
-      juice.ring(sp.x, sp.y, 105, '#FFD43B');
+      audio.play('giggle', 0.72, 1.08);
+      juice.hitStop(0.045);
+      juice.flash('#FFD43B', 0.22, 0.09);
+      juice.slash(sp.x, sp.y, lungeAng, 118, '#FFFBEB', 8, true);
+      juice.punch(14, ldx, ldy, 0.028);
+      juice.burst(sp.x, sp.y, 26, ['#FFD43B', '#FF595E', '#FFFBEB'], 320, 7);
+      juice.ring(sp.x, sp.y, 110, '#FFD43B');
       applyGrowthAndScore(rm.grow, rm.pts, rm.x, rm.y, `🔥 反吞${rm.label} +588!`, '#FDE047');
       spawnHunterRoamer(HUNTER_POOL[Math.floor(Math.random() * HUNTER_POOL.length)]);
     } else {
+      gobbleCombo = gobbleComboTimer > 0 ? gobbleCombo + 1 : 0;
+      gobbleComboTimer = 1.15;
+      audio.playCombo('pop', Math.min(9, gobbleCombo), 0.74);
       audio.play('squish', 0.76, 1.12);
-      audio.play('coin', 0.72, 1.15);
+      juice.slash(sp.x, sp.y, lungeAng, 74, '#86EFAC', 6, false);
+      juice.punch(6.5, ldx, ldy, 0.014);
       juice.burst(sp.x, sp.y, 16, ['#4ADE80', '#FFD43B', '#FFF3BF'], 250, 6);
       applyGrowthAndScore(rm.grow, rm.pts, rm.x, rm.y, `+${rm.pts}`, '#86EFAC');
       spawnSurvivorRoamer();
@@ -712,6 +735,8 @@ export function createDetail(progress, bridge) {
     huntersDevoured = 0;
     bossDevoured = 0;
     currentTierLv = 1;
+    gobbleCombo = 0;
+    gobbleComboTimer = 0;
 
     player.x = WORLD_SIZE * 0.5;
     player.y = WORLD_SIZE * 0.5 + 140;
@@ -745,21 +770,27 @@ export function createDetail(progress, bridge) {
       resetGame();
     },
     update(dt) {
-      time += dt;
+      const simDt = juice.consumeDt(dt);
+      time += simDt;
       juice.update(dt);
 
-      if (player.squash > 0) player.squash = Math.max(0, player.squash - dt * 4.5);
-      if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
+      if (gobbleComboTimer > 0) {
+        gobbleComboTimer = Math.max(0, gobbleComboTimer - simDt);
+        if (gobbleComboTimer <= 0) gobbleCombo = 0;
+      }
+
+      if (player.squash > 0) player.squash = Math.max(0, player.squash - simDt * 4.5);
+      if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - simDt);
 
       // Smooth dynamic camera zoom-out & tracking
       const tier = GROWTH_TIERS[currentTierLv - 1];
-      cam.zoom += (tier.zoom - cam.zoom) * Math.min(1, dt * 3.6);
-      cam.x += (player.x - cam.x) * Math.min(1, dt * 10);
-      cam.y += (player.y - cam.y) * Math.min(1, dt * 10);
+      cam.zoom += (tier.zoom - cam.zoom) * Math.min(1, simDt * 3.6);
+      cam.x += (player.x - cam.x) * Math.min(1, simDt * 10);
+      cam.y += (player.y - cam.y) * Math.min(1, simDt * 10);
 
       // Update vacuum-swallow spiral animations
       for (let i = swallowing.length - 1; i >= 0; i--) {
-        swallowing[i].prog += dt * 7.2;
+        swallowing[i].prog += simDt * 7.2;
         if (swallowing[i].prog >= 1) swallowing.splice(i, 1);
       }
 
@@ -767,7 +798,7 @@ export function createDetail(progress, bridge) {
 
       // Timer strictly waits until player's first touch!
       if (started) {
-        timeLeft = Math.max(0, timeLeft - dt);
+        timeLeft = Math.max(0, timeLeft - simDt);
         if (timeLeft <= 0) {
           phase = 'over';
           steer.active = false;
@@ -783,13 +814,13 @@ export function createDetail(progress, bridge) {
       if (steer.active && (steer.dirX !== 0 || steer.dirY !== 0)) {
         const targetVx = steer.dirX * moveSpd;
         const targetVy = steer.dirY * moveSpd;
-        player.vx += (targetVx - player.vx) * Math.min(1, dt * 20);
-        player.vy += (targetVy - player.vy) * Math.min(1, dt * 20);
+        player.vx += (targetVx - player.vx) * Math.min(1, simDt * 20);
+        player.vy += (targetVy - player.vy) * Math.min(1, simDt * 20);
         if (Math.abs(steer.dirX) > 0.12) player.flipX = steer.dirX < 0;
 
         // Lv.5 Titan Eggy screen-shaking footsteps!
         if (currentTierLv >= 5) {
-          player.stepShakeTimer -= dt;
+          player.stepShakeTimer -= simDt;
           if (player.stepShakeTimer <= 0) {
             player.stepShakeTimer = 0.28;
             juice.addShake(3.2);
@@ -797,16 +828,16 @@ export function createDetail(progress, bridge) {
         }
       } else {
         // Lifting thumb stops cleanly!
-        player.vx *= Math.pow(0.001, dt);
-        player.vy *= Math.pow(0.001, dt);
+        player.vx *= Math.pow(0.001, simDt);
+        player.vy *= Math.pow(0.001, simDt);
         if (Math.hypot(player.vx, player.vy) < 4) {
           player.vx = 0;
           player.vy = 0;
         }
       }
 
-      player.x += player.vx * dt;
-      player.y += player.vy * dt;
+      player.x += player.vx * simDt;
+      player.y += player.vy * simDt;
       const boundPad = Math.max(36, player.r * 0.75);
       player.x = Math.max(boundPad, Math.min(WORLD_SIZE - boundPad, player.x));
       player.y = Math.max(boundPad, Math.min(WORLD_SIZE - boundPad, player.y));
@@ -830,8 +861,8 @@ export function createDetail(progress, bridge) {
         if (started && distSq <= magnetR * magnetR) {
           const dist = Math.max(1, Math.sqrt(distSq));
           const pullSpd = 210 + (1 - (dist - captureR) / 16) * 340;
-          it.x -= (dx / dist) * pullSpd * dt;
-          it.y -= (dy / dist) * pullSpd * dt;
+          it.x -= (dx / dist) * pullSpd * simDt;
+          it.y -= (dy / dist) * pullSpd * simDt;
         }
       }
 
@@ -847,8 +878,8 @@ export function createDetail(progress, bridge) {
           // PANIC & FLEE FROM YOU when your size flips their ring to BLAZING GOLD!
           if (dist < 320) {
             const fleeSpd = rm.baseSpd * 1.42; // Slower than player's zoomed moveSpd so you can hunt them down!
-            rm.vx += ((dx / dist) * fleeSpd - rm.vx) * Math.min(1, dt * 6);
-            rm.vy += ((dy / dist) * fleeSpd - rm.vy) * Math.min(1, dt * 6);
+            rm.vx += ((dx / dist) * fleeSpd - rm.vx) * Math.min(1, simDt * 6);
+            rm.vy += ((dy / dist) * fleeSpd - rm.vy) * Math.min(1, simDt * 6);
           }
 
           const captureR = eatReach + rm.r * 0.45;
@@ -857,12 +888,13 @@ export function createDetail(progress, bridge) {
             continue;
           }
         } else {
-          // Larger beast patrols / gently pursues if close
-          rm.dirTimer -= dt;
-          if (dist < 230 && rm.role !== 'survivor' && started) {
-            const chaseSpd = rm.baseSpd * 0.95;
-            rm.vx += ((-dx / dist) * chaseSpd - rm.vx) * Math.min(1, dt * 3.5);
-            rm.vy += ((-dy / dist) * chaseSpd - rm.vy) * Math.min(1, dt * 3.5);
+          // Larger red-ring Hunter / Boss pursues dynamically when close so weaving away feels exciting!
+          rm.dirTimer -= simDt;
+          const aggroDist = rm.role === 'boss' ? 305 : 285;
+          if (dist < aggroDist && rm.role !== 'survivor' && started) {
+            const chaseSpd = rm.baseSpd * (rm.role === 'boss' ? 1.18 : 1.16);
+            rm.vx += ((-dx / dist) * chaseSpd - rm.vx) * Math.min(1, simDt * 5.8);
+            rm.vy += ((-dy / dist) * chaseSpd - rm.vy) * Math.min(1, simDt * 5.8);
           } else if (rm.dirTimer <= 0) {
             rm.dirTimer = 1.6 + Math.random() * 1.4;
             const a = Math.random() * Math.PI * 2;
@@ -879,14 +911,15 @@ export function createDetail(progress, bridge) {
             player.x -= (dx / dist) * 18;
             player.y -= (dy / dist) * 18;
             audio.play('boing', 0.75, 0.92);
-            juice.addShake(9);
+            juice.hitStop(0.032);
+            juice.punch(10, -dx, -dy, 0.018);
             const sp = worldToScreen(player.x, player.y);
             juice.floatText(sp.x, sp.y - 26, '⚠️ 还不够大! 先吃绿圈变大反吞它!', '#FCA5A5', 19);
           }
         }
 
-        rm.x += rm.vx * dt;
-        rm.y += rm.vy * dt;
+        rm.x += rm.vx * simDt;
+        rm.y += rm.vy * simDt;
         const rPad = rm.r + 36;
         if (rm.x < rPad) { rm.x = rPad; rm.vx = Math.abs(rm.vx); }
         if (rm.x > WORLD_SIZE - rPad) { rm.x = WORLD_SIZE - rPad; rm.vx = -Math.abs(rm.vx); }
@@ -930,7 +963,7 @@ export function createDetail(progress, bridge) {
       const tier = GROWTH_TIERS[currentTierLv - 1];
 
       ctx.save();
-      juice.applyShake(ctx);
+      juice.applyShake(ctx, w, h);
 
       // Fill outer void beyond plaza boundary
       ctx.fillStyle = '#240308';

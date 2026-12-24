@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """
-Synthesizes an original, royalty-free 84.0 BPM stereo pure-music BGM
+Synthesizes an original, royalty-free 116.0 BPM stereo Electro-Swing / Gentleman Waltz BGM
 (`games/track2-06-elegance-rhythm/assets/elegance_bgm.mp3`, 44.1 kHz 128 kbps MP3)
-and exports its sample-accurate beatmap (`games/track2-06-elegance-rhythm/beatmap.js`).
+and exports its sample-accurate 3-lane beatmap (`games/track2-06-elegance-rhythm/beatmap.js`).
 
 Musical style:
-  - Warm Neo-Soul / French-Cafe Rhodes Electric Piano 9th chords with stereo tremolo
-  - Sparkling Celesta / Music-Box syncopated melody & 360-spin ascending arpeggio flourishes
-  - Upright pizzicato bass bounce + soft velvet kick + crisp Beat 2 & 4 finger-snaps
-  - 12-bar (48-beat, ~36.2s) 4-Stage arc with +2 semitone Golden Waltz climax on Bars 10-12
+  - Upbeat 116.0 BPM French-Cafe Electro-Swing / Gentleman Groove (16 bars = 64 beats, ~34.85s)
+  - Punchy Electro-Swing kick on 1 & 3 (+ club four-on-the-floor lift in Acts 3-4)
+  - Crisp snappy handclap + gentleman finger-snap on 2 & 4 + swung off-beat brushed hats
+  - Bouncy upright pizzicato walking bass + syncopated Rhodes & French-Cafe chord stabs
+  - Bright memorable Celesta + Brass-Bell lead melody & 360-spin pirouette arpeggios
+  - +2 semitone Golden Hall key modulation on Bars 12-15 resolving to Beat 64.0 Grand Finale Bow
 """
 import array
 import math
@@ -23,20 +25,31 @@ GAME_DIR = ROOT / "games" / "track2-06-elegance-rhythm"
 ASSETS_DIR = GAME_DIR / "assets"
 
 SR = 44100
-BPM = 84.0
-BEAT = 60.0 / BPM  # 0.7142857142857143 s
-TOTAL_BEATS = 48
-DURATION = TOTAL_BEATS * BEAT + 1.9  # ~36.18 s
+BPM = 116.0
+BEAT = 60.0 / BPM  # 0.5172413793103449 s
+TOTAL_BEATS = 64
+DURATION = TOTAL_BEATS * BEAT + 1.75  # ~34.853 s
+
+
+def clamp(v: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, v))
 
 
 def midi_to_hz(m: float) -> float:
     return 440.0 * (2.0 ** ((m - 69.0) / 12.0))
 
 
-def add_rhodes_note(buf_l, buf_r, start_s: float, dur_s: float, midi: int, amp: float, pan: float = 0.0):
-    """Warm FM-tinged Rhodes electric piano tine + body with gentle stereo tremolo."""
+def midi_to_pitch_rate(midi_n: int) -> float:
+    """Compute harmonious playbackRate in [0.88, 1.52] relative to E5 (76) with octave folding."""
+    eff = midi_n - 12 if midi_n >= 85 else midi_n
+    rate = 2.0 ** ((eff - 76.0) / 12.0)
+    return round(clamp(rate, 0.88, 1.52), 4)
+
+
+def add_rhodes_stab(buf_l, buf_r, start_s: float, dur_s: float, midi: int, amp: float, pan: float = 0.0):
+    """Crisp Electro-Swing Rhodes / Electric Piano chord stab with warm stereo tremolo."""
     n0 = int(start_s * SR)
-    n1 = min(len(buf_l), int((start_s + dur_s + 0.35) * SR))
+    n1 = min(len(buf_l), int((start_s + dur_s + 0.24) * SR))
     if n0 >= n1 or n0 < 0:
         return
     freq = midi_to_hz(midi)
@@ -50,54 +63,70 @@ def add_rhodes_note(buf_l, buf_r, start_s: float, dur_s: float, midi: int, amp: 
 
     for i in range(n0, n1):
         dt = (i - n0) * inv_sr
-        if dt < 0.008:
-            env = dt / 0.008
-        else:
-            env = math.exp(-dt * 1.65)
+        att = min(1.0, dt / 0.005)
+        env = att * math.exp(-dt * 2.35)
         if dt > dur_s:
-            env *= math.exp(-(dt - dur_s) * 9.5)
-        tine_env = math.exp(-dt * 18.0) * 0.20
-        mod = 0.42 * math.exp(-dt * 4.2) * math.sin(w2 * (i - n0))
+            env *= math.exp(-(dt - dur_s) * 14.0)
+        tine_env = math.exp(-dt * 22.0) * 0.22
+        mod = 0.48 * math.exp(-dt * 5.5) * math.sin(w2 * (i - n0))
         sample = (
             math.sin(w1 * (i - n0) + mod)
-            + 0.24 * math.sin(w2 * (i - n0))
-            + 0.07 * math.sin(w3 * (i - n0))
+            + 0.26 * math.sin(w2 * (i - n0))
+            + 0.09 * math.sin(w3 * (i - n0))
             + tine_env * math.sin(w_tine * (i - n0))
         ) * env
-        # Subtle 4.2 Hz stereo autopan tremolo
-        trem = 0.11 * math.sin(2.0 * math.pi * 4.2 * (i * inv_sr))
+        trem = 0.10 * math.sin(2.0 * math.pi * 4.8 * (i * inv_sr))
         buf_l[i] += sample * gl * (1.0 + trem)
         buf_r[i] += sample * gr * (1.0 - trem)
 
 
-def add_celesta_note(buf_l, buf_r, start_s: float, dur_s: float, midi: int, amp: float, pan: float = 0.0):
-    """Sparkling bell / music-box tone with crystalline overtone."""
+def add_lead_bell_brass(
+    buf_l,
+    buf_r,
+    start_s: float,
+    dur_s: float,
+    midi: int,
+    amp: float,
+    pan: float = 0.0,
+    brass_boost: float = 0.35,
+):
+    """Bright memorable Celesta + Electro-Swing Muted Brass-Bell lead tone."""
     n0 = int(start_s * SR)
-    n1 = min(len(buf_l), int((start_s + dur_s + 0.28) * SR))
+    n1 = min(len(buf_l), int((start_s + dur_s + 0.24) * SR))
     if n0 >= n1 or n0 < 0:
         return
     freq = midi_to_hz(midi)
     w1 = 2.0 * math.pi * freq / SR
-    w_bell = w1 * 4.01  # Slight inharmonic chime shimmer
-    w_oct = w1 * 2.0
+    w2 = w1 * 2.0
+    w3 = w1 * 3.0
+    w_bell = w1 * 4.01
     gl = amp * math.sqrt(0.5 * (1.0 - pan))
     gr = amp * math.sqrt(0.5 * (1.0 + pan))
     inv_sr = 1.0 / SR
 
     for i in range(n0, n1):
         dt = (i - n0) * inv_sr
-        att = min(1.0, dt / 0.003)
-        env = att * math.exp(-dt * 4.2)
-        chime = math.exp(-dt * 16.0) * 0.34 * math.sin(w_bell * (i - n0))
-        s = (math.sin(w1 * (i - n0)) + 0.26 * math.sin(w_oct * (i - n0)) + chime) * env
+        att = min(1.0, dt / 0.0025)
+        env = att * math.exp(-dt * 4.6)
+        if dt > dur_s:
+            env *= math.exp(-(dt - dur_s) * 12.0)
+        # Brass FM bite in first 90ms + sparkling celesta chime overtone
+        fm_idx = brass_boost * (1.0 - math.exp(-dt * 55.0)) * math.exp(-dt * 9.0)
+        chime = math.exp(-dt * 18.0) * 0.32 * math.sin(w_bell * (i - n0))
+        s = (
+            math.sin(w1 * (i - n0) + fm_idx * math.sin(w1 * (i - n0)))
+            + 0.30 * math.sin(w2 * (i - n0))
+            + 0.12 * brass_boost * math.sin(w3 * (i - n0))
+            + chime
+        ) * env
         buf_l[i] += s * gl
         buf_r[i] += s * gr
 
 
 def add_upright_bass(buf_l, buf_r, start_s: float, dur_s: float, midi: int, amp: float):
-    """Plucked warm acoustic upright bass."""
+    """Bouncy plucked Electro-Swing upright bass with punchy low end."""
     n0 = int(start_s * SR)
-    n1 = min(len(buf_l), int((start_s + dur_s + 0.12) * SR))
+    n1 = min(len(buf_l), int((start_s + dur_s + 0.09) * SR))
     if n0 >= n1 or n0 < 0:
         return
     freq = midi_to_hz(midi)
@@ -107,58 +136,75 @@ def add_upright_bass(buf_l, buf_r, start_s: float, dur_s: float, midi: int, amp:
     inv_sr = 1.0 / SR
     for i in range(n0, n1):
         dt = (i - n0) * inv_sr
-        att = min(1.0, dt / 0.006)
-        env = att * math.exp(-dt * 3.4)
+        att = min(1.0, dt / 0.0045)
+        env = att * math.exp(-dt * 4.4)
         if dt > dur_s:
-            env *= math.exp(-(dt - dur_s) * 14.0)
-        pluck = math.exp(-dt * 14.0) * 0.35
-        s = (math.sin(w1 * (i - n0)) + (0.38 + pluck) * math.sin(w2 * (i - n0)) + 0.14 * math.sin(w3 * (i - n0))) * env * amp
+            env *= math.exp(-(dt - dur_s) * 18.0)
+        pluck = math.exp(-dt * 19.0) * 0.42
+        s = (
+            math.sin(w1 * (i - n0))
+            + (0.42 + pluck) * math.sin(w2 * (i - n0))
+            + 0.16 * math.sin(w3 * (i - n0))
+        ) * env * amp
         buf_l[i] += s
         buf_r[i] += s
 
 
-def add_soft_kick(buf_l, buf_r, start_s: float, amp: float = 0.28):
+def add_punchy_kick(buf_l, buf_r, start_s: float, amp: float = 0.34):
+    """Punchy Electro-Swing kick drum with tight transient click and warm sub thump."""
     n0 = int(start_s * SR)
-    n1 = min(len(buf_l), n0 + int(0.18 * SR))
+    n1 = min(len(buf_l), n0 + int(0.19 * SR))
     if n0 >= n1 or n0 < 0:
         return
     phase = 0.0
     inv_sr = 1.0 / SR
+    w_click = 2.0 * math.pi * 1450.0 * inv_sr
     for i in range(n0, n1):
         dt = (i - n0) * inv_sr
-        f = 52.0 + 92.0 * math.exp(-dt * 34.0)
+        f = 50.0 + 128.0 * math.exp(-dt * 42.0)
         phase += 2.0 * math.pi * f * inv_sr
-        env = math.exp(-dt * 17.0)
-        s = math.sin(phase) * env * amp
+        env = math.exp(-dt * 18.5)
+        click = 0.22 * math.exp(-dt * 160.0) * math.sin(w_click * (i - n0))
+        s = (math.sin(phase) * env + click) * amp
         buf_l[i] += s
         buf_r[i] += s
 
 
-def add_finger_snap(buf_l, buf_r, start_s: float, amp: float = 0.22):
-    """Crisp gentleman finger-snap / rim click on beats 2 & 4."""
-    rng = random.Random(int(start_s * 1000) + 77)
+def add_clap_snap(buf_l, buf_r, start_s: float, amp: float = 0.26):
+    """Crisp Electro-Swing layered handclap + gentleman finger-snap on beats 2 & 4."""
+    rng = random.Random(int(start_s * 1000) + 91)
     n0 = int(start_s * SR)
-    n1 = min(len(buf_l), n0 + int(0.075 * SR))
+    n1 = min(len(buf_l), n0 + int(0.085 * SR))
     if n0 >= n1 or n0 < 0:
         return
     inv_sr = 1.0 / SR
-    w_body = 2.0 * math.pi * 1920.0 * inv_sr
-    w_pop = 2.0 * math.pi * 1080.0 * inv_sr
+    w_body = 2.0 * math.pi * 1880.0 * inv_sr
+    w_pop = 2.0 * math.pi * 1120.0 * inv_sr
+    prev = 0.0
     for i in range(n0, n1):
         dt = (i - n0) * inv_sr
-        # Tiny 7ms pre- transient + main snap click (classic human finger snap!)
-        snap_env = math.exp(-dt * 68.0) + (0.85 * math.exp(-(dt - 0.007) * 55.0) if dt >= 0.007 else 0.0)
-        noise = (rng.random() * 2.0 - 1.0) * snap_env
-        tonal = (0.55 * math.sin(w_body * (i - n0)) + 0.45 * math.sin(w_pop * (i - n0))) * math.exp(-dt * 75.0)
-        s = (0.62 * noise + 0.58 * tonal) * amp
-        buf_l[i] += s * 0.94
-        buf_r[i] += s * 1.06
+        # Classic multi-tap clap flam (0ms, 6ms, 12ms) + crisp tail
+        flam = (
+            math.exp(-dt * 85.0)
+            + (0.75 * math.exp(-(dt - 0.006) * 75.0) if dt >= 0.006 else 0.0)
+            + (0.62 * math.exp(-(dt - 0.012) * 52.0) if dt >= 0.012 else 0.0)
+        )
+        raw = rng.random() * 2.0 - 1.0
+        bp = raw - 0.55 * prev
+        prev = raw
+        tonal = (0.55 * math.sin(w_body * (i - n0)) + 0.45 * math.sin(w_pop * (i - n0))) * math.exp(-dt * 78.0)
+        s = (0.64 * bp * flam + 0.52 * tonal) * amp
+        buf_l[i] += s * 0.93
+        buf_r[i] += s * 1.07
 
 
-def add_shaker_tick(buf_l, buf_r, start_s: float, amp: float = 0.045, pan: float = 0.25):
-    rng = random.Random(int(start_s * 1000) + 19)
+def add_swing_hat(buf_l, buf_r, start_s: float, amp: float = 0.055, open_hat: bool = False, pan: float = 0.22):
+    """Crisp brushed jazz hi-hat / shaker for infectious off-beat Electro-Swing bounce."""
+    rng = random.Random(int(start_s * 1000) + 31)
+    dur = 0.095 if open_hat else 0.040
+    decay = 38.0 if open_hat else 98.0
     n0 = int(start_s * SR)
-    n1 = min(len(buf_l), n0 + int(0.038 * SR))
+    n1 = min(len(buf_l), n0 + int(dur * SR))
     if n0 >= n1 or n0 < 0:
         return
     inv_sr = 1.0 / SR
@@ -168,7 +214,7 @@ def add_shaker_tick(buf_l, buf_r, start_s: float, amp: float = 0.045, pan: float
         raw = rng.random() * 2.0 - 1.0
         hp = raw - prev
         prev = raw
-        s = hp * math.exp(-dt * 95.0) * amp
+        s = hp * math.exp(-dt * decay) * amp
         buf_l[i] += s * (1.0 - pan * 0.5)
         buf_r[i] += s * (1.0 + pan * 0.5)
 
@@ -178,173 +224,244 @@ def build_song_and_beatmap():
     buf_l = [0.0] * total_samples
     buf_r = [0.0] * total_samples
 
-    # 12 Bars (4 beats per bar = 48 beats):
-    # Bars 0..8 in C major / A minor neo-soul (Fmaj9 - G13 - Em9 - Am9),
-    # Bars 9..11 lift +2 semitones to D major / B minor (Gmaj9 - A13 - F#m9 - Bm9) for Golden Climax!
-    base_prog = [
-        # (bass_midi, chord_midis)
-        (41, [57, 60, 64, 67]),  # Fmaj9: F2 + A3 C4 E4 G4
-        (43, [59, 62, 64, 67]),  # G6/9:  G2 + B3 D4 E4 G4
-        (40, [59, 62, 64, 67]),  # Em7:   E2 + B3 D4 E4 G4
-        (45, [60, 64, 67, 71]),  # Am9:   A2 + C4 E4 G4 B4
+    # 16 Bars (64 beats @ 116.0 BPM):
+    # French-Cafe / Electro-Swing Gentleman Progression (4-bar loop):
+    #   Bar % 4 == 0: Am9   (A2=45 | A3 C4 E4 G4 B4)
+    #   Bar % 4 == 1: Dm9   (D2=38 | F3 A3 C4 E4 A4)
+    #   Bar % 4 == 2: G13   (G2=43 | F3 A3 B3 E4 G4)
+    #   Bar % 4 == 3: Cmaj9 -> E7b9 turnaround!
+    # Bars 12..15 lift +2 semitones (Bm9 -> Em9 -> A13 -> Dmaj9 / F#7b9) for Golden Hall Climax!
+    bar_chords = [
+        # Each bar has two 2-beat halves: [(bass_m, fifth_m, chord_ms), (bass_m, fifth_m, chord_ms)]
+        [(45, 52, [57, 60, 64, 67, 71]), (45, 48, [57, 60, 64, 67, 71])],  # Am9
+        [(38, 45, [53, 57, 60, 64, 69]), (38, 41, [53, 57, 60, 64, 69])],  # Dm9
+        [(43, 50, [55, 59, 62, 64, 69]), (43, 47, [55, 59, 62, 65, 69])],  # G13
+        [(36, 43, [55, 59, 62, 64, 67]), (40, 47, [56, 59, 62, 65, 68])],  # Cmaj9 -> E7b9
     ]
 
-    for bar in range(12):
-        shift = 2 if bar >= 9 else 0
-        # 2 chords per bar (2 beats each) for rich French-cafe harmonic motion!
-        for half in range(2):
-            chord_idx = (bar * 2 + half) % 4
-            bass_m, chord_ms = base_prog[chord_idx]
-            b0 = bar * 4 + half * 2
-            t0 = b0 * BEAT
+    for bar in range(16):
+        shift = 2 if bar >= 12 else 0
+        halves = bar_chords[bar % 4]
+        b_bar = bar * 4
 
-            # Rolled lush Rhodes chord
-            for k, cm in enumerate(chord_ms):
-                add_rhodes_note(
-                    buf_l, buf_r,
-                    t0 + k * 0.024,
-                    BEAT * 1.92,
-                    cm + shift,
-                    amp=0.095 if bar < 9 else 0.11,
-                    pan=-0.22 + k * 0.15,
-                )
+        for half_idx in range(2):
+            bass_m, alt_m, chord_ms = halves[half_idx]
+            b0 = b_bar + half_idx * 2
 
-            # Bouncy walking upright bass (root on beat, fifth/octave bounce on off-beat)
-            add_upright_bass(buf_l, buf_r, t0, BEAT * 0.88, bass_m + shift, 0.21)
-            add_upright_bass(buf_l, buf_r, (b0 + 1.0) * BEAT, BEAT * 0.72, bass_m + 7 + shift, 0.16)
-            if bar >= 3:
-                add_upright_bass(buf_l, buf_r, (b0 + 1.5) * BEAT, BEAT * 0.42, bass_m + 5 + shift, 0.12)
+            # Walking / bouncing Electro-Swing upright bass on every beat + off-beat pickup
+            add_upright_bass(buf_l, buf_r, b0 * BEAT, BEAT * 0.84, bass_m + shift, 0.23)
+            add_upright_bass(buf_l, buf_r, (b0 + 1.0) * BEAT, BEAT * 0.78, alt_m + shift, 0.19)
+            if bar >= 4:
+                add_upright_bass(buf_l, buf_r, (b0 + 1.5) * BEAT, BEAT * 0.42, bass_m + 7 + shift, 0.13)
 
-        # Groove percussion per bar
+            # Bouncy Rhodes chord stabs: downbeat + off-beat Electro-Swing syncopation (beat + 0.5 / + 1.0)
+            stab_offsets = [(0.0, 0.75, 0.082), (1.0, 0.68, 0.088)] if bar < 4 else [
+                (0.0, 0.62, 0.082),
+                (0.5, 0.42, 0.068),
+                (1.0, 0.68, 0.092),
+            ]
+            for off_b, dur_mult, base_amp in stab_offsets:
+                st_t = (b0 + off_b) * BEAT
+                amp = base_amp * (1.12 if bar >= 12 else 1.0)
+                for k, cm in enumerate(chord_ms):
+                    add_rhodes_stab(
+                        buf_l,
+                        buf_r,
+                        st_t + k * 0.008,
+                        BEAT * dur_mult,
+                        cm + shift,
+                        amp=amp,
+                        pan=-0.24 + k * 0.12,
+                    )
+
+        # Electro-Swing Drum & Snap Groove
         for sub in range(4):
-            bt = bar * 4 + sub
+            bt = b_bar + sub
             ts = bt * BEAT
+            # Kick on 1 & 3 in Stages 1-2; full four-on-the-floor Electro-Swing pump in Stages 3-4!
             if sub in (0, 2):
-                add_soft_kick(buf_l, buf_r, ts, 0.27 if bar > 0 else 0.19)
+                add_punchy_kick(buf_l, buf_r, ts, 0.34 if bar > 0 else 0.27)
+            elif bar >= 8:
+                add_punchy_kick(buf_l, buf_r, ts, 0.26)
+
+            # Crisp handclap + gentleman snap on 2 & 4
             if sub in (1, 3):
-                add_finger_snap(buf_l, buf_r, ts, 0.25)
-            add_shaker_tick(buf_l, buf_r, ts + BEAT * 0.5, 0.042 if bar >= 3 else 0.025, 0.25 if sub % 2 == 0 else -0.25)
+                add_clap_snap(buf_l, buf_r, ts, 0.27 if bar < 12 else 0.30)
 
-    # Final resolving velvet major-9th cadence on Beat 48.0 (bar 12 downbeat)
-    t_end = 48.0 * BEAT
-    add_upright_bass(buf_l, buf_r, t_end, 1.5, 43, 0.22)
-    for k, cm in enumerate([59, 62, 66, 69, 74]):
-        add_rhodes_note(buf_l, buf_r, t_end + k * 0.03, 1.55, cm, 0.095, -0.25 + k * 0.12)
-        add_celesta_note(buf_l, buf_r, t_end + k * 0.035, 1.35, cm + 12, 0.085, 0.25 - k * 0.12)
+            # Off-beat open jazz hat ("oom-PAH-oom-PAH" electro-swing lift!) + subtle swing 16th tick
+            add_swing_hat(
+                buf_l,
+                buf_r,
+                ts + BEAT * 0.5,
+                amp=0.062 if bar >= 4 else 0.044,
+                open_hat=(bar >= 4),
+                pan=0.24 if sub % 2 == 0 else -0.24,
+            )
+            if bar >= 8 and sub in (1, 3):
+                add_swing_hat(buf_l, buf_r, ts + BEAT * 0.83, amp=0.034, open_hat=False, pan=-0.18)
 
-    # Catchy Celesta / Music-Box Melody + Interactive Beatmap!
-    # Every tap/spin note coincides 100% with an audible sparkling melody note or spin arpeggio!
-    # Format: (beat, type, dur_beats, melody_midi, stage, cue)
+    # Catchy 2-beat Intro Count-In Pickup (Beats 0.0, 0.5, 1.0, 1.5) so player locks onto 116 BPM immediately!
+    for ib, im in [(0.0, 76), (0.5, 78), (1.0, 80), (1.5, 76)]:
+        add_lead_bell_brass(buf_l, buf_r, ib * BEAT, 0.24, im, 0.125, (ib - 0.75) * 0.22, brass_boost=0.25)
+
+    # Sample-Locked 78-Note 3-Lane Rhythm Chart!
+    # Format: (beat, lane, type, dur_beats, melody_midi, stage, cue)
+    #   lane: 0 = Left (Cyan), 1 = Center (Gold), 2 = Right (Rose)
+    #   type: 'tap' | 'gold' | 'spin'
     chart_spec = [
-        # --- Stage 1: 海边晚风步道 (Bars 0..2, gentle swagger taps + Spin #1) ---
-        (2.0,  "tap",  0.0, 76, 1, "优雅起步"),
-        (3.0,  "tap",  0.0, 79, 1, ""),
-        (4.0,  "tap",  0.0, 81, 1, ""),
-        (5.0,  "tap",  0.0, 79, 1, ""),
-        (6.0,  "tap",  0.0, 76, 1, ""),
-        (7.0,  "tap",  0.0, 74, 1, ""),
-        (8.0,  "tap",  0.0, 76, 1, ""),
-        (9.0,  "tap",  0.0, 79, 1, ""),
-        (10.0, "spin", 1.5, 84, 1, "展臂360°转圈!"),
+        # === Stage 1: 第一幕 · 晚风霓虹巷 (Bars 0..3, 15 notes — teaches 3 lanes, gold accent, & rose spin!) ===
+        (2.0,  0, "tap",  0.0, 81, 1, "优雅起步"),
+        (3.0,  2, "tap",  0.0, 79, 1, ""),
+        (4.0,  1, "tap",  0.0, 77, 1, ""),
+        (5.0,  0, "tap",  0.0, 81, 1, ""),
+        (6.0,  2, "tap",  0.0, 76, 1, ""),
+        (7.0,  1, "tap",  0.0, 74, 1, ""),
+        (8.0,  0, "tap",  0.0, 79, 1, ""),
+        (9.0,  1, "tap",  0.0, 81, 1, ""),
+        (9.5,  2, "tap",  0.0, 83, 1, "轻巧垫步"),
+        (10.0, 1, "tap",  0.0, 79, 1, ""),
+        (11.0, 0, "tap",  0.0, 74, 1, ""),
+        (12.0, 2, "tap",  0.0, 76, 1, ""),
+        (12.5, 1, "tap",  0.0, 79, 1, ""),
+        (13.0, 0, "gold", 0.0, 84, 1, "重拍暴击!"),
+        (14.0, 1, "spin", 1.5, 83, 1, "展臂360°转圈!"),
 
-        # --- Stage 2: 雨夜路灯·惊魂小丑同台! (Bars 3..5, syncopated swagger + Spin #2) ---
-        (12.0, "tap",  0.0, 81, 2, "小丑同台齐舞!"),
-        (13.0, "tap",  0.0, 79, 2, ""),
-        (14.0, "tap",  0.0, 76, 2, ""),
-        (15.0, "tap",  0.0, 79, 2, ""),
-        (16.0, "tap",  0.0, 81, 2, ""),
-        (16.5, "tap",  0.0, 83, 2, "垫步!"),
-        (17.0, "tap",  0.0, 84, 2, ""),
-        (18.0, "tap",  0.0, 83, 2, ""),
-        (19.0, "tap",  0.0, 79, 2, ""),
-        (20.0, "tap",  0.0, 76, 2, ""),
-        (21.0, "tap",  0.0, 79, 2, ""),
-        (22.0, "spin", 1.5, 86, 2, "双人360°华尔兹!"),
+        # === Stage 2: 第二幕 · 雨夜小丑同台 (Bars 4..7, 19 notes — 0-1-2-1 staircases & dual waltz!) ===
+        (16.0, 0, "tap",  0.0, 81, 2, "小丑同台齐舞!"),
+        (17.0, 1, "tap",  0.0, 79, 2, ""),
+        (17.5, 2, "tap",  0.0, 81, 2, ""),
+        (18.0, 1, "tap",  0.0, 84, 2, ""),
+        (19.0, 0, "tap",  0.0, 83, 2, ""),
+        (20.0, 2, "tap",  0.0, 81, 2, ""),
+        (20.5, 1, "tap",  0.0, 77, 2, "摇摆垫步!"),
+        (21.0, 0, "gold", 0.0, 84, 2, "优雅暴击!"),
+        (22.0, 2, "spin", 1.5, 81, 2, "右翼玫瑰旋!"),
+        (24.0, 0, "tap",  0.0, 79, 2, ""),
+        (24.5, 1, "tap",  0.0, 81, 2, ""),
+        (25.0, 2, "tap",  0.0, 83, 2, ""),
+        (26.0, 1, "tap",  0.0, 81, 2, ""),
+        (26.5, 0, "tap",  0.0, 79, 2, ""),
+        (27.0, 2, "gold", 0.0, 86, 2, "双人闪光!"),
+        (28.0, 0, "tap",  0.0, 84, 2, ""),
+        (28.5, 1, "tap",  0.0, 83, 2, ""),
+        (29.0, 2, "tap",  0.0, 79, 2, ""),
+        (30.0, 1, "spin", 1.5, 80, 2, "双人360°华尔兹!"),
 
-        # --- Stage 3: 红毯闪光灯·墨镜六小只伴舞! (Bars 6..8, catchy groove + Spin #3) ---
-        (24.0, "tap",  0.0, 84, 3, "墨镜男团登场!"),
-        (25.0, "tap",  0.0, 83, 3, ""),
-        (25.5, "tap",  0.0, 81, 3, ""),
-        (26.0, "tap",  0.0, 79, 3, ""),
-        (27.0, "tap",  0.0, 81, 3, ""),
-        (28.0, "tap",  0.0, 84, 3, ""),
-        (29.0, "tap",  0.0, 83, 3, ""),
-        (29.5, "tap",  0.0, 84, 3, "闪光垫步!"),
-        (30.0, "tap",  0.0, 88, 3, ""),
-        (31.0, "tap",  0.0, 84, 3, ""),
-        (32.0, "tap",  0.0, 81, 3, ""),
-        (33.0, "tap",  0.0, 83, 3, ""),
-        (34.0, "spin", 1.5, 88, 3, "全团360°旋风转!"),
+        # === Stage 3: 第三幕 · 红毯墨镜男团 (Bars 8..11, 21 notes — boyband syncopated gold hits & waves!) ===
+        (32.0, 1, "gold", 0.0, 84, 3, "墨镜男团登场!"),
+        (33.0, 0, "tap",  0.0, 83, 3, ""),
+        (33.5, 1, "tap",  0.0, 81, 3, ""),
+        (34.0, 2, "tap",  0.0, 79, 3, ""),
+        (34.5, 1, "tap",  0.0, 81, 3, ""),
+        (35.0, 0, "tap",  0.0, 84, 3, ""),
+        (36.0, 2, "tap",  0.0, 81, 3, ""),
+        (36.5, 1, "tap",  0.0, 84, 3, ""),
+        (37.0, 2, "gold", 0.0, 86, 3, "红毯快门!"),
+        (38.0, 0, "spin", 1.5, 81, 3, "左翼潇洒旋!"),
+        (40.0, 2, "tap",  0.0, 83, 3, ""),
+        (40.5, 1, "tap",  0.0, 81, 3, ""),
+        (41.0, 0, "tap",  0.0, 79, 3, ""),
+        (41.5, 1, "tap",  0.0, 81, 3, ""),
+        (42.0, 2, "gold", 0.0, 86, 3, "全团齐步!"),
+        (42.5, 1, "tap",  0.0, 83, 3, ""),
+        (43.0, 0, "tap",  0.0, 79, 3, ""),
+        (44.0, 1, "tap",  0.0, 84, 3, ""),
+        (44.5, 2, "tap",  0.0, 83, 3, ""),
+        (45.0, 0, "gold", 0.0, 88, 3, "闪光定格!"),
+        (46.0, 1, "spin", 1.5, 83, 3, "全团360°旋风转!"),
 
-        # --- Stage 4: 金色维也纳殿堂·升调高潮! (Bars 9..11, +2 key lift + Finale Spin #4 + Gentleman Bow!) ---
-        (36.0, "tap",  0.0, 86, 4, "升调金色殿堂!"),
-        (37.0, "tap",  0.0, 85, 4, ""),
-        (37.5, "tap",  0.0, 83, 4, ""),
-        (38.0, "tap",  0.0, 81, 4, ""),
-        (39.0, "tap",  0.0, 83, 4, ""),
-        (40.0, "tap",  0.0, 86, 4, ""),
-        (40.5, "tap",  0.0, 88, 4, "优雅连步!"),
-        (41.0, "tap",  0.0, 90, 4, ""),
-        (42.0, "tap",  0.0, 88, 4, ""),
-        (43.0, "tap",  0.0, 86, 4, ""),
-        (44.0, "spin", 2.0, 90, 4, "终极玫瑰大回旋!"),
-        (47.0, "bow",  0.0, 86, 4, "优雅谢幕定格!"),
+        # === Stage 4: 终幕高潮 · 金色维也纳殿堂 (Bars 12..16, +2 key lift, 23 notes + Finale Gentleman Bow!) ===
+        (48.0, 1, "gold", 0.0, 86, 4, "升调金色殿堂!"),
+        (49.0, 0, "tap",  0.0, 85, 4, ""),
+        (49.5, 1, "tap",  0.0, 83, 4, ""),
+        (50.0, 2, "tap",  0.0, 81, 4, ""),
+        (50.5, 1, "tap",  0.0, 83, 4, ""),
+        (51.0, 0, "gold", 0.0, 86, 4, "金殿重拍!"),
+        (52.0, 2, "tap",  0.0, 83, 4, ""),
+        (52.5, 1, "tap",  0.0, 86, 4, ""),
+        (53.0, 0, "tap",  0.0, 88, 4, ""),
+        (53.5, 1, "tap",  0.0, 86, 4, ""),
+        (54.0, 2, "spin", 1.5, 83, 4, "金色流光旋!"),
+        (56.0, 0, "gold", 0.0, 85, 4, "华尔兹高潮!"),
+        (56.5, 1, "tap",  0.0, 83, 4, ""),
+        (57.0, 2, "tap",  0.0, 81, 4, ""),
+        (57.5, 1, "tap",  0.0, 83, 4, ""),
+        (58.0, 0, "gold", 0.0, 85, 4, "优雅狂飙!"),
+        (58.5, 1, "tap",  0.0, 86, 4, ""),
+        (59.0, 2, "tap",  0.0, 88, 4, ""),
+        (59.5, 0, "tap",  0.0, 85, 4, ""),
+        (60.0, 2, "gold", 0.0, 86, 4, "荣耀前奏!"),
+        (60.5, 0, "tap",  0.0, 88, 4, ""),
+        (61.0, 1, "spin", 2.0, 90, 4, "终极玫瑰大回旋!"),
+        (64.0, 1, "gold", 0.0, 86, 4, "优雅谢幕定格!"),
     ]
-
-    # Gentle intro celesta pick-up notes on beats 0.0, 0.5, 1.0 so player immediately feels the 84 BPM pulse!
-    for ib, im in [(0.0, 72), (0.5, 74), (1.0, 76), (1.5, 79)]:
-        add_celesta_note(buf_l, buf_r, ib * BEAT, 0.35, im, 0.11, (ib - 0.75) * 0.2)
 
     exported_notes = []
-    for idx, (bt, kind, dur_b, midi_n, stg, cue) in enumerate(chart_spec):
+    for idx, (bt, lane, kind, dur_b, midi_n, stg, cue) in enumerate(chart_spec):
         ts = bt * BEAT
         dur_s = dur_b * BEAT
+        lane_pan = (lane - 1) * 0.24
+
         if kind == "spin":
-            # Sparkling music-box ascending pirouette arpeggio across the spin hold!
+            # Sparkling ascending French-Waltz pirouette arpeggio across the entire hold ribbon!
             steps = 7 if dur_b <= 1.6 else 9
             arp_intervals = [0, 2, 4, 7, 9, 12, 14, 16, 19]
             for s_i in range(steps):
                 st_t = ts + (dur_s * s_i / steps)
-                add_celesta_note(
-                    buf_l, buf_r,
+                add_lead_bell_brass(
+                    buf_l,
+                    buf_r,
                     st_t,
-                    0.42,
-                    midi_n - 5 + arp_intervals[s_i % len(arp_intervals)],
+                    0.34,
+                    midi_n - 7 + arp_intervals[s_i % len(arp_intervals)],
                     0.135,
-                    math.sin(s_i * 0.9) * 0.35,
+                    pan=clamp(lane_pan + math.sin(s_i * 1.1) * 0.28, -0.45, 0.45),
+                    brass_boost=0.38,
                 )
-        elif kind == "bow":
-            for k, off in enumerate([0, 4, 7, 12]):
-                add_celesta_note(buf_l, buf_r, ts + k * 0.03, 0.95, midi_n + off - 7, 0.14, -0.2 + k * 0.13)
-            add_finger_snap(buf_l, buf_r, ts, 0.28)
+        elif kind == "gold":
+            # Radiant brass-bell octave chord hit + crisp snap accent!
+            add_lead_bell_brass(buf_l, buf_r, ts, 0.44, midi_n, 0.165, pan=lane_pan, brass_boost=0.65)
+            add_lead_bell_brass(buf_l, buf_r, ts + 0.012, 0.38, midi_n - 12, 0.125, pan=-lane_pan * 0.5, brass_boost=0.72)
+            add_clap_snap(buf_l, buf_r, ts, 0.18)
         else:
-            add_celesta_note(buf_l, buf_r, ts, 0.45, midi_n, 0.145, 0.18 if idx % 2 == 0 else -0.18)
+            add_lead_bell_brass(buf_l, buf_r, ts, 0.34, midi_n, 0.145, pan=lane_pan, brass_boost=0.34)
 
         exported_notes.append({
             "id": idx,
             "beat": bt,
             "time": round(ts, 4),
+            "lane": lane,
             "type": kind,
             "dur": round(dur_s, 4),
+            "pitchRate": midi_to_pitch_rate(midi_n),
             "stage": stg,
             "cue": cue,
         })
 
-    # Soft master limiter / normalization to -1.5 dBFS (crystal-clear, zero clipping)
+    # Grand Finale Beat 64.0 Golden Hall Resolving Major-9th Cadence (Dmaj9 / Bm9)!
+    t_end = 64.0 * BEAT
+    add_punchy_kick(buf_l, buf_r, t_end, 0.38)
+    add_clap_snap(buf_l, buf_r, t_end, 0.32)
+    add_upright_bass(buf_l, buf_r, t_end, 1.45, 38, 0.26)
+    for k, cm in enumerate([57, 62, 66, 69, 73, 74]):
+        add_rhodes_stab(buf_l, buf_r, t_end + k * 0.022, 1.45, cm, 0.095, -0.28 + k * 0.11)
+        add_lead_bell_brass(buf_l, buf_r, t_end + k * 0.026, 1.25, cm + 12, 0.088, 0.28 - k * 0.11, brass_boost=0.55)
+
+    # Soft master limiter / normalization to -1.3 dBFS (punchy, loud, crystal-clear, zero clipping)
     peak = max(
         max(abs(x) for x in buf_l),
         max(abs(x) for x in buf_r),
         1e-6,
     )
-    gain = 0.84 / peak
+    gain = 0.86 / peak
     pcm = array.array("h")
-    fade_out_start = int((DURATION - 0.55) * SR)
+    fade_out_start = int((DURATION - 0.50) * SR)
     for i in range(total_samples):
         env_end = 1.0
         if i > fade_out_start:
             env_end = max(0.0, (total_samples - i) / max(1, total_samples - fade_out_start))
-        sl = max(-0.98, min(0.98, math.tanh(buf_l[i] * gain * 1.08) * env_end))
-        sr_v = max(-0.98, min(0.98, math.tanh(buf_r[i] * gain * 1.08) * env_end))
+        sl = max(-0.98, min(0.98, math.tanh(buf_l[i] * gain * 1.12) * env_end))
+        sr_v = max(-0.98, min(0.98, math.tanh(buf_r[i] * gain * 1.12) * env_end))
         pcm.append(int(sl * 32760))
         pcm.append(int(sr_v * 32760))
 
@@ -374,7 +491,7 @@ def build_song_and_beatmap():
 
     # Write sample-accurate ES module beatmap.js
     lines = [
-        "// Auto-generated sample-accurate 84.0 BPM beatmap for 《蛋仔节奏秀：优雅永不过时》",
+        "// Auto-generated sample-accurate 116.0 BPM 3-lane beatmap for 《蛋仔节奏秀：优雅永不过时》",
         f"export const ELEGANCE_BPM = {BPM};",
         f"export const ELEGANCE_BEAT_SEC = {BEAT:.7f};",
         f"export const ELEGANCE_DURATION = {DURATION:.3f};",
@@ -383,14 +500,16 @@ def build_song_and_beatmap():
     for n in exported_notes:
         cue_escaped = n["cue"].replace("'", "\\'")
         lines.append(
-            f"  {{ id: {n['id']}, beat: {n['beat']}, time: {n['time']}, type: '{n['type']}', dur: {n['dur']}, stage: {n['stage']}, cue: '{cue_escaped}' }},"
+            f"  {{ id: {n['id']}, beat: {n['beat']}, time: {n['time']}, lane: {n['lane']}, "
+            f"type: '{n['type']}', dur: {n['dur']}, pitchRate: {n['pitchRate']}, "
+            f"stage: {n['stage']}, cue: '{cue_escaped}' }},"
         )
     lines.append("];\n")
     (GAME_DIR / "beatmap.js").write_text("\n".join(lines), encoding="utf-8")
 
     print(
         f"Generated {mp3_path.relative_to(ROOT)} ({mp3_path.stat().st_size / 1024:.1f} KB, {DURATION:.2f}s @ {BPM} BPM) "
-        f"with {len(exported_notes)} sample-locked rhythm notes!"
+        f"with {len(exported_notes)} sample-locked 3-lane rhythm notes!"
     )
 
 

@@ -279,12 +279,17 @@ export function createDetail(progress, bridge) {
     jumpDirAxis = nxt.dirFromPrev;
     facing = jumpDirAxis === 'x' ? 1 : -1;
 
-    const dist = 38 + charge * 255;
+    const heldCharge = charge;
+    const dist = 38 + heldCharge * 255;
     jumpStart = { x: px, y: py, z: pz };
     jumpEnd = { x: px + ux * dist, y: py + uy * dist };
     jumpTime = 0;
     jumpDur = Math.min(0.52, 0.36 + dist * 0.00055);
     jumpPeak = 110 + dist * 0.28;
+
+    const launchPos = project(px, py, pz);
+    juice.punch(4 + Math.min(5, heldCharge * 4), 0, -1, 0.012);
+    juice.ring(launchPos.x, launchPos.y, 44, '#FEF08A');
 
     state = 'jumping';
     charge = 0;
@@ -349,33 +354,40 @@ export function createDetail(progress, bridge) {
       sy = 0.72;
       rot = 0;
       const landScreen = project(px, py, pz);
+      const lx = landScreen.x;
+      const ly = landScreen.y;
 
       const centerDist = Math.hypot(px - nxt.wx, py - nxt.wy);
       if (centerDist <= 18) {
         // CENTER BULLSEYE!!
         combo++;
         if (combo > maxCombo) maxCombo = combo;
+        const centerStreak = combo - 1;
         const pts = combo * 2;
         score += pts;
         poseOverride = 'pose';
         poseTimer = 0.75;
-        audio.play('combo', 0.88, Math.min(1.65, 0.94 + combo * 0.08));
-        juice.addShake(Math.min(10, 4 + combo));
-        juice.ring(landScreen.x, landScreen.y, 85 + combo * 6, '#FFD43B');
-        juice.burst(landScreen.x, landScreen.y, 18, ['#FFD43B', '#FFFFFF', '#FF7EB6', '#4CC9F0'], 260, 6);
-        juice.floatText(landScreen.x, landScreen.y - 54, combo > 1 ? `中心连击 x${combo}! +${pts}` : `正中心! +${pts}`, '#FFD43B', 26);
+        juice.hitStop(0.042);
+        juice.punch(10, 0, 1, 0.024);
+        juice.slash(lx, ly, Math.PI * 0.25, 86, '#FDE047', 7);
+        if (combo >= 2) juice.flash('#FEF08A', 0.16, 0.07);
+        audio.playCombo('combo', centerStreak, 0.88);
+        juice.ring(lx, ly, 85 + combo * 6, '#FFD43B');
+        juice.burst(lx, ly, 18 + Math.min(12, combo * 2), ['#FFD43B', '#FFFFFF', '#FF7EB6', '#4CC9F0'], 260, 6);
+        juice.floatText(lx, ly - 54, combo > 1 ? `🎯 靶心连击 x${combo}! +${pts}` : `🎯 正中心! +${pts}`, '#FFD43B', 26);
       } else {
         combo = 0;
         score += 1;
         audio.play('pop', 0.78, 1.0);
-        juice.ring(landScreen.x, landScreen.y, 54, '#FFFFFF');
-        juice.burst(landScreen.x, landScreen.y, 9, ['#FFFFFF', nxt.theme.left], 160, 5);
-        juice.floatText(landScreen.x, landScreen.y - 46, '+1', '#FFFFFF', 24);
+        juice.punch(4, 0, 1, 0.009);
+        juice.ring(lx, ly, 54, '#FFFFFF');
+        juice.burst(lx, ly, 9, ['#FFFFFF', nxt.theme.left], 160, 5);
+        juice.floatText(lx, ly - 46, '+1', '#FFFFFF', 24);
       }
 
       if (nxt.special && !nxt.bonusClaimed) {
         audio.play('click', 0.5, 1.08);
-        juice.ring(landScreen.x, landScreen.y, 70, '#FFD43B');
+        juice.ring(lx, ly, 70, '#FFD43B');
       }
 
       spawnNextBlock();
@@ -442,6 +454,9 @@ export function createDetail(progress, bridge) {
 
     // Burst into festive celebration!
     audio.play('win', 0.62, 1.18);
+    juice.punch(8, 0, -1, 0.020);
+    juice.slash(sp.x, sp.y - 20, 0, 82, '#FFD43B', 6.5);
+    juice.flash('#FEF08A', 0.18, 0.08);
     juice.ring(sp.x, sp.y - 16, 130, '#FFD43B');
     juice.burst(sp.x, sp.y - 28, 26, ['#FFD43B', '#FF85B8', '#4CC9F0', '#8CE99A', '#FFFFFF'], 310, 7);
 
@@ -633,10 +648,10 @@ export function createDetail(progress, bridge) {
   }
 
   function getRank(s) {
-    if (s >= 150) return { badge: '👑 盲盒塔传世跳神', sub: '手感和尺子一样精准，太强啦!' };
-    if (s >= 80) return { badge: '🎯 精准中心连击王', sub: '连击停不下来，彩蛋全被你踩爆!' };
-    if (s >= 35) return { badge: '✨ 弹性跃迁蛋', sub: '记住彩蛋盒停留 0.6 秒拿大奖哦!' };
-    return { badge: '🥚 跳跳萌新蛋', sub: '按住压扁蓄力，松手精准落中心!' };
+    if (s >= 150) return { badge: '👑 盲盒塔跳神', sub: '蓄力如尺 · 靶心连击停不下来!' };
+    if (s >= 80) return { badge: '🎯 靶心连击王', sub: '节奏稳准 · 彩蛋盒全被踩爆!' };
+    if (s >= 35) return { badge: '✨ 弹性跃迁蛋', sub: '彩蛋盒稳住 0.6 秒可领高分!' };
+    return { badge: '🥚 跳跳萌新蛋', sub: '按住蓄力 · 瞄准靶心连击翻倍!' };
   }
 
   return {
@@ -668,6 +683,7 @@ export function createDetail(progress, bridge) {
       if (state === 'charging') {
         state = 'idle';
         charge = 0;
+        chargeParticles = [];
       }
     },
     pointer(type, pt) {
@@ -714,38 +730,39 @@ export function createDetail(progress, bridge) {
     update(dt) {
       t += dt;
       juice.update(dt);
+      const simDt = juice.consumeDt(dt);
 
       // Camera smooth spring follow
-      camX += (camTargetX - camX) * Math.min(1, dt * 6.5);
-      camY += (camTargetY - camY) * Math.min(1, dt * 6.5);
+      camX += (camTargetX - camX) * Math.min(1, simDt * 6.5);
+      camY += (camTargetY - camY) * Math.min(1, simDt * 6.5);
 
       // Block drop-in and depression recovery
       for (const b of blocks) {
-        if (b.dropIn > 0) b.dropIn = Math.max(0, b.dropIn - dt * 4.5);
+        if (b.dropIn > 0) b.dropIn = Math.max(0, b.dropIn - simDt * 4.5);
         if (state !== 'charging' || b !== blocks[curIdx]) {
-          b.depress += (0 - b.depress) * Math.min(1, dt * 12);
+          b.depress += (0 - b.depress) * Math.min(1, simDt * 12);
         }
       }
 
       if (poseTimer > 0) {
-        poseTimer -= dt;
+        poseTimer -= simDt;
         if (poseTimer <= 0) poseOverride = '';
       }
 
       if (bonusFx) {
-        bonusFx.timer -= dt;
+        bonusFx.timer -= simDt;
         if (bonusFx.timer <= 0) bonusFx = null;
       }
 
       if (state === 'idle') {
-        sx += (1 - sx) * Math.min(1, dt * 12);
-        sy += (1 - sy) * Math.min(1, dt * 12);
+        sx += (1 - sx) * Math.min(1, simDt * 12);
+        sy += (1 - sy) * Math.min(1, simDt * 12);
         const cur = blocks[curIdx];
         if (cur) {
           pz = cur.bh - cur.depress;
           // Special block 0.6s hold-still Easter egg bonus with ascending click chime!
           if (cur.special && !cur.bonusClaimed) {
-            specialHoldTimer += dt;
+            specialHoldTimer += simDt;
             const step = Math.floor(specialHoldTimer / 0.14);
             if (step > specialChimeStep && specialHoldTimer < 0.58) {
               specialChimeStep = step;
@@ -758,11 +775,11 @@ export function createDetail(progress, bridge) {
         }
       } else if (state === 'charging') {
         const prevStep = Math.floor(charge / 0.15);
-        charge = Math.min(1.42, charge + dt);
+        charge = Math.min(1.42, charge + simDt);
         const curStep = Math.floor(charge / 0.15);
         const p = Math.min(1, charge / 1.15);
         if (curStep > prevStep && charge < 1.40) {
-          audio.play('click', 0.26, 0.85 + p * 0.7);
+          audio.play('click', 0.28 + p * 0.16, 0.85 + p * 0.72);
         }
         sy = 1 - p * 0.45; // down to 0.55!
         sx = 1 + p * 0.32; // up to 1.32!
@@ -771,23 +788,32 @@ export function createDetail(progress, bridge) {
           cur.depress = p * 14;
           pz = cur.bh - cur.depress;
         }
-        // Subtle inward-pulling charge sparkles
-        if (Math.random() < 0.65) {
-          const ang = Math.random() * Math.PI * 2;
-          const rad = 42 + Math.random() * 24;
-          chargeParticles.push({
-            ang, rad,
-            color: EGGY_INFO[selectedEggy].color,
-            size: 3 + Math.random() * 3,
-          });
+        // Converging golden charge particles around Eggy's feet scaling with stored spring energy!
+        const spawnProb = 0.62 + p * 0.36;
+        const spawnCount = p > 0.52 ? 2 : 1;
+        if (simDt > 0.002 && Math.random() < spawnProb && chargeParticles.length < 30) {
+          const goldCols = ['#FDE047', '#FFD43B', '#FFFBEB', EGGY_INFO[selectedEggy].color];
+          for (let k = 0; k < spawnCount; k++) {
+            const ang = Math.random() * Math.PI * 2;
+            const maxRad = 44 + Math.random() * 24 + p * 10;
+            chargeParticles.push({
+              ang,
+              rad: maxRad,
+              maxRad,
+              speed: 135 + p * 135,
+              color: goldCols[(chargeParticles.length + k) % goldCols.length],
+              size: 2.6 + Math.random() * 2.6 + p * 1.4,
+            });
+          }
         }
         for (let i = chargeParticles.length - 1; i >= 0; i--) {
           const cp = chargeParticles[i];
-          cp.rad -= dt * 110;
-          if (cp.rad <= 6) chargeParticles.splice(i, 1);
+          cp.rad -= simDt * (cp.speed || 140);
+          cp.ang += simDt * (1.5 + p * 2.4);
+          if (cp.rad <= 5) chargeParticles.splice(i, 1);
         }
       } else if (state === 'jumping') {
-        jumpTime += dt;
+        jumpTime += simDt;
         const p = Math.min(1, jumpTime / jumpDur);
         px = jumpStart.x + (jumpEnd.x - jumpStart.x) * p;
         py = jumpStart.y + (jumpEnd.y - jumpStart.y) * p;
@@ -796,12 +822,12 @@ export function createDetail(progress, bridge) {
 
         // Joyful 360-degree mid-air flip!
         rot = p * Math.PI * 2 * (jumpDirAxis === 'x' ? 1 : -1);
-        sx += (1 - sx) * Math.min(1, dt * 10);
-        sy += (1 - sy) * Math.min(1, dt * 10);
+        sx += (1 - sx) * Math.min(1, simDt * 10);
+        sy += (1 - sy) * Math.min(1, simDt * 10);
 
         // Record last 5 mid-air positions for Bullseye Combo Golden Afterimages!
         if (combo >= 2) {
-          afterimageSampleTimer += dt;
+          afterimageSampleTimer += simDt;
           if (afterimageSampleTimer >= 0.028) {
             afterimageSampleTimer = 0;
             jumpAfterimages.push({ px, py, pz, rot, sx, sy, facing });
@@ -819,7 +845,7 @@ export function createDetail(progress, bridge) {
           }
         }
       } else if (state === 'wobble') {
-        wobbleTimer -= dt;
+        wobbleTimer -= simDt;
         const tiltDir = (fallAxisX - fallAxisY) >= 0 ? 1 : -1;
         rot = Math.sin(wobbleTimer * 28) * 0.2 + (1 - wobbleTimer / 0.28) * 0.75 * tiltDir;
         if (wobbleTimer <= 0) {
@@ -828,11 +854,11 @@ export function createDetail(progress, bridge) {
           audio.play('fail', 0.85);
         }
       } else if (state === 'falling') {
-        fallVz -= 980 * dt;
-        pz += fallVz * dt;
-        px += fallAxisX * 55 * dt;
-        py += fallAxisY * 55 * dt;
-        rot += dt * 7 * (facing || 1);
+        fallVz -= 980 * simDt;
+        pz += fallVz * simDt;
+        px += fallAxisX * 55 * simDt;
+        py += fallAxisY * 55 * simDt;
+        rot += simDt * 7 * (facing || 1);
         if (pz < -240) {
           state = 'gameover';
           progress.score = score;
@@ -842,7 +868,7 @@ export function createDetail(progress, bridge) {
     draw(ctx, width, height) {
       const safe = bridge.getSafeRect();
       ctx.save();
-      juice.applyShake(ctx);
+      juice.applyShake(ctx, width, height);
 
       // 1. Pastel studio gradient shifting gently every 8 jumps (cached by w|h|tierIdx!)
       const tierIdx = Math.floor(jumpsMade / 8) % BG_THEMES.length;
@@ -874,6 +900,11 @@ export function createDetail(progress, bridge) {
       function drawEggy() {
         const sc = worldScale();
         const foot = project(px, py, Math.max(-280, pz));
+        const chargeP = state === 'charging' ? Math.min(1, charge / 1.15) : 0;
+        const tremorAmp = chargeP * chargeP * 3.1 * sc;
+        const tremorX = state === 'charging' ? Math.sin(t * 78) * tremorAmp : 0;
+        const tremorY = state === 'charging' ? Math.cos(t * 94) * tremorAmp * 0.55 : 0;
+
         // Shadow on block surface when jumping
         if (state === 'jumping') {
           const curH = blocks[curIdx]?.bh || 50;
@@ -891,18 +922,39 @@ export function createDetail(progress, bridge) {
           ctx.fill();
         }
 
-        // Subtle charging gather particles around feet
+        // Stored spring tension ring & converging golden charge particles around Eggy's feet
         if (state === 'charging') {
+          ctx.save();
+          const ringRx = (28 - chargeP * 7) * sc;
+          const ringRy = (15.5 - chargeP * 3.8) * sc;
+          ctx.strokeStyle = `rgba(253, 224, 71, ${0.28 + chargeP * 0.62})`;
+          ctx.lineWidth = 2.2 + chargeP * 2.2;
+          ctx.beginPath();
+          ctx.ellipse(foot.x, foot.y + 1, ringRx, ringRy, 0, 0, Math.PI * 2);
+          ctx.stroke();
+
           for (const cp of chargeParticles) {
+            const cxP = foot.x + Math.cos(cp.ang) * cp.rad * sc;
+            const cyP = foot.y - 8 * sc + Math.sin(cp.ang) * cp.rad * 0.55 * sc;
+            const tailR = Math.min(cp.maxRad || 64, cp.rad + 10 + chargeP * 10);
+            const txP = foot.x + Math.cos(cp.ang - 0.12) * tailR * sc;
+            const tyP = foot.y - 8 * sc + Math.sin(cp.ang - 0.12) * tailR * 0.55 * sc;
+
+            ctx.strokeStyle = cp.color;
+            ctx.globalAlpha = 0.55 + chargeP * 0.35;
+            ctx.lineWidth = Math.max(1.5, cp.size * 0.52);
+            ctx.beginPath();
+            ctx.moveTo(txP, tyP);
+            ctx.lineTo(cxP, cyP);
+            ctx.stroke();
+
+            ctx.globalAlpha = 0.92;
             ctx.fillStyle = cp.color;
             ctx.beginPath();
-            ctx.arc(
-              foot.x + Math.cos(cp.ang) * cp.rad,
-              foot.y - 10 + Math.sin(cp.ang) * cp.rad * 0.55,
-              cp.size, 0, Math.PI * 2
-            );
+            ctx.arc(cxP, cyP, cp.size * sc * 0.85, 0, Math.PI * 2);
             ctx.fill();
           }
+          ctx.restore();
         }
 
         const spriteImg = poseOverride === 'sleep'
@@ -947,7 +999,7 @@ export function createDetail(progress, bridge) {
           }
         }
 
-        drawSprite(ctx, spriteImg, foot.x, foot.y + 4 * sc, 72 * sc, 72 * sc, {
+        drawSprite(ctx, spriteImg, foot.x + tremorX, foot.y + 4 * sc + tremorY, 72 * sc, 72 * sc, {
           scaleX: sx,
           scaleY: sy,
           rot,
@@ -1263,9 +1315,9 @@ export function createDetail(progress, bridge) {
       if (state === 'gameover') {
         const rk = getRank(score);
         resultBtns = drawResultCard(ctx, width, height, {
-          title: '🎯 蛋仔跳一跳战报',
+          title: '🎯 盲盒跳跳战报',
           scoreText: `${score} 分`,
-          badge: maxCombo > 0 ? `${rk.badge} · 最高连击x${maxCombo}` : rk.badge,
+          badge: maxCombo > 0 ? `${rk.badge} · 靶心x${maxCombo}` : rk.badge,
           subtitle: rk.sub,
           img: assets.getEggy(selectedEggy, 'pose'),
           accent: '#FFD43B',

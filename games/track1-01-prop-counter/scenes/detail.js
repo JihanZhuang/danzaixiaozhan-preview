@@ -13,14 +13,20 @@ import {
 const HERO_POOL = ['yellow', 'red', 'pink', 'blue'];
 const MEDIUM_HUNTERS = ['clown', 'catgirl', 'stella', 'heather', 'eileen'];
 
-// 5 Automatic Weapon Evolutions (0 pause menus, 100% continuous action!)
+// Vast Seamless Open Haunted Manor Estate (no cramped box cage!)
+const WORLD_W = 3200;
+const WORLD_H = 3200;
+const HERO_START_X = 1600;
+const HERO_START_Y = 1600;
+
+// 5 Automatic Weapon Evolutions (tightened Lv.1-3 magnet so active roaming is required to collect & evolve!)
 const WEAPON_LEVELS = [
   null,
-  { lv: 1, xpReq: 0, count: 1, radius: 72, spin: 5.6, fishSize: 56, magnet: 145, flame: false, chainsaw: false, novaPeriod: 0, novaRadius: 0, banner: '' },
-  { lv: 2, xpReq: 6, count: 2, radius: 80, spin: 7.1, fishSize: 58, magnet: 168, flame: false, chainsaw: false, novaPeriod: 0, novaRadius: 0, banner: '🐟×2 双持咸鱼!' },
-  { lv: 3, xpReq: 16, count: 3, radius: 92, spin: 8.4, fishSize: 62, magnet: 195, flame: true, chainsaw: false, novaPeriod: 0, novaRadius: 0, banner: '🔥×3 烈焰风车!' },
-  { lv: 4, xpReq: 30, count: 4, radius: 100, spin: 9.5, fishSize: 62, magnet: 235, flame: true, chainsaw: false, novaPeriod: 1.7, novaRadius: 176, banner: '🎧×4 电音雷环!' },
-  { lv: 5, xpReq: 48, count: 6, radius: 112, spin: 11.8, fishSize: 64, magnet: 1600, flame: true, chainsaw: true, novaPeriod: 1.05, novaRadius: 216, banner: '🌪️Lv.5 黄金咸鱼龙卷!' },
+  { lv: 1, xpReq: 0, count: 1, radius: 72, spin: 5.6, fishSize: 56, magnet: 60, flame: false, chainsaw: false, novaPeriod: 0, novaRadius: 0, banner: '' },
+  { lv: 2, xpReq: 6, count: 2, radius: 80, spin: 7.1, fishSize: 58, magnet: 82, flame: false, chainsaw: false, novaPeriod: 0, novaRadius: 0, banner: '🐟×2 双持咸鱼!' },
+  { lv: 3, xpReq: 16, count: 3, radius: 92, spin: 8.4, fishSize: 62, magnet: 108, flame: true, chainsaw: false, novaPeriod: 0, novaRadius: 0, banner: '🔥×3 烈焰风车!' },
+  { lv: 4, xpReq: 30, count: 4, radius: 100, spin: 9.5, fishSize: 62, magnet: 145, flame: true, chainsaw: false, novaPeriod: 1.7, novaRadius: 176, banner: '🎧×4 电音雷环!' },
+  { lv: 5, xpReq: 48, count: 6, radius: 112, spin: 11.8, fishSize: 64, magnet: 260, flame: true, chainsaw: true, novaPeriod: 1.05, novaRadius: 216, banner: '🌪️Lv.5 黄金咸鱼龙卷!' },
 ];
 
 function clamp(v, lo, hi) {
@@ -36,6 +42,11 @@ function normAngle(a) {
 
 function lerpAngle(a, b, k) {
   return a + normAngle(b - a) * k;
+}
+
+function tileHash(gx, gy) {
+  const n = (Math.imul(gx, 73856093) ^ Math.imul(gy, 19349663)) >>> 0;
+  return n;
 }
 
 function hunterShort(id) {
@@ -74,11 +85,10 @@ export function createDetail(progress, bridge) {
   let layoutReady = false;
   let t = 0;
 
-  // Roomy Brotato-style Haunted Courtyard world dimensions
-  let worldW = 620;
-  let worldH = 1040;
-  let camX = 0;
-  let camY = 0;
+  const worldW = WORLD_W;
+  const worldH = WORLD_H;
+  let camX = HERO_START_X - 195;
+  let camY = HERO_START_Y - 422;
 
   const RUN_DURATION = 45.0;
   const MAX_HEARTS = 5;
@@ -86,12 +96,13 @@ export function createDetail(progress, bridge) {
   let phase = 'play'; // 'play' | 'ko' | 'victory' | 'result'
   let phaseTimer = 0;
   let started = false; // Countdown paused until first touch!
+  let hasMoved = false;
   let elapsed = 0;
   let timeLeft = RUN_DURATION;
 
   // Hero & Weapon State
   let heroId = HERO_POOL.includes(progress.selectedEggy) ? progress.selectedEggy : 'yellow';
-  let hero = { x: 310, y: 520, angle: 0, speed: 0, flipX: false };
+  let hero = { x: HERO_START_X, y: HERO_START_Y, angle: 0, speed: 0, flipX: false };
   let fishAngle = 0;
   let level = 1;
   let xp = 0;
@@ -99,7 +110,9 @@ export function createDetail(progress, bridge) {
   let score = 0;
   let kills = 0;
   let bossesDefeated = 0;
+  let chestsOpened = 0;
   let invulnTimer = 0;
+  let chestFeverTimer = 0; // 3.5s Golden Whirlwind Fever from Airdrop Blind-Box Chest!
   let novaTimer = 1.7;
   let slapPitchStep = 0;
   let slapPitchDecay = 0;
@@ -112,15 +125,17 @@ export function createDetail(progress, bridge) {
   // Spawners
   let minionSpawnAcc = 0;
   let hunterSpawnAcc = 0;
+  let chestSpawnTimer = 8.5;
   let boss18Spawned = false;
   let boss32Spawned = false;
 
   // Flat entity arrays (zero per-frame closures / sorts / filters)
-  const enemies = []; // { kind: 'minion'|'hunter'|'boss', id, title, x, y, hp, maxHp, speed, hitR, drawSize, kbVx, kbVy, hitCd, flash, phase, bonus }
-  const gems = []; // { kind: 'gold'|'cyan'|'heart', x, y, vx, vy, val, magnetized, bob }
+  const enemies = [];
+  const gems = []; // { kind: 'gold'|'cyan'|'heart', x, y, vx, vy, val, magnetized, vacuum, bob }
+  const chests = []; // { x, y, bob, age }
   const ragdolls = []; // { isHunter, id, x, y, vx, vy, rot, vrot, size, life, maxLife }
   const novas = []; // { x, y, r, maxR, life, maxLife, color }
-  const hitTexts = []; // { x, y, vy, text, color, size, life }
+  const hitTexts = []; // { x, y, spawnX, spawnY, born, vy, text, color, size, life }
   const bladePositions = Array.from({ length: 6 }, () => ({ x: 0, y: 0, ang: 0 }));
 
   // Pointer & Keyboard controls
@@ -155,8 +170,6 @@ export function createDetail(progress, bridge) {
     window.addEventListener('keyup', onKeyUp);
   }
 
-  let hasMoved = false;
-
   function syncCamera(immediate = false, dt = 0.016) {
     const safe = bridge.getSafeRect();
     const viewCenterY = (safe.top + 46 + safe.bottom) * 0.5;
@@ -166,7 +179,7 @@ export function createDetail(progress, bridge) {
       camX = targetX;
       camY = targetY;
     } else {
-      const k = 1 - Math.exp(-15 * dt);
+      const k = 1 - Math.exp(-16 * dt);
       camX += (targetX - camX) * k;
       camY += (targetY - camY) * k;
     }
@@ -175,17 +188,16 @@ export function createDetail(progress, bridge) {
   function spawnWorldText(wx, wy, text, color = '#FEF08A', size = 18) {
     for (let i = hitTexts.length - 1; i >= 0; i--) {
       const ht = hitTexts[i];
-      if (t - ht.born < 0.10 && Math.hypot(ht.spawnX - wx, ht.spawnY - wy) < 26) {
+      if (t - ht.born < 0.09 && Math.hypot(ht.spawnX - wx, ht.spawnY - wy) < 26) {
         return;
       }
     }
-    if (hitTexts.length >= 20) hitTexts.shift();
-    hitTexts.push({ x: wx, y: wy, spawnX: wx, spawnY: wy, born: t, vy: -76, text, color, size, life: 0.58 });
+    if (hitTexts.length >= 22) hitTexts.shift();
+    hitTexts.push({ x: wx, y: wy, spawnX: wx, spawnY: wy, born: t, vy: -82, text, color, size, life: 0.60 });
   }
 
-  function spawnGem(wx, wy, kind, val, scatter = true) {
-    if (gems.length >= 110) {
-      // Merge value into oldest non-heart gem instead of overflowing
+  function spawnGem(wx, wy, kind, val, scatter = true, outAng = null) {
+    if (gems.length >= 130) {
       for (let i = 0; i < gems.length; i++) {
         if (gems[i].kind !== 'heart') {
           gems[i].val += val;
@@ -195,114 +207,190 @@ export function createDetail(progress, bridge) {
       }
       return;
     }
-    const ang = Math.random() * Math.PI * 2;
-    const sp = scatter ? (45 + Math.random() * 65) : 0;
+    let sx = wx;
+    let sy = wy;
+    let ang = Math.random() * Math.PI * 2;
+    let sp = scatter ? (52 + Math.random() * 68) : 0;
+    if (scatter && outAng != null) {
+      // Slap pops gems outward past the 72px fish orbit so players MUST move to vacuum them!
+      ang = outAng + (Math.random() - 0.5) * 0.85;
+      const dHero = Math.hypot(wx - hero.x, wy - hero.y);
+      if (dHero < 82) {
+        sx = hero.x + Math.cos(ang) * 82;
+        sy = hero.y + Math.sin(ang) * 82;
+      }
+      sp = 150 + Math.random() * 85;
+    }
     gems.push({
       kind,
-      x: clamp(wx, 34, worldW - 34),
-      y: clamp(wy, 54, worldH - 34),
+      x: clamp(sx, 68, worldW - 68),
+      y: clamp(sy, 68, worldH - 68),
       vx: Math.cos(ang) * sp,
       vy: Math.sin(ang) * sp,
       val,
       magnetized: false,
+      vacuum: false,
       bob: Math.random() * Math.PI * 2,
     });
   }
 
-  function pickPerimeterPoint(minDist = 175, maxDist = 290) {
-    for (let tries = 0; tries < 12; tries++) {
+  function pickPerimeterPoint(minDist = 195, maxDist = 330) {
+    for (let tries = 0; tries < 14; tries++) {
       const ang = Math.random() * Math.PI * 2;
       const dist = minDist + Math.random() * (maxDist - minDist);
       const px = hero.x + Math.cos(ang) * dist;
       const py = hero.y + Math.sin(ang) * dist;
-      if (px >= 38 && px <= worldW - 38 && py >= 60 && py <= worldH - 38) {
+      if (px >= 85 && px <= worldW - 85 && py >= 85 && py <= worldH - 85) {
         return { x: px, y: py };
       }
     }
     const fallbackAng = Math.random() * Math.PI * 2;
     return {
-      x: clamp(hero.x + Math.cos(fallbackAng) * 210, 42, worldW - 42),
-      y: clamp(hero.y + Math.sin(fallbackAng) * 210, 64, worldH - 42),
+      x: clamp(hero.x + Math.cos(fallbackAng) * 240, 90, worldW - 90),
+      y: clamp(hero.y + Math.sin(fallbackAng) * 240, 90, worldH - 90),
     };
   }
 
-  function spawnMinion(customX, customY) {
-    if (enemies.length >= 56) return;
+  function spawnAirdropChest() {
+    if (chests.length >= 2) return;
+    // Prefer spawning slightly ahead of movement direction (or random 240-340px ring) to reward active roaming!
+    const baseAng = hero.speed > 10
+      ? hero.angle + (Math.random() - 0.5) * 1.6
+      : Math.random() * Math.PI * 2;
+    const dist = 240 + Math.random() * 100;
+    const cx = clamp(hero.x + Math.cos(baseAng) * dist, 150, worldW - 150);
+    const cy = clamp(hero.y + Math.sin(baseAng) * dist, 150, worldH - 150);
+    chests.push({
+      x: cx,
+      y: cy,
+      bob: Math.random() * Math.PI * 2,
+      age: 0,
+    });
+    audio.play('coin', 0.65, 1.32);
+    const safe = bridge.getSafeRect();
+    juice.floatText(W * 0.5, safe.top + 68, '🎁 空投狂暴盲盒已刷新!', '#FFD43B', 18);
+  }
+
+  function spawnMinion(customX, customY, forceHp1 = false) {
+    if (enemies.length >= 64) return;
     const sInfo = SURVIVORS[Math.floor(Math.random() * SURVIVORS.length)];
-    const pt = customX != null ? { x: customX, y: customY } : pickPerimeterPoint(175, 295);
+    const pt = customX != null ? { x: customX, y: customY } : pickPerimeterPoint(185, 320);
+
+    // From 8s onward, mix 2-HP tough minions so a stationary Lv.1 single fish gets overrun!
+    const toughChance = (!forceHp1 && elapsed >= 8.0)
+      ? (elapsed < 18 ? 0.45 : (elapsed < 30 ? 0.65 : 0.80))
+      : 0;
+    const isTough = Math.random() < toughChance;
+    const hp = isTough ? 2 : 1;
+
     enemies.push({
       kind: 'minion',
       id: sInfo.id,
       title: sInfo.name,
-      x: pt.x,
-      y: pt.y,
-      hp: 1,
-      maxHp: 1,
-      speed: 82 + Math.min(36, elapsed * 0.8) + Math.random() * 16,
-      hitR: 20,
-      drawSize: 48,
-      kbVx: 0,
-      kbVy: 0,
-      hitCd: 0,
-      flash: 0,
-      phase: Math.random() * Math.PI * 2,
-      bonus: 25,
-    });
-  }
-
-  function spawnMediumHunter() {
-    if (enemies.length >= 56) return;
-    const hid = MEDIUM_HUNTERS[Math.floor(Math.random() * MEDIUM_HUNTERS.length)];
-    const pt = pickPerimeterPoint(205, 310);
-    enemies.push({
-      kind: 'hunter',
-      id: hid,
-      title: hunterShort(hid),
-      x: pt.x,
-      y: pt.y,
-      hp: 3,
-      maxHp: 3,
-      speed: 74 + Math.min(26, elapsed * 0.55),
-      hitR: 28,
-      drawSize: 78,
-      kbVx: 0,
-      kbVy: 0,
-      hitCd: 0,
-      flash: 0,
-      phase: Math.random() * Math.PI * 2,
-      bonus: 130,
-    });
-  }
-
-  function spawnGiantBoss(hid, title, hp, drawSize, bonus) {
-    const pt = pickPerimeterPoint(215, 285);
-    enemies.push({
-      kind: 'boss',
-      id: hid,
-      title,
+      tough: isTough,
       x: pt.x,
       y: pt.y,
       hp,
       maxHp: hp,
-      speed: 66,
+      speed: (isTough ? 92 : 84) + Math.min(40, elapsed * 0.85) + Math.random() * 16,
+      hitR: isTough ? 23 : 20,
+      drawSize: isTough ? 56 : 48,
+      kbVx: 0,
+      kbVy: 0,
+      hitCd: 0,
+      flash: 0,
+      squash: 0,
+      phase: Math.random() * Math.PI * 2,
+      bonus: isTough ? 45 : 25,
+      dashCd: 999,
+      dashState: 'none',
+      dashTimer: 0,
+      dashMax: 0.75,
+      dashLockX: 0,
+      dashLockY: 0,
+      dashTargetX: 0,
+      dashTargetY: 0,
+      dashDirX: 0,
+      dashDirY: 0,
+    });
+  }
+
+  function spawnMediumHunter() {
+    if (enemies.length >= 64) return;
+    const hid = MEDIUM_HUNTERS[Math.floor(Math.random() * MEDIUM_HUNTERS.length)];
+    const pt = pickPerimeterPoint(210, 330);
+    const hp = elapsed >= 22 ? 5 : 4;
+    enemies.push({
+      kind: 'hunter',
+      id: hid,
+      title: hunterShort(hid),
+      tough: true,
+      x: pt.x,
+      y: pt.y,
+      hp,
+      maxHp: hp,
+      speed: 78 + Math.min(28, elapsed * 0.6),
+      hitR: 28,
+      drawSize: 80,
+      kbVx: 0,
+      kbVy: 0,
+      hitCd: 0,
+      flash: 0,
+      squash: 0,
+      phase: Math.random() * Math.PI * 2,
+      bonus: 150,
+      dashCd: 1.5 + Math.random() * 1.3,
+      dashState: 'none',
+      dashTimer: 0,
+      dashMax: 0.75,
+      dashLockX: 0,
+      dashLockY: 0,
+      dashTargetX: 0,
+      dashTargetY: 0,
+      dashDirX: 0,
+      dashDirY: 0,
+    });
+  }
+
+  function spawnGiantBoss(hid, title, hp, drawSize, bonus) {
+    const pt = pickPerimeterPoint(225, 295);
+    enemies.push({
+      kind: 'boss',
+      id: hid,
+      title,
+      tough: true,
+      x: pt.x,
+      y: pt.y,
+      hp,
+      maxHp: hp,
+      speed: 70,
       hitR: 46,
       drawSize,
       kbVx: 0,
       kbVy: 0,
       hitCd: 0,
       flash: 0,
+      squash: 0,
       phase: 0,
       bonus,
+      dashCd: 1.8,
+      dashState: 'none',
+      dashTimer: 0,
+      dashMax: 0.75,
+      dashLockX: 0,
+      dashLockY: 0,
+      dashTargetX: 0,
+      dashTargetY: 0,
+      dashDirX: 0,
+      dashDirY: 0,
     });
-    audio.play('alarm', 0.82, 0.96);
-    juice.addShake(16);
+    audio.play('alarm', 0.85, 0.96);
+    juice.punch(14, 0, 1, 0.028);
+    juice.flash('#EF4444', 0.20, 0.09);
     juice.floatText(W * 0.5, H * 0.25, `👑 巨型Boss ${title} 来袭!`, '#FF595E', 24);
   }
 
   function buildRun() {
-    worldW = Math.max(580, Math.round(W * 1.42));
-    worldH = Math.max(960, Math.round(H * 1.28));
-
     phase = 'play';
     phaseTimer = 0;
     started = false;
@@ -311,8 +399,8 @@ export function createDetail(progress, bridge) {
     timeLeft = RUN_DURATION;
 
     heroId = HERO_POOL.includes(progress.selectedEggy) ? progress.selectedEggy : 'yellow';
-    hero.x = worldW * 0.5;
-    hero.y = worldH * 0.5;
+    hero.x = HERO_START_X;
+    hero.y = HERO_START_Y;
     hero.angle = 0;
     hero.speed = 0;
     hero.flipX = false;
@@ -324,7 +412,9 @@ export function createDetail(progress, bridge) {
     score = 0;
     kills = 0;
     bossesDefeated = 0;
+    chestsOpened = 0;
     invulnTimer = 0;
+    chestFeverTimer = 0;
     novaTimer = 1.2;
     slapPitchStep = 0;
     slapPitchDecay = 0;
@@ -336,11 +426,13 @@ export function createDetail(progress, bridge) {
 
     minionSpawnAcc = 0;
     hunterSpawnAcc = 0;
+    chestSpawnTimer = 8.5;
     boss18Spawned = false;
     boss32Spawned = false;
 
     enemies.length = 0;
     gems.length = 0;
+    chests.length = 0;
     ragdolls.length = 0;
     novas.length = 0;
     hitTexts.length = 0;
@@ -355,18 +447,17 @@ export function createDetail(progress, bridge) {
 
     syncCamera(true);
 
-    // Surround Hero Eggy with 6 juicy starter minions (2 right at dist = 88px just outside Lv.1 72px fish orbit!)
-    // so the player's very first 0.15s touch immediately mows enemies with 啪! feedback!
+    // Surround Hero Eggy at (1600, 1600) with 6 juicy starter minions just outside Lv.1 72px fish orbit
     for (let i = 0; i < 6; i++) {
       const ang = (i * Math.PI * 2) / 6 - 0.32;
-      const dist = (i === 0 || i === 3) ? 88 : (120 + (i % 2) * 16);
-      spawnMinion(hero.x + Math.cos(ang) * dist, hero.y + Math.sin(ang) * dist);
+      const dist = (i === 0 || i === 3) ? 90 : (124 + (i % 2) * 18);
+      spawnMinion(hero.x + Math.cos(ang) * dist, hero.y + Math.sin(ang) * dist, true);
     }
-    // Plus 2 sparkling gold starter gems at dist = 66px for instant vacuum payoff on first touch!
+    // 2 sparkling starter gems at dist = 70px (outside Lv.1 60px magnet -> first movement step vacuums them right in!)
     const gemAngA = -Math.PI * 0.72;
     const gemAngB = -Math.PI * 0.28;
-    spawnGem(hero.x + Math.cos(gemAngA) * 66, hero.y + Math.sin(gemAngA) * 66, 'gold', 1, false);
-    spawnGem(hero.x + Math.cos(gemAngB) * 66, hero.y + Math.sin(gemAngB) * 66, 'gold', 1, false);
+    spawnGem(hero.x + Math.cos(gemAngA) * 70, hero.y + Math.sin(gemAngA) * 70, 'gold', 1, false);
+    spawnGem(hero.x + Math.cos(gemAngB) * 70, hero.y + Math.sin(gemAngB) * 70, 'gold', 1, false);
   }
 
   function checkLevelUp() {
@@ -374,30 +465,32 @@ export function createDetail(progress, bridge) {
       level++;
       const cfg = WEAPON_LEVELS[level];
       levelFlash = 1.0;
-      audio.play('combo', 0.85, 1.0 + level * 0.07);
+      audio.playCombo('combo', level + 2, 0.86);
       if (level === 5) {
         audio.play('rocket', 0.88, 1.05);
         audio.play('win', 0.8, 1.12);
+        juice.hitStop(0.05);
       } else {
         audio.play('pop', 0.78, 1.25);
+        juice.hitStop(0.032);
       }
-      juice.addShake(level === 5 ? 18 : 11);
+      juice.punch(level === 5 ? 16 : 10, 0, -1, level === 5 ? 0.032 : 0.02);
+      juice.flash(level >= 4 ? '#38BDF8' : '#FEF08A', 0.20, 0.08);
       novas.push({
         x: hero.x,
         y: hero.y,
         r: 18,
-        maxR: cfg.radius + 75,
+        maxR: cfg.radius + 82,
         life: 0.42,
         maxLife: 0.42,
         color: level >= 4 ? '#38BDF8' : '#FFD43B',
       });
-      // Push nearby enemies back slightly on evolution!
       for (let i = 0; i < enemies.length; i++) {
         const e = enemies[i];
         const dx = e.x - hero.x;
         const dy = e.y - hero.y;
         const d = Math.hypot(dx, dy) || 1;
-        if (d < 170) {
+        if (d < 175) {
           const push = e.kind === 'boss' ? 140 : 250;
           e.kbVx += (dx / d) * push;
           e.kbVy += (dy / d) * push;
@@ -407,41 +500,55 @@ export function createDetail(progress, bridge) {
     }
   }
 
-  function damageEnemy(idx, dmg, outAng, isNova = false) {
+  function damageEnemy(idx, dmg, outAng, isNova = false, hitWx = null, hitWy = null, bladeAng = 0) {
     const e = enemies[idx];
     if (!e) return;
+
+    const wasLunging = e.dashState === 'lunge';
     e.hp -= dmg;
     e.flash = 0.14;
-    e.hitCd = e.kind === 'boss' ? 0.15 : 0.21;
+    e.squash = 1.0;
+    e.hitCd = wasLunging ? 0.30 : (e.kind === 'boss' ? 0.16 : 0.20);
 
-    const kbPower = e.kind === 'boss' ? (isNova ? 135 : 95) : (isNova ? 270 : 235);
+    // Super-armor during anti-AFK lunge so stationary Lv.1 fish cannot trivially bounce chargers away!
+    const rawKb = e.kind === 'boss' ? (isNova ? 135 : 95) : (isNova ? 270 : 230);
+    const kbPower = wasLunging ? rawKb * 0.12 : (e.dashState === 'telegraph' ? rawKb * 0.28 : rawKb);
     e.kbVx = Math.cos(outAng) * kbPower;
     e.kbVy = Math.sin(outAng) * kbPower;
 
-    slapPitchStep = Math.min(14, slapPitchStep + 1);
-    slapPitchDecay = 0.55;
-    const pitch = 0.96 + slapPitchStep * 0.038;
+    // Razor anime cross-slash spark right at blade contact!
+    const sx = (hitWx != null ? hitWx : e.x) - camX;
+    const sy = (hitWy != null ? hitWy : e.y) - camY;
+    juice.slash(sx, sy, isNova ? outAng : (bladeAng + 1.57), isNova ? 54 : 64, '#FEF08A', 6);
+
+    slapPitchStep = Math.min(9, slapPitchStep + 1);
+    slapPitchDecay = 0.58;
+    audio.playCombo(isNova ? 'crack' : 'fish_slap', slapPitchStep, 0.74);
 
     if (e.hp > 0) {
-      audio.play(isNova ? 'crack' : 'fish_slap', 0.72, pitch);
-      spawnWorldText(e.x, e.y - e.drawSize * 0.45, isNova ? '⚡啪!' : '啪!', '#FEF08A', 17);
+      juice.punch(e.kind === 'boss' ? 5 : 3.2, Math.cos(outAng), Math.sin(outAng), 0.006);
+      const hitLabel = wasLunging ? '⚡闪避反击!' : (isNova ? '⚡啪!' : '啪!');
+      spawnWorldText(e.x, e.y - e.drawSize * 0.45, hitLabel, wasLunging ? '#38BDF8' : '#FEF08A', 17);
       return;
     }
 
     // Enemy defeated!
     kills++;
-    score += e.bonus;
+    const dodgeBonus = wasLunging ? 60 : 0;
+    score += e.bonus + dodgeBonus;
 
     if (e.kind === 'boss') {
       bossesDefeated++;
       audio.play('rocket', 0.92, 1.04);
       audio.play('firework', 0.88, 1.0);
       audio.play('slam', 0.88, 1.06);
-      juice.addShake(24);
+      juice.hitStop(0.06);
+      juice.flash('#FEF08A', 0.26, 0.09);
+      juice.punch(18, Math.cos(outAng), Math.sin(outAng), 0.035);
+      juice.slash(e.x - camX, e.y - camY, outAng + 0.4, 118, '#FFD43B', 9);
       juice.burst(e.x - camX, e.y - camY, 36, ['#FFD43B', '#38BDF8', '#FF7EB6', '#FFFFFF'], 360, 8);
       juice.floatText(W * 0.5, H * 0.34, `💥 轰飞${e.title}! +${e.bonus}`, '#FFD43B', 26);
 
-      // Comical giant Boss sky-spin off-screen!
       const side = Math.cos(outAng) >= 0 ? 1 : -1;
       ragdolls.push({
         isHunter: true,
@@ -458,26 +565,27 @@ export function createDetail(progress, bridge) {
       });
 
       for (let g = 0; g < 7; g++) {
-        spawnGem(e.x, e.y, g % 2 === 0 ? 'cyan' : 'gold', g % 2 === 0 ? 3 : 2);
+        spawnGem(e.x, e.y, g % 2 === 0 ? 'cyan' : 'gold', g % 2 === 0 ? 3 : 2, true, outAng);
       }
       if (hearts < MAX_HEARTS) {
-        spawnGem(e.x, e.y, 'heart', 1);
+        spawnGem(e.x, e.y, 'heart', 1, true, outAng);
       }
     } else if (e.kind === 'hunter') {
-      audio.play('slam', 0.78, pitch);
-      audio.play('fish_slap', 0.82, pitch + 0.06);
-      juice.addShake(7);
-      juice.burst(e.x - camX, e.y - camY, 12, ['#FFD43B', '#FF595E', '#FFFFFF'], 240, 6);
-      spawnWorldText(e.x, e.y - 26, `+${e.bonus}`, '#FFD43B', 19);
+      audio.play('slam', 0.80, 1.05);
+      juice.hitStop(0.038);
+      juice.punch(11, Math.cos(outAng), Math.sin(outAng), 0.020);
+      juice.burst(e.x - camX, e.y - camY, 14, ['#FFD43B', '#FF595E', '#FFFFFF'], 250, 6);
+      const tag = wasLunging ? `⚡反杀+${e.bonus + dodgeBonus}` : `+${e.bonus}`;
+      spawnWorldText(e.x, e.y - 28, tag, wasLunging ? '#38BDF8' : '#FFD43B', 19);
 
-      if (ragdolls.length < 24) {
+      if (ragdolls.length < 26) {
         ragdolls.push({
           isHunter: true,
           id: e.id,
           x: e.x,
           y: e.y,
-          vx: Math.cos(outAng) * 430,
-          vy: Math.sin(outAng) * 430 - 180,
+          vx: Math.cos(outAng) * 440,
+          vy: Math.sin(outAng) * 440 - 180,
           rot: 0,
           vrot: (Math.cos(outAng) >= 0 ? 1 : -1) * 14,
           size: e.drawSize,
@@ -485,24 +593,24 @@ export function createDetail(progress, bridge) {
           maxLife: 0.72,
         });
       }
-      spawnGem(e.x, e.y, 'cyan', 3);
-      spawnGem(e.x + 10, e.y - 8, 'gold', 1);
+      spawnGem(e.x, e.y, 'cyan', 3, true, outAng);
+      spawnGem(e.x + 12, e.y - 10, 'gold', 1, true, outAng);
       if (hearts < MAX_HEARTS && Math.random() < 0.28) {
-        spawnGem(e.x, e.y, 'heart', 1);
+        spawnGem(e.x, e.y, 'heart', 1, true, outAng);
       }
     } else {
-      audio.play('fish_slap', 0.68, pitch);
-      if (kills % 5 === 0) {
-        juice.burst(e.x - camX, e.y - camY, 8, ['#A855F7', '#FFD43B', '#FFFFFF'], 190, 5);
+      juice.punch(3.5, Math.cos(outAng), Math.sin(outAng), 0.006);
+      if (kills % 4 === 0 || e.tough) {
+        juice.burst(e.x - camX, e.y - camY, 8, ['#A855F7', '#FFD43B', '#FFFFFF'], 195, 5);
       }
-      if (ragdolls.length < 24) {
+      if (ragdolls.length < 26) {
         ragdolls.push({
           isHunter: false,
           id: e.id,
           x: e.x,
           y: e.y,
-          vx: Math.cos(outAng) * 370,
-          vy: Math.sin(outAng) * 370 - 130,
+          vx: Math.cos(outAng) * 380,
+          vy: Math.sin(outAng) * 380 - 130,
           rot: 0,
           vrot: (Math.cos(outAng) >= 0 ? 1 : -1) * 16,
           size: e.drawSize,
@@ -510,10 +618,9 @@ export function createDetail(progress, bridge) {
           maxLife: 0.45,
         });
       }
-      spawnGem(e.x, e.y, 'gold', 1);
+      spawnGem(e.x, e.y, e.tough ? 'cyan' : 'gold', e.tough ? 2 : 1, true, outAng);
     }
 
-    // Swap-pop removal for O(1) zero-allocation performance!
     enemies[idx] = enemies[enemies.length - 1];
     enemies.pop();
   }
@@ -541,26 +648,77 @@ export function createDetail(progress, bridge) {
       if (dist <= cfg.novaRadius + e.hitR) {
         hitAny = true;
         const ang = dist > 1 ? Math.atan2(dy, dx) : 0;
-        damageEnemy(i, level === 5 ? 2 : 1, ang, true);
+        damageEnemy(i, level === 5 ? 2 : 1, ang, true, e.x, e.y, ang);
       }
     }
     if (hitAny) {
       audio.play('combo', 0.65, level === 5 ? 1.32 : 1.18);
-      juice.addShake(level === 5 ? 7 : 4);
+      juice.punch(level === 5 ? 7 : 4, 0, -1, 0.012);
     }
   }
 
+  function collectChest(idx) {
+    const c = chests[idx];
+    if (!c) return;
+    const cxScreen = c.x - camX;
+    const cyScreen = c.y - camY;
+    chests.splice(idx, 1);
+
+    chestsOpened++;
+    score += 220;
+    chestFeverTimer = 3.5;
+    levelFlash = 1.0;
+
+    // Full-Map Gem Vacuum! Every dropped XP gem across the 3200x3200 manor rockets to Hero!
+    for (let i = 0; i < gems.length; i++) {
+      gems[i].magnetized = true;
+      gems[i].vacuum = true;
+    }
+    for (let k = 0; k < 4; k++) {
+      spawnGem(c.x, c.y, k % 2 === 0 ? 'cyan' : 'gold', 2, true);
+      gems[gems.length - 1].magnetized = true;
+      gems[gems.length - 1].vacuum = true;
+    }
+
+    audio.play('firework', 0.88, 1.08);
+    audio.play('win', 0.80, 1.15);
+    audio.play('rocket', 0.82, 1.1);
+    juice.hitStop(0.05);
+    juice.flash('#FEF08A', 0.25, 0.09);
+    juice.punch(14, 0, -1, 0.028);
+    juice.slash(cxScreen, cyScreen, 0.35, 96, '#FFD43B', 8);
+    juice.burst(cxScreen, cyScreen, 28, ['#FFD43B', '#38BDF8', '#FF7EB6', '#FFFFFF'], 320, 7);
+    novas.push({
+      x: c.x,
+      y: c.y,
+      r: 20,
+      maxR: 185,
+      life: 0.38,
+      maxLife: 0.38,
+      color: '#FFD43B',
+    });
+    juice.floatText(W * 0.5, H * 0.31, '🎁 狂暴磁铁盲盒! 全图吸金+黄金旋风!', '#FFD43B', 21);
+  }
+
   function handleHeroDamaged(attacker) {
+    const wasDashHit = attacker && attacker.dashState === 'lunge';
     hearts = Math.max(0, hearts - 1);
-    invulnTimer = 1.6;
+    invulnTimer = 1.45;
     redFlash = 1.0;
     if (attacker && attacker.kind !== 'minion') {
       lastKillerId = attacker.id;
+      if (attacker.dashState !== 'none') {
+        attacker.dashState = 'none';
+        attacker.dashCd = 2.8;
+      }
     }
 
-    audio.play('slam', 0.85, 0.92);
+    audio.play('slam', 0.88, 0.92);
     audio.play('boing', 0.8, 0.82);
-    juice.addShake(18);
+    juice.hitStop(0.048);
+    juice.flash('#EF4444', 0.28, 0.09);
+    juice.punch(15, 0, 1, 0.028);
+    juice.slash(hero.x - camX, hero.y - camY, 0.5, 78, '#FF595E', 7);
 
     novas.push({
       x: hero.x,
@@ -572,7 +730,6 @@ export function createDetail(progress, bridge) {
       color: '#FF595E',
     });
 
-    // Forgiving knockback wave pushes surrounding enemies far back so player never gets insta-killed!
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
       const dx = e.x - hero.x;
@@ -592,7 +749,8 @@ export function createDetail(progress, bridge) {
       audio.play('fail', 0.88, 0.92);
       juice.floatText(W * 0.5, H * 0.42, '💥 护心耗尽! 战绩结算中...', '#FF595E', 23);
     } else {
-      spawnWorldText(hero.x, hero.y - 42, '💔 震退护体!', '#FF595E', 20);
+      const msg = wasDashHit ? '⚠️ 被冲锋撞中! -1❤️ 走位闪避!' : '💔 震退护体! -1❤️';
+      spawnWorldText(hero.x, hero.y - 44, msg, '#FF595E', 19);
     }
   }
 
@@ -601,7 +759,7 @@ export function createDetail(progress, bridge) {
       return {
         title: '🐟 咸鱼风车惜败',
         badge: `⚔️ 爽割 ${kills} 怪 · 升至 Lv.${level}`,
-        subtitle: '吸满经验升到 Lv.5 黄金咸鱼龙卷即可横扫全场!',
+        subtitle: '走位吃宝石+抢空投盲盒升级，记得侧滑躲开红线冲锋!',
         img: assets.getHunter(lastKillerId),
         accent: '#FF595E',
       };
@@ -610,7 +768,7 @@ export function createDetail(progress, bridge) {
       return {
         title: '🌪️ 黄金咸鱼割草战神',
         badge: `👑 满级龙卷 · 连斩双王 · 狂割 ${kills} 怪!`,
-        subtitle: '6把黄金咸鱼+电音雷环清屏 · 惊魂夜追捕者瑟瑟发抖!',
+        subtitle: `游走庄园连开 ${chestsOpened} 个狂暴盲盒 · 追捕者瑟瑟发抖!`,
         img: assets.getEggy(heroId, 'pose'),
         accent: '#FFD43B',
       };
@@ -619,15 +777,15 @@ export function createDetail(progress, bridge) {
       return {
         title: '🎧 电音咸鱼狂人',
         badge: `🔥 Lv.${level} 咸鱼风车 · 爽割 ${kills} 怪!`,
-        subtitle: '再多吸一波宝石冲上 Lv.5 解锁全屏吸金龙卷!',
+        subtitle: '跟着空投箭头抢狂暴磁铁盲盒，全图吸金直冲 Lv.5!',
         img: assets.getProp('prop_fish'),
         accent: '#38BDF8',
       };
     }
     return {
-      title: '🥚 惊魂夜幸存萌新',
+      title: '🥚 惊魂夜游走新星',
       badge: `✨ 坚守45秒 · 击退 ${kills} 怪!`,
-      subtitle: '主动贴近蓝色大宝石升级更快哦!',
+      subtitle: '持续移动不仅能吃宝石开盲盒，还能触发+30%疾走旋斩!',
       img: assets.getEggy(heroId, 'std'),
       accent: '#FFD43B',
     };
@@ -648,10 +806,8 @@ export function createDetail(progress, bridge) {
       buildRun();
       return;
     }
-    worldW = Math.max(worldW, Math.round(W * 1.32));
-    worldH = Math.max(worldH, Math.round(H * 1.22));
-    hero.x = clamp(hero.x, 40, worldW - 40);
-    hero.y = clamp(hero.y, 60, worldH - 40);
+    hero.x = clamp(hero.x, 80, worldW - 80);
+    hero.y = clamp(hero.y, 80, worldH - 80);
     syncCamera(true);
   }
 
@@ -670,7 +826,9 @@ export function createDetail(progress, bridge) {
     }
     juice.update(dt);
 
-    // Update world novas, floating texts, and ragdolls in all active phases
+    // Hitstop freeze-frame scaling for crisp heavy blade impacts!
+    const simDt = juice.consumeDt(dt);
+
     for (let i = novas.length - 1; i >= 0; i--) {
       const nv = novas[i];
       nv.life -= dt;
@@ -697,16 +855,16 @@ export function createDetail(progress, bridge) {
 
     for (let i = ragdolls.length - 1; i >= 0; i--) {
       const rg = ragdolls[i];
-      rg.life -= dt;
+      rg.life -= simDt;
       if (rg.life <= 0) {
         ragdolls[i] = ragdolls[ragdolls.length - 1];
         ragdolls.pop();
         continue;
       }
-      rg.x += rg.vx * dt;
-      rg.y += rg.vy * dt;
-      rg.vy += 420 * dt;
-      rg.rot += rg.vrot * dt;
+      rg.x += rg.vx * simDt;
+      rg.y += rg.vy * simDt;
+      rg.vy += 420 * simDt;
+      rg.rot += rg.vrot * simDt;
     }
 
     if (phase === 'ko' || phase === 'victory') {
@@ -723,8 +881,6 @@ export function createDetail(progress, bridge) {
     if (phase !== 'play') return;
 
     const cfg = WEAPON_LEVELS[level];
-    // Salted-Fish blades ALWAYS spin automatically (even before first touch!)
-    fishAngle += cfg.spin * dt;
 
     // --- 1-Finger Steering (Floating Joystick + Direct Finger Follow + Keyboard) ---
     let inX = 0;
@@ -759,7 +915,6 @@ export function createDetail(progress, bridge) {
         moving = true;
         started = true;
         hasMoved = true;
-        // Leash floating joystick origin so instant U-turns have zero dead-zone!
         if (dragDist > 48) {
           dragOrigin.x = dragCurr.x - inX * 48;
           dragOrigin.y = dragCurr.y - inY * 48;
@@ -773,59 +928,77 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    const moveMaxSpeed = 256 + (level - 1) * 12;
+    const feverSpeedBoost = chestFeverTimer > 0 ? 1.16 : 1.0;
+    const moveMaxSpeed = (266 + (level - 1) * 13) * feverSpeedBoost;
     if (moving) {
       const desired = Math.atan2(inY, inX);
-      hero.angle = lerpAngle(hero.angle, desired, 1 - Math.exp(-24 * dt));
+      hero.angle = lerpAngle(hero.angle, desired, 1 - Math.exp(-24 * simDt));
       hero.speed = moveMaxSpeed;
       if (Math.abs(inX) > 0.14) hero.flipX = inX < 0;
     } else {
-      // Lifting thumb stops cleanly!
       hero.speed = 0;
     }
 
     if (hero.speed > 0) {
-      hero.x = clamp(hero.x + Math.cos(hero.angle) * hero.speed * dt, 34, worldW - 34);
-      hero.y = clamp(hero.y + Math.sin(hero.angle) * hero.speed * dt, 56, worldH - 34);
+      hero.x = clamp(hero.x + Math.cos(hero.angle) * hero.speed * simDt, 82, worldW - 82);
+      hero.y = clamp(hero.y + Math.sin(hero.angle) * hero.speed * simDt, 82, worldH - 82);
     }
 
-    syncCamera(false, dt);
+    // Active Roaming Bonus: +30% "疾走旋斩加成" spin speed while moving (+42% during Blind-Box Golden Whirlwind!)
+    const moveSpinMult = hero.speed > 10 ? 1.30 : 1.0;
+    const feverSpinMult = chestFeverTimer > 0 ? 1.42 : 1.0;
+    fishAngle += cfg.spin * moveSpinMult * feverSpinMult * simDt;
 
-    // Precompute active orbiting Salted-Fish blade coordinates
+    syncCamera(false, simDt);
+
+    const effRadius = cfg.radius + (chestFeverTimer > 0 ? 12 : 0);
     for (let k = 0; k < cfg.count; k++) {
       const ang = fishAngle + (k * Math.PI * 2) / cfg.count;
       bladePositions[k].ang = ang;
-      bladePositions[k].x = hero.x + Math.cos(ang) * cfg.radius;
-      bladePositions[k].y = hero.y + Math.sin(ang) * cfg.radius;
+      bladePositions[k].x = hero.x + Math.cos(ang) * effRadius;
+      bladePositions[k].y = hero.y + Math.sin(ang) * effRadius;
     }
 
-    // Pause countdown & wave spawning until first touch!
     if (!started) return;
 
-    elapsed += dt;
+    elapsed += simDt;
     timeLeft = Math.max(0, RUN_DURATION - elapsed);
-    invulnTimer = Math.max(0, invulnTimer - dt);
+    invulnTimer = Math.max(0, invulnTimer - simDt);
+    chestFeverTimer = Math.max(0, chestFeverTimer - simDt);
+
+    // Every 10s, airdrop a Golden Blind-Box Magnet Chest 240-340px away!
+    chestSpawnTimer -= simDt;
+    if (chestSpawnTimer <= 0) {
+      chestSpawnTimer = 10.0;
+      spawnAirdropChest();
+    }
+    for (let i = chests.length - 1; i >= 0; i--) {
+      chests[i].age += simDt;
+      if (Math.hypot(hero.x - chests[i].x, hero.y - chests[i].y) <= 46) {
+        collectChest(i);
+      }
+    }
 
     // Auto-pulsing Lv.4 / Lv.5 Headphones Electric Shockwave Nova!
     if (cfg.novaPeriod > 0) {
-      novaTimer -= dt;
+      novaTimer -= simDt;
       if (novaTimer <= 0) {
         novaTimer = cfg.novaPeriod;
         triggerLightningNova();
       }
     }
 
-    // --- Wave Spawners & 2 Giant Boss Milestones (18s & 32s) ---
-    const minionRate = elapsed < 12 ? 2.4 : (elapsed < 26 ? 3.8 : 5.4);
-    minionSpawnAcc += dt * minionRate;
+    // --- Escalating Wave Spawners & 2 Giant Boss Milestones (18s & 32s) ---
+    const minionRate = elapsed < 8 ? 2.5 : (elapsed < 22 ? 4.2 : 5.8);
+    minionSpawnAcc += simDt * minionRate;
     while (minionSpawnAcc >= 1) {
       minionSpawnAcc -= 1;
       spawnMinion();
     }
 
-    if (elapsed >= 3.5) {
-      const hunterRate = elapsed < 18 ? 0.42 : (elapsed < 32 ? 0.72 : 1.05);
-      hunterSpawnAcc += dt * hunterRate;
+    if (elapsed >= 3.2) {
+      const hunterRate = elapsed < 16 ? 0.48 : (elapsed < 30 ? 0.80 : 1.15);
+      hunterSpawnAcc += simDt * hunterRate;
       while (hunterSpawnAcc >= 1) {
         hunterSpawnAcc -= 1;
         spawnMediumHunter();
@@ -834,34 +1007,98 @@ export function createDetail(progress, bridge) {
 
     if (!boss18Spawned && elapsed >= 18.0) {
       boss18Spawned = true;
-      spawnGiantBoss('clown', '惊魂小丑王', 16, 136, 800);
+      spawnGiantBoss('clown', '惊魂小丑王', 18, 138, 800);
     }
     if (!boss32Spawned && elapsed >= 32.0) {
       boss32Spawned = true;
-      spawnGiantBoss('elephant', '疯象·莫比王', 24, 152, 1200);
+      spawnGiantBoss('elephant', '疯象·莫比王', 26, 154, 1200);
     }
 
-    // --- Update Enemies + Salted-Fish Blade Collisions + Hero Contact ---
-    const bladeHitR = cfg.fishSize * 0.46;
-    const kbDecay = Math.exp(-8.5 * dt);
+    // --- Update Enemies + Anti-AFK Red Telegraph Lunge + Salted-Fish Blade Collisions ---
+    const bladeHitR = cfg.fishSize * 0.47;
+    const bladeDmg = (cfg.chainsaw ? 2 : 1) + (chestFeverTimer > 0 ? 1 : 0);
+    const kbDecay = Math.exp(-8.5 * simDt);
+
+    let activeTelegraphs = 0;
+    for (let i = 0; i < enemies.length; i++) {
+      if (enemies[i].dashState !== 'none') activeTelegraphs++;
+    }
+
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i];
-      if (e.hitCd > 0) e.hitCd -= dt;
+      if (e.hitCd > 0) e.hitCd -= simDt;
       if (e.flash > 0) e.flash -= dt;
+      if (e.squash > 0) e.squash = Math.max(0, e.squash - dt * 7.5);
 
       const toHeroX = hero.x - e.x;
       const toHeroY = hero.y - e.y;
       const distHero = Math.hypot(toHeroX, toHeroY) || 1;
 
-      e.x += (toHeroX / distHero) * e.speed * dt + e.kbVx * dt;
-      e.y += (toHeroY / distHero) * e.speed * dt + e.kbVy * dt;
+      // Recycle enemies that fell very far behind (> 680px) in the vast 3200x3200 manor so pressure stays lively!
+      if (e.kind === 'minion' && distHero > 680) {
+        const pt = pickPerimeterPoint(210, 320);
+        e.x = pt.x;
+        e.y = pt.y;
+        continue;
+      }
+
+      // Anti-AFK Red Telegraph Dash / Lunge on Hunters & Bosses within 260px!
+      if (e.kind !== 'minion') {
+        if (e.dashState === 'none') {
+          e.dashCd -= simDt;
+          if (e.dashCd <= 0 && distHero <= 260 && distHero >= 52 && activeTelegraphs < 2) {
+            activeTelegraphs++;
+            const ux = toHeroX / distHero;
+            const uy = toHeroY / distHero;
+            const lungeLen = Math.min(320, distHero + 84);
+            e.dashDirX = ux;
+            e.dashDirY = uy;
+            e.dashLockX = hero.x;
+            e.dashLockY = hero.y;
+            e.dashTargetX = clamp(e.x + ux * lungeLen, 70, worldW - 70);
+            e.dashTargetY = clamp(e.y + uy * lungeLen, 70, worldH - 70);
+            e.dashMax = 0.75;
+            e.dashTimer = 0.75;
+            e.dashState = 'telegraph';
+            audio.play('alarm', 0.48, e.kind === 'boss' ? 0.96 : 1.28);
+            spawnWorldText(e.x, e.y - e.drawSize * 0.52, '⚠️ 冲锋突袭!', '#FF595E', 16);
+          }
+        } else if (e.dashState === 'telegraph') {
+          e.dashTimer -= simDt;
+          e.x += e.kbVx * simDt * 0.35;
+          e.y += e.kbVy * simDt * 0.35;
+          if (e.dashTimer <= 0) {
+            e.dashState = 'lunge';
+            const totalSpan = Math.hypot(e.dashTargetX - e.x, e.dashTargetY - e.y);
+            if (totalSpan > 8) {
+              e.dashDirX = (e.dashTargetX - e.x) / totalSpan;
+              e.dashDirY = (e.dashTargetY - e.y) / totalSpan;
+            }
+            e.dashTimer = clamp(totalSpan / 440, 0.35, 0.75);
+            audio.play('rocket', 0.52, 1.32);
+          }
+        } else if (e.dashState === 'lunge') {
+          e.dashTimer -= simDt;
+          e.x += e.dashDirX * 440 * simDt + e.kbVx * simDt;
+          e.y += e.dashDirY * 440 * simDt + e.kbVy * simDt;
+          if (e.dashTimer <= 0) {
+            e.dashState = 'none';
+            e.dashCd = (e.kind === 'boss' ? 2.4 : 3.0) + Math.random() * 1.2;
+          }
+        }
+      }
+
+      if (e.dashState === 'none') {
+        e.x += (toHeroX / distHero) * e.speed * simDt + e.kbVx * simDt;
+        e.y += (toHeroY / distHero) * e.speed * simDt + e.kbVy * simDt;
+      }
       e.kbVx *= kbDecay;
       e.kbVy *= kbDecay;
-      e.x = clamp(e.x, 26, worldW - 26);
-      e.y = clamp(e.y, 44, worldH - 26);
+      e.x = clamp(e.x, 54, worldW - 54);
+      e.y = clamp(e.y, 54, worldH - 54);
 
       // Check orbiting Salted-Fish blades!
-      let killedOrHit = false;
+      let killed = false;
       if (e.hitCd <= 0) {
         for (let k = 0; k < cfg.count; k++) {
           const bp = bladePositions[k];
@@ -869,28 +1106,30 @@ export function createDetail(progress, bridge) {
           if (bDist <= bladeHitR + e.hitR) {
             const outAng = Math.atan2(e.y - hero.y, e.x - hero.x);
             const prevLen = enemies.length;
-            damageEnemy(i, cfg.chainsaw ? 2 : 1, outAng, false);
-            killedOrHit = enemies.length < prevLen;
+            damageEnemy(i, bladeDmg, outAng, false, bp.x, bp.y, bp.ang);
+            killed = enemies.length < prevLen;
             break;
           }
         }
       }
-      if (killedOrHit) continue;
+      if (killed) continue;
 
-      // Check Hero body collision (forgiving inner hitbox + 1.6s invuln + knockback burst)
+      // Check Hero body collision
       const afterDist = Math.hypot(hero.x - e.x, hero.y - e.y);
-      if (invulnTimer <= 0 && afterDist <= 16 + e.hitR * 0.58) {
+      const hitReach = e.dashState === 'lunge' ? (20 + e.hitR * 0.68) : (16 + e.hitR * 0.58);
+      if (invulnTimer <= 0 && afterDist <= hitReach) {
         handleHeroDamaged(e);
         if (phase !== 'play') return;
       }
     }
 
-    // --- Auto-Magnetize XP Gems & Heart Drops ---
-    const gemDragDecay = Math.exp(-7.0 * dt);
+    // --- Auto-Magnetize XP Gems & Full-Map Chest Vacuum ---
+    const gemDragDecay = Math.exp(-7.0 * simDt);
+    const effMagnet = chestFeverTimer > 0 ? Math.max(cfg.magnet, 240) : cfg.magnet;
     for (let i = gems.length - 1; i >= 0; i--) {
       const g = gems[i];
-      g.x += g.vx * dt;
-      g.y += g.vy * dt;
+      g.x += g.vx * simDt;
+      g.y += g.vy * simDt;
       g.vx *= gemDragDecay;
       g.vy *= gemDragDecay;
 
@@ -898,13 +1137,13 @@ export function createDetail(progress, bridge) {
       const dy = hero.y - g.y;
       const dist = Math.hypot(dx, dy) || 1;
 
-      if (dist <= cfg.magnet) {
+      if (dist <= effMagnet) {
         g.magnetized = true;
       }
       if (g.magnetized) {
-        const pullSp = level === 5 ? 640 : 440;
-        g.x += (dx / dist) * pullSp * dt;
-        g.y += (dy / dist) * pullSp * dt;
+        const pullSp = g.vacuum ? 880 : (level === 5 ? 640 : 480);
+        g.x += (dx / dist) * pullSp * simDt;
+        g.y += (dy / dist) * pullSp * simDt;
       }
 
       if (dist <= 28) {
@@ -916,9 +1155,9 @@ export function createDetail(progress, bridge) {
         } else {
           xp += g.val;
           score += g.val * 15;
-          gemPitchStep = Math.min(12, gemPitchStep + 1);
+          gemPitchStep = Math.min(9, gemPitchStep + 1);
           gemPitchDecay = 0.6;
-          audio.play('coin', 0.55, 1.0 + gemPitchStep * 0.045);
+          audio.playCombo('coin', gemPitchStep, 0.56);
           checkLevelUp();
         }
         gems[i] = gems[gems.length - 1];
@@ -934,7 +1173,8 @@ export function createDetail(progress, bridge) {
       score += hearts * 150;
       audio.play('win', 0.9, 1.04);
       audio.play('firework', 0.85, 1.0);
-      juice.addShake(16);
+      juice.hitStop(0.055);
+      juice.punch(14, 0, -1, 0.03);
       juice.burst(W * 0.5, H * 0.34, 40, ['#FFD43B', '#38BDF8', '#FF7EB6', '#8CE99A'], 360, 8);
       juice.floatText(W * 0.5, H * 0.36, `🏆 坚守成功! 护心奖励 +${hearts * 150}`, '#FFD43B', 24);
     }
@@ -982,9 +1222,9 @@ export function createDetail(progress, bridge) {
     if (key !== bgCacheKey) {
       bgCacheKey = key;
       bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-      bgGrad.addColorStop(0, '#090717');
-      bgGrad.addColorStop(0.5, '#151030');
-      bgGrad.addColorStop(1, '#0a071a');
+      bgGrad.addColorStop(0, '#0b091c');
+      bgGrad.addColorStop(0.5, '#14112d');
+      bgGrad.addColorStop(1, '#0c0a1e');
     }
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, w, h);
@@ -992,62 +1232,212 @@ export function createDetail(progress, bridge) {
     ctx.save();
     ctx.translate(-camX, -camY);
 
-    // Haunted stone courtyard floor
-    ctx.fillStyle = '#14112b';
-    roundRectPath(ctx, 16, 36, worldW - 32, worldH - 52, 22);
-    ctx.fill();
+    // 1. Procedural Moonlit Manor Flagstones & Mossy Cobble Patches (culled strictly to viewport!)
+    const tile = 64;
+    const gx0 = Math.max(0, Math.floor(camX / tile));
+    const gx1 = Math.min(Math.floor(worldW / tile), Math.ceil((camX + w) / tile));
+    const gy0 = Math.max(0, Math.floor(camY / tile));
+    const gy1 = Math.min(Math.floor(worldH / tile), Math.ceil((camY + h) / tile));
 
-    // Scrolling cobblestone tile grid (gives instant tactile movement speed!)
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)';
-    ctx.lineWidth = 1.5;
-    const tile = 56;
-    const startX = Math.max(20, Math.floor(camX / tile) * tile);
-    const endX = Math.min(worldW - 20, camX + w + tile);
-    const startY = Math.max(40, Math.floor(camY / tile) * tile);
-    const endY = Math.min(worldH - 20, camY + h + tile);
+    for (let gy = gy0; gy <= gy1; gy++) {
+      const py = gy * tile;
+      const rowShift = (gy & 1) * 32;
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const px = gx * tile;
+        const hVal = tileHash(gx, gy);
+        const variant = hVal & 7;
 
-    ctx.beginPath();
-    for (let x = startX; x <= endX; x += tile) {
-      ctx.moveTo(x, Math.max(40, camY));
-      ctx.lineTo(x, Math.min(worldH - 20, camY + h));
+        if (variant === 0 || variant === 3) {
+          ctx.fillStyle = variant === 0 ? 'rgba(30, 27, 75, 0.42)' : 'rgba(15, 23, 42, 0.36)';
+          roundRectPath(ctx, px + 3 + (rowShift ? 0 : 2), py + 3, tile - 6, tile - 6, 8);
+          ctx.fill();
+        } else if (variant === 5) {
+          // Subtle moonlit mossy cobble patch
+          ctx.fillStyle = 'rgba(20, 83, 45, 0.16)';
+          ctx.beginPath();
+          ctx.ellipse(px + 32, py + 32, 22, 14, (hVal % 5) * 0.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(52, 211, 153, 0.06)';
+          ctx.beginPath();
+          ctx.arc(px + 25, py + 29, 8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
-    for (let y = startY; y <= endY; y += tile) {
-      ctx.moveTo(Math.max(20, camX), y);
-      ctx.lineTo(Math.min(worldW - 20, camX + w), y);
+
+    // Crisp flagstone grout lines for instant high-speed motion parallax!
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let gy = gy0; gy <= gy1; gy++) {
+      const py = gy * tile;
+      ctx.moveTo(camX, py);
+      ctx.lineTo(camX + w, py);
+      const shift = (gy & 1) * 32;
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const vx = gx * tile + shift;
+        ctx.moveTo(vx, py);
+        ctx.lineTo(vx, py + tile);
+      }
     }
     ctx.stroke();
 
-    // Decorative haunted magic circle in courtyard center
-    ctx.strokeStyle = 'rgba(168, 85, 247, 0.14)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(worldW * 0.5, worldH * 0.5, 132, 0, Math.PI * 2);
-    ctx.stroke();
+    // 2. Haunted Glowing Floor Runes & Moonlit Lantern Pillars every 320px across the 3200x3200 manor!
+    const sector = 320;
+    const sx0 = Math.max(0, Math.floor((camX - 80) / sector));
+    const sx1 = Math.min(Math.floor(worldW / sector) - 1, Math.floor((camX + w + 80) / sector));
+    const sy0 = Math.max(0, Math.floor((camY - 80) / sector));
+    const sy1 = Math.min(Math.floor(worldH / sector) - 1, Math.floor((camY + h + 80) / sector));
 
-    // Glowing stone courtyard perimeter wall
-    ctx.strokeStyle = '#4C1D95';
-    ctx.lineWidth = 6;
-    roundRectPath(ctx, 16, 36, worldW - 32, worldH - 52, 22);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(250, 204, 21, 0.32)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
+    for (let sy = sy0; sy <= sy1; sy++) {
+      for (let sx = sx0; sx <= sx1; sx++) {
+        const lx = sx * sector + 160;
+        const ly = sy * sector + 160;
+        if ((sx + sy) % 2 === 0) {
+          // Haunted glowing arcane manor floor rune
+          const pulse = 0.13 + Math.sin(t * 2.6 + sx + sy) * 0.04;
+          ctx.strokeStyle = `rgba(168, 85, 247, ${pulse.toFixed(3)})`;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.arc(lx, ly, 54, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.strokeStyle = `rgba(56, 189, 248, ${(pulse * 0.85).toFixed(3)})`;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(lx, ly - 36);
+          ctx.lineTo(lx + 36, ly);
+          ctx.lineTo(lx, ly + 36);
+          ctx.lineTo(lx - 36, ly);
+          ctx.closePath();
+          ctx.stroke();
+        } else {
+          // Moonlit stone lantern brazier pillar (warm ambient glow landmark)
+          const glowR = 36 + Math.sin(t * 5 + sx * 1.7 + sy) * 3;
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.09)';
+          ctx.beginPath();
+          ctx.arc(lx, ly, glowR, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#1E293B';
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(lx, ly, 13, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = 'rgba(253, 224, 71, 0.72)';
+          ctx.beginPath();
+          ctx.arc(lx, ly, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // Central Manor Courtyard Seal around (1600, 1600)
+    if (Math.abs(HERO_START_X - (camX + w * 0.5)) < w && Math.abs(HERO_START_Y - (camY + h * 0.5)) < h) {
+      ctx.strokeStyle = 'rgba(168, 85, 247, 0.16)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(HERO_START_X, HERO_START_Y, 138, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 3. Soft Night-Mist Woods Vignette ONLY when approaching the far 3200px outer manor woods (zero hard box cage!)
+    const mistSpan = 240;
+    if (camX < mistSpan) {
+      for (let m = 0; m < 4; m++) {
+        const mw = mistSpan - m * 52;
+        ctx.fillStyle = 'rgba(6, 5, 16, 0.24)';
+        ctx.fillRect(0, camY - 20, mw, h + 40);
+      }
+    }
+    if (camX + w > worldW - mistSpan) {
+      for (let m = 0; m < 4; m++) {
+        const mw = mistSpan - m * 52;
+        ctx.fillStyle = 'rgba(6, 5, 16, 0.24)';
+        ctx.fillRect(worldW - mw, camY - 20, mw, h + 40);
+      }
+    }
+    if (camY < mistSpan) {
+      for (let m = 0; m < 4; m++) {
+        const mh = mistSpan - m * 52;
+        ctx.fillStyle = 'rgba(6, 5, 16, 0.24)';
+        ctx.fillRect(camX - 20, 0, w + 40, mh);
+      }
+    }
+    if (camY + h > worldH - mistSpan) {
+      for (let m = 0; m < 4; m++) {
+        const mh = mistSpan - m * 52;
+        ctx.fillStyle = 'rgba(6, 5, 16, 0.24)';
+        ctx.fillRect(camX - 20, worldH - mh, w + 40, mh);
+      }
+    }
 
     ctx.restore();
   }
 
   function drawWorldEntities(ctx, w, h) {
     const cfg = WEAPON_LEVELS[level];
+    const effRadius = cfg.radius + (chestFeverTimer > 0 ? 12 : 0);
 
     ctx.save();
     ctx.translate(-camX, -camY);
 
-    const viewL = camX - 90;
-    const viewR = camX + w + 90;
-    const viewT = camY - 90;
-    const viewB = camY + h + 90;
+    const viewL = camX - 110;
+    const viewR = camX + w + 110;
+    const viewT = camY - 110;
+    const viewB = camY + h + 110;
 
-    // 1. Expanding Electric / Evolution Shockwave Novas
+    // 1. Anti-AFK Glowing Crimson Telegraph Dash-Lanes & Target Circles (drawn on ground beneath characters!)
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (e.dashState === 'telegraph') {
+        const prog = clamp(1 - e.dashTimer / Math.max(0.1, e.dashMax), 0, 1);
+        const ang = Math.atan2(e.dashTargetY - e.y, e.dashTargetX - e.x);
+        const len = Math.hypot(e.dashTargetX - e.x, e.dashTargetY - e.y);
+        const laneHalfW = e.kind === 'boss' ? 30 : 21;
+
+        ctx.save();
+        ctx.translate(e.x, e.y);
+        ctx.rotate(ang);
+
+        // Translucent crimson danger lane track
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.18)';
+        roundRectPath(ctx, 0, -laneHalfW, len, laneHalfW * 2, laneHalfW);
+        ctx.fill();
+
+        // Charging crimson fill bar sweeping toward locked spot!
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.38)';
+        roundRectPath(ctx, 0, -laneHalfW, Math.max(18, len * prog), laneHalfW * 2, laneHalfW);
+        ctx.fill();
+
+        ctx.strokeStyle = Math.floor(t * 18) % 2 === 0 ? '#EF4444' : '#FEF08A';
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([8, 6]);
+        roundRectPath(ctx, 0, -laneHalfW, len, laneHalfW * 2, laneHalfW);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        // Ground lock-on bullseye circle at hero's locked position!
+        ctx.save();
+        const lockR = laneHalfW + 8 - prog * 5;
+        ctx.strokeStyle = '#EF4444';
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.arc(e.dashLockX, e.dashLockY, Math.max(14, lockR), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.font = '800 15px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('⚠️', e.dashLockX, e.dashLockY);
+        ctx.restore();
+      }
+    }
+
+    // 2. Expanding Electric / Evolution Shockwave Novas
     for (let i = 0; i < novas.length; i++) {
       const nv = novas[i];
       const a = Math.max(0, nv.life / nv.maxLife);
@@ -1059,7 +1449,6 @@ export function createDetail(progress, bridge) {
       ctx.arc(nv.x, nv.y, nv.r, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Jagged electric lightning spokes on Lv.4+ novas!
       if (nv.color !== '#FF595E') {
         ctx.lineWidth = 2.2;
         for (let s = 0; s < 8; s++) {
@@ -1076,7 +1465,56 @@ export function createDetail(progress, bridge) {
       ctx.restore();
     }
 
-    // 2. Glowing XP Gems & Heart Drops
+    // 3. Airdrop Golden Blind-Box Chests (🎁 狂暴磁铁盲盒)
+    for (let i = 0; i < chests.length; i++) {
+      const c = chests[i];
+      if (c.x < viewL || c.x > viewR || c.y < viewT || c.y > viewB) continue;
+      const bob = Math.sin(t * 6 + c.bob) * 5;
+      const pulseR = 34 + Math.sin(t * 8 + c.bob) * 4;
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.24)';
+      ctx.beginPath();
+      ctx.arc(c.x, c.y + 4, pulseR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FFD43B';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([6, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Stylized golden blind-box gift cube
+      const bx = c.x - 19;
+      const by = c.y - 18 + bob;
+      ctx.fillStyle = '#F59E0B';
+      roundRectPath(ctx, bx, by, 38, 34, 8);
+      ctx.fill();
+      ctx.strokeStyle = '#FEF08A';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Crimson party ribbon cross
+      ctx.fillStyle = '#EF4444';
+      ctx.fillRect(c.x - 4, by + 1, 8, 32);
+      ctx.fillRect(bx + 1, by + 13, 36, 7);
+
+      ctx.font = '700 20px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🎁', c.x, by + 17);
+
+      drawBadge(ctx, c.x, by - 14, '狂暴吸金盒', {
+        bg: 'rgba(120, 53, 15, 0.92)',
+        color: '#FEF08A',
+        border: '#FFD43B',
+        fontSize: 10.5,
+        h: 19,
+        padX: 7,
+      });
+      ctx.restore();
+    }
+
+    // 4. Glowing XP Gems & Heart Drops
     for (let i = 0; i < gems.length; i++) {
       const g = gems[i];
       if (g.x < viewL || g.x > viewR || g.y < viewT || g.y > viewB) continue;
@@ -1117,72 +1555,106 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // 3. Hero Mowing Track Ring
+    // 5. Hero Mowing Track Ring (+30% active movement wind-shear glow!)
     ctx.save();
-    ctx.strokeStyle = cfg.chainsaw
-      ? 'rgba(255, 212, 59, 0.55)'
-      : (cfg.flame ? 'rgba(251, 146, 60, 0.40)' : 'rgba(255, 212, 59, 0.26)');
-    ctx.lineWidth = cfg.chainsaw ? 5 : 2.5;
-    if (!cfg.chainsaw) ctx.setLineDash([10, 8]);
+    const fastSpin = hero.speed > 10 || chestFeverTimer > 0;
+    ctx.strokeStyle = chestFeverTimer > 0
+      ? 'rgba(253, 224, 71, 0.78)'
+      : (cfg.chainsaw
+          ? 'rgba(255, 212, 59, 0.58)'
+          : (fastSpin ? 'rgba(254, 240, 138, 0.48)' : 'rgba(255, 212, 59, 0.24)'));
+    ctx.lineWidth = (cfg.chainsaw || chestFeverTimer > 0) ? 5.5 : (fastSpin ? 3.4 : 2.4);
+    if (!cfg.chainsaw && chestFeverTimer <= 0) ctx.setLineDash([10, 8]);
     ctx.beginPath();
-    ctx.arc(hero.x, hero.y, cfg.radius, 0, Math.PI * 2);
+    ctx.arc(hero.x, hero.y, effRadius, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
 
-    // 4. Encroaching Haunted Minions, Medium Hunters & Giant Bosses!
+    // 6. Encroaching Haunted Minions, Tough Minions, Medium Hunters & Giant Bosses!
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
       if (e.x < viewL || e.x > viewR || e.y < viewT || e.y > viewB) continue;
 
+      const shakeX = e.dashState === 'telegraph' ? Math.sin(t * 55 + i) * 3.5 : 0;
       const wobble = Math.sin(t * 11 + e.phase) * (e.kind === 'boss' ? 0.05 : 0.08);
       const flip = e.x > hero.x;
+      const sq = e.squash || 0;
+      const sxScale = 1 + sq * 0.30;
+      const syScale = 1 - sq * 0.23;
 
       if (e.kind === 'minion') {
-        // Eerie purple haunted shadow aura under Chibi Survivor minion
-        ctx.fillStyle = 'rgba(147, 51, 234, 0.36)';
+        ctx.fillStyle = e.tough ? 'rgba(245, 158, 11, 0.36)' : 'rgba(147, 51, 234, 0.34)';
         ctx.beginPath();
-        ctx.ellipse(e.x, e.y + 15, 19, 8, 0, 0, Math.PI * 2);
+        ctx.ellipse(e.x, e.y + 16, e.tough ? 23 : 19, 8.5, 0, 0, Math.PI * 2);
         ctx.fill();
-        drawSprite(ctx, assets.getSurvivor(e.id), e.x, e.y, e.drawSize, e.drawSize, {
+        if (e.tough) {
+          ctx.strokeStyle = 'rgba(253, 224, 71, 0.55)';
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+        }
+        drawSprite(ctx, assets.getSurvivor(e.id), e.x + shakeX, e.y, e.drawSize, e.drawSize, {
           flipX: flip,
           rot: wobble,
+          scaleX: sxScale,
+          scaleY: syScale,
         });
-      } else if (e.kind === 'hunter') {
-        // Crimson aura under Medium Hunter
-        ctx.fillStyle = 'rgba(225, 29, 72, 0.30)';
-        ctx.beginPath();
-        ctx.ellipse(e.x, e.y + 24, 26, 10, 0, 0, Math.PI * 2);
-        ctx.fill();
-        drawSprite(ctx, assets.getHunter(e.id), e.x, e.y, e.drawSize, e.drawSize * 1.08, {
-          flipX: flip,
-          rot: wobble,
-        });
-
-        // Juicy white/gold flash burst on hit!
         if (e.flash > 0) {
           ctx.save();
           ctx.globalAlpha = Math.min(0.75, (e.flash / 0.14) * 0.75);
           ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
-          ctx.arc(e.x, e.y, 28, 0, Math.PI * 2);
+          ctx.arc(e.x, e.y, e.hitR + 3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      } else if (e.kind === 'hunter') {
+        if (e.dashState === 'lunge') {
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
+          ctx.beginPath();
+          ctx.arc(e.x - e.dashDirX * 22, e.y - e.dashDirY * 22, 26, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = e.dashState !== 'none' ? 'rgba(239, 68, 68, 0.52)' : 'rgba(225, 29, 72, 0.30)';
+        ctx.beginPath();
+        ctx.ellipse(e.x, e.y + 24, 27, 10.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        drawSprite(ctx, assets.getHunter(e.id), e.x + shakeX, e.y, e.drawSize, e.drawSize * 1.08, {
+          flipX: flip,
+          rot: wobble,
+          scaleX: sxScale,
+          scaleY: syScale,
+        });
+
+        if (e.flash > 0) {
+          ctx.save();
+          ctx.globalAlpha = Math.min(0.78, (e.flash / 0.14) * 0.78);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(e.x, e.y, 29, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
 
-        // 3-hit HP pips when damaged
-        if (e.hp < e.maxHp) {
-          const bw = 36;
+        if (e.hp < e.maxHp || e.dashState === 'telegraph') {
+          const bw = 40;
           const bx = e.x - bw * 0.5;
-          const by = e.y - 44;
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+          const by = e.y - 45;
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
           ctx.fillRect(bx - 1, by - 1, bw + 2, 7);
-          ctx.fillStyle = '#EF4444';
+          ctx.fillStyle = e.dashState !== 'none' ? '#FDE047' : '#EF4444';
           ctx.fillRect(bx, by, bw * (e.hp / e.maxHp), 5);
         }
       } else {
         // GIANT BOSS HUNTER!
-        ctx.fillStyle = 'rgba(239, 68, 68, 0.34)';
+        if (e.dashState === 'lunge') {
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.32)';
+          ctx.beginPath();
+          ctx.arc(e.x - e.dashDirX * 30, e.y - e.dashDirY * 30, 44, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.36)';
         ctx.beginPath();
         ctx.ellipse(e.x, e.y + e.drawSize * 0.36, 54, 19, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -1190,23 +1662,24 @@ export function createDetail(progress, bridge) {
         ctx.lineWidth = 2.5;
         ctx.stroke();
 
-        drawSprite(ctx, assets.getHunter(e.id), e.x, e.y - 6, e.drawSize, e.drawSize * 1.08, {
+        drawSprite(ctx, assets.getHunter(e.id), e.x + shakeX, e.y - 6, e.drawSize, e.drawSize * 1.08, {
           flipX: flip,
           rot: wobble,
+          scaleX: sxScale,
+          scaleY: syScale,
         });
 
         if (e.flash > 0) {
           ctx.save();
-          ctx.globalAlpha = Math.min(0.72, (e.flash / 0.14) * 0.72);
-          ctx.fillStyle = '#FEF08A';
+          ctx.globalAlpha = Math.min(0.76, (e.flash / 0.14) * 0.76);
+          ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
           ctx.arc(e.x, e.y - 4, 48, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
 
-        // Giant Boss Crown Name + Chunky HP Bar
-        const barW = 92;
+        const barW = 94;
         const barX = e.x - barW * 0.5;
         const barY = e.y - e.drawSize * 0.54;
         ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
@@ -1224,17 +1697,17 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // 5. Hero Eggy in Center
+    // 7. Hero Eggy in Center
     const heroBlink = invulnTimer > 0 && Math.floor(t * 16) % 2 === 0 ? 0.44 : 1;
-    if (invulnTimer > 0) {
-      ctx.strokeStyle = 'rgba(255, 212, 59, 0.65)';
-      ctx.lineWidth = 3;
+    if (invulnTimer > 0 || chestFeverTimer > 0) {
+      ctx.strokeStyle = chestFeverTimer > 0 ? 'rgba(253, 224, 71, 0.85)' : 'rgba(255, 212, 59, 0.65)';
+      ctx.lineWidth = chestFeverTimer > 0 ? 4 : 3;
       ctx.beginPath();
-      ctx.arc(hero.x, hero.y, 34, 0, Math.PI * 2);
+      ctx.arc(hero.x, hero.y, chestFeverTimer > 0 ? 38 : 34, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    const pose = phase === 'ko' ? 'sit' : (hero.speed > 10 ? (heroId === 'red' ? 'walk' : 'walk') : 'pose');
+    const pose = phase === 'ko' ? 'sit' : (hero.speed > 10 ? 'walk' : 'pose');
     const hop = hero.speed > 10 ? Math.abs(Math.sin(t * 15)) * 5 : Math.sin(t * 4.5) * 3;
     drawSprite(ctx, assets.getEggy(heroId, pose), hero.x, hero.y - hop, 66, 66, {
       flipX: hero.flipX,
@@ -1242,36 +1715,36 @@ export function createDetail(progress, bridge) {
       shadow: true,
     });
 
-    // Lv.4 & Lv.5 Headphones Crown on Hero Eggy!
     if (level >= 4) {
       drawSprite(ctx, assets.getProp('prop_headphones'), hero.x, hero.y - 24 - hop, 44, 44);
     }
 
-    // 6. Auto-Orbiting Salted-Fish Blades + Flaming / Chainsaw Trails!
+    // 8. Auto-Orbiting Salted-Fish Blades (+30% moving speed trail & Golden Whirlwind Fever!)
+    const isGoldenFever = chestFeverTimer > 0 || cfg.chainsaw;
     for (let k = 0; k < cfg.count; k++) {
       const ang = fishAngle + (k * Math.PI * 2) / cfg.count;
-      const fx = hero.x + Math.cos(ang) * cfg.radius;
-      const fy = hero.y + Math.sin(ang) * cfg.radius;
+      const fx = hero.x + Math.cos(ang) * effRadius;
+      const fy = hero.y + Math.sin(ang) * effRadius;
 
-      // Sweeping blade whoosh arc
       ctx.save();
-      ctx.strokeStyle = cfg.chainsaw
-        ? 'rgba(253, 224, 71, 0.72)'
-        : (cfg.flame ? 'rgba(249, 115, 22, 0.62)' : 'rgba(255, 212, 59, 0.45)');
-      ctx.lineWidth = cfg.chainsaw ? 12 : (cfg.flame ? 9 : 6);
+      ctx.strokeStyle = isGoldenFever
+        ? 'rgba(253, 224, 71, 0.82)'
+        : (cfg.flame || hero.speed > 10 ? 'rgba(249, 115, 22, 0.68)' : 'rgba(255, 212, 59, 0.45)');
+      ctx.lineWidth = isGoldenFever ? 13 : (cfg.flame || hero.speed > 10 ? 9.5 : 6);
       ctx.lineCap = 'round';
+      const trailArc = isGoldenFever ? 0.76 : (hero.speed > 10 ? 0.66 : 0.48);
       ctx.beginPath();
-      ctx.arc(hero.x, hero.y, cfg.radius, ang - (cfg.chainsaw ? 0.68 : 0.52), ang - 0.05);
+      ctx.arc(hero.x, hero.y, effRadius, ang - trailArc, ang - 0.04);
       ctx.stroke();
       ctx.restore();
 
-      const bladeSpin = cfg.chainsaw ? ang + t * 18 : ang + Math.PI * 0.5;
+      const bladeSpin = isGoldenFever ? ang + t * 18 : ang + Math.PI * 0.5;
       drawSprite(ctx, assets.getProp('prop_fish'), fx, fy, cfg.fishSize, cfg.fishSize, {
         rot: bladeSpin,
       });
     }
 
-    // 7. Comically Spinning Knocked-Out Ragdolls!
+    // 9. Comically Spinning Knocked-Out Ragdolls!
     for (let i = 0; i < ragdolls.length; i++) {
       const rg = ragdolls[i];
       const img = rg.isHunter ? assets.getHunter(rg.id) : assets.getSurvivor(rg.id);
@@ -1281,7 +1754,7 @@ export function createDetail(progress, bridge) {
       });
     }
 
-    // 8. World-space hit pop texts
+    // 10. World-space hit pop texts
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (let i = 0; i < hitTexts.length; i++) {
@@ -1300,16 +1773,74 @@ export function createDetail(progress, bridge) {
     ctx.restore();
   }
 
+  function drawChestPointer(ctx, w, h) {
+    if (phase !== 'play' || chests.length === 0) return;
+    let nearC = chests[0];
+    let nearD = Math.hypot(nearC.x - hero.x, nearC.y - hero.y);
+    for (let i = 1; i < chests.length; i++) {
+      const d = Math.hypot(chests[i].x - hero.x, chests[i].y - hero.y);
+      if (d < nearD) {
+        nearD = d;
+        nearC = chests[i];
+      }
+    }
+
+    const sx = nearC.x - camX;
+    const sy = nearC.y - camY;
+    const safe = bridge.getSafeRect();
+    const inView = sx >= safe.left + 32 && sx <= safe.right - 32 && sy >= safe.top + 68 && sy <= safe.bottom - 36;
+    if (inView && nearD < 150) return;
+
+    const heroSx = hero.x - camX;
+    const heroSy = hero.y - camY;
+    const ang = Math.atan2(sy - heroSy, sx - heroSx);
+    const padX = 68;
+    const minY = safe.top + 72;
+    const maxY = safe.bottom - 48;
+
+    const edgeR = Math.min((w * 0.5 - padX) / Math.max(0.25, Math.abs(Math.cos(ang))), (h * 0.5 - 88) / Math.max(0.25, Math.abs(Math.sin(ang))));
+    const clampedR = clamp(edgeR, 82, 165);
+    const px = clamp(heroSx + Math.cos(ang) * clampedR, safe.left + padX, safe.right - padX);
+    const py = clamp(heroSy + Math.sin(ang) * clampedR, minY, maxY);
+    const pulse = 1 + Math.sin(t * 9) * 0.06;
+
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.scale(pulse, pulse);
+    drawBadge(ctx, 0, 0, '🎁 空投盲盒 ▶', {
+      bg: 'rgba(146, 64, 14, 0.94)',
+      color: '#FEF08A',
+      border: '#FFD43B',
+      fontSize: 12,
+      h: 26,
+      padX: 10,
+    });
+
+    const arrowX = Math.cos(ang) * 56;
+    const arrowY = Math.sin(ang) * 22;
+    ctx.translate(arrowX, arrowY);
+    ctx.rotate(ang);
+    ctx.fillStyle = '#FFD43B';
+    ctx.strokeStyle = '#78350F';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(11, 0);
+    ctx.lineTo(-6, -7);
+    ctx.lineTo(-3, 0);
+    ctx.lineTo(-6, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawTouchGuideAndJoystick(ctx, w, h) {
-    // 0.3s Animated Glowing Infinity ∞ Thumb-Drag Gesture + Pulsing Golden Target Arrow right near Hero Eggy!
     if (phase === 'play' && (!started || !hasMoved)) {
       const safe = bridge.getSafeRect();
       const heroSx = hero.x - camX;
       const heroSy = hero.y - camY;
 
       ctx.save();
-
-      // 1. Pulsing Golden Target Arrow + Reticle pointing from Hero Eggy toward nearest starter minion!
       if (enemies.length > 0) {
         let nearE = enemies[0];
         let nearD = Infinity;
@@ -1328,7 +1859,6 @@ export function createDetail(progress, bridge) {
         const ax = heroSx + Math.cos(ang) * arrowR;
         const ay = heroSy + Math.sin(ang) * arrowR;
 
-        // Pulsing golden target ring around nearest minion
         ctx.strokeStyle = 'rgba(255, 212, 59, 0.72)';
         ctx.lineWidth = 2.4;
         ctx.setLineDash([5, 4]);
@@ -1337,7 +1867,6 @@ export function createDetail(progress, bridge) {
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Glowing directional golden arrow right near Hero Eggy
         ctx.save();
         ctx.translate(ax, ay);
         ctx.rotate(ang);
@@ -1355,12 +1884,10 @@ export function createDetail(progress, bridge) {
         ctx.restore();
       }
 
-      // 2. Glowing Figure-8 Infinity ∞ Track docked right below Hero Eggy (at eye focus!)
       const gy = clamp(heroSy + 96, safe.top + 160, safe.bottom - 56);
       const rx = 54;
       const ry = 17;
 
-      // Outer golden halo stroke on ∞ path
       ctx.strokeStyle = 'rgba(255, 212, 59, 0.22)';
       ctx.lineWidth = 8;
       ctx.beginPath();
@@ -1374,14 +1901,12 @@ export function createDetail(progress, bridge) {
       ctx.closePath();
       ctx.stroke();
 
-      // Crisp dashed ∞ track
       ctx.strokeStyle = 'rgba(254, 240, 138, 0.65)';
       ctx.lineWidth = 2.5;
       ctx.setLineDash([7, 5]);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Animated thumb ring + 👆 gliding smoothly along the ∞ path
       const phaseU = t * 3.4;
       const figX = heroSx + Math.sin(phaseU) * rx;
       const figY = gy + Math.sin(phaseU * 2) * ry;
@@ -1399,11 +1924,11 @@ export function createDetail(progress, bridge) {
       ctx.textBaseline = 'middle';
       ctx.fillText('👆', figX, figY + 4);
 
-      drawBadge(ctx, clamp(heroSx, 118, w - 118), gy + 38, '∞ 拖屏走位 · 咸鱼自动割草!', {
+      drawBadge(ctx, clamp(heroSx, 128, w - 128), gy + 38, '∞ 游走吃宝石开盲盒 · 疾走旋斩+30%!', {
         bg: 'rgba(15, 23, 42, 0.90)',
         color: '#FEF08A',
         border: 'rgba(255, 212, 59, 0.65)',
-        fontSize: 13,
+        fontSize: 12.5,
         h: 28,
         padX: 12,
       });
@@ -1411,7 +1936,6 @@ export function createDetail(progress, bridge) {
       return;
     }
 
-    // Subtle floating joystick indicator while dragging
     if (pointerActive && phase === 'play') {
       const dx = dragCurr.x - dragOrigin.x;
       const dy = dragCurr.y - dragOrigin.y;
@@ -1439,7 +1963,6 @@ export function createDetail(progress, bridge) {
     const y = safe.top + 22;
     const pillH = 32;
 
-    // 1. Timer Pill (Left): ⏱ 45s
     const urgent = timeLeft <= 10;
     const timerW = 66;
     const timerX = safe.left;
@@ -1456,16 +1979,13 @@ export function createDetail(progress, bridge) {
     ctx.textBaseline = 'middle';
     ctx.fillText(`⏱${Math.ceil(timeLeft)}s`, timerX + timerW * 0.5, y + 1);
 
-    // 4. Sound Button (Far Right): 🔊
     const soundCx = safe.right - 22;
     soundRect = drawSoundButton(ctx, soundCx, y, audio.muted);
 
-    // Remaining horizontal span between Timer and Sound Button for Lv.X+Score & 5 Hearts
     const spanL = timerX + timerW + 6;
     const spanR = soundCx - 28;
     const spanW = Math.max(180, spanR - spanL);
 
-    // 3. 5 Forgiving Hearts Pill (Right-Center): ❤️❤️❤️❤️❤️
     const heartsW = Math.min(96, spanW * 0.42);
     const heartsX = spanR - heartsW;
     ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
@@ -1483,17 +2003,15 @@ export function createDetail(progress, bridge) {
     }
     ctx.globalAlpha = 1;
 
-    // 2. Lv.X XP Progress + Score Pill (Center-Left)
     const lvX = spanL;
     const lvW = Math.max(96, heartsX - 6 - lvX);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
     roundRectPath(ctx, lvX, y - pillH * 0.5, lvW, pillH, 16);
     ctx.fill();
-    ctx.strokeStyle = level === 5 ? '#FFD43B' : 'rgba(56, 189, 248, 0.5)';
+    ctx.strokeStyle = (level === 5 || chestFeverTimer > 0) ? '#FFD43B' : 'rgba(56, 189, 248, 0.5)';
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Integrated XP progress bar inside bottom of Lv pill
     let xpFrac = 1;
     if (level < 5) {
       const curFloor = WEAPON_LEVELS[level].xpReq;
@@ -1506,13 +2024,15 @@ export function createDetail(progress, bridge) {
     ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
     roundRectPath(ctx, lvX + barPad, barY, barW, 4, 2);
     ctx.fill();
-    ctx.fillStyle = level === 5 ? '#FFD43B' : '#38BDF8';
+    ctx.fillStyle = (level === 5 || chestFeverTimer > 0) ? '#FFD43B' : '#38BDF8';
     roundRectPath(ctx, lvX + barPad, barY, Math.max(4, barW * xpFrac), 4, 2);
     ctx.fill();
 
     ctx.fillStyle = '#FFFFFF';
     ctx.font = '900 12px "PingFang SC", system-ui, sans-serif';
-    const lvLabel = level === 5 ? `Lv.5满 · ${score}分` : `Lv.${level} · ${score}分`;
+    const lvLabel = chestFeverTimer > 0
+      ? `🌪️狂暴 ${chestFeverTimer.toFixed(1)}s`
+      : (level === 5 ? `Lv.5满 · ${score}分` : `Lv.${level} · ${score}分`);
     ctx.fillText(lvLabel, lvX + lvW * 0.5, y - 3, lvW - 12);
     ctx.restore();
   }
@@ -1521,7 +2041,7 @@ export function createDetail(progress, bridge) {
     if (!layoutReady) layout(w, h);
 
     ctx.save();
-    juice.applyShake(ctx);
+    juice.applyShake(ctx, w, h);
     drawArena(ctx, w, h);
     drawWorldEntities(ctx, w, h);
     juice.draw(ctx);
@@ -1536,6 +2056,7 @@ export function createDetail(progress, bridge) {
       ctx.fillRect(0, 0, w, h);
     }
 
+    drawChestPointer(ctx, w, h);
     drawTouchGuideAndJoystick(ctx, w, h);
     drawHud(ctx, w);
 

@@ -201,7 +201,7 @@ export function createFeed(progress, bridge) {
       }
       juice.burst(pt.x, pt.y, 16, ['#FFD43B', '#FF595E', '#FFF3BF'], 270, 6.5);
       juice.ring(pt.x, pt.y, 84, '#FFD43B');
-      juice.floatText(pt.x, pt.y - 24, '💥 爆金币 +888!', '#FFD43B', 25);
+      juice.floatText(pt.x, pt.y - 24, '💥 爆福星 +888!', '#FFD43B', 25);
     },
     draw(ctx, w, h) {
       const safe = bridge.getSafeRect();
@@ -305,7 +305,7 @@ export function createFeed(progress, bridge) {
 
       ctx.fillStyle = '#FFF3BF';
       ctx.font = '700 13.5px "PingFang SC", system-ui, sans-serif';
-      ctx.fillText('点年兽试轰爆金币 · 点下方开启满屏加特林!', w / 2, ctaRect.y - 16);
+      ctx.fillText('点年兽试轰爆福星 · 点下方开启满屏加特林!', w / 2, ctaRect.y - 16);
 
       const pulse = 1 + Math.sin(t * 5.2) * 0.032;
       ctx.translate(w / 2, ctaRect.y + ctaRect.h / 2);

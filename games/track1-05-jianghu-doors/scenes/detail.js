@@ -99,6 +99,10 @@ export function createDetail(progress, bridge) {
   let bosses = []; // [{ z, wave, hunterId, req, triggered, defeated }]
   let activeBoss = null;
   let clashTickTimer = 0;
+  let clashHitStep = 0;
+  let bossJoltY = 0;
+  let bossSquash = 0;
+  let bossFlash = 0;
   let bossFly = null; // { hunterId, x, y, vx, vy, rot }
   let flyingEggies = []; // [{ eggyId, x, y, vx, vy, rot, life }]
 
@@ -399,6 +403,10 @@ export function createDetail(progress, bridge) {
 
     activeBoss = null;
     clashTickTimer = 0;
+    clashHitStep = 0;
+    bossJoltY = 0;
+    bossSquash = 0;
+    bossFlash = 0;
     bossFly = null;
     flyingEggies = [];
 
@@ -441,7 +449,9 @@ export function createDetail(progress, bridge) {
     squadCount = 0;
     audio.play('fail', 0.88, 0.92);
     audio.play('boing', 0.82, 0.75);
-    juice.addShake(22);
+    juice.hitStop(0.05);
+    juice.flash('#EF4444', 0.25, 0.09);
+    juice.punch(16, 0, 1, 0.030);
     juice.floatText(W * 0.5, H * 0.44, `💥 ${reason}`, '#FF595E', 26);
   }
 
@@ -475,10 +485,19 @@ export function createDetail(progress, bridge) {
       if (g.tag === 'fish') {
         fishGates++;
         audio.play('fish_slap', 0.85, 1.08);
-      } else {
-        audio.play('combo', 0.82, 1.12);
       }
+      audio.playCombo('combo', Math.min(9, currentWave), 0.84);
       audio.play('pop', 0.75, 1.2);
+      if (g.op === 'mul') {
+        juice.hitStop(0.035);
+        juice.punch(8, 0, -1, 0.02);
+        juice.flash('#38BDF8', 0.16, 0.07);
+        juice.slash(sx, sy - 24, 0.35, 92, '#38BDF8', 7);
+      } else {
+        juice.hitStop(0.026);
+        juice.punch(6, 0, -1, 0.015);
+        juice.slash(sx, sy - 22, -0.35, 76, '#FFD43B', 6);
+      }
       juice.burst(sx, sy - 20, 24, ['#38BDF8', '#FFD43B', '#8CE99A', '#FFFFFF'], 280, 7);
       juice.ring(sx, sy - 10, 96, '#FFD43B');
       juice.floatText(sx, sy - 58, `${g.sub} ${g.label}! (+${gained}蛋)`, '#FFD43B', 24);
@@ -488,7 +507,10 @@ export function createDetail(progress, bridge) {
       scatterLostEggies(Math.min(8, lost));
       audio.play('crack', 0.82, 0.95);
       audio.play('squish', 0.75, 0.85);
-      juice.addShake(14);
+      juice.hitStop(0.035);
+      juice.punch(11, 0, 1, 0.022);
+      juice.flash('#EF4444', 0.18, 0.07);
+      juice.slash(sx, sy - 18, 0.45, 76, '#FF595E', 6);
       juice.burst(sx, sy - 16, 20, ['#EF4444', '#A855F7', '#FFFFFF'], 260, 7);
       juice.floatText(sx, sy - 56, `${g.sub} ${g.label}! (-${lost}蛋)`, '#FF595E', 24);
       if (squadCount <= 0) {
@@ -542,23 +564,28 @@ export function createDetail(progress, bridge) {
   function update(dt) {
     t += dt;
     badgePop = Math.max(0, badgePop - dt * 3.8);
+    bossJoltY *= Math.exp(-16 * dt);
+    bossSquash = Math.max(0, bossSquash - dt * 8.5);
+    bossFlash = Math.max(0, bossFlash - dt * 8.5);
     juice.update(dt);
+
+    const simDt = juice.consumeDt(dt);
 
     // Update flying scattered Eggies & blasted Boss
     for (let i = flyingEggies.length - 1; i >= 0; i--) {
       const fe = flyingEggies[i];
-      fe.life -= dt;
+      fe.life -= simDt;
       if (fe.life <= 0) { flyingEggies.splice(i, 1); continue; }
-      fe.x += fe.vx * dt;
-      fe.y += fe.vy * dt;
-      fe.vy += 460 * dt;
-      fe.rot += 12 * dt;
+      fe.x += fe.vx * simDt;
+      fe.y += fe.vy * simDt;
+      fe.vy += 460 * simDt;
+      fe.rot += 12 * simDt;
     }
 
     if (bossFly) {
-      bossFly.x += bossFly.vx * dt;
-      bossFly.y += bossFly.vy * dt;
-      bossFly.rot += 14 * dt;
+      bossFly.x += bossFly.vx * simDt;
+      bossFly.y += bossFly.vy * simDt;
+      bossFly.rot += 14 * simDt;
       if (bossFly.y < -260) bossFly = null;
     }
 
@@ -593,24 +620,28 @@ export function createDetail(progress, bridge) {
     }
 
     if (phase === 'clash' && activeBoss) {
-      phaseTimer += dt;
-      clashTickTimer -= dt;
+      phaseTimer += simDt;
+      clashTickTimer -= simDt;
       const geo = roadGeometry(0.92);
       const bx = W * 0.5;
       const by = geo.y - 34;
 
-      // Rapid multi-hit dogpile impacts!
+      // Rapid multi-hit dogpile impacts with razor slash crosses & Boss knockback jolts!
       if (clashTickTimer <= 0 && phaseTimer < 0.85) {
-        clashTickTimer = 0.15;
-        const sfxPick = Math.floor(phaseTimer * 10) % 3;
-        if (sfxPick === 0) audio.play('slam', 0.82, 1.05);
-        else if (sfxPick === 1) audio.play('fish_slap', 0.85, 1.1);
-        else audio.play('boing', 0.78, 1.2);
+        clashTickTimer = 0.13;
+        clashHitStep++;
+        bossJoltY = -16;
+        bossSquash = 1.0;
+        bossFlash = 1.0;
 
-        juice.addShake(10);
-        juice.burst(bx + (Math.random() - 0.5) * 44, by, 10, ['#FFD43B', '#FF7EB6', '#38BDF8', '#FFFFFF'], 240, 6);
+        audio.playCombo(clashHitStep % 2 === 0 ? 'fish_slap' : 'slam', clashHitStep, 0.84);
+        const hitX = bx + (Math.random() - 0.5) * 54;
+        const hitY = by - 14 + (Math.random() - 0.5) * 34;
+        juice.punch(8, (Math.random() - 0.5) * 0.6, -1, 0.017);
+        juice.slash(hitX, hitY, (Math.random() - 0.5) * 2.4, 86, '#FEF08A', 7);
+        juice.burst(hitX, hitY, 10, ['#FFD43B', '#FF7EB6', '#38BDF8', '#FFFFFF'], 240, 6);
         const hitDmg = Math.max(3, Math.round(squadCount * 0.18));
-        juice.floatText(bx + (Math.random() - 0.5) * 76, by - 36, `-${hitDmg}!`, '#FEF08A', 22);
+        juice.floatText(bx + (Math.random() - 0.5) * 76, by - 40, `-${hitDmg}!`, '#FEF08A', 22);
       }
 
       if (phaseTimer >= 0.92) {
@@ -634,7 +665,10 @@ export function createDetail(progress, bridge) {
           audio.play('rocket', 0.9, 1.05);
           audio.play('firework', 0.88, 1.0);
           audio.play('win', 0.85, 1.08);
-          juice.addShake(24);
+          juice.hitStop(0.06);
+          juice.flash('#FEF08A', 0.25, 0.09);
+          juice.punch(16, 0, -1, 0.034);
+          juice.slash(bx, by, 0.38, 122, '#FFD43B', 9);
           juice.burst(bx, by, 38, ['#FFD43B', '#4CC9F0', '#FF7EB6', '#8CE99A'], 380, 9);
           juice.ring(bx, by, 150, '#FFD43B');
           juice.floatText(W * 0.5, by - 48, `🚀 撞飞${bInfo.short}! +${bonus}`, '#FFD43B', 27);
@@ -662,17 +696,17 @@ export function createDetail(progress, bridge) {
 
     // Keyboard horizontal steering
     if (keys.left) {
-      targetLaneX = clamp(targetLaneX - dt * 2.2, -0.82, 0.82);
+      targetLaneX = clamp(targetLaneX - simDt * 2.2, -0.82, 0.82);
       hasSteered = true;
     }
     if (keys.right) {
-      targetLaneX = clamp(targetLaneX + dt * 2.2, -0.82, 0.82);
+      targetLaneX = clamp(targetLaneX + simDt * 2.2, -0.82, 0.82);
       hasSteered = true;
     }
-    squadLaneX += (targetLaneX - squadLaneX) * (1 - Math.exp(-24 * dt));
+    squadLaneX += (targetLaneX - squadLaneX) * (1 - Math.exp(-24 * simDt));
 
     // Scroll forward up the Jianghu bridge!
-    worldZ += RUN_SPEED * dt;
+    worldZ += RUN_SPEED * simDt;
 
     // Track current wave (1..8) for HUD
     if (worldZ < 2.35) currentWave = 1;
@@ -698,7 +732,8 @@ export function createDetail(progress, bridge) {
             squadCount += it.val;
             score += 30;
             badgePop = 0.7;
-            audio.play('pop', 0.75, 1.18);
+            audio.playCombo('pop', Math.min(9, Math.max(0, squadCount - 3)), 0.76);
+            juice.slash(sx, sy - 14, 0.4, 44, '#8CE99A', 4);
             juice.burst(sx, sy - 10, 10, ['#FFD43B', '#8CE99A', '#FFFFFF'], 190, 5);
             juice.floatText(sx, sy - 44, `+${it.val} 援军!`, '#8CE99A', 20);
           } else if (it.kind === 'coin') {
@@ -712,7 +747,8 @@ export function createDetail(progress, bridge) {
             badgePop = 0.7;
             scatterLostEggies(2);
             audio.play(it.kind === 'barrel' ? 'crack' : 'squish', 0.78, 0.95);
-            juice.addShake(9);
+            juice.punch(8, 0, 1, 0.016);
+            juice.slash(sx, sy - 14, 0.4, 54, '#FF595E', 5);
             juice.floatText(sx, sy - 44, `-${it.val} 踩中机关!`, '#FF595E', 20);
             if (squadCount <= 0) {
               triggerWipeout('踩中机关全军覆没!', currentWave <= 4 ? 'clown' : 'elephant');
@@ -755,7 +791,11 @@ export function createDetail(progress, bridge) {
         activeBoss = b;
         phase = 'clash';
         phaseTimer = 0;
-        clashTickTimer = 0.05;
+        clashTickTimer = 0.04;
+        clashHitStep = 0;
+        bossJoltY = 0;
+        bossSquash = 0;
+        bossFlash = 0;
         targetLaneX = 0;
         audio.play('alarm', 0.72, 1.08);
         return;
@@ -1092,8 +1132,8 @@ export function createDetail(progress, bridge) {
     const isClashing = phase === 'clash' && activeBoss === b;
     const clampedZ = isClashing ? 0.90 : relZ;
     const geo = roadGeometry(clampedZ);
-    const bx = W * 0.5 + (isClashing ? Math.sin(t * 48) * 7 : 0);
-    const by = geo.y;
+    const bx = W * 0.5 + (isClashing ? Math.sin(t * 54) * 8 : 0);
+    const by = geo.y + (isClashing ? bossJoltY : 0);
     const s = geo.scale;
     const hInfo = hunterById(b.hunterId);
 
@@ -1104,17 +1144,30 @@ export function createDetail(progress, bridge) {
     // Boss danger floor ring
     ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
     ctx.beginPath();
-    ctx.ellipse(bx, by - 4 * s, 66 * s, 20 * s, 0, 0, Math.PI * 2);
+    ctx.ellipse(W * 0.5, geo.y - 4 * s, 66 * s, 20 * s, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#EF4444';
     ctx.lineWidth = 2.5 * s;
     ctx.stroke();
 
     const size = (b.isFinal ? 182 : 158) * s;
+    const sq = isClashing ? bossSquash : 0;
     drawSprite(ctx, assets.getHunter(b.hunterId), bx, by - size * 0.44, size, size * 1.1, {
-      rot: Math.sin(t * 5) * 0.05,
+      rot: isClashing ? Math.sin(t * 46) * 0.11 : Math.sin(t * 5) * 0.05,
+      scaleX: 1 + sq * 0.24,
+      scaleY: 1 - sq * 0.19,
       shadow: true,
     });
+
+    if (isClashing && bossFlash > 0.05) {
+      ctx.save();
+      ctx.globalAlpha = bossFlash * 0.55;
+      ctx.fillStyle = '#FEF08A';
+      ctx.beginPath();
+      ctx.arc(bx, by - size * 0.44, size * 0.36, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
     if (s > 0.42) {
       const enough = squadCount >= b.req;
@@ -1276,7 +1329,7 @@ export function createDetail(progress, bridge) {
 
   function draw(ctx, w, h) {
     ctx.save();
-    juice.applyShake(ctx);
+    juice.applyShake(ctx, w, h);
     drawJianghuBridge(ctx, w, h);
 
     // Collect visible world objects into pre-allocated pool & strictly cull relZ < 0.02 || relZ > 1.18 (zero floating horizon sprites!)

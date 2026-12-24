@@ -406,7 +406,7 @@ export function createFeed(progress, bridge) {
 
       ctx.fillStyle = '#FFF3BF';
       ctx.font = '700 14px "PingFang SC", system-ui, sans-serif';
-      ctx.fillText('点一下矿洞爆金币 · 点按钮进完整版开抓!', w / 2, ctaRect.y - 18);
+      ctx.fillText('点一下矿洞爆福分 · 点按钮进完整版开抓!', w / 2, ctaRect.y - 18);
 
       const pulse = 1 + Math.sin(t * 5.2) * 0.032;
       ctx.translate(w / 2, ctaRect.y + ctaRect.h / 2);

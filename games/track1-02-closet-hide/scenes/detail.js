@@ -10,11 +10,11 @@ import {
   drawResultCard,
 } from '../../../shared/canvas-ui.js';
 
-const EGGY_ORDER = ['yellow', 'red', 'pink', 'blue', 'black'];
+const DEFAULT_EGGY_ORDER = ['yellow', 'red', 'pink', 'blue', 'black'];
 const GRAVITY = 370;
 const WALL_RESTITUTION = 0.82;
 const TOTAL_STAGES = 5;
-const SHOTS_PER_STAGE = 3;
+const MAX_PREVIEW_DOTS = 15; // Skillful Angry-Birds first ~55% fading arc preview!
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -31,135 +31,162 @@ function isFishSkillEggy(eggyId) {
   return eggyId === 'red' || eggyId === 'black';
 }
 
-// 5 Escalating Destructible Castle Stage Blueprints (base units relative to castle floor center)
-// Blocks: [ox, oyBottom, w, h, 'wood'|'ice']
-// TNTs: [ox, oyCenter]
+// 5 Tactical Multi-Material Fortress Blueprints (cannot brainlessly pull straight down!)
+// Blocks: [ox, oyBottom, w, h, 'wood'|'ice'|'stone', opts?]
+//   opts: { pinned?: boolean, oscAxis?: 'x'|'y', oscAmp?: number, oscSpeed?: number, oscPhase?: number }
+// TNTs: [ox, oyCenter, moveOpts?]
 // Springs: [ox, oyCenter]
-// Hunters: [id, ox, oyBottom, isBoss]
+// Hunters: [id, ox, oyBottom, isBoss, hp?]
 const STAGE_BLUEPRINTS = [
-  // Stage 1: Twin-Pillar Ice Arch + Center TNT Barrel
+  // Stage 1: 破梁天窗堡 — Front low stone parapet blocks lazy straight shots -> high arc through ice skylight!
   {
-    name: '古堡前哨',
+    name: '破梁天窗堡',
+    shots: 3,
+    lineup: ['yellow', 'red', 'blue'],
+    hint: '🎯 绕开正前玄铁石盾 · 高抛砸破冰天窗引爆火药!',
     blocks: [
-      [-66, 0, 22, 58, 'wood'],
-      [66, 0, 22, 58, 'wood'],
-      [-32, 0, 14, 48, 'ice'],
-      [32, 0, 14, 48, 'ice'],
-      [0, 58, 174, 16, 'ice'],
-      [-48, 74, 40, 14, 'wood'],
-      [48, 74, 40, 14, 'wood'],
+      [0, 0, 74, 22, 'stone', { pinned: true }],
+      [-100, 0, 18, 60, 'wood'],
+      [-58, 0, 16, 60, 'ice'],
+      [-79, 60, 64, 14, 'wood'],
+      [58, 0, 16, 60, 'ice'],
+      [100, 0, 18, 60, 'wood'],
+      [79, 60, 64, 14, 'wood'],
+      [-34, 22, 12, 68, 'ice'],
+      [34, 22, 12, 68, 'ice'],
+      [0, 90, 84, 14, 'ice'],
     ],
-    tnts: [[0, 24]],
-    springs: [],
-    hunters: [
-      ['clown', -48, 88, false],
-      ['catgirl', 48, 88, false],
-    ],
-  },
-  // Stage 2: Pinball Side-Bumper Bunker
-  {
-    name: '弹簧折射堡',
-    blocks: [
-      [-46, 0, 20, 60, 'wood'],
-      [46, 0, 20, 60, 'wood'],
-      [0, 60, 122, 16, 'wood'],
-      [-34, 76, 16, 52, 'ice'],
-      [34, 76, 16, 52, 'ice'],
-      [0, 128, 102, 15, 'ice'],
-    ],
-    tnts: [[0, 98]],
+    tnts: [[0, 48]],
     springs: [
-      [-118, 82],
-      [118, 82],
+      [-118, 150],
+      [118, 150],
     ],
     hunters: [
-      ['eileen', 0, 0, false],
-      ['stella', 0, 143, false],
+      ['clown', -79, 74, false, 1],
+      ['catgirl', 79, 74, false, 1],
     ],
   },
-  // Stage 3: Triple-Tier Chain-TNT Pagoda
+  // Stage 2: 折壁绕盾阵 — Front/cheek stone shield guards bunker -> bank off Left/Right wall or spring behind shield!
   {
-    name: '连环火药塔',
+    name: '折壁绕盾阵',
+    shots: 3,
+    lineup: ['blue', 'red', 'pink'],
+    hint: '🧱 玄铁盾封死正面 · 借左右弹墙/弹簧绕后爆破!',
     blocks: [
-      [-104, 0, 18, 56, 'wood'],
-      [-46, 0, 18, 56, 'ice'],
-      [-75, 56, 84, 15, 'wood'],
-      [46, 0, 18, 56, 'ice'],
-      [104, 0, 18, 56, 'wood'],
-      [75, 56, 84, 15, 'wood'],
-      [-34, 71, 18, 54, 'wood'],
-      [34, 71, 18, 54, 'wood'],
-      [0, 125, 104, 16, 'ice'],
+      [0, 0, 122, 22, 'stone', { pinned: true }],
+      [-53, 22, 18, 52, 'stone', { pinned: true }],
+      [53, 22, 18, 52, 'stone', { pinned: true }],
+      [-38, 74, 26, 14, 'stone', { pinned: true }],
+      [38, 74, 26, 14, 'stone', { pinned: true }],
+      [-36, 88, 14, 32, 'ice'],
+      [36, 88, 14, 32, 'ice'],
+      [0, 120, 92, 14, 'ice'],
+    ],
+    tnts: [[0, 50]],
+    springs: [
+      [-122, 134],
+      [122, 134],
+    ],
+    hunters: [
+      ['eileen', 0, 22, false, 1],
+      ['stella', 0, 134, false, 1],
+    ],
+  },
+  // Stage 3: 双塔分身阵 — Two wide armored towers + oscillating center hunter perch -> mid-air ✨三连分身!
+  {
+    name: '双塔分身阵',
+    shots: 3,
+    lineup: ['yellow', 'pink', 'red'],
+    hint: '✨ 高抛越顶 · 空中点屏【三连分身】齐袭左中右!',
+    blocks: [
+      [0, 0, 56, 20, 'stone', { pinned: true }],
+      [-94, 0, 62, 18, 'stone', { pinned: true }],
+      [-117, 18, 16, 56, 'stone', { pinned: true }],
+      [-71, 18, 14, 56, 'ice'],
+      [-94, 74, 62, 13, 'ice'],
+      [94, 0, 62, 18, 'stone', { pinned: true }],
+      [117, 18, 16, 56, 'stone', { pinned: true }],
+      [71, 18, 14, 56, 'ice'],
+      [94, 74, 62, 13, 'ice'],
+      [0, 108, 66, 15, 'wood', { oscAxis: 'x', oscAmp: 46, oscSpeed: 2.15, oscPhase: 0 }],
     ],
     tnts: [
-      [-75, 23],
-      [75, 23],
+      [-94, 42],
+      [94, 42],
     ],
-    springs: [[0, 26]],
+    springs: [[0, 210]],
     hunters: [
-      ['clown', -75, 71, false],
-      ['catgirl', 75, 71, false],
-      ['eileen', 0, 141, false],
+      ['clown', -94, 87, false, 1],
+      ['catgirl', 94, 87, false, 1],
+      ['eileen', 0, 123, false, 1],
     ],
   },
-  // Stage 4: Diamond Ricochet Ice Vault
+  // Stage 4: 玄铁移动门 — Sliding stone gate (oscAmp: 68) beneath ice vault + 2-HP armored hunters -> time gate OR 🐟咸鱼重锤俯冲 through roof!
   {
-    name: '天顶冰晶阵',
+    name: '玄铁移动门',
+    shots: 4,
+    lineup: ['red', 'yellow', 'black', 'blue'],
+    hint: '🚪 抓移动门空隙 · 或高抛点屏【咸鱼重锤俯冲】砸穿屋顶!',
     blocks: [
-      [-86, 0, 22, 64, 'wood'],
-      [86, 0, 22, 64, 'wood'],
-      [0, 0, 20, 64, 'wood'],
-      [-43, 64, 96, 15, 'ice'],
-      [43, 64, 96, 15, 'ice'],
-      [-56, 79, 18, 52, 'ice'],
-      [56, 79, 18, 52, 'ice'],
-      [0, 131, 144, 15, 'ice'],
+      [0, 16, 88, 20, 'stone', { oscAxis: 'x', oscAmp: 68, oscSpeed: 2.05, oscPhase: 0 }],
+      [-76, 66, 68, 16, 'stone', { pinned: true }],
+      [76, 66, 68, 16, 'stone', { pinned: true }],
+      [-102, 82, 16, 54, 'stone', { pinned: true }],
+      [102, 82, 16, 54, 'stone', { pinned: true }],
+      [-50, 136, 76, 14, 'ice'],
+      [50, 136, 76, 14, 'ice'],
+      [0, 150, 94, 15, 'wood'],
     ],
     tnts: [
-      [-43, 24],
-      [43, 24],
+      [-28, 95],
+      [28, 95],
     ],
     springs: [
-      [-122, 56],
-      [122, 56],
-      [0, 196],
+      [-124, 62],
+      [124, 62],
     ],
     hunters: [
-      ['stella', -43, 79, false],
-      ['catgirl', 43, 79, false],
-      ['eileen', 0, 146, false],
+      ['stella', -64, 82, false, 2],
+      ['eileen', 64, 82, false, 2],
+      ['catgirl', 0, 165, false, 1],
     ],
   },
-  // Stage 5: Giant Boss 疯象·莫比 Citadel
+  // Stage 5: 疯象终极王城 — 4-HP armored Boss 疯象·莫比 + 2 elite guards behind stone ramparts + swinging chain-TNT pendulums!
   {
-    name: '疯象王座',
+    name: '疯象终极王城',
+    shots: 4,
+    lineup: ['red', 'yellow', 'black', 'blue'],
+    hint: '👑 4血疯象王城 · 引爆钟摆火药桶+重锤连招破城!',
     blocks: [
-      [-108, 0, 20, 62, 'wood'],
-      [-56, 0, 18, 62, 'ice'],
-      [-82, 62, 78, 15, 'wood'],
-      [56, 0, 18, 62, 'ice'],
-      [108, 0, 20, 62, 'wood'],
-      [82, 62, 78, 15, 'wood'],
-      [-36, 0, 22, 76, 'wood'],
-      [36, 0, 22, 76, 'wood'],
-      [0, 76, 108, 18, 'wood'],
-      [-44, 94, 16, 56, 'ice'],
-      [44, 94, 16, 56, 'ice'],
-      [0, 150, 114, 14, 'ice'],
+      [0, 0, 88, 22, 'stone', { pinned: true }],
+      [-94, 0, 56, 20, 'stone', { pinned: true }],
+      [94, 0, 56, 20, 'stone', { pinned: true }],
+      [-36, 22, 16, 50, 'stone', { pinned: true }],
+      [36, 22, 16, 50, 'stone', { pinned: true }],
+      [0, 72, 96, 16, 'wood'],
+      [-114, 20, 16, 42, 'wood'],
+      [-74, 20, 14, 42, 'ice'],
+      [-94, 62, 60, 14, 'wood'],
+      [74, 20, 14, 42, 'ice'],
+      [114, 20, 16, 42, 'wood'],
+      [94, 62, 60, 14, 'wood'],
+      [-46, 88, 14, 54, 'ice'],
+      [46, 88, 14, 54, 'ice'],
+      [0, 142, 110, 15, 'wood'],
     ],
     tnts: [
-      [-82, 24],
-      [82, 24],
-      [0, 26],
+      [0, 44],
+      [-68, 178, { oscAxis: 'x', oscAmp: 34, oscSpeed: 1.95, oscPhase: 0 }],
+      [68, 178, { oscAxis: 'x', oscAmp: 34, oscSpeed: 1.95, oscPhase: Math.PI }],
     ],
     springs: [
-      [-124, 112],
-      [124, 112],
+      [-126, 122],
+      [126, 122],
     ],
     hunters: [
-      ['clown', -82, 77, false],
-      ['stella', 82, 77, false],
-      ['elephant', 0, 94, true],
+      ['clown', -94, 76, false, 2],
+      ['stella', 94, 76, false, 2],
+      ['elephant', 0, 88, true, 4],
     ],
   },
 ];
@@ -187,6 +214,7 @@ export function createDetail(progress, bridge) {
   let H = 844;
   let layoutReady = false;
   let t = 0;
+  let moveTime = 0;
 
   // Dynamic responsive arena coordinates
   let arenaLeft = 20;
@@ -201,13 +229,15 @@ export function createDetail(progress, bridge) {
   let state = 'aim';
   let stateTimer = 0;
   let stageIdx = 0; // 0..4
-  let shotsLeft = SHOTS_PER_STAGE;
-  let eggyCursor = 0;
+  let stageMaxShots = 3;
+  let shotsLeft = 3;
+  let stageShotIdx = 0;
   let currentEggyId = 'yellow';
   let score = 0;
   let huntersBlasted = 0;
   let tntsBlasted = 0;
   let stagesCleared = 0;
+  let destroyCombo = 0;
   let wonAll = false;
   let hasFiredEver = false;
   let hasFiredStage = false;
@@ -229,18 +259,18 @@ export function createDetail(progress, bridge) {
   let pouchX = 195;
   let pouchY = 700;
 
-  // Reusable trajectory preview buffer (zero per-frame allocations)
-  const previewPts = Array.from({ length: 30 }, () => ({ x: 0, y: 0, bounce: false }));
+  // Reusable 15-dot skillful trajectory preview buffer (zero per-frame allocations)
+  const previewPts = Array.from({ length: MAX_PREVIEW_DOTS + 2 }, () => ({ x: 0, y: 0, bounce: false }));
   let previewCount = 0;
 
   // Stage Entities
-  const blocks = []; // { x, y, w, h, mat, hp, maxHp, vy, rot, flash } (x = centerX, y = bottomY)
-  const tnts = []; // { x, y, r, fuseTimer, exploded }
-  const springs = []; // { x, y, r, pulse }
-  const hunters = []; // { id, x, y, r, drawSize, hp, maxHp, vy, isBoss, flash } (y = bottomY)
-  const flyingEggies = []; // { id, x, y, vx, vy, r, rot, fishAura, trail: [{x,y}] }
-  const ragdolls = []; // { id, x, y, vx, vy, rot, vrot, size, life }
-  const shards = []; // { x, y, vx, vy, w, h, rot, vrot, color, life }
+  const blocks = [];
+  const tnts = [];
+  const springs = [];
+  const hunters = [];
+  const flyingEggies = [];
+  const ragdolls = [];
+  const shards = [];
 
   let soundRect = null;
   let resultBtnRect = null;
@@ -254,14 +284,19 @@ export function createDetail(progress, bridge) {
     arenaTop = safe.top + 52;
     slingX = W * 0.5;
     slingY = safe.bottom - 140;
-    // Leave ample room between castle floor ledge and Golden Slingshot on all aspect ratios!
-    floorY = Math.round(clamp(arenaTop + (slingY - arenaTop) * 0.66, arenaTop + 205, slingY - 108));
+    floorY = Math.round(clamp(arenaTop + (slingY - arenaTop) * 0.66, arenaTop + 210, slingY - 108));
     const sx = Math.min(1.06, (arenaRight - arenaLeft) / 316);
     ledgeHalfW = 140 * sx;
   }
 
+  function getEggyForShot(shotIdx) {
+    const bp = STAGE_BLUEPRINTS[stageIdx % STAGE_BLUEPRINTS.length];
+    const list = bp.lineup || DEFAULT_EGGY_ORDER;
+    return list[shotIdx % list.length];
+  }
+
   function loadNextEggy() {
-    currentEggyId = EGGY_ORDER[eggyCursor % EGGY_ORDER.length];
+    currentEggyId = getEggyForShot(stageShotIdx);
     pouchX = slingX;
     pouchY = slingY;
     skillUsed = false;
@@ -274,7 +309,7 @@ export function createDetail(progress, bridge) {
     computeArenaMetrics();
     const bp = STAGE_BLUEPRINTS[idx % STAGE_BLUEPRINTS.length];
     const sx = Math.min(1.06, (arenaRight - arenaLeft) / 316);
-    const sy = Math.min(1.02, (floorY - arenaTop) / 260);
+    const sy = Math.min(1.02, (floorY - arenaTop) / 262);
 
     blocks.length = 0;
     tnts.length = 0;
@@ -282,13 +317,22 @@ export function createDetail(progress, bridge) {
     hunters.length = 0;
     flyingEggies.length = 0;
     shards.length = 0;
+    moveTime = 0;
+    destroyCombo = 0;
 
     for (let i = 0; i < bp.blocks.length; i++) {
-      const [ox, oyBottom, bw, bh, mat] = bp.blocks[i];
-      const hp = mat === 'wood' ? 2 : 1;
+      const [ox, oyBottom, bw, bh, mat, opts] = bp.blocks[i];
+      const hp = mat === 'stone' ? 999 : (mat === 'wood' ? 2 : 1);
+      const bx = slingX + ox * sx;
+      const by = floorY - oyBottom * sy;
+      const hasOsc = !!(opts && opts.oscAmp > 0);
       blocks.push({
-        x: slingX + ox * sx,
-        y: floorY - oyBottom * sy,
+        x: bx,
+        y: by,
+        baseX: bx,
+        baseY: by,
+        sx,
+        sy,
         w: bw * sx,
         h: bh * sy,
         mat,
@@ -297,17 +341,28 @@ export function createDetail(progress, bridge) {
         vy: 0,
         rot: 0,
         flash: 0,
+        pinned: !!(opts && opts.pinned) || hasOsc,
+        moveCfg: hasOsc ? opts : null,
+        frameDx: 0,
+        frameDy: 0,
+        crushedCd: 0,
       });
     }
 
     for (let i = 0; i < bp.tnts.length; i++) {
-      const [ox, oyCenter] = bp.tnts[i];
+      const [ox, oyCenter, moveOpts] = bp.tnts[i];
+      const tx = slingX + ox * sx;
+      const ty = floorY - oyCenter * sy;
       tnts.push({
-        x: slingX + ox * sx,
-        y: floorY - oyCenter * sy,
+        x: tx,
+        y: ty,
+        baseX: tx,
+        baseY: ty,
+        sx,
         r: 21 * Math.min(1.05, sx),
         fuseTimer: -1,
         exploded: false,
+        moveCfg: (moveOpts && moveOpts.oscAmp > 0) ? moveOpts : null,
       });
     }
 
@@ -322,22 +377,27 @@ export function createDetail(progress, bridge) {
     }
 
     for (let i = 0; i < bp.hunters.length; i++) {
-      const [hid, ox, oyBottom, isBoss] = bp.hunters[i];
+      const [hid, ox, oyBottom, isBoss, customHp] = bp.hunters[i];
+      const hp = customHp != null ? customHp : (isBoss ? 4 : 1);
       hunters.push({
         id: hid,
         x: slingX + ox * sx,
         y: floorY - oyBottom * sy,
         r: (isBoss ? 40 : 25) * Math.min(1.05, sx),
         drawSize: (isBoss ? 114 : 70) * Math.min(1.05, sx),
-        hp: isBoss ? 3 : 1,
-        maxHp: isBoss ? 3 : 1,
+        hp,
+        maxHp: hp,
         vy: 0,
-        isBoss,
+        isBoss: !!isBoss,
         flash: 0,
+        squash: 0,
+        hitStepCd: 0,
       });
     }
 
-    shotsLeft = SHOTS_PER_STAGE;
+    stageMaxShots = bp.shots || 3;
+    shotsLeft = stageMaxShots;
+    stageShotIdx = 0;
     hasFiredStage = false;
     state = 'aim';
     stateTimer = 0;
@@ -346,7 +406,6 @@ export function createDetail(progress, bridge) {
 
   function buildRun() {
     stageIdx = 0;
-    eggyCursor = 0;
     score = 0;
     huntersBlasted = 0;
     tntsBlasted = 0;
@@ -360,17 +419,17 @@ export function createDetail(progress, bridge) {
   }
 
   function spawnBlockShards(b) {
-    const colA = b.mat === 'ice' ? '#7DD3FC' : '#D97706';
-    const colB = b.mat === 'ice' ? '#E0F2FE' : '#92400E';
+    const colA = b.mat === 'stone' ? '#94A3B8' : (b.mat === 'ice' ? '#7DD3FC' : '#D97706');
+    const colB = b.mat === 'stone' ? '#E2E8F0' : (b.mat === 'ice' ? '#E0F2FE' : '#92400E');
     for (let k = 0; k < 6; k++) {
-      if (shards.length >= 64) break;
+      if (shards.length >= 72) break;
       const ang = -Math.PI * 0.1 - Math.random() * Math.PI * 0.8;
-      const sp = 110 + Math.random() * 190;
+      const sp = 120 + Math.random() * 200;
       shards.push({
         x: b.x + (Math.random() - 0.5) * b.w * 0.6,
         y: b.y - b.h * 0.5,
         vx: Math.cos(ang) * sp,
-        vy: Math.sin(ang) * sp - 50,
+        vy: Math.sin(ang) * sp - 55,
         w: 7 + Math.random() * 8,
         h: 5 + Math.random() * 6,
         rot: Math.random() * Math.PI,
@@ -381,56 +440,87 @@ export function createDetail(progress, bridge) {
     }
   }
 
-  function damageBlock(idx, dmg) {
+  function damageBlock(idx, dmg, canBreakStone = false) {
     const b = blocks[idx];
     if (!b) return false;
-    b.hp -= dmg;
+    if (b.mat === 'stone' && !canBreakStone) {
+      b.flash = 0.14;
+      audio.play('click', 0.72, 0.74);
+      audio.play('boing', 0.44, 1.48);
+      return false;
+    }
+
+    if (b.mat === 'stone' && canBreakStone) {
+      b.hp = 0;
+    } else {
+      b.hp -= dmg;
+    }
     b.flash = 0.14;
     if (b.hp > 0) {
       audio.play('crack', 0.68, 1.05);
       return false;
     }
-    score += b.mat === 'wood' ? 45 : 30;
-    audio.play('crack', 0.8, b.mat === 'ice' ? 1.24 : 0.96);
+
+    destroyCombo = Math.min(9, destroyCombo + 1);
+    score += b.mat === 'stone' ? 80 : (b.mat === 'wood' ? 45 : 30);
+    audio.playCombo('crack', destroyCombo, 0.78);
+    if (b.mat === 'stone') {
+      audio.play('slam', 0.84, 0.90);
+      juice.slash(b.x, b.y - b.h * 0.5, 0.35, 76, '#E2E8F0', 7);
+    }
     spawnBlockShards(b);
     blocks[idx] = blocks[blocks.length - 1];
     blocks.pop();
     return true;
   }
 
-  function damageHunter(idx, dmg, knockVx, knockVy) {
+  function damageHunter(idx, dmg, knockVx, knockVy, customCallout = '') {
     const hu = hunters[idx];
     if (!hu) return;
     hu.hp -= dmg;
-    hu.flash = 0.16;
+    hu.flash = 0.18;
+    hu.squash = 1.0;
+    const hcY = hu.y - hu.drawSize * 0.45;
+
     if (hu.hp > 0) {
-      audio.play('fish_slap', 0.82, 0.95);
-      juice.addShake(9);
-      juice.floatText(hu.x, hu.y - hu.drawSize * 0.7, `啪! Boss -${dmg}`, '#FEF08A', 20);
+      audio.play('fish_slap', 0.84, 0.96);
+      audio.play('slam', 0.76, 1.04);
+      juice.hitStop(hu.isBoss ? 0.052 : 0.038);
+      juice.punch(hu.isBoss ? 12 : 9, knockVx, knockVy, 0.022);
+      juice.slash(hu.x, hcY, 0.4, hu.isBoss ? 88 : 68, '#FEF08A', 7);
+      const tag = customCallout || (hu.isBoss ? `💥 破甲! Boss剩${hu.hp}血` : `🛡️ 破甲! -${dmg}`);
+      juice.floatText(hu.x, hu.y - hu.drawSize * 0.72, tag, '#FEF08A', 20);
       return;
     }
 
     huntersBlasted++;
-    const pts = hu.isBoss ? 900 : 280;
+    destroyCombo = Math.min(9, destroyCombo + 2);
+    const pts = hu.isBoss ? 1000 : (hu.maxHp >= 2 ? 380 : 280);
     score += pts;
 
-    audio.play(hu.isBoss ? 'rocket' : 'fish_slap', 0.88, hu.isBoss ? 1.02 : 1.1);
-    audio.play('slam', 0.8, 1.08);
-    juice.addShake(hu.isBoss ? 24 : 13);
-    juice.burst(hu.x, hu.y - hu.drawSize * 0.45, hu.isBoss ? 34 : 18, ['#FFD43B', '#FF7EB6', '#38BDF8', '#FFFFFF'], 320, 7);
-    juice.floatText(hu.x, hu.y - hu.drawSize * 0.7, `💥 轰飞${hunterShort(hu.id)}! +${pts}`, '#FFD43B', hu.isBoss ? 25 : 21);
+    audio.play(hu.isBoss ? 'rocket' : 'fish_slap', 0.90, hu.isBoss ? 1.02 : 1.1);
+    audio.play('slam', 0.86, 1.06);
+    juice.hitStop(hu.isBoss ? 0.065 : 0.048);
+    juice.flash('#FEF08A', hu.isBoss ? 0.28 : 0.18, 0.08);
+    juice.punch(hu.isBoss ? 18 : 13, knockVx, knockVy - 80, hu.isBoss ? 0.036 : 0.025);
+    juice.slash(hu.x, hcY, 0.38, hu.isBoss ? 116 : 84, '#FFD43B', 8);
+    juice.burst(hu.x, hcY, hu.isBoss ? 36 : 20, ['#FFD43B', '#FF7EB6', '#38BDF8', '#FFFFFF'], 330, 7);
+    const koText = customCallout
+      ? `${customCallout} 轰飞${hunterShort(hu.id)}! +${pts}`
+      : `💥 轰飞${hunterShort(hu.id)}! +${pts}`;
+    juice.floatText(hu.x, hu.y - hu.drawSize * 0.72, koText, '#FFD43B', hu.isBoss ? 24 : 21);
 
     const side = knockVx >= 0 ? 1 : -1;
     ragdolls.push({
       id: hu.id,
       x: hu.x,
-      y: hu.y - hu.drawSize * 0.42,
-      vx: Math.abs(knockVx) > 60 ? knockVx : side * 260,
-      vy: Math.min(-340, knockVy - 220),
+      y: hcY,
+      vx: Math.abs(knockVx) > 60 ? knockVx : side * 270,
+      vy: Math.min(-350, knockVy - 220),
       rot: 0,
       vrot: side * 14,
       size: hu.drawSize,
-      life: 1.2,
+      life: 1.25,
     });
 
     hunters[idx] = hunters[hunters.length - 1];
@@ -441,26 +531,29 @@ export function createDetail(progress, bridge) {
     if (tntObj.exploded) return;
     tntObj.exploded = true;
     tntsBlasted++;
-    score += 150;
+    score += 160;
 
     const bx = tntObj.x;
     const by = tntObj.y;
-    const blastR = 134;
+    const blastR = 138;
 
-    audio.play('firework', 0.9, 0.95);
-    audio.play('slam', 0.92, 0.92);
-    juice.addShake(22);
+    audio.play('firework', 0.92, 0.95);
+    audio.play('slam', 0.94, 0.90);
+    juice.hitStop(0.055);
+    juice.flash('#FEF08A', 0.24, 0.08);
+    juice.punch(14, 0, 1, 0.030);
+    juice.slash(bx, by, 0.35, 112, '#FEF08A', 9);
     juice.ring(bx, by, blastR, '#FFD43B');
     juice.ring(bx, by, blastR * 0.72, '#FF595E');
-    juice.burst(bx, by, 32, ['#FFD43B', '#F97316', '#EF4444', '#FFFFFF'], 360, 8);
-    juice.floatText(bx, by - 28, '💣 大爆破! +150', '#FFD43B', 23);
+    juice.burst(bx, by, 34, ['#FFD43B', '#F97316', '#EF4444', '#FFFFFF'], 360, 8);
+    juice.floatText(bx, by - 28, '💣 破甲大爆破! +160', '#FFD43B', 23);
 
-    // Destroy blocks in blast radius
+    // TNT blast shatters wood, ice, AND玄铁 stone shields within blastR!
     for (let i = blocks.length - 1; i >= 0; i--) {
       const b = blocks[i];
       const bcY = b.y - b.h * 0.5;
       if (Math.hypot(b.x - bx, bcY - by) <= blastR + Math.max(b.w, b.h) * 0.35) {
-        damageBlock(i, 3);
+        damageBlock(i, 3, true);
       }
     }
 
@@ -473,7 +566,7 @@ export function createDetail(progress, bridge) {
       const d = Math.hypot(dx, dy);
       if (d <= blastR + hu.r) {
         const ang = d > 1 ? Math.atan2(dy, dx) : -Math.PI * 0.5;
-        damageHunter(i, 2, Math.cos(ang) * 420, Math.sin(ang) * 420 - 240);
+        damageHunter(i, 2, Math.cos(ang) * 430, Math.sin(ang) * 430 - 240);
       }
     }
 
@@ -481,7 +574,7 @@ export function createDetail(progress, bridge) {
     for (let i = 0; i < tnts.length; i++) {
       const other = tnts[i];
       if (!other.exploded && other.fuseTimer < 0) {
-        if (Math.hypot(other.x - bx, other.y - by) <= blastR + other.r) {
+        if (Math.hypot(other.x - bx, other.y - by) <= blastR + other.r + 12) {
           other.fuseTimer = 0.09;
         }
       }
@@ -493,7 +586,7 @@ export function createDetail(progress, bridge) {
       const dx = eg.x - bx;
       const dy = eg.y - by;
       const d = Math.hypot(dx, dy) || 1;
-      if (d < blastR + 24) {
+      if (d < blastR + 28) {
         eg.vx += (dx / d) * 320;
         eg.vy += (dy / d) * 320 - 120;
       }
@@ -506,17 +599,14 @@ export function createDetail(progress, bridge) {
     const dist = Math.hypot(dx, dy);
 
     if (!useRelativeGrab && pt.y <= floorY + 20 && (pt.y - slingY) < -12) {
-      // Direct Drag-Toward-Target mode when touching directly in upper castle arena!
       const tdx = pt.x - slingX;
       const tdy = pt.y - slingY;
-      aimAngle = clamp(Math.atan2(tdy, tdx), -Math.PI + 0.30, -0.30);
+      aimAngle = clamp(Math.atan2(tdy, tdx), -Math.PI + 0.26, -0.26);
       aimPower = clamp(Math.hypot(tdx, tdy) / 155, 0.52, 1.0);
     } else if (dy < -14) {
-      // Upward drag from lower aiming area
-      aimAngle = clamp(Math.atan2(dy, dx), -Math.PI + 0.28, -0.28);
+      aimAngle = clamp(Math.atan2(dy, dx), -Math.PI + 0.26, -0.26);
       aimPower = clamp(dist / 115, 0.38, 1.0);
     } else {
-      // Classic Slingshot Pull-Back mode from anywhere in lower aiming area!
       if (dist < 7) {
         aimPower = 0;
         pouchX = slingX;
@@ -526,7 +616,7 @@ export function createDetail(progress, bridge) {
       }
       const launchX = -dx;
       const launchY = -Math.max(18, dy);
-      aimAngle = clamp(Math.atan2(launchY, launchX), -Math.PI + 0.28, -0.28);
+      aimAngle = clamp(Math.atan2(launchY, launchX), -Math.PI + 0.26, -0.26);
       aimPower = clamp(dist / 84, 0.22, 1.0);
     }
 
@@ -547,11 +637,10 @@ export function createDetail(progress, bridge) {
     let vx = Math.cos(angle) * speed;
     let vy = Math.sin(angle) * speed;
     const r = 18;
-    const dtStep = 0.032;
-    let wallBounces = 0;
-    let postBounceSteps = 0;
+    const dtStep = 0.029;
 
-    for (let step = 0; step < 28; step++) {
+    // 15 fading dots (first ~55% of flight path, just like Angry Birds!)
+    for (let step = 0; step < MAX_PREVIEW_DOTS; step++) {
       vy += GRAVITY * dtStep;
       sx += vx * dtStep;
       sy += vy * dtStep;
@@ -560,18 +649,15 @@ export function createDetail(progress, bridge) {
       if (sx - r < arenaLeft) {
         sx = arenaLeft + r;
         vx = Math.abs(vx) * WALL_RESTITUTION;
-        wallBounces++;
         bounced = true;
       } else if (sx + r > arenaRight) {
         sx = arenaRight - r;
         vx = -Math.abs(vx) * WALL_RESTITUTION;
-        wallBounces++;
         bounced = true;
       }
       if (sy - r < arenaTop) {
         sy = arenaTop + r;
         vy = Math.abs(vy) * WALL_RESTITUTION;
-        wallBounces++;
         bounced = true;
       }
 
@@ -580,10 +666,6 @@ export function createDetail(progress, bridge) {
       slot.y = sy;
       slot.bounce = bounced;
 
-      if (wallBounces >= 1) {
-        postBounceSteps++;
-        if (postBounceSteps >= 10 || wallBounces >= 2) break;
-      }
       if (sy > slingY + 40) break;
     }
   }
@@ -601,7 +683,8 @@ export function createDetail(progress, bridge) {
     hasFiredStage = true;
     totalShotsFired++;
     shotsLeft--;
-    eggyCursor++;
+    stageShotIdx++;
+    destroyCombo = 0;
     state = 'flying';
     flightElapsed = 0;
     skillUsed = false;
@@ -617,8 +700,10 @@ export function createDetail(progress, bridge) {
       r: 20,
       rot: 0,
       fishAura: false,
+      plowLeft: 0,
       ledgeBounces: 0,
       stallTime: 0,
+      stoneClankShown: false,
     });
 
     pouchX = slingX;
@@ -629,6 +714,7 @@ export function createDetail(progress, bridge) {
 
     audio.play('rocket', 0.78, 1.15);
     audio.play('boing', 0.8, 1.08);
+    juice.punch(7, -Math.cos(aimAngle), -Math.sin(aimAngle), 0.015);
     juice.ring(slingX, slingY, 64, '#FFD43B');
   }
 
@@ -638,26 +724,39 @@ export function createDetail(progress, bridge) {
     const lead = flyingEggies[0];
 
     if (isFishSkillEggy(lead.id)) {
-      // 🐟 咸鱼重锤爆破! Huge shockwave + comet boost!
+      // 🐟 咸鱼重锤俯冲! Dives straight downward at 780 px/s through roofs &玄铁 stone shields!
       lead.fishAura = true;
-      const curSp = Math.hypot(lead.vx, lead.vy) || 400;
-      const boostSp = Math.min(920, curSp * 1.3);
-      lead.vx = (lead.vx / curSp) * boostSp;
-      lead.vy = (lead.vy / curSp) * boostSp;
+      lead.plowLeft = 2;
+      lead.ledgeBounces = 0;
+      lead.stallTime = 0;
 
-      const blastR = 128;
-      audio.play('fish_slap', 0.92, 1.04);
-      audio.play('slam', 0.88, 1.06);
-      audio.play('combo', 0.78, 1.2);
-      juice.addShake(18);
+      if (lead.y <= floorY - 22) {
+        // Above castle floor -> meteor hammer dive straight downward at 780 px/s!
+        lead.vx *= 0.22;
+        lead.vy = 780;
+      } else {
+        // Tapped very early right out of slingshot -> heavy 780 px/s surge along flight vector!
+        const curSp = Math.hypot(lead.vx, lead.vy) || 400;
+        lead.vx = (lead.vx / curSp) * 780;
+        lead.vy = (lead.vy / curSp) * 780;
+      }
+
+      const blastR = 118;
+      audio.play('fish_slap', 0.92, 1.02);
+      audio.play('slam', 0.90, 0.96);
+      audio.play('combo', 0.80, 1.2);
+      juice.hitStop(0.055);
+      juice.flash('#FEF08A', 0.24, 0.08);
+      juice.punch(14, 0, 1, 0.030);
+      juice.slash(lead.x, lead.y, Math.PI * 0.5, 98, '#FFD43B', 8);
       juice.ring(lead.x, lead.y, blastR, '#FFD43B');
-      juice.burst(lead.x, lead.y, 24, ['#FFD43B', '#FF595E', '#FFFFFF'], 320, 7);
-      juice.floatText(lead.x, lead.y - 30, '🐟 咸鱼重锤爆破!', '#FFD43B', 23);
+      juice.burst(lead.x, lead.y, 26, ['#FFD43B', '#FF595E', '#FFFFFF'], 330, 7);
+      juice.floatText(lead.x, lead.y - 30, '🐟 咸鱼重锤俯冲!', '#FFD43B', 23);
 
       for (let i = blocks.length - 1; i >= 0; i--) {
         const b = blocks[i];
         if (Math.hypot(b.x - lead.x, (b.y - b.h * 0.5) - lead.y) <= blastR) {
-          damageBlock(i, 2);
+          damageBlock(i, 3, true);
         }
       }
       for (let i = 0; i < tnts.length; i++) {
@@ -676,11 +775,11 @@ export function createDetail(progress, bridge) {
         }
       }
     } else {
-      // ✨ 三连分身蛋! Splits into 3 bouncing Eggies!
+      // ✨ 三连分身蛋! Splits into 3 tactical bouncing Eggies!
       const baseAng = Math.atan2(lead.vy, lead.vx);
-      const sp = Math.min(880, Math.max(460, Math.hypot(lead.vx, lead.vy) * 1.14));
+      const sp = Math.min(880, Math.max(480, Math.hypot(lead.vx, lead.vy) * 1.15));
       const cloneColors = ['pink', 'blue'];
-      const offsets = [-0.34, 0.34];
+      const offsets = [-0.38, 0.38];
 
       lead.vx = Math.cos(baseAng) * sp;
       lead.vy = Math.sin(baseAng) * sp;
@@ -696,31 +795,66 @@ export function createDetail(progress, bridge) {
           r: 17,
           rot: 0,
           fishAura: false,
+          plowLeft: 0,
           ledgeBounces: lead.ledgeBounces || 0,
           stallTime: 0,
+          stoneClankShown: false,
         });
       }
 
       audio.play('pop', 0.85, 1.2);
-      audio.play('combo', 0.85, 1.16);
-      juice.addShake(11);
-      juice.ring(lead.x, lead.y, 78, '#38BDF8');
-      juice.burst(lead.x, lead.y, 20, ['#FFD43B', '#FF7EB6', '#4CC9F0', '#FFFFFF'], 280, 6);
+      audio.play('combo', 0.85, 1.18);
+      juice.hitStop(0.036);
+      juice.punch(10, Math.cos(baseAng), Math.sin(baseAng), 0.022);
+      juice.slash(lead.x, lead.y, baseAng, 82, '#38BDF8', 7);
+      juice.ring(lead.x, lead.y, 82, '#38BDF8');
+      juice.burst(lead.x, lead.y, 22, ['#FFD43B', '#FF7EB6', '#4CC9F0', '#FFFFFF'], 280, 6);
       juice.floatText(lead.x, lead.y - 28, '✨ 三连分身蛋!', '#38BDF8', 23);
     }
   }
 
-  function updateStructuralGravity(dt) {
+  function updateMovingMechanisms(simDt) {
+    moveTime += simDt;
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      if (!b.moveCfg) {
+        b.frameDx = 0;
+        b.frameDy = 0;
+        continue;
+      }
+      const mc = b.moveCfg;
+      const off = Math.sin(moveTime * mc.oscSpeed + (mc.oscPhase || 0)) * mc.oscAmp;
+      const nextX = b.baseX + (mc.oscAxis === 'y' ? 0 : off * b.sx);
+      const nextY = b.baseY - (mc.oscAxis === 'y' ? off * b.sy : 0);
+      b.frameDx = nextX - b.x;
+      b.frameDy = nextY - b.y;
+      b.x = nextX;
+      b.y = nextY;
+    }
+
+    for (let i = 0; i < tnts.length; i++) {
+      const tn = tnts[i];
+      if (!tn.exploded && tn.moveCfg) {
+        const mc = tn.moveCfg;
+        const off = Math.sin(moveTime * mc.oscSpeed + (mc.oscPhase || 0)) * mc.oscAmp;
+        tn.x = tn.baseX + off * tn.sx;
+      }
+    }
+  }
+
+  function updateStructuralGravity(simDt, rawDt) {
     const ledgeL = slingX - ledgeHalfW;
     const ledgeR = slingX + ledgeHalfW;
 
-    // Blocks topple/fall when their support underneath shatters!
     for (let i = blocks.length - 1; i >= 0; i--) {
       const b = blocks[i];
       if (!b) continue;
-      if (b.flash > 0) b.flash -= dt;
+      if (b.flash > 0) b.flash -= rawDt;
+      if (b.crushedCd > 0) b.crushedCd -= simDt;
+      if (b.pinned || b.moveCfg) continue;
 
       let supportY = Infinity;
+      let supportBlock = null;
       if (b.x + b.w * 0.35 >= ledgeL && b.x - b.w * 0.35 <= ledgeR) {
         supportY = floorY;
       }
@@ -728,40 +862,58 @@ export function createDetail(progress, bridge) {
         if (i === j) continue;
         const other = blocks[j];
         const otherTop = other.y - other.h;
-        if (otherTop >= b.y - 5) {
+        if (otherTop >= b.y - 6) {
           const overlap = Math.min(b.x + b.w * 0.44, other.x + other.w * 0.44) - Math.max(b.x - b.w * 0.44, other.x - other.w * 0.44);
           if (overlap > 4 && otherTop < supportY) {
             supportY = otherTop;
+            supportBlock = other;
           }
         }
       }
 
       if (b.y < supportY - 1.5) {
-        b.vy += 620 * dt;
-        b.y += b.vy * dt;
+        b.vy += 640 * simDt;
+        b.y += b.vy * simDt;
 
-        // Check if falling block crushes a TNT barrel below!
+        // 1. Falling block crushes TNT barrel below!
         for (let k = 0; k < tnts.length; k++) {
           const tn = tnts[k];
-          if (!tn.exploded && Math.abs(b.x - tn.x) < b.w * 0.5 + tn.r * 0.7 && Math.abs(b.y - tn.y) < tn.r + 8 && b.vy > 110) {
+          if (!tn.exploded && Math.abs(b.x - tn.x) < b.w * 0.5 + tn.r * 0.7 && Math.abs(b.y - tn.y) < tn.r + 8 && b.vy > 105) {
             detonateTnt(tn);
           }
         }
-        // Guard against swap-and-pop mutation from detonateTnt()
+        if (i >= blocks.length || blocks[i] !== b) continue;
+
+        // 2. 🪨 巨石压顶! Falling heavy block crushes Hunters below!
+        if (b.vy > 125 && b.crushedCd <= 0) {
+          for (let hIdx = hunters.length - 1; hIdx >= 0; hIdx--) {
+            const hu = hunters[hIdx];
+            const huTop = hu.y - hu.drawSize * 0.75;
+            if (Math.abs(b.x - hu.x) < b.w * 0.5 + hu.r * 0.65 && b.y >= huTop && (b.y - b.h) <= hu.y) {
+              b.crushedCd = 0.35;
+              score += 120;
+              const crushDmg = b.mat === 'stone' ? 2 : 1;
+              damageHunter(hIdx, crushDmg, (hu.x >= b.x ? 1 : -1) * 210, -240, '🪨 巨石压顶!');
+            }
+          }
+        }
         if (i >= blocks.length || blocks[i] !== b) continue;
 
         if (b.y >= supportY) {
           const impactVy = b.vy;
           b.y = supportY;
           b.vy = 0;
-          if (impactVy > 220) {
-            damageBlock(i, 1);
+          if (impactVy > 220 && b.mat !== 'stone') {
+            damageBlock(i, 1, false);
             continue;
           }
         }
       } else {
         b.y = supportY;
         b.vy = 0;
+        if (supportBlock && supportBlock.frameDx) {
+          b.x = clamp(b.x + supportBlock.frameDx, arenaLeft + b.w * 0.5, arenaRight - b.w * 0.5);
+        }
       }
 
       if (i < blocks.length && blocks[i] === b && b.y > H + 80) {
@@ -770,29 +922,34 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // Perched Hunters fall when their platform collapses!
+    // Perched Hunters ride moving platforms & fall when their platform collapses!
     for (let i = hunters.length - 1; i >= 0; i--) {
       const hu = hunters[i];
       if (!hu) continue;
-      if (hu.flash > 0) hu.flash -= dt;
+      if (hu.flash > 0) hu.flash -= rawDt;
+      if (hu.squash > 0) hu.squash = Math.max(0, hu.squash - rawDt * 7);
+      if (hu.hitStepCd > 0) hu.hitStepCd -= simDt;
 
       let supportY = Infinity;
+      let supportBlock = null;
       if (hu.x >= ledgeL && hu.x <= ledgeR) {
         supportY = floorY;
       }
       for (let j = 0; j < blocks.length; j++) {
         const b = blocks[j];
         const bTop = b.y - b.h;
-        if (bTop >= hu.y - 8 && Math.abs(hu.x - b.x) <= b.w * 0.5 + hu.r * 0.45) {
-          if (bTop < supportY) supportY = bTop;
+        if (bTop >= hu.y - 10 && Math.abs(hu.x - b.x) <= b.w * 0.5 + hu.r * 0.45) {
+          if (bTop < supportY) {
+            supportY = bTop;
+            supportBlock = b;
+          }
         }
       }
 
       if (hu.y < supportY - 1.5) {
-        hu.vy += 620 * dt;
-        hu.y += hu.vy * dt;
+        hu.vy += 640 * simDt;
+        hu.y += hu.vy * simDt;
 
-        // Falling onto a TNT barrel triggers explosion!
         for (let k = 0; k < tnts.length; k++) {
           const tn = tnts[k];
           if (!tn.exploded && Math.hypot(hu.x - tn.x, (hu.y - hu.r) - tn.y) <= hu.r + tn.r) {
@@ -806,18 +963,21 @@ export function createDetail(progress, bridge) {
           const impactVy = hu.vy;
           hu.y = supportY;
           hu.vy = 0;
-          if (impactVy > 195) {
-            damageHunter(i, 1, (Math.random() < 0.5 ? -1 : 1) * 180, -240);
+          if (impactVy > 185) {
+            damageHunter(i, 1, (Math.random() < 0.5 ? -1 : 1) * 180, -240, '💫 摔落重创!');
             continue;
           }
         }
       } else {
         hu.y = supportY;
         hu.vy = 0;
+        if (supportBlock && supportBlock.frameDx) {
+          hu.x = clamp(hu.x + supportBlock.frameDx, arenaLeft + hu.r, arenaRight - hu.r);
+        }
       }
 
       if (i < hunters.length && hunters[i] === hu && hu.y > H + 40) {
-        damageHunter(i, 3, 120, -260);
+        damageHunter(i, hu.hp, 120, -260);
       }
     }
   }
@@ -832,9 +992,9 @@ export function createDetail(progress, bridge) {
     flyingEggies.pop();
   }
 
-  function stepFlyingEggies(dt) {
+  function stepFlyingEggies(simDt) {
     const SUBSTEPS = 3;
-    const sdt = dt / SUBSTEPS;
+    const sdt = simDt / SUBSTEPS;
     const safe = bridge.getSafeRect();
 
     for (let s = 0; s < SUBSTEPS; s++) {
@@ -845,7 +1005,7 @@ export function createDetail(progress, bridge) {
         eg.y += eg.vy * sdt;
         eg.rot += eg.vx * 0.014 * sdt;
 
-        // Crisp Pinball Arena Wall Ricochets (restitution = 0.82)!
+        // Crisp Pinball Arena Wall Ricochets
         if (eg.x - eg.r < arenaLeft) {
           eg.x = arenaLeft + eg.r;
           eg.vx = Math.abs(eg.vx) * WALL_RESTITUTION;
@@ -864,13 +1024,13 @@ export function createDetail(progress, bridge) {
           audio.play('boing', 0.52, 1.28);
         }
 
-        // Bounce off stone castle foundation ledge top (retire cleanly once spent instead of vibrating for 4s!)
+        // Bounce off stone castle foundation ledge top (ONLY when falling from ABOVE floorY!)
         if (
           eg.vy > 0 &&
+          eg.y <= floorY + 2 &&
           eg.x >= slingX - ledgeHalfW - 8 &&
           eg.x <= slingX + ledgeHalfW + 8 &&
-          eg.y + eg.r >= floorY &&
-          eg.y - eg.r < floorY + 16
+          eg.y + eg.r >= floorY
         ) {
           eg.ledgeBounces = (eg.ledgeBounces || 0) + 1;
           const nextVy = Math.abs(eg.vy) * 0.68;
@@ -896,7 +1056,7 @@ export function createDetail(progress, bridge) {
             eg.x = sp.x + nx * (eg.r + sp.r + 2);
             eg.y = sp.y + ny * (eg.r + sp.r + 2);
             const curSpeed = Math.hypot(eg.vx, eg.vy) || 420;
-            const boosted = clamp(curSpeed * 1.35, 580, 940);
+            const boosted = clamp(curSpeed * 1.35, 580, 920);
             eg.vx = nx * boosted;
             eg.vy = ny * boosted;
             eg.ledgeBounces = 0;
@@ -904,19 +1064,12 @@ export function createDetail(progress, bridge) {
             sp.pulse = 1.0;
             score += 35;
             audio.play('boing', 0.85, 1.28);
+            juice.punch(7, nx, ny, 0.014);
             juice.ring(sp.x, sp.y, 62, '#4ADE80');
           }
         }
 
-        // 2. Check 💣 爆破炸药桶 TNT Barrels!
-        for (let k = 0; k < tnts.length; k++) {
-          const tn = tnts[k];
-          if (!tn.exploded && Math.hypot(eg.x - tn.x, eg.y - tn.y) <= eg.r + tn.r) {
-            detonateTnt(tn);
-          }
-        }
-
-        // 3. Check Wood & Ice Castle Blocks!
+        // 2. Check Wood, Ice & 玄铁 Stone Castle Blocks FIRST so stone shields protect inner TNTs!
         for (let k = blocks.length - 1; k >= 0; k--) {
           const b = blocks[k];
           const left = b.x - b.w * 0.5;
@@ -930,49 +1083,76 @@ export function createDetail(progress, bridge) {
           const dSq = dx * dx + dy * dy;
 
           if (dSq <= eg.r * eg.r) {
-            const isIce = b.mat === 'ice';
-            const shattered = damageBlock(k, eg.fishAura ? 2 : 1);
-            juice.addShake(shattered ? 7 : 4);
+            const wasIce = b.mat === 'ice';
+            const wasStone = b.mat === 'stone';
+            const shattered = damageBlock(k, eg.fishAura ? 3 : 1, eg.fishAura);
 
-            if (isIce && shattered) {
-              // Plow cleanly through shattered ice with slight momentum tax!
-              eg.vx *= 0.82;
-              eg.vy *= 0.82;
+            if (wasStone && !shattered) {
+              // Metallic deflection sparks off玄铁石盾!
+              juice.punch(5, dx || 0, dy || 1, 0.01);
+              juice.slash(nearX, nearY, Math.atan2(dy, dx) + 1.57, 48, '#E2E8F0', 5);
+              juice.burst(nearX, nearY, 6, ['#E2E8F0', '#FEF08A', '#94A3B8'], 170, 4);
+              if (!eg.stoneClankShown) {
+                eg.stoneClankShown = true;
+                juice.floatText(nearX, nearY - 18, '🛡️ 玄铁反弹!', '#CBD5E1', 18);
+              }
+            } else if (eg.fishAura && shattered) {
+              juice.hitStop(0.042);
+              juice.punch(11, 0, 1, 0.022);
+              juice.slash(nearX, nearY, 0.35, 76, '#FFD43B', 7);
+            } else {
+              juice.punch(shattered ? 6 : 4, dx || 0, dy || -1, 0.01);
+              juice.slash(nearX, nearY, 0.5, 48, wasIce ? '#BAE6FD' : '#FDE047', 5);
+            }
+
+            if (shattered && (wasIce || (eg.fishAura && eg.plowLeft > 0))) {
+              // Plow cleanly through shattered ice or with Red/Black Eggy's 🐟咸鱼重锤俯冲!
+              if (!wasIce && eg.plowLeft > 0) eg.plowLeft--;
+              eg.vx *= 0.85;
+              eg.vy *= 0.86;
             } else if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) {
-              // Center penetrated inside AABB: eject out nearest unobstructed face (never wedge into floorY!)
               const dL = eg.x - left;
               const dR = right - eg.x;
               const dT = eg.y - top;
-              const dB = (bot + eg.r + 4 >= floorY) ? 1e9 : (bot - eg.y);
+              const dB = (eg.y < floorY - 2 && bot + eg.r + 4 >= floorY) ? 1e9 : (bot - eg.y);
               const minFace = Math.min(dL, dR, dT, dB);
+              const rest = wasStone ? 0.85 : 0.80;
               if (minFace === dL) {
                 eg.x = left - eg.r - 1.5;
-                eg.vx = -Math.max(180, Math.abs(eg.vx) * 0.80);
+                eg.vx = -Math.max(185, Math.abs(eg.vx) * rest);
               } else if (minFace === dR) {
                 eg.x = right + eg.r + 1.5;
-                eg.vx = Math.max(180, Math.abs(eg.vx) * 0.80);
+                eg.vx = Math.max(185, Math.abs(eg.vx) * rest);
               } else if (minFace === dB) {
                 eg.y = bot + eg.r + 1.5;
-                eg.vy = Math.max(180, Math.abs(eg.vy) * 0.80);
+                eg.vy = Math.max(195, Math.abs(eg.vy) * rest);
               } else {
                 eg.y = top - eg.r - 1.5;
-                eg.vy = -Math.max(210, Math.abs(eg.vy) * 0.80);
+                eg.vy = -Math.max(210, Math.abs(eg.vy) * rest);
               }
             } else {
-              // Crisp pinball reflection off solid wood / surviving block!
-              const wouldWedgeFloor = dy >= 0 && (bot + eg.r + 4 >= floorY);
+              const rest = wasStone ? 0.85 : 0.80;
+              const wouldWedgeFloor = eg.y < floorY - 2 && dy >= 0 && (bot + eg.r + 4 >= floorY);
               if (Math.abs(dx) > Math.abs(dy) || (wouldWedgeFloor && Math.abs(dx) > 1.5)) {
                 eg.x = dx >= 0 ? right + eg.r + 1.5 : left - eg.r - 1.5;
-                eg.vx = (dx >= 0 ? 1 : -1) * Math.max(175, Math.abs(eg.vx) * 0.80);
+                eg.vx = (dx >= 0 ? 1 : -1) * Math.max(185, Math.abs(eg.vx) * rest);
               } else if (wouldWedgeFloor) {
                 eg.y = top - eg.r - 1.5;
-                eg.vy = -Math.max(210, Math.abs(eg.vy) * 0.80);
+                eg.vy = -Math.max(210, Math.abs(eg.vy) * rest);
               } else {
                 eg.y = dy >= 0 ? bot + eg.r + 1.5 : top - eg.r - 1.5;
-                eg.vy = (dy >= 0 ? 1 : -1) * Math.max(175, Math.abs(eg.vy) * 0.80);
+                eg.vy = (dy >= 0 ? 1 : -1) * Math.max(185, Math.abs(eg.vy) * rest);
               }
             }
             break;
+          }
+        }
+
+        // 3. Check 💣 爆破炸药桶 TNT Barrels!
+        for (let k = 0; k < tnts.length; k++) {
+          const tn = tnts[k];
+          if (!tn.exploded && Math.hypot(eg.x - tn.x, eg.y - tn.y) <= eg.r + tn.r) {
+            detonateTnt(tn);
           }
         }
 
@@ -983,13 +1163,13 @@ export function createDetail(progress, bridge) {
           const dx = eg.x - hu.x;
           const dy = eg.y - hcY;
           const d = Math.hypot(dx, dy);
-          if (d <= eg.r + hu.r) {
+          if (d <= eg.r + hu.r && hu.hitStepCd <= 0) {
+            hu.hitStepCd = 0.08;
             const nx = d > 0.1 ? dx / d : 0;
             const ny = d > 0.1 ? dy / d : -1;
             damageHunter(k, eg.fishAura ? 2 : 1, eg.vx * 0.9, eg.vy * 0.7 - 160);
-            // Pinball bounce off Boss / Hunter!
-            eg.x = hu.x + nx * (eg.r + hu.r + 2);
-            eg.y = hcY + ny * (eg.r + hu.r + 2);
+            eg.x = hu.x + nx * (eg.r + hu.r + 3);
+            eg.y = hcY + ny * (eg.r + hu.r + 3);
             const sp = Math.max(360, Math.hypot(eg.vx, eg.vy) * 0.82);
             eg.vx = nx * sp;
             eg.vy = ny * sp;
@@ -998,14 +1178,13 @@ export function createDetail(progress, bridge) {
           }
         }
 
-        // Low-speed stall detector & crisp flight timeout so player never waits on a slow ball!
         if (flightElapsed > 0.55 && Math.hypot(eg.vx, eg.vy) < 125) {
           eg.stallTime = (eg.stallTime || 0) + sdt;
         } else {
           eg.stallTime = 0;
         }
 
-        if (eg.y - eg.r > safe.bottom + 36 || eg.stallTime > 0.24 || flightElapsed > 2.65) {
+        if (eg.y - eg.r > safe.bottom + 36 || eg.stallTime > 0.24 || flightElapsed > 2.75) {
           retireFlyingEggy(i, eg.y - eg.r <= safe.bottom + 36);
         }
       }
@@ -1015,27 +1194,27 @@ export function createDetail(progress, bridge) {
   function computeEnding() {
     if (wonAll) {
       return {
-        title: '👑 一炮入魂神射手',
-        badge: `💥 5关全破 · 轰飞 ${huntersBlasted} 名追捕者!`,
-        subtitle: '疯象王座都被你一弹弓轰上天啦!',
+        title: '👑 破城神射大宗师',
+        badge: `💥 5座玄铁堡全破 · 轰飞 ${huntersBlasted} 名追捕者!`,
+        subtitle: '绕盾折射+分身齐袭+咸鱼重锤俯冲 · 疯象王城被你轰上天啦!',
         img: assets.getEggy('yellow', 'pose'),
         accent: '#FFD43B',
       };
     }
     if (stagesCleared >= 3) {
       return {
-        title: '💣 连环爆破大师',
+        title: '💣 战术攻城爆破王',
         badge: `🔥 攻克 ${stagesCleared}/${TOTAL_STAGES} 关 · 引爆 ${tntsBlasted} 桶火药!`,
-        subtitle: '善用墙壁反弹与空中点屏绝招即可通关第5关!',
+        subtitle: '玄铁石盾怕炸药桶与红/黑蛋【咸鱼重锤俯冲】，善用连招破第5关!',
         img: assets.getEggy('red', 'cheer'),
         accent: '#38BDF8',
       };
     }
     const survivorBoss = hunters.length > 0 ? hunters[0].id : 'clown';
     return {
-      title: '🏹 弹弓拆迁新秀',
+      title: '🏹 弹弓攻城新秀',
       badge: `✨ 轰飞 ${huntersBlasted} 名追捕者 · ${score} 分`,
-      subtitle: '瞄准 💣 炸药桶 + 空中点屏分身威力翻倍!',
+      subtitle: '绕开灰色玄铁石盾，借左右弹墙或高抛砸天窗引爆 💣 炸药桶!',
       img: assets.getHunter(survivorBoss),
       accent: '#FF595E',
     };
@@ -1071,58 +1250,58 @@ export function createDetail(progress, bridge) {
     wallFlashT = Math.max(0, wallFlashT - dt * 4);
     juice.update(dt);
 
+    const simDt = juice.consumeDt(dt);
+
     for (let i = 0; i < springs.length; i++) {
       springs[i].pulse = Math.max(0, springs[i].pulse - dt * 3.5);
     }
 
-    // Update chain-reaction TNT fuse timers
     for (let i = 0; i < tnts.length; i++) {
       const tn = tnts[i];
       if (!tn.exploded && tn.fuseTimer >= 0) {
-        tn.fuseTimer -= dt;
+        tn.fuseTimer -= simDt;
         if (tn.fuseTimer <= 0) detonateTnt(tn);
       }
     }
 
-    // Update shards & starry Hunter ragdolls
     for (let i = shards.length - 1; i >= 0; i--) {
       const sh = shards[i];
-      sh.life -= dt;
+      sh.life -= simDt;
       if (sh.life <= 0) {
         shards[i] = shards[shards.length - 1];
         shards.pop();
         continue;
       }
-      sh.x += sh.vx * dt;
-      sh.y += sh.vy * dt;
-      sh.vy += 480 * dt;
-      sh.rot += sh.vrot * dt;
+      sh.x += sh.vx * simDt;
+      sh.y += sh.vy * simDt;
+      sh.vy += 480 * simDt;
+      sh.rot += sh.vrot * simDt;
     }
 
     for (let i = ragdolls.length - 1; i >= 0; i--) {
       const rg = ragdolls[i];
-      rg.life -= dt;
+      rg.life -= simDt;
       if (rg.life <= 0) {
         ragdolls[i] = ragdolls[ragdolls.length - 1];
         ragdolls.pop();
         continue;
       }
-      rg.x += rg.vx * dt;
-      rg.y += rg.vy * dt;
-      rg.vy += 460 * dt;
-      rg.rot += rg.vrot * dt;
+      rg.x += rg.vx * simDt;
+      rg.y += rg.vy * simDt;
+      rg.vy += 460 * simDt;
+      rg.rot += rg.vrot * simDt;
     }
 
     if (state === 'result') return;
 
-    updateStructuralGravity(dt);
+    updateMovingMechanisms(simDt);
+    updateStructuralGravity(simDt, dt);
 
     if (state === 'flying') {
-      flightElapsed += dt;
-      stepFlyingEggies(dt);
+      flightElapsed += simDt;
+      stepFlyingEggies(simDt);
 
       if (hunters.length === 0) {
-        // Stage immediately won as soon as last Hunter goes flying!
         flyingEggies.length = 0;
         const unusedBonus = shotsLeft * 300;
         score += 350 + unusedBonus;
@@ -1132,7 +1311,7 @@ export function createDetail(progress, bridge) {
         audio.play('win', 0.88, 1.06);
         audio.play('firework', 0.82, 1.05);
         const bonusTxt = unusedBonus > 0 ? ` · 剩${shotsLeft}蛋+${unusedBonus}!` : '!';
-        juice.floatText(W * 0.5, H * 0.36, `🎉 第${stageIdx + 1}关全灭${bonusTxt}`, '#FFD43B', 24);
+        juice.floatText(W * 0.5, H * 0.36, `🎉 第${stageIdx + 1}关【${STAGE_BLUEPRINTS[stageIdx].name}】攻破${bonusTxt}`, '#FFD43B', 22);
         return;
       }
 
@@ -1141,7 +1320,7 @@ export function createDetail(progress, bridge) {
         stateTimer = 0;
       }
     } else if (state === 'settling') {
-      stateTimer += dt;
+      stateTimer += simDt;
       if (hunters.length === 0) {
         const unusedBonus = shotsLeft * 300;
         score += 350 + unusedBonus;
@@ -1151,10 +1330,9 @@ export function createDetail(progress, bridge) {
         audio.play('win', 0.88, 1.06);
         audio.play('firework', 0.82, 1.05);
         const bonusTxt = unusedBonus > 0 ? ` · 剩${shotsLeft}蛋+${unusedBonus}!` : '!';
-        juice.floatText(W * 0.5, H * 0.36, `🎉 第${stageIdx + 1}关全灭${bonusTxt}`, '#FFD43B', 24);
+        juice.floatText(W * 0.5, H * 0.36, `🎉 第${stageIdx + 1}关【${STAGE_BLUEPRINTS[stageIdx].name}】攻破${bonusTxt}`, '#FFD43B', 22);
         return;
       }
-      // Wait briefly for any falling blocks or chain TNTs to settle (with hard 0.82s failsafe!)
       let anyChainFuse = false;
       for (let i = 0; i < tnts.length; i++) {
         if (!tnts[i].exploded && tnts[i].fuseTimer >= 0) {
@@ -1214,7 +1392,6 @@ export function createDetail(progress, bridge) {
         if (!skillUsed) {
           triggerMidAirSkill();
         } else if (flightElapsed >= 0.55 && flyingEggies.length > 0) {
-          // Player already triggered skill and tapped again -> recall spent balls immediately so next shot loads right away!
           for (let i = flyingEggies.length - 1; i >= 0; i--) {
             retireFlyingEggy(i, true);
           }
@@ -1277,7 +1454,6 @@ export function createDetail(progress, bridge) {
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle starry background dots
     ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
     for (let i = 0; i < 14; i++) {
       const sx = ((i * 89 + 31) % (w - 30)) + 15;
@@ -1291,26 +1467,34 @@ export function createDetail(progress, bridge) {
     ctx.save();
     ctx.lineCap = 'round';
 
-    ctx.strokeStyle = wallFlashL > 0 ? '#FEF08A' : 'rgba(56, 189, 248, 0.36)';
+    ctx.strokeStyle = wallFlashL > 0 ? '#FEF08A' : 'rgba(56, 189, 248, 0.40)';
     ctx.lineWidth = 4 + wallFlashL * 4;
     ctx.beginPath();
     ctx.moveTo(arenaLeft, arenaTop + 8);
     ctx.lineTo(arenaLeft, slingY + 20);
     ctx.stroke();
 
-    ctx.strokeStyle = wallFlashR > 0 ? '#FEF08A' : 'rgba(56, 189, 248, 0.36)';
+    ctx.strokeStyle = wallFlashR > 0 ? '#FEF08A' : 'rgba(56, 189, 248, 0.40)';
     ctx.lineWidth = 4 + wallFlashR * 4;
     ctx.beginPath();
     ctx.moveTo(arenaRight, arenaTop + 8);
     ctx.lineTo(arenaRight, slingY + 20);
     ctx.stroke();
 
-    ctx.strokeStyle = wallFlashT > 0 ? '#FEF08A' : 'rgba(255, 212, 59, 0.42)';
+    ctx.strokeStyle = wallFlashT > 0 ? '#FEF08A' : 'rgba(255, 212, 59, 0.45)';
     ctx.lineWidth = 4 + wallFlashT * 4;
     ctx.beginPath();
     ctx.moveTo(arenaLeft + 8, arenaTop);
     ctx.lineTo(arenaRight - 8, arenaTop);
     ctx.stroke();
+
+    // Stage Name Watermark Pill right under Top Bumper Wall
+    const bp = STAGE_BLUEPRINTS[stageIdx % STAGE_BLUEPRINTS.length];
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.45)';
+    ctx.font = '800 12px "PingFang SC", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(`🏰 第${stageIdx + 1}座要塞 · ${bp.name}`, w * 0.5, arenaTop + 8);
 
     // Stone Castle Foundation Ledge
     const lx = slingX - ledgeHalfW;
@@ -1329,6 +1513,29 @@ export function createDetail(progress, bridge) {
   }
 
   function drawCastleAndProps(ctx) {
+    // 0. Glowing Mechanism Guide Rails behind Moving Blocks!
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      if (!b.moveCfg) continue;
+      const mc = b.moveCfg;
+      const cy = b.baseY - b.h * 0.5;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.36)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      if (mc.oscAxis === 'y') {
+        ctx.moveTo(b.baseX, cy - mc.oscAmp * b.sy);
+        ctx.lineTo(b.baseX, cy + mc.oscAmp * b.sy);
+      } else {
+        ctx.moveTo(b.baseX - mc.oscAmp * b.sx, cy);
+        ctx.lineTo(b.baseX + mc.oscAmp * b.sx, cy);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
     // 1. 🟢 Q弹弹簧垫 Pinball Spring Bumpers
     for (let i = 0; i < springs.length; i++) {
       const sp = springs[i];
@@ -1361,32 +1568,52 @@ export function createDetail(progress, bridge) {
       ctx.restore();
     }
 
-    // 2. Stacked Wood & Ice Destructible Blocks
+    // 2. Stacked Wood, Ice & 玄铁 Stone Blocks
     for (let i = 0; i < blocks.length; i++) {
       const b = blocks[i];
       const bx = b.x - b.w * 0.5;
       const by = b.y - b.h;
       const isIce = b.mat === 'ice';
+      const isStone = b.mat === 'stone';
 
       ctx.save();
       ctx.fillStyle = b.flash > 0
-        ? '#FEF08A'
-        : (isIce ? 'rgba(56, 189, 248, 0.72)' : '#B45309');
-      roundRectPath(ctx, bx, by, b.w, b.h, 4);
+        ? (isStone ? '#FFFFFF' : '#FEF08A')
+        : (isStone ? '#334155' : (isIce ? 'rgba(56, 189, 248, 0.75)' : '#B45309'));
+      roundRectPath(ctx, bx, by, b.w, b.h, isStone ? 5 : 4);
       ctx.fill();
 
-      // Top highlight strip (zero gradient allocation!)
-      ctx.fillStyle = isIce ? 'rgba(224, 242, 254, 0.45)' : 'rgba(251, 191, 36, 0.28)';
+      // Top highlight bevel
+      ctx.fillStyle = isStone
+        ? 'rgba(203, 213, 225, 0.34)'
+        : (isIce ? 'rgba(224, 242, 254, 0.48)' : 'rgba(251, 191, 36, 0.28)');
       roundRectPath(ctx, bx + 2, by + 2, Math.max(2, b.w - 4), Math.max(2, b.h * 0.35), 2);
       ctx.fill();
 
-      ctx.strokeStyle = isIce ? '#BAE6FD' : '#78350F';
-      ctx.lineWidth = 2;
-      roundRectPath(ctx, bx, by, b.w, b.h, 4);
+      ctx.strokeStyle = isStone ? '#CBD5E1' : (isIce ? '#BAE6FD' : '#78350F');
+      ctx.lineWidth = isStone ? 2.4 : 2;
+      roundRectPath(ctx, bx, by, b.w, b.h, isStone ? 5 : 4);
       ctx.stroke();
 
-      // Crack lines on damaged wood block
-      if (!isIce && b.hp < b.maxHp) {
+      if (isStone) {
+        // Metallic corner rivets & 玄铁 chevron mark so armored stone reads instantly!
+        ctx.fillStyle = '#E2E8F0';
+        if (b.w >= 28 && b.h >= 14) {
+          ctx.beginPath();
+          ctx.arc(bx + 5, by + 5, 1.8, 0, Math.PI * 2);
+          ctx.arc(bx + b.w - 5, by + 5, 1.8, 0, Math.PI * 2);
+          ctx.arc(bx + 5, by + b.h - 5, 1.8, 0, Math.PI * 2);
+          ctx.arc(bx + b.w - 5, by + b.h - 5, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (b.moveCfg) {
+          ctx.fillStyle = '#FEF08A';
+          ctx.font = '900 10px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('⇄ 玄铁门', b.x, by + b.h * 0.52);
+        }
+      } else if (!isIce && b.hp < b.maxHp) {
         ctx.strokeStyle = '#451A03';
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -1398,11 +1625,29 @@ export function createDetail(progress, bridge) {
       ctx.restore();
     }
 
-    // 3. 💣 爆破炸药桶 TNT Barrels
+    // 3. 💣 爆破炸药桶 TNT Barrels (+ Iron Pendulum Chains on Stage 5!)
     for (let i = 0; i < tnts.length; i++) {
       const tn = tnts[i];
       if (tn.exploded) continue;
       const r = tn.r;
+
+      if (tn.moveCfg) {
+        ctx.save();
+        ctx.strokeStyle = '#94A3B8';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(tn.baseX, arenaTop + 22);
+        ctx.lineTo(tn.x, tn.y - r);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#FACC15';
+        ctx.beginPath();
+        ctx.arc(tn.baseX, arenaTop + 22, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
       const pulse = 1 + Math.sin(t * 9 + i) * 0.05;
       ctx.save();
       ctx.translate(tn.x, tn.y);
@@ -1415,7 +1660,6 @@ export function createDetail(progress, bridge) {
       ctx.lineWidth = 2.5;
       ctx.stroke();
 
-      // Metal barrel bands
       ctx.fillStyle = '#450A0A';
       ctx.fillRect(-r * 0.9, -r * 0.45, r * 1.8, 4);
       ctx.fillRect(-r * 0.9, r * 0.32, r * 1.8, 4);
@@ -1425,14 +1669,12 @@ export function createDetail(progress, bridge) {
       ctx.textBaseline = 'middle';
       ctx.fillText('💣', 0, 1);
 
-      // Sizzling fuse spark on top!
       ctx.fillStyle = Math.floor(t * 16) % 2 === 0 ? '#FEF08A' : '#F97316';
       ctx.beginPath();
       ctx.arc(4, -r - 3, 4, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
-      // Subtle pulsing 🎯 reticle on the first TNT barrel before Shot 1!
       if (!hasFiredEver && state === 'aim' && i === 0) {
         const retR = r + 11 + Math.sin(t * 9) * 3;
         ctx.save();
@@ -1446,26 +1688,29 @@ export function createDetail(progress, bridge) {
         ctx.font = '700 16px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('🎯', tn.x, tn.y - retR - 9);
+        ctx.fillText('🎯天窗火药', tn.x, tn.y - retR - 10);
         ctx.restore();
       }
     }
 
-    // 4. Target Hunters & Stage 5 Giant Boss
+    // 4. Target Hunters, 2-HP Armored Guards & 4-HP Stage 5 Giant Boss!
     for (let i = 0; i < hunters.length; i++) {
       const hu = hunters[i];
       const wobble = Math.sin(t * 6 + i * 1.4) * 0.06;
       const cy = hu.y - hu.drawSize * 0.46;
+      const sq = hu.squash || 0;
 
       drawSprite(ctx, assets.getHunter(hu.id), hu.x, cy, hu.drawSize, hu.drawSize * 1.08, {
         rot: wobble,
+        scaleX: 1 + sq * 0.28,
+        scaleY: 1 - sq * 0.22,
         shadow: true,
       });
 
       if (hu.flash > 0) {
         ctx.save();
-        ctx.globalAlpha = 0.65;
-        ctx.fillStyle = '#FEF08A';
+        ctx.globalAlpha = 0.72;
+        ctx.fillStyle = '#FFFFFF';
         ctx.beginPath();
         ctx.arc(hu.x, cy, hu.r, 0, Math.PI * 2);
         ctx.fill();
@@ -1473,7 +1718,7 @@ export function createDetail(progress, bridge) {
       }
 
       if (hu.isBoss) {
-        const bw = 68;
+        const bw = 76;
         const bx = hu.x - bw * 0.5;
         const by = hu.y - hu.drawSize - 8;
         ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
@@ -1486,7 +1731,18 @@ export function createDetail(progress, bridge) {
         ctx.fillStyle = '#FFD43B';
         ctx.font = '900 11px "PingFang SC", system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('👑 疯象·莫比', hu.x, by - 5);
+        ctx.fillText(`👑 疯象·莫比 (${hu.hp}/${hu.maxHp})`, hu.x, by - 5);
+      } else if (hu.maxHp >= 2) {
+        // Armored elite hunter HP bar
+        const bw = 40;
+        const bx = hu.x - bw * 0.5;
+        const by = hu.y - hu.drawSize - 4;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
+        roundRectPath(ctx, bx - 1, by - 1, bw + 2, 8, 4);
+        ctx.fill();
+        ctx.fillStyle = hu.hp >= 2 ? '#38BDF8' : '#EF4444';
+        roundRectPath(ctx, bx, by, Math.max(5, bw * (hu.hp / hu.maxHp)), 6, 3);
+        ctx.fill();
       }
     }
 
@@ -1508,7 +1764,6 @@ export function createDetail(progress, bridge) {
       drawSprite(ctx, assets.getHunter(rg.id), rg.x, rg.y, rg.size, rg.size, {
         rot: rg.rot,
       });
-      // Orbiting dizzy stars!
       ctx.font = '700 14px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -1526,48 +1781,49 @@ export function createDetail(progress, bridge) {
     if (shotsLeft > 0) {
       const queueCount = state === 'aim' ? shotsLeft - 1 : shotsLeft;
       for (let q = 0; q < queueCount; q++) {
-        const qId = EGGY_ORDER[(eggyCursor + (state === 'aim' ? 1 : 0) + q) % EGGY_ORDER.length];
-        const qx = slingX - 72 - q * 38;
-        const qy = slingY + 38 - Math.abs(Math.sin(t * 6 + q * 1.3)) * 7;
-        drawSprite(ctx, assets.getEggy(qId, 'pose'), qx, qy, 44, 44, { shadow: true });
+        const qId = getEggyForShot(stageShotIdx + (state === 'aim' ? 1 : 0) + q);
+        const qx = slingX - 68 - q * 34;
+        const qy = slingY + 38 - Math.abs(Math.sin(t * 6 + q * 1.3)) * 6;
+        drawSprite(ctx, assets.getEggy(qId, 'pose'), qx, qy, 42, 42, { shadow: true });
       }
     }
 
-    // Golden Dotted Trajectory Preview Line (when aiming OR 0.3s Ghost-Pull Parabolic Demo before Shot 1!)
+    // Skillful 15-Dot Fading Trajectory Preview Line (or Stage 1 Angled Ghost-Pull Tutorial!)
     if (state === 'aim' && aiming && previewCount > 0) {
       ctx.save();
       for (let i = 0; i < previewCount; i++) {
         const pt = previewPts[i];
-        const frac = 1 - i / (previewCount + 3);
+        const frac = 1 - i / MAX_PREVIEW_DOTS;
         if (pt.bounce) {
           ctx.strokeStyle = '#FEF08A';
-          ctx.lineWidth = 2.5;
+          ctx.lineWidth = 2.4;
+          ctx.globalAlpha = Math.max(0.25, frac);
           ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 10, 0, Math.PI * 2);
+          ctx.arc(pt.x, pt.y, 9, 0, Math.PI * 2);
           ctx.stroke();
         }
         ctx.fillStyle = i % 2 === 0 ? '#FEF08A' : '#FFD43B';
-        ctx.globalAlpha = 0.35 + frac * 0.65;
+        ctx.globalAlpha = 0.14 + frac * 0.82;
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, 2.6 + frac * 3.2, 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, 2.0 + frac * 3.4, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
     } else if (state === 'aim' && !hasFiredEver && !aiming) {
-      // 0.3s Visual Ghost-Pull Demo: ghost hand 👇 pulls down-left/down-right while parabolic arc sweeps across TNT!
-      const demoSway = Math.sin(t * 2.2) * 0.24;
-      const demoAngle = -Math.PI * 0.5 + demoSway;
-      const demoPower = 0.72 + Math.sin(t * 3.6) * 0.14;
+      // Crystal-clear Stage 1 Ghost-Pull Tutorial: demonstrates angled high-lob pull around the front stone shield!
+      const demoSide = Math.sin(t * 1.4) >= 0 ? 1 : -1;
+      const demoAngle = -Math.PI * 0.5 + demoSide * (0.34 + Math.sin(t * 3.2) * 0.06);
+      const demoPower = 0.84 + Math.sin(t * 3.6) * 0.08;
       updateTrajectoryPreview(demoAngle, demoPower);
 
       ctx.save();
       for (let i = 0; i < previewCount; i++) {
         const pt = previewPts[i];
-        const frac = 1 - i / (previewCount + 3);
+        const frac = 1 - i / MAX_PREVIEW_DOTS;
         ctx.fillStyle = i % 2 === 0 ? '#FEF08A' : '#FFD43B';
-        ctx.globalAlpha = (0.28 + frac * 0.56);
+        ctx.globalAlpha = 0.16 + frac * 0.68;
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, 2.4 + frac * 3.0, 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, 2.0 + frac * 3.1, 0, Math.PI * 2);
         ctx.fill();
       }
       previewCount = 0;
@@ -1576,7 +1832,6 @@ export function createDetail(progress, bridge) {
       const gx = clamp(slingX - Math.cos(demoAngle) * demoPullLen, arenaLeft + 28, arenaRight - 28);
       const gy = clamp(slingY - Math.sin(demoAngle) * demoPullLen, slingY + 18, safe.bottom - 24);
 
-      // Glowing pull-down guide vector from slingshot pouch to ghost hand
       ctx.globalAlpha = 0.75;
       ctx.strokeStyle = '#FFD43B';
       ctx.lineWidth = 2.5;
@@ -1587,7 +1842,6 @@ export function createDetail(progress, bridge) {
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Animated Ghost Hand 👇 Pulling Down-Left / Down-Right below Pouch
       ctx.globalAlpha = 1;
       ctx.fillStyle = 'rgba(255, 212, 59, 0.28)';
       ctx.beginPath();
@@ -1603,7 +1857,7 @@ export function createDetail(progress, bridge) {
       ctx.restore();
     }
 
-    // --- Big Golden Slingshot (Back Elastic + Y-Fork + Loaded Eggy + Front Elastic) ---
+    // --- Big Golden Slingshot ---
     const forkL = slingX - 32;
     const forkR = slingX + 32;
     const forkTop = slingY - 18;
@@ -1613,7 +1867,6 @@ export function createDetail(progress, bridge) {
     ctx.save();
     ctx.lineCap = 'round';
 
-    // Back elastic band
     ctx.strokeStyle = '#CA8A04';
     ctx.lineWidth = 6;
     ctx.beginPath();
@@ -1621,7 +1874,6 @@ export function createDetail(progress, bridge) {
     ctx.lineTo(drawPx, drawPy);
     ctx.stroke();
 
-    // Golden Y-Fork Post
     ctx.strokeStyle = '#B45309';
     ctx.lineWidth = 14;
     ctx.beginPath();
@@ -1636,31 +1888,27 @@ export function createDetail(progress, bridge) {
     ctx.lineWidth = 6;
     ctx.stroke();
 
-    // Pedestal base
     ctx.fillStyle = '#78350F';
     roundRectPath(ctx, slingX - 24, slingY + 48, 48, 12, 6);
     ctx.fill();
 
-    // Loaded Eggy in Pouch
     if (state === 'aim' && shotsLeft > 0) {
       const pose = currentEggyId === 'red' ? 'angry' : 'pose';
       drawSprite(ctx, assets.getEggy(currentEggyId, pose), drawPx, drawPy - 4, 62, 62, {
         shadow: false,
       });
 
-      // Tiny skill icon tag above loaded Eggy
-      const skillTag = isFishSkillEggy(currentEggyId) ? '🐟重锤' : '✨分身';
+      const skillTag = isFishSkillEggy(currentEggyId) ? '🐟重锤俯冲' : '✨三连分身';
       drawBadge(ctx, drawPx, drawPy - 38, skillTag, {
-        bg: 'rgba(15, 23, 42, 0.88)',
+        bg: 'rgba(15, 23, 42, 0.90)',
         color: '#FEF08A',
-        border: 'rgba(255, 212, 59, 0.55)',
+        border: isFishSkillEggy(currentEggyId) ? '#FFD43B' : '#38BDF8',
         fontSize: 10,
         h: 19,
         padX: 6,
       });
     }
 
-    // Front elastic band + leather pouch
     ctx.strokeStyle = '#FEF08A';
     ctx.lineWidth = 5;
     ctx.beginPath();
@@ -1677,7 +1925,7 @@ export function createDetail(progress, bridge) {
     for (let i = 0; i < flyingEggies.length; i++) {
       const eg = flyingEggies[i];
       if (!skillUsed && i === 0) {
-        const showDiscovery = totalShotsFired <= 2 && state === 'flying' && flightElapsed > 0.12;
+        const showDiscovery = totalShotsFired <= 3 && state === 'flying' && flightElapsed > 0.12;
         const pulseR = eg.r + (showDiscovery ? 11 + Math.sin(t * 16) * 4 : 7 + Math.sin(t * 14) * 3);
         ctx.save();
         if (showDiscovery) {
@@ -1696,14 +1944,25 @@ export function createDetail(progress, bridge) {
         ctx.restore();
       }
       if (eg.fishAura) {
-        const fa = t * 16;
+        // Golden meteor dive-bomb comet trail + spinning Salted Fish!
+        ctx.save();
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.34)';
+        ctx.beginPath();
+        ctx.moveTo(eg.x - 18, eg.y);
+        ctx.lineTo(eg.x - eg.vx * 0.08, eg.y - eg.vy * 0.08);
+        ctx.lineTo(eg.x + 18, eg.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        const fa = t * 18;
         drawSprite(
           ctx,
           assets.getProp('prop_fish'),
           eg.x + Math.cos(fa) * 28,
           eg.y + Math.sin(fa) * 28,
-          38,
-          38,
+          40,
+          40,
           { rot: fa },
         );
       }
@@ -1721,10 +1980,9 @@ export function createDetail(progress, bridge) {
         rot: eg.rot,
       });
 
-      // Mid-Air Skill Discovery floating tag on first 2 shots right around the flying lead Eggy!
-      if (i === 0 && totalShotsFired <= 2 && state === 'flying' && !skillUsed && flightElapsed > 0.12) {
-        const skillTag = isFishSkillEggy(eg.id) ? '👆点屏爆破!' : '👆点屏分身!';
-        const tagX = clamp(eg.x, arenaLeft + 52, arenaRight - 52);
+      if (i === 0 && totalShotsFired <= 3 && state === 'flying' && !skillUsed && flightElapsed > 0.12) {
+        const skillTag = isFishSkillEggy(eg.id) ? '👆点屏重锤俯冲!' : '👆点屏三连分身!';
+        const tagX = clamp(eg.x, arenaLeft + 58, arenaRight - 58);
         const tagY = eg.y > arenaTop + 58 ? eg.y - eg.r - 22 : eg.y + eg.r + 22;
         drawBadge(ctx, tagX, tagY, skillTag, {
           bg: 'rgba(15, 23, 42, 0.92)',
@@ -1737,24 +1995,27 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // Bottom Contextual 1-Line Action Cue
-    if (state === 'aim' && !hasFiredEver && !aiming) {
-      drawBadge(ctx, w * 0.5, safe.bottom - 22, '👇 下半屏任意处下拉瞄准炸药桶 · 松手发射!', {
-        bg: 'rgba(15, 23, 42, 0.88)',
+    // Bottom Contextual Tactical Action Cue
+    const bp = STAGE_BLUEPRINTS[stageIdx % STAGE_BLUEPRINTS.length];
+    if (state === 'aim' && !aiming) {
+      drawBadge(ctx, w * 0.5, safe.bottom - 22, bp.hint, {
+        bg: 'rgba(15, 23, 42, 0.90)',
         color: '#FEF08A',
         border: 'rgba(255, 212, 59, 0.55)',
-        fontSize: 12.5,
+        fontSize: 12,
         h: 28,
-        padX: 12,
+        padX: 11,
       });
     } else if (state === 'flying' && !skillUsed && flyingEggies.length > 0) {
       const lead = flyingEggies[0];
-      const label = isFishSkillEggy(lead.id) ? '👆 点屏触发：🐟咸鱼重锤爆破!' : '👆 点屏触发：✨三连分身蛋!';
+      const label = isFishSkillEggy(lead.id)
+        ? '👆 点屏触发：🐟咸鱼重锤俯冲 (碎玄铁盾!)'
+        : '👆 点屏触发：✨三连分身蛋!';
       drawBadge(ctx, w * 0.5, safe.bottom - 22, label, {
         bg: 'rgba(14, 116, 144, 0.92)',
         color: '#FEF08A',
         border: '#38BDF8',
-        fontSize: 13,
+        fontSize: 12.5,
         h: 28,
         padX: 12,
       });
@@ -1783,7 +2044,7 @@ export function createDetail(progress, bridge) {
       padX: 11,
     });
 
-    const eggyPips = '🥚'.repeat(shotsLeft) + '·'.repeat(Math.max(0, SHOTS_PER_STAGE - shotsLeft));
+    const eggyPips = '🥚'.repeat(shotsLeft) + '·'.repeat(Math.max(0, stageMaxShots - shotsLeft));
     drawBadge(ctx, w * 0.5, y, `${eggyPips} · 剩${hunters.length}怪 · ${score}分`, {
       bg: 'rgba(15, 23, 42, 0.86)',
       color: '#FFFFFF',
@@ -1800,7 +2061,7 @@ export function createDetail(progress, bridge) {
     if (!layoutReady) layout(w, h);
 
     ctx.save();
-    juice.applyShake(ctx);
+    juice.applyShake(ctx, w, h);
     drawPinballArena(ctx, w, h);
     drawCastleAndProps(ctx);
     drawSlingshotAndEggies(ctx, w);

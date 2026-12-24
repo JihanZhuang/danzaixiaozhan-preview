@@ -9,6 +9,47 @@ import {
   createJuice,
 } from '../../../shared/canvas-ui.js';
 
+const BGM_URL = './assets/elegance_bgm.mp3';
+const FEED_BPM = 116;
+const LANE_COLORS = ['#38BDF8', '#FDE047', '#FB7185'];
+
+function ensureBgmPrefetch(progress, audio) {
+  if (progress._bgmPrefetch) return progress._bgmPrefetch;
+  const store = {
+    rawBytes: null,
+    blobUrl: '',
+    audioBuffer: null,
+    promise: null,
+  };
+  progress._bgmPrefetch = store;
+  if (typeof fetch !== 'function') return store;
+
+  store.promise = fetch(BGM_URL)
+    .then((res) => (res.ok ? res.arrayBuffer() : null))
+    .then((arr) => {
+      if (!arr) return null;
+      store.rawBytes = arr;
+      if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && URL.createObjectURL) {
+        try {
+          store.blobUrl = URL.createObjectURL(new Blob([arr], { type: 'audio/mpeg' }));
+        } catch (_) {}
+      }
+      const ac = audio?.getContext?.();
+      if (ac) {
+        return ac.decodeAudioData(arr.slice(0))
+          .then((buf) => {
+            if (buf) store.audioBuffer = buf;
+            return buf;
+          })
+          .catch(() => null);
+      }
+      return null;
+    })
+    .catch(() => null);
+
+  return store;
+}
+
 function drawBriefcase(ctx, x, y, tilt = 0, scale = 1) {
   ctx.save();
   ctx.translate(x, y);
@@ -145,6 +186,9 @@ export function createFeed(progress, bridge) {
   const assets = progress.assets || (progress.assets = createAssetBank());
   const juice = createJuice();
 
+  // Eagerly prefetch & silently decode BGM into RAM right from Frame 0!
+  ensureBgmPrefetch(progress, audio);
+
   assets.preload([
     ['eggies', 'yellow_pose'],
     ['eggies', 'pink_pose'],
@@ -155,8 +199,10 @@ export function createFeed(progress, bridge) {
 
   let t = 0;
   let stepBounce = 0;
-  let stepSide = 1;
+  let heroLane = 1;
+  let heroOffsetX = 0;
   let taps = 0;
+  const laneFlash = [0, 0, 0];
   let ctaRect = { x: 0, y: 0, w: 248, h: 64 };
   let bgCacheKey = '';
   let bgGrad = null;
@@ -165,34 +211,48 @@ export function createFeed(progress, bridge) {
     playable() { return true; },
     layout(w, h) {
       const safe = bridge.getSafeRect();
-      const ctaY = Math.min(safe.bottom - 70, h * 0.76);
+      const ctaY = Math.min(safe.bottom - 68, h * 0.77);
       const safeW = bridge.getSymSafeWidth(ctaY + 32, 20);
-      const bw = Math.min(266, Math.max(180, safeW - 14));
+      const bw = Math.min(268, Math.max(180, safeW - 14));
       ctaRect = { x: w * 0.5 - bw * 0.5, y: ctaY, w: bw, h: 64 };
     },
     update(dt) {
       t += dt;
-      stepBounce = Math.max(0, stepBounce - dt * 3.6);
+      stepBounce = Math.max(0, stepBounce - dt * 4.2);
+      const targetX = (heroLane - 1) * 44;
+      heroOffsetX += (targetX - heroOffsetX) * Math.min(1, dt * 15);
+      for (let i = 0; i < 3; i++) {
+        laneFlash[i] = Math.max(0, laneFlash[i] - dt * 3.8);
+      }
       juice.update(dt);
     },
     pointer(type, pt) {
       if (type !== 'pointerdown') return;
       audio.unlock();
+      ensureBgmPrefetch(progress, audio);
+
       if (hitRect(pt, ctaRect)) {
         audio.play('win', 0.74);
         bridge.enterDetail();
         return;
       }
+
+      const w = Math.max(320, ctaRect.x * 2 + ctaRect.w);
+      const lane = pt.x < w * 0.36 ? 0 : (pt.x > w * 0.64 ? 2 : 1);
+      heroLane = lane;
+      laneFlash[lane] = 1.0;
       taps++;
       progress.feedTaps = taps;
       stepBounce = 1;
-      stepSide = -stepSide;
-      const notes = [1.0, 1.12, 1.26, 1.34, 1.5];
-      audio.play('combo', 0.78, notes[taps % notes.length]);
-      audio.play('pop', 0.62, 1.12);
-      juice.burst(pt.x, pt.y, 16, ['#FDE047', '#FB7185', '#38BDF8', '#FFFFFF'], 240, 6);
-      juice.ring(pt.x, pt.y, 76, '#FDE047');
-      juice.floatText(pt.x, pt.y - 24, taps % 2 === 1 ? '🎩 优雅永不过时!' : '💐 踩拍360°转圈!', '#FDE047', 23);
+
+      audio.playCombo('combo', taps % 8, 0.78);
+      audio.play('pop', 0.58, 1.08 + lane * 0.1);
+      juice.punch(6, (lane - 1) * 0.6, 1, 0.015);
+      juice.slash(pt.x, pt.y, (lane - 1) * 0.35 + 0.35, 68, LANE_COLORS[lane], 6);
+      juice.burst(pt.x, pt.y, 16, ['#FDE047', '#FB7185', '#38BDF8', '#FFFFFF'], 250, 6);
+      juice.ring(pt.x, pt.y, 76, LANE_COLORS[lane]);
+      const callouts = ['◀ 左踏步 PERFECT!', '🌹 360°优雅回旋!', '右踏步 PERFECT! ▶'];
+      juice.floatText(pt.x, pt.y - 24, callouts[lane], LANE_COLORS[lane], 22);
     },
     draw(ctx, w, h) {
       const safe = bridge.getSafeRect();
@@ -201,109 +261,157 @@ export function createFeed(progress, bridge) {
       if (key !== bgCacheKey) {
         bgCacheKey = key;
         bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-        bgGrad.addColorStop(0, '#090d22');
-        bgGrad.addColorStop(0.52, '#1d133d');
-        bgGrad.addColorStop(1, '#0b1026');
+        bgGrad.addColorStop(0, '#080c20');
+        bgGrad.addColorStop(0.46, '#1e1342');
+        bgGrad.addColorStop(1, '#090e24');
       }
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, w, h);
 
-      // Warm golden streetlamp spotlight cone
-      const floorY = Math.min(ctaRect.y - 54, h * 0.62);
-      const cone = ctx.createRadialGradient(cx, safe.top + 86, 14, cx, floorY, w * 0.65);
-      cone.addColorStop(0, 'rgba(253, 224, 71, 0.30)');
-      cone.addColorStop(0.55, 'rgba(244, 114, 182, 0.12)');
+      ctx.save();
+      juice.applyShake(ctx, w, h);
+
+      const stageY = Math.round(Math.min(h * 0.45, safe.top + 240));
+      const hitY = Math.round(ctaRect.y - 46);
+
+      // Warm golden & rose stage spotlight cone
+      const cone = ctx.createRadialGradient(cx, safe.top + 82, 14, cx, stageY, w * 0.62);
+      cone.addColorStop(0, 'rgba(253, 224, 71, 0.32)');
+      cone.addColorStop(0.55, 'rgba(244, 114, 182, 0.14)');
       cone.addColorStop(1, 'rgba(15, 23, 42, 0)');
       ctx.fillStyle = cone;
-      ctx.fillRect(0, 0, w, h);
+      ctx.fillRect(0, 0, w, stageY + 40);
 
-      // Neon Rain-Puddle Runway Perspective Floor
-      ctx.save();
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
-      ctx.lineWidth = 1.5;
-      const horizonY = safe.top + 195;
-      for (let i = -3; i <= 3; i++) {
-        ctx.beginPath();
-        ctx.moveTo(cx + i * 24, horizonY);
-        ctx.lineTo(cx + i * 95, ctaRect.y + 30);
-        ctx.stroke();
-      }
-      for (let r = 0; r < 5; r++) {
-        const py = horizonY + Math.pow((r + ((t * 0.7) % 1)) / 5, 1.5) * (ctaRect.y - horizonY + 10);
-        ctx.beginPath();
-        ctx.moveTo(24, py);
-        ctx.lineTo(w - 24, py);
-        ctx.stroke();
-      }
-      ctx.restore();
-
-      // Beat pulse @ 84 BPM
-      const beatPhase = (t * (84 / 60)) % 1;
+      // Beat pulse @ 116 BPM
+      const beatVal = t * (FEED_BPM / 60);
+      const beatPhase = beatVal % 1;
+      const autoDemoLane = Math.floor(beatVal) % 3;
       const beatHop = Math.abs(Math.sin(beatPhase * Math.PI)) * 11 + Math.sin(stepBounce * Math.PI) * 18;
-      const sway = Math.sin(t * (84 / 60) * Math.PI) * 0.10 + stepSide * stepBounce * 0.12;
+      const sway = Math.sin(beatVal * Math.PI) * 0.11 + (heroOffsetX / 44) * 0.14;
 
-      // Co-star Joker/Clown dancing in sync at back-right!
+      // Co-star Joker/Clown dancing in sync on stage!
       drawSprite(
         ctx,
         assets.getHunter('clown'),
-        cx + 76,
-        floorY - 58 - beatHop * 0.75,
-        88,
-        96,
-        { rot: -sway * 0.8, shadow: true },
+        cx + 78 - heroOffsetX * 0.32,
+        stageY - 52 - beatHop * 0.78,
+        82,
+        90,
+        { rot: -sway * 0.85, shadow: true },
       );
 
-      // Shrinking Golden Rhythm Halo around Hero Eggy's feet!
-      const outerR = 34 + (1 - beatPhase) * 56;
-      ctx.save();
-      ctx.strokeStyle = '#FDE047';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.ellipse(cx - 10, floorY + 6, 44, 17, 0, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.strokeStyle = 'rgba(244, 114, 182, 0.82)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.ellipse(cx - 10, floorY + 6, outerR, outerR * 0.39, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-
       // Hero Gentleman Yellow Eggy holding Briefcase + Rose Bouquet!
-      const heroX = cx - 10;
-      const heroY = floorY - 38 - beatHop;
-      drawSprite(ctx, assets.getEggy('yellow', 'pose'), heroX, heroY, 102, 102, {
+      const heroX = cx - 8 + heroOffsetX;
+      const heroY = stageY - 38 - beatHop;
+      drawSprite(ctx, assets.getEggy('yellow', 'pose'), heroX, heroY, 96, 96, {
         rot: sway,
         shadow: true,
       });
-      drawSunglassesAndBowtie(ctx, heroX + sway * 18, heroY - 2, 0.96);
-      drawBriefcase(ctx, heroX - 46, heroY + 12 + Math.sin(t * 5) * 4, sway - 0.15, 0.95);
-      drawRoseBouquet(ctx, heroX + 47, heroY + 6 - Math.sin(t * 5) * 4, sway + 0.22, 0.98);
+      drawSunglassesAndBowtie(ctx, heroX + sway * 16, heroY - 2, 0.92);
+      drawBriefcase(ctx, heroX - 44, heroY + 11 + Math.sin(t * 6) * 4, sway - 0.16, 0.92);
+      drawRoseBouquet(ctx, heroX + 45, heroY + 5 - Math.sin(t * 6) * 4, sway + 0.22, 0.94);
+
+      // Unmistakable Mini 3-Lane Perspective Rhythm Highway Preview (stageY -> hitY)
+      const topW = 138;
+      const botW = Math.min(336, w - 26);
+      ctx.save();
+      ctx.fillStyle = 'rgba(7, 11, 28, 0.86)';
+      ctx.beginPath();
+      ctx.moveTo(cx - topW * 0.5, stageY);
+      ctx.lineTo(cx + topW * 0.5, stageY);
+      ctx.lineTo(cx + botW * 0.5, hitY + 18);
+      ctx.lineTo(cx - botW * 0.5, hitY + 18);
+      ctx.closePath();
+      ctx.fill();
+
+      // Lane flash beams + lane divider rails
+      for (let lane = 0; lane < 3; lane++) {
+        const tl0 = cx - topW * 0.5 + (topW / 3) * lane;
+        const tl1 = tl0 + topW / 3;
+        const bl0 = cx - botW * 0.5 + (botW / 3) * lane;
+        const bl1 = bl0 + botW / 3;
+        const flashA = Math.max(laneFlash[lane], autoDemoLane === lane && beatPhase < 0.22 ? (1 - beatPhase / 0.22) * 0.45 : 0);
+        if (flashA > 0.01) {
+          const lg = ctx.createLinearGradient(0, hitY, 0, stageY);
+          lg.addColorStop(0, LANE_COLORS[lane]);
+          lg.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.globalAlpha = flashA * 0.36;
+          ctx.fillStyle = lg;
+          ctx.beginPath();
+          ctx.moveTo(tl0, stageY);
+          ctx.lineTo(tl1, stageY);
+          ctx.lineTo(bl1, hitY);
+          ctx.lineTo(bl0, hitY);
+          ctx.closePath();
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+      }
+
+      for (let rail = 0; rail <= 3; rail++) {
+        const tx = cx - topW * 0.5 + (topW / 3) * rail;
+        const bx = cx - botW * 0.5 + (botW / 3) * rail;
+        ctx.strokeStyle = rail === 0 || rail === 3 ? 'rgba(253, 224, 71, 0.78)' : 'rgba(148, 163, 184, 0.38)';
+        ctx.lineWidth = rail === 0 || rail === 3 ? 2.4 : 1.4;
+        ctx.beginPath();
+        ctx.moveTo(tx, stageY);
+        ctx.lineTo(bx, hitY + 16);
+        ctx.stroke();
+      }
+
+      // 3 Receptor Pads + 3 Gliding Preview Notes on the 3 Lanes!
+      for (let lane = 0; lane < 3; lane++) {
+        const padX = cx + (lane - 1) * (botW / 3);
+        const padW = (botW / 3) * 0.82;
+        const col = LANE_COLORS[lane];
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        roundRectPath(ctx, padX - padW * 0.5, hitY - 12, padW, 24, 12);
+        ctx.fill();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+
+        // Falling demo note brick per lane
+        const u = ((beatVal * 0.5 + lane * 0.33) % 1);
+        const p = u * u * 0.35 + u * 0.65;
+        const ny = stageY + p * (hitY - stageY);
+        const curW = topW + p * (botW - topW);
+        const nx = cx + (lane - 1) * (curW / 3);
+        const nw = (curW / 3) * 0.76;
+        const nh = 10 + p * 12;
+        ctx.fillStyle = col;
+        roundRectPath(ctx, nx - nw * 0.5, ny - nh * 0.5, nw, nh, 6);
+        ctx.fill();
+        ctx.strokeStyle = '#FFFBEB';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+      ctx.restore();
 
       // Title, Badge & CTA
-      ctx.save();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = '900 29px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+      ctx.font = '900 28px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
       ctx.lineWidth = 7;
-      ctx.strokeStyle = 'rgba(9, 13, 34, 0.92)';
-      ctx.strokeText('蛋仔节奏秀：优雅永不过时', cx, safe.top + 32, w - 24);
+      ctx.strokeStyle = 'rgba(9, 13, 34, 0.94)';
+      ctx.strokeText('蛋仔节奏秀：优雅永不过时', cx, safe.top + 30, w - 24);
       ctx.fillStyle = '#FDE047';
-      ctx.fillText('蛋仔节奏秀：优雅永不过时', cx, safe.top + 32, w - 24);
+      ctx.fillText('蛋仔节奏秀：优雅永不过时', cx, safe.top + 30, w - 24);
 
-      drawBadge(ctx, cx, safe.top + 74, '🎵 纯享电钢琴八音盒卡点 · 展臂360°优雅转圈!', {
-        bg: 'rgba(15, 23, 42, 0.84)',
+      drawBadge(ctx, cx, safe.top + 70, '🎵 三轨踩拍下落音游 · 玫瑰回旋卡点秀', {
+        bg: 'rgba(15, 23, 42, 0.88)',
         color: '#FFFBEB',
-        border: 'rgba(253, 224, 71, 0.60)',
-        fontSize: 13,
+        border: 'rgba(253, 224, 71, 0.68)',
+        fontSize: 13.5,
         h: 30,
       });
 
-      ctx.fillStyle = 'rgba(255, 251, 235, 0.88)';
-      ctx.font = '700 13.5px "PingFang SC", system-ui, sans-serif';
-      ctx.fillText('点屏幕试跳优雅垫步 · 点下方开启纯享音乐舞台!', cx, ctaRect.y - 18);
+      ctx.fillStyle = 'rgba(255, 251, 235, 0.92)';
+      ctx.font = '700 13px "PingFang SC", system-ui, sans-serif';
+      ctx.fillText('点左/中/右轨道试拍 · 点下方开启116BPM三轨音游!', cx, ctaRect.y - 14, w - 24);
 
-      const pulse = 1 + Math.sin(t * 5.2) * 0.032;
+      const pulse = 1 + Math.sin(t * 5.8) * 0.032;
+      ctx.save();
       ctx.translate(cx, ctaRect.y + ctaRect.h * 0.5);
       ctx.scale(pulse, pulse);
       ctx.translate(-cx, -(ctaRect.y + ctaRect.h * 0.5));
@@ -317,6 +425,7 @@ export function createFeed(progress, bridge) {
       });
       ctx.restore();
 
+      ctx.restore();
       juice.draw(ctx);
     },
     cancel() {},

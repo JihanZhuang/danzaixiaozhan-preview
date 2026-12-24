@@ -73,8 +73,8 @@ export function createDetail(progress, bridge) {
   let highestPlatY = 0;
   let lastSafePlatY = 0;
   let nextCannonMeters = 130;
-  let hitStop = 0;
   let comboStreak = 0;
+  let comboTimer = 0;
 
   // Player state
   const player = {
@@ -268,7 +268,7 @@ export function createDetail(progress, bridge) {
     bonusMeters = 0;
     maxAltitude = 0;
     comboStreak = 0;
-    hitStop = 0;
+    comboTimer = 0;
     nextCannonMeters = 120 + Math.floor(Math.random() * 26);
     platforms = [];
     items = [];
@@ -354,11 +354,11 @@ export function createDetail(progress, bridge) {
   }
 
   function getRankTitle(m) {
-    if (m >= 2500) return { badge: '🌌 宇宙冲天蛋神', sub: '已经突破蛋仔岛大气层啦!' };
-    if (m >= 1500) return { badge: '🚀 咸鱼火箭王', sub: '脚踩弹簧手提咸鱼，根本停不下来!' };
-    if (m >= 800) return { badge: '☁️ 云端蹦迪达人', sub: '节奏稳健，云朵都被你踩软了!' };
-    if (m >= 350) return { badge: '🎈 盲盒跃迁手', sub: '再吃一条咸鱼就能直冲星空!' };
-    return { badge: '🥚 萌新蹦蹦蛋', sub: '左右拖动屏幕，踩弹簧飞更高!' };
+    if (m >= 2500) return { badge: '🌌 宇宙冲天蛋神', sub: '冲出蛋仔岛大气层 · 无人能挡!' };
+    if (m >= 1500) return { badge: '🚀 咸鱼火箭王', sub: '弹簧连踩接火箭 · 一飞冲天!' };
+    if (m >= 800) return { badge: '☁️ 云端蹦迪达人', sub: '节奏稳准 · 云朵都被踩出火星!' };
+    if (m >= 350) return { badge: '🎈 盲盒跃迁手', sub: '抢咸鱼钻大炮 · 直冲星空!' };
+    return { badge: '🥚 萌新蹦蹦蛋', sub: '左右滑屏踩弹簧 · 还能飞更高!' };
   }
 
   initBgProps();
@@ -467,64 +467,65 @@ export function createDetail(progress, bridge) {
     update(dt) {
       t += dt;
       juice.update(dt);
+      const simDt = juice.consumeDt(dt);
 
-      if (hitStop > 0) {
-        hitStop -= dt;
-        return;
+      if (comboTimer > 0) {
+        comboTimer -= simDt;
+        if (comboTimer <= 0) comboStreak = 0;
       }
 
       // Recover squash & stretch smoothly
-      player.sx += (1 - player.sx) * Math.min(1, dt * 11);
-      player.sy += (1 - player.sy) * Math.min(1, dt * 11);
-      if (player.invulnTimer > 0) player.invulnTimer -= dt;
+      player.sx += (1 - player.sx) * Math.min(1, simDt * 11);
+      player.sy += (1 - player.sy) * Math.min(1, simDt * 11);
+      if (player.invulnTimer > 0) player.invulnTimer -= simDt;
       if (player.poseTimer > 0) {
-        player.poseTimer -= dt;
+        player.poseTimer -= simDt;
         if (player.poseTimer <= 0) player.pose = 'std';
       }
 
       // Ambient clouds
       for (const c of clouds) {
-        c.x += c.speed * dt;
+        c.x += c.speed * simDt;
         if (c.x > w + 70) c.x = -70;
       }
 
       // Falling cracked biscuit debris
       for (let i = brokenBits.length - 1; i >= 0; i--) {
         const b = brokenBits[i];
-        b.vy += 1200 * dt;
-        b.x += b.vx * dt;
-        b.y += b.vy * dt;
-        b.rot += b.vr * dt;
-        b.life -= dt;
+        b.vy += 1200 * simDt;
+        b.x += b.vx * simDt;
+        b.y += b.vy * simDt;
+        b.rot += b.vr * simDt;
+        b.life -= simDt;
         if (b.life <= 0) brokenBits.splice(i, 1);
       }
 
       // Update rainbow star trail particles
       for (let i = rainbowStars.length - 1; i >= 0; i--) {
         const rs = rainbowStars[i];
-        rs.life -= dt;
-        rs.x += rs.vx * dt;
-        rs.y += rs.vy * dt;
-        rs.rot += rs.vr * dt;
+        rs.life -= simDt;
+        rs.x += rs.vx * simDt;
+        rs.y += rs.vy * simDt;
+        rs.rot += rs.vr * simDt;
         if (rs.life <= 0) rainbowStars.splice(i, 1);
       }
 
       // Animate Party Launch Cannons (idle inviting tilt / aim-up charge / blast recoil)
       for (const cn of cannons) {
         if (cn.loading) {
-          cn.aimAng += (0 - cn.aimAng) * Math.min(1, dt * 24);
+          cn.aimAng += (0 - cn.aimAng) * Math.min(1, simDt * 24);
         } else if (!cn.used) {
           cn.aimAng = Math.sin(t * 3.4 + cn.phase) * 0.34;
         }
-        if (cn.recoil > 0) cn.recoil = Math.max(0, cn.recoil - dt * 3.6);
+        if (cn.recoil > 0) cn.recoil = Math.max(0, cn.recoil - simDt * 3.6);
       }
 
       if (phase === 'gameover') return;
 
       // Idle cheerful hop on launchpad before player touches/moves
       if (phase === 'ready') {
-        player.vy += GRAVITY * dt;
-        player.y += player.vy * dt;
+        player.vy += GRAVITY * simDt;
+        player.y += player.vy * simDt;
         const floorY = h * 0.78;
         if (player.y >= floorY - 34 && player.vy > 0) {
           player.y = floorY - 34;
@@ -542,28 +543,28 @@ export function createDetail(progress, bridge) {
         if (keys.right) keyDir += 1;
 
         if (keyDir !== 0) {
-          player.vx += (keyDir * 470 - player.vx) * Math.min(1, dt * 16);
-          player.x += player.vx * dt;
+          player.vx += (keyDir * 470 - player.vx) * Math.min(1, simDt * 16);
+          player.x += player.vx * simDt;
           player.facing = keyDir;
         } else if (pointerActive) {
           if (dragAccum >= 6) {
             // Position already moved 1:1 in pointermove; decay residual velocity smoothly without fighting finger!
-            player.vx *= Math.exp(-dt * 15);
-            player.x += player.vx * dt * 0.16;
+            player.vx *= Math.exp(-simDt * 15);
+            player.x += player.vx * simDt * 0.16;
           } else if (t - pointerDownTime > 0.06) {
             // Stationary hold without dragging: gentle nudge toward held side
             const diffX = pointerX - player.x;
             if (Math.abs(diffX) > 18) {
               const dir = diffX > 0 ? 1 : -1;
               const targetVx = dir * Math.min(330, Math.abs(diffX) * 3.4);
-              player.vx += (targetVx - player.vx) * Math.min(1, dt * 14);
-              player.x += player.vx * dt;
+              player.vx += (targetVx - player.vx) * Math.min(1, simDt * 14);
+              player.x += player.vx * simDt;
               player.facing = dir;
             }
           }
         } else {
-          player.vx *= Math.exp(-dt * 9.5);
-          player.x += player.vx * dt;
+          player.vx *= Math.exp(-simDt * 9.5);
+          player.x += player.vx * simDt;
         }
 
         // Seamless screen wrap-around preserving fractional delta!
@@ -589,6 +590,8 @@ export function createDetail(progress, bridge) {
             player.flipAng = 0;
             audio.play('click', 0.85, 1.08);
             audio.play('pop', 0.72, 0.94);
+            juice.punch(5, 0, 1, 0.014);
+            juice.slash(cn.x, cn.y - camY, Math.PI * 0.25, 64, '#E9D5FF', 5.5);
             juice.ring(cn.x, cn.y - camY, 68, '#C084FC');
             break;
           }
@@ -600,9 +603,9 @@ export function createDetail(progress, bridge) {
 
       if (player.inCannon && phase === 'playing') {
         const cn = player.inCannon;
-        player.cannonLoadTimer -= dt;
-        player.x += (cn.x - player.x) * Math.min(1, dt * 28);
-        player.y += (cn.y - 6 - player.y) * Math.min(1, dt * 28);
+        player.cannonLoadTimer -= simDt;
+        player.x += (cn.x - player.x) * Math.min(1, simDt * 28);
+        player.y += (cn.y - 6 - player.y) * Math.min(1, simDt * 28);
         if (!player.cannonTickPlayed && player.cannonLoadTimer <= CANNON_LOAD_DUR * 0.5) {
           player.cannonTickPlayed = true;
           audio.play('click', 0.88, 1.42);
@@ -622,51 +625,62 @@ export function createDetail(progress, bridge) {
           player.flipping = true;
           player.flipAng = 0;
           bonusMeters += 150;
-          comboStreak += 2;
+          comboStreak++;
+          comboTimer = 6.5;
+          const comboBounceStep = Math.max(0, comboStreak - 1);
+          const px = cn.x;
+          const py = cn.y - camY - 12;
           audio.play('slam', 0.92, 1.06);
           audio.play('rocket', 0.95, 1.14);
+          audio.playCombo('boing', comboBounceStep, 0.88);
+          juice.hitStop(0.038);
+          juice.punch(10, 0, 1, 0.022);
+          juice.slash(px, py, 0, 82, '#FEF08A', 7);
+          juice.flash('#FEF08A', 0.22, 0.08);
           juice.addShake(16);
-          juice.ring(cn.x, cn.y - camY - 12, 145, '#FFD43B');
-          juice.ring(cn.x, cn.y - camY - 12, 105, '#C084FC');
-          juice.burst(cn.x, cn.y - camY - 14, 34, ['#FFD43B', '#C084FC', '#FF7EB6', '#4CC9F0', '#8CE99A', '#FFFFFF'], 430, 8.5);
-          juice.floatText(cn.x, (player.y - camY) + 44, '🎪 派对大炮冲天! +150m', '#FFD43B', 24);
+          juice.ring(px, py, 145, '#FFD43B');
+          juice.ring(px, py, 105, '#C084FC');
+          juice.burst(px, py - 2, 34, ['#FFD43B', '#C084FC', '#FF7EB6', '#4CC9F0', '#8CE99A', '#FFFFFF'], 430, 8.5);
+          juice.floatText(px, (player.y - camY) + 44, '🎪 派对大炮冲天! +150m', '#FFD43B', 24);
         }
       } else {
         // Party Cannon 1.4s Invincible Skyward Blast OR Salted Fish Rocket OR Normal Gravity
         if (player.cannonBlastTimer > 0 && phase === 'playing') {
-          player.cannonBlastTimer -= dt;
+          player.cannonBlastTimer -= simDt;
           player.vy = CANNON_VY;
           player.sx = 0.78;
           player.sy = 1.30;
           player.pose = 'pose';
           const rainbowCols = ['#FF595E', '#FFD43B', '#8CE99A', '#4CC9F0', '#C084FC', '#FF85B8'];
-          rainbowStars.push({
-            x: player.x + (Math.random() - 0.5) * 26,
-            y: player.y + 26,
-            vx: (Math.random() - 0.5) * 75,
-            vy: 120 + Math.random() * 90,
-            r: 7 + Math.random() * 5,
-            rot: Math.random() * Math.PI * 2,
-            vr: (Math.random() - 0.5) * 12,
-            color: rainbowCols[Math.floor(Math.random() * rainbowCols.length)],
-            life: 0.46,
-            maxLife: 0.46,
-          });
-          if (Math.random() < 0.75) {
-            juice.burst(player.x, player.y - camY + 32, 2, [...rainbowCols, '#FFFFFF'], 165, 6);
+          if (simDt > 0.002) {
+            rainbowStars.push({
+              x: player.x + (Math.random() - 0.5) * 26,
+              y: player.y + 26,
+              vx: (Math.random() - 0.5) * 75,
+              vy: 120 + Math.random() * 90,
+              r: 7 + Math.random() * 5,
+              rot: Math.random() * Math.PI * 2,
+              vr: (Math.random() - 0.5) * 12,
+              color: rainbowCols[Math.floor(Math.random() * rainbowCols.length)],
+              life: 0.46,
+              maxLife: 0.46,
+            });
+            if (Math.random() < 0.75) {
+              juice.burst(player.x, player.y - camY + 32, 2, [...rainbowCols, '#FFFFFF'], 165, 6);
+            }
           }
           if (player.cannonBlastTimer <= 0) {
             player.vy = JUMP_VY * 0.96;
             player.invulnTimer = Math.max(player.invulnTimer, 0.65);
           }
         } else if (player.rocketTimer > 0 && phase === 'playing') {
-          player.rocketTimer -= dt;
+          player.rocketTimer -= simDt;
           player.vy = ROCKET_VY;
           player.sx = 0.84;
           player.sy = 1.24;
           player.pose = 'pose';
           // Fiery star exhaust!
-          if (Math.random() < 0.7) {
+          if (simDt > 0.002 && Math.random() < 0.7) {
             juice.burst(player.x, player.y - camY + 34, 2, ['#FFD43B', '#FF595E', '#38BDF8', '#FFFFFF'], 140, 6);
           }
           if (player.rocketTimer <= 0) {
@@ -674,17 +688,17 @@ export function createDetail(progress, bridge) {
             player.invulnTimer = 0.6;
           }
         } else {
-          player.vy += GRAVITY * dt;
+          player.vy += GRAVITY * simDt;
         }
 
         prevFootY = player.y + 30;
-        player.y += player.vy * dt;
+        player.y += player.vy * simDt;
         footY = player.y + 30;
       }
 
       // Flip spin when spring-jumping or cannon-blasting!
       if (player.flipping) {
-        player.flipAng += dt * Math.PI * 4.4 * player.facing;
+        player.flipAng += simDt * Math.PI * 4.4 * player.facing;
         if (Math.abs(player.flipAng) >= Math.PI * 2) {
           player.flipAng = 0;
           player.flipping = false;
@@ -694,11 +708,11 @@ export function createDetail(progress, bridge) {
       // Move platforms & spring animations
       for (const p of platforms) {
         if (p.type === 'moving') {
-          p.x += p.vx * dt;
+          p.x += p.vx * simDt;
           if (p.x < 10) { p.x = 10; p.vx = Math.abs(p.vx); }
           if (p.x + p.w > w - 10) { p.x = w - 10 - p.w; p.vx = -Math.abs(p.vx); }
         }
-        if (p.springBounce > 0) p.springBounce = Math.max(0, p.springBounce - dt * 5);
+        if (p.springBounce > 0) p.springBounce = Math.max(0, p.springBounce - simDt * 5);
       }
 
       // Platform landing check (only when falling and alive!)
@@ -715,7 +729,8 @@ export function createDetail(progress, bridge) {
               player.sx = 1.24;
               player.sy = 0.76;
               audio.play('crack', 0.85);
-              juice.addShake(5);
+              juice.punch(5, 0, 1, 0.012);
+              juice.slash(p.x + p.w * 0.5, p.y - camY, 0, 56, '#FDE68A', 5, false);
               // Spawn 2 tumbling biscuit halves
               brokenBits.push(
                 { x: p.x + p.w * 0.25, y: p.y, w: p.w * 0.48, h: p.h, vx: -65, vy: -90, rot: 0, vr: -5, life: 0.9 },
@@ -732,17 +747,24 @@ export function createDetail(progress, bridge) {
               player.pose = 'pose';
               player.poseTimer = 0.7;
               comboStreak++;
-              audio.play('boing', 0.92, Math.min(1.4, 0.95 + comboStreak * 0.06));
-              juice.addShake(8);
-              juice.ring(player.x, p.y - camY, 86, '#FFD43B');
-              juice.burst(player.x, p.y - camY, 18, ['#FFD43B', '#4CC9F0', '#FFFFFF'], 280, 7);
-              juice.floatText(player.x, (player.y - camY) + 44, '超级弹簧!!', '#FFD43B', 23);
+              comboTimer = 5.2;
+              const comboBounceStep = Math.max(0, comboStreak - 1);
+              const px = player.x;
+              const py = p.y - camY;
+              juice.hitStop(0.038);
+              juice.punch(10, 0, 1, 0.022);
+              juice.slash(px, py, 0, 82, '#FEF08A', 7);
+              audio.playCombo('boing', comboBounceStep, 0.92);
+              juice.ring(px, py, 86, '#FFD43B');
+              juice.burst(px, py, 18, ['#FFD43B', '#4CC9F0', '#FFFFFF'], 280, 7);
+              juice.floatText(px, (player.y - camY) + 44, comboStreak >= 2 ? `⚡超级弹簧 x${comboStreak}!` : '超级弹簧!!', '#FFD43B', 23);
             } else {
               player.vy = JUMP_VY;
               player.sx = 1.28;
               player.sy = 0.72;
               player.pose = 'walk';
               player.poseTimer = 0.22;
+              if (comboTimer > 0) comboTimer = Math.max(comboTimer, 3.2);
               audio.play('jump', 0.55, 0.96 + Math.random() * 0.08);
               juice.burst(player.x, p.y - camY, 6, ['#FFFFFF', p.color], 120, 4);
             }
@@ -760,14 +782,23 @@ export function createDetail(progress, bridge) {
             it.taken = true;
             if (it.kind === 'fish') {
               player.rocketTimer = 2.2;
+              comboStreak++;
+              comboTimer = 6.0;
+              const comboBounceStep = Math.max(0, comboStreak - 1);
+              const px = player.x;
+              const py = player.y - camY;
+              juice.hitStop(0.038);
+              juice.punch(10, 0, 1, 0.022);
+              juice.slash(px, py, 0, 82, '#FEF08A', 7);
+              juice.flash('#FEF08A', 0.16, 0.07);
               audio.play('rocket', 0.88, 1.05);
-              audio.play('boing', 0.75, 1.18);
-              juice.addShake(11);
-              juice.ring(player.x, it.y - camY, 110, '#FFD43B');
-              juice.floatText(player.x, (player.y - camY) + 44, '🐟 咸鱼喷射冲天!!', '#FFD43B', 24);
+              audio.playCombo('boing', comboBounceStep, 0.84);
+              juice.ring(px, it.y - camY, 110, '#FFD43B');
+              juice.floatText(px, py + 44, '🐟 咸鱼喷射冲天!!', '#FFD43B', 24);
             } else if (it.kind === 'headphones') {
               player.shield = true;
               audio.play('combo', 0.85, 1.1);
+              juice.punch(5, 0, -1, 0.014);
               juice.ring(player.x, it.y - camY, 90, '#4CC9F0');
               juice.floatText(player.x, (player.y - camY) + 44, '🎧 电音护盾 GET!', '#4CC9F0', 22);
             }
@@ -778,7 +809,7 @@ export function createDetail(progress, bridge) {
       // Floating hazards update & collision
       for (const hz of hazards) {
         if (hz.alive) {
-          hz.x += hz.vx * dt;
+          hz.x += hz.vx * simDt;
           if (hz.x < 34) { hz.x = 34; hz.vx = Math.abs(hz.vx); }
           if (hz.x > w - 34) { hz.x = w - 34; hz.vx = -Math.abs(hz.vx); }
 
@@ -793,18 +824,28 @@ export function createDetail(progress, bridge) {
                 hz.vy = 260;
                 bonusMeters += 100;
                 comboStreak++;
+                comboTimer = 5.2;
+                const comboBounceStep = Math.max(0, comboStreak - 1);
+                const px = hz.x;
+                const py = hz.y - camY;
                 if (!boosting) {
                   player.vy = SPRING_VY * 0.88;
                   player.flipping = true;
                   player.flipAng = 0;
                   player.sx = 1.32;
                   player.sy = 0.7;
-                  hitStop = 0.045;
+                  juice.hitStop(0.038);
+                  juice.punch(10, 0, 1, 0.022);
+                  juice.slash(px, py, 0, 82, '#FEF08A', 7);
+                  juice.flash('#FEF08A', 0.16, 0.07);
+                  audio.playCombo('boing', comboBounceStep, 0.88);
+                } else {
+                  juice.punch(9, 0, 1, 0.018);
+                  juice.slash(px, py, Math.PI * 0.25, 82, '#FEF08A', 7);
                 }
-                audio.play('combo', 0.9, Math.min(1.5, 1.0 + comboStreak * 0.08));
-                juice.addShake(10);
-                juice.burst(hz.x, hz.y - camY, 22, ['#FFD43B', '#FF595E', '#FFFFFF'], 310, 7);
-                juice.floatText(hz.x, (player.y - camY) + 44, '踩飞! +100m', '#FFD43B', 24);
+                audio.playCombo('combo', comboBounceStep, 0.88);
+                juice.burst(px, py, 22, ['#FFD43B', '#FF595E', '#FFFFFF'], 310, 7);
+                juice.floatText(px, (player.y - camY) + 44, comboStreak >= 2 ? `⚡踩飞 x${comboStreak}! +100m` : '踩飞! +100m', '#FFD43B', 24);
               } else if (player.shield) {
                 // Shield absorbs hit!
                 player.shield = false;
@@ -813,7 +854,10 @@ export function createDetail(progress, bridge) {
                 hz.alive = false;
                 hz.vy = -220;
                 audio.play('combo', 0.85, 0.82);
-                juice.addShake(12);
+                juice.hitStop(0.035);
+                juice.punch(10, 0, 1, 0.022);
+                juice.slash(player.x, player.y - camY, 0, 78, '#4CC9F0', 7);
+                juice.flash('#4CC9F0', 0.18, 0.08);
                 juice.ring(player.x, player.y - camY, 105, '#4CC9F0');
                 juice.floatText(player.x, (player.y - camY) + 44, '🎧 护盾挡下啦!', '#4CC9F0', 23);
               } else if (player.invulnTimer <= 0) {
@@ -822,16 +866,18 @@ export function createDetail(progress, bridge) {
                 player.vy = -420;
                 player.vx = player.x < hz.x ? -220 : 220;
                 audio.play('fail', 0.85);
-                juice.addShake(14);
+                juice.hitStop(0.045);
+                juice.punch(13, player.x < hz.x ? -1 : 1, 0.5, 0.025);
+                juice.flash('#FF595E', 0.22, 0.09);
                 juice.burst(player.x, player.y - camY, 20, ['#FF595E', '#FFFFFF', '#FFD43B'], 260, 7);
                 juice.floatText(player.x, player.y - camY - 26, '撞晕啦!', '#FF595E', 28);
               }
             }
           }
         } else {
-          hz.vy += 1200 * dt;
-          hz.y += hz.vy * dt;
-          hz.rot += dt * 10;
+          hz.vy += 1200 * simDt;
+          hz.y += hz.vy * simDt;
+          hz.rot += simDt * 10;
         }
       }
 
@@ -839,11 +885,11 @@ export function createDetail(progress, bridge) {
       // Lower Eggy's screen anchor to h * 0.58 during high-speed skyward flight so ~60% above Eggy is clear!
       const highSpeedSkyward = player.cannonBlastTimer > 0 || player.rocketTimer > 0 || player.vy < -750;
       const targetAnchor = highSpeedSkyward ? 0.58 : 0.44;
-      camAnchorFrac += (targetAnchor - camAnchorFrac) * Math.min(1, dt * (highSpeedSkyward ? 8.5 : 3.6));
+      camAnchorFrac += (targetAnchor - camAnchorFrac) * Math.min(1, simDt * (highSpeedSkyward ? 8.5 : 3.6));
 
       if (player.y < highestY) highestY = player.y;
       const desiredCam = Math.min(camY, player.y - h * camAnchorFrac);
-      camY += (desiredCam - camY) * Math.min(1, dt * (highSpeedSkyward ? 16 : 12));
+      camY += (desiredCam - camY) * Math.min(1, simDt * (highSpeedSkyward ? 16 : 12));
 
       const alt = currentMeters();
       if (alt > maxAltitude) maxAltitude = alt;
@@ -866,7 +912,7 @@ export function createDetail(progress, bridge) {
     draw(ctx, width, height) {
       const safe = bridge.getSafeRect();
       ctx.save();
-      juice.applyShake(ctx);
+      juice.applyShake(ctx, width, height);
 
       // 1. Dynamic sky gradient rising from Eggy Island blue -> sunset -> starry space -> cosmic rainbow! (Cached!)
       let stopA = SKY_STOPS[0];
