@@ -140,7 +140,7 @@ export const GAMES_CATALOG = [
     short: '蛋仔睡觉大法',
     engine: 'Canvas 2D',
     icon: '😴',
-    desc: '无尽梦境闯关版！卡点拍被子数绵羊蛋吹大鼻涕泡，挥咸鱼抱枕拍飞凌晨手机与冰美式刺客，突破一层又一层黄金美梦宇宙停不下来！',
+    desc: '长按闭眼就开始睡觉！按住吹大呼噜鼻涕泡飘入高空5倍深梦吃绵羊蛋，松手呼气翻身躲开夺命闹钟与老板消息，抱紧黄金咸鱼枕开启死睡霸体撞碎一切闹钟！',
     path: 'games/track2-07-sleep-method/index.html',
   },
   {
