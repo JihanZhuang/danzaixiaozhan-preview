@@ -9,6 +9,9 @@ import {
   drawSoundButton,
   createJuice,
   drawResultCard,
+  createEndlessGoal,
+  drawZeigarnikBar,
+  drawCashOutChip,
 } from '../../../shared/canvas-ui.js';
 
 const HERO_CHOICES = ['yellow', 'pink', 'blue', 'red'];
@@ -43,6 +46,13 @@ export function createDetail(progress, bridge) {
   const assets = progress._assets || (progress._assets = createAssetBank());
   const juice = createJuice();
 
+  const endlessGoal = createEndlessGoal(
+    progress,
+    't1_rescue',
+    450,
+    ['🌱提灯新秀', '⚡潜行领队', '🔥蛇阵大师', '💎庄园魅影', '👑暗夜救世神'],
+  );
+
   assets.preload([
     ...SURVIVORS.map((s) => ['survivors', s.id]),
     ...PATROL_POOL.map((id) => ['hunters', id]),
@@ -57,18 +67,22 @@ export function createDetail(progress, bridge) {
   let H = 844;
   let t = 0;
 
-  const RUN_DURATION = 45.0;
   let phase = 'play'; // 'play' | 'caught' | 'result'
   let phaseTimer = 0;
   let elapsed = 0;
-  let timeLeft = RUN_DURATION;
+  let manorFloor = 1;
+  let evacBatches = 0;
+  let bountyMult = 1.0;
+  let voluntaryCashOut = false;
 
   // Courtyard playfield bounds
-  let bounds = { left: 24, right: 366, top: 132, bottom: 800 };
-  let gateRect = { x: 120, y: 92, w: 150, h: 44 };
+  let bounds = { left: 24, right: 366, top: 140, bottom: 800 };
+  let gateRect = { x: 120, y: 88, w: 156, h: 42 };
   let heroChipRects = [];
   let soundRect = null;
+  let cashOutRect = null;
   let resultBtnRect = null;
+  let resultExtraBtnRect = null;
 
   // Hero Eggy & Snake Trail
   let heroEggyId = HERO_CHOICES.includes(progress.selectedEggy) ? progress.selectedEggy : 'yellow';
@@ -103,6 +117,7 @@ export function createDetail(progress, bridge) {
   let thirdHunterSpawned = false;
   let gateOpen = false;
   let redFlash = 0;
+  let goldFlash = 0;
   let lastKillerId = 'clown';
 
   let totalBanked = 0;
@@ -110,16 +125,41 @@ export function createDetail(progress, bridge) {
   let hunterKos = 0;
   const uniqueBanked = new Set();
 
+  function getGateReq() {
+    return manorFloor <= 1 ? 3 : 4;
+  }
+
+  function getFloorQuota() {
+    return Math.min(8, 5 + Math.floor(manorFloor * 0.5));
+  }
+
+  function addScore(pts) {
+    if (pts <= 0) return 0;
+    const gained = Math.round(pts);
+    score += gained;
+    progress.score = Math.max(progress.score || 0, score);
+    const gRes = endlessGoal.updateScore(score);
+    const safe = bridge.getSafeRect();
+    if (gRes.justBrokeBest) {
+      audio.play('firework', 0.82, 1.15);
+      juice.floatText(W * 0.5, safe.top + 96, `🏆 破最高纪录! ${score}分!`, '#FDE047', 21);
+    } else if (gRes.leveledUp) {
+      audio.play('win', 0.76, 1.18);
+      juice.floatText(W * 0.5, safe.top + 96, `🎯 晋升 ${gRes.unlockedTitle}!`, '#38BDF8', 20);
+    }
+    return gained;
+  }
+
   function updateLayoutBounds(w, h) {
     W = w;
     H = h;
     const safe = bridge.getSafeRect();
-    const gateW = 156;
+    const gateW = 166;
     gateRect = {
       x: w * 0.5 - gateW * 0.5,
-      y: safe.top + 52,
+      y: safe.top + 76,
       w: gateW,
-      h: 44,
+      h: 42,
     };
     // Reserve dedicated bottom strip (safe.bottom - 78) so NO survivor or hunter ever overlaps bottom Eggy chips or badge!
     bounds = {
@@ -243,7 +283,7 @@ export function createDetail(progress, bridge) {
       angle: Math.atan2(wp.y - best.y, wp.x - best.x),
       tx: wp.x,
       ty: wp.y,
-      speed: 78 + hunters.length * 6,
+      speed: Math.min(106, 76 + manorFloor * 3.5 + hunters.length * 5),
       detect: 0,
     });
   }
@@ -280,7 +320,10 @@ export function createDetail(progress, bridge) {
     phase = 'play';
     phaseTimer = 0;
     elapsed = 0;
-    timeLeft = RUN_DURATION;
+    manorFloor = 1;
+    evacBatches = 0;
+    bountyMult = 1.0;
+    voluntaryCashOut = false;
 
     hero = {
       x: W * 0.5,
@@ -313,6 +356,7 @@ export function createDetail(progress, bridge) {
     thirdHunterSpawned = false;
     gateOpen = false;
     redFlash = 0;
+    goldFlash = 0;
     lastKillerId = 'clown';
 
     totalBanked = 0;
@@ -320,6 +364,7 @@ export function createDetail(progress, bridge) {
     hunterKos = 0;
     uniqueBanked.clear();
     juice.clear();
+    endlessGoal.reset();
 
     // Spawn 2 initial patrolling Hunters in top-left & top-right corners (well clear of starter rescue line!)
     spawnHunter('clown', 0, true);
@@ -334,7 +379,7 @@ export function createDetail(progress, bridge) {
       y: Math.max(bounds.top + 36, hero.y - 56),
       phase: 0,
     });
-    spawnFieldSurvivorsToQuota(6);
+    spawnFieldSurvivorsToQuota(getFloorQuota());
   }
 
   function spawnPickup() {
@@ -350,11 +395,13 @@ export function createDetail(progress, bridge) {
     });
   }
 
-  function bankSquadAtGate() {
+  function bankSquadAtGate(fullSweep = false) {
     const n = snakeTail.length;
     if (n <= 0) return;
-    const pts = 180 * n + n * n * 25;
-    score += pts;
+    evacBatches++;
+    const batchNum = evacBatches;
+    const rawPts = 180 * n + n * n * 28 + (fullSweep ? 260 : 0);
+    const pts = addScore(Math.round(rawPts * bountyMult));
     totalBanked += n;
     maxBatchBanked = Math.max(maxBatchBanked, n);
 
@@ -375,15 +422,44 @@ export function createDetail(progress, bridge) {
     });
     snakeTail = [];
 
-    audio.play('win', 0.85, 1.08);
-    audio.play('firework', 0.78, 1.05);
-    juice.hitStop(0.05);
-    juice.flash('#FFD43B', 0.20, 0.08);
-    juice.punch(12, 0, -1, 0.026);
-    juice.slash(gx, gy + 14, 0.35, 96, '#FFD43B', 7);
-    juice.burst(gx, gy + 16, 34, ['#FFD43B', '#38BDF8', '#FF7EB6', '#8CE99A'], 340, 8);
-    juice.ring(gx, gy + 16, 130, '#FFD43B');
-    juice.floatText(W * 0.5, gy + 44, `⛩️ ${n}人撤离成功! +${pts}`, '#FFD43B', 25);
+    const healed = batchNum % 2 === 0 && hearts < 3;
+    if (healed) {
+      hearts = Math.min(3, hearts + 1);
+    }
+
+    // Seamless transition to Manor Floor N+1 with higher bounty multiplier & golden Salted-Fish invincibility sprint!
+    manorFloor++;
+    bountyMult = +(1 + (manorFloor - 1) * 0.25).toFixed(2);
+    gateOpen = false;
+    fishTimer = Math.max(fishTimer, 3.2);
+    speedTimer = Math.max(speedTimer, 2.4);
+    invulnTimer = Math.max(invulnTimer, 3.2);
+    goldFlash = 0.85;
+
+    fieldSurvivors = [];
+    spawnFieldSurvivorsToQuota(getFloorQuota());
+    spawnPickup();
+
+    const totalHunters = hunters.length + respawnTimers.length;
+    if (manorFloor >= 2 && totalHunters < 3) {
+      thirdHunterSpawned = true;
+      spawnHunter('eileen', 2);
+    } else if (manorFloor >= 4 && totalHunters < 4) {
+      spawnHunter('catgirl', 3);
+    }
+
+    audio.play('win', 0.88, 1.08);
+    audio.play('firework', 0.82, 1.05);
+    audio.play('rocket', 0.78, 1.12);
+    juice.hitStop(0.055);
+    juice.flash('#FFD43B', 0.22, 0.09);
+    juice.punch(13, 0, -1, 0.028);
+    juice.slash(gx, gy + 14, 0.35, 108, '#FFD43B', 8);
+    juice.burst(gx, gy + 16, 38, ['#FFD43B', '#38BDF8', '#FF7EB6', '#8CE99A'], 360, 8);
+    juice.ring(gx, gy + 16, 145, '#FFD43B');
+    const healTag = healed ? ' · 生命+1' : '';
+    juice.floatText(W * 0.5, gy + 48, `🚪 第 ${batchNum} 批全员撤离! +${pts}${healTag}`, '#FFD43B', 21);
+    juice.floatText(W * 0.5, gy + 76, `赏金×${bountyMult.toFixed(2)} · 潜入第 ${manorFloor} 层暗夜庄园!`, '#38BDF8', 18);
   }
 
   function handleHeroHit(hu) {
@@ -421,11 +497,18 @@ export function createDetail(progress, bridge) {
     }
 
     if (hearts <= 0) {
+      voluntaryCashOut = false;
       phase = 'caught';
       phaseTimer = 0;
       pointerActive = false;
       audio.play('fail', 0.85, 0.92);
     } else {
+      // Ensure enough survivors remain on the floor so the Escape Gate can never soft-lock!
+      const needOnField = Math.max(1, getGateReq() - snakeTail.length);
+      if (fieldSurvivors.length < needOnField) {
+        spawnFieldSurvivorsToQuota(needOnField + 1);
+      }
+
       // Knock Hunter back & turn 180° toward farthest corner so they NEVER camp or double-hit!
       const awayAng = Math.atan2(hu.y - hero.y, hu.x - hero.x);
       hu.x = Math.max(bounds.left + 26, Math.min(bounds.right - 26, hu.x + Math.cos(awayAng) * 72));
@@ -449,58 +532,50 @@ export function createDetail(progress, bridge) {
   }
 
   function computeEnding() {
-    if (hearts <= 0) {
+    const snap = endlessGoal.getSnapshot(score);
+    if (!voluntaryCashOut && hearts <= 0) {
       const hInfo = hunterById(lastKillerId);
       return {
-        title: '🧸 庄园迷路小蛋仔',
-        badge: `被 ${hInfo.short} 抓去当玩偶 · 已救 ${totalBanked} 人`,
-        subtitle: '避开红色扇形视野 · 捡咸鱼可反杀追捕者!',
+        title: evacBatches >= 2 ? snap.currentTitle : '🧸 庄园迷路小蛋仔',
+        badge: `被 ${hInfo.short} 拦下 · 闯至第 ${manorFloor} 层 · 撤离 ${totalBanked} 人`,
+        subtitle: `累计 ${evacBatches} 批撤离 · 最高纪录 ${endlessGoal.best} 分`,
         img: assets.getHunter(lastKillerId),
         accent: '#FF595E',
       };
     }
-    if (uniqueBanked.size >= 16 || totalBanked >= 18) {
+    if (evacBatches >= 4 || totalBanked >= 16) {
       return {
-        title: '🏆 24人全员神级救世主',
-        badge: `⛩️ 成功护送 ${totalBanked} 名逃生者冲出庄园!`,
-        subtitle: `最长单波 ${maxBatchBanked} 人长蛇 · 反杀追捕 ${hunterKos} 次`,
+        title: `${snap.currentTitle} · 暗夜救世主`,
+        badge: `🚪 连撤 ${evacBatches} 批 (${totalBanked}人) · 潜入第 ${manorFloor} 层!`,
+        subtitle: `最长单波 ${maxBatchBanked} 人蛇阵 · 反杀追捕 ${hunterKos} 次 · 最高 ${endlessGoal.best} 分`,
         img: assets.getEggy(heroEggyId, 'pose'),
         accent: '#FFD43B',
       };
     }
     if (hunterKos >= 2) {
       return {
-        title: '🐟 咸鱼反杀庄园霸主',
-        badge: `🐟 咸鱼大风车撞飞追捕 ${hunterKos} 次!`,
-        subtitle: `成功救出 ${totalBanked} 人 · 追捕者见你绕着走!`,
+        title: `${snap.currentTitle} · 咸鱼霸主`,
+        badge: `🐟 咸鱼风车撞飞追捕 ${hunterKos} 次 · 撤离 ${totalBanked} 人!`,
+        subtitle: `潜入第 ${manorFloor} 层庄园 · 最高纪录 ${endlessGoal.best} 分`,
         img: assets.getProp('prop_fish'),
         accent: '#FFD43B',
       };
     }
-    if (maxBatchBanked >= 5 || totalBanked >= 6) {
+    if (evacBatches >= 1 || totalBanked >= 1) {
       return {
-        title: '🐍 贪吃蛇极限逃脱王',
-        badge: `🐍 最长 ${maxBatchBanked} 人长队冲门 · 共救 ${totalBanked} 人`,
-        subtitle: '手电走位丝滑 · 惊魂庄园金牌领队!',
+        title: snap.currentTitle,
+        badge: `⛩️ 第 ${manorFloor} 层庄园 · 已撤离 ${evacBatches} 批共 ${totalBanked} 人`,
+        subtitle: `最长 ${maxBatchBanked} 人长蛇冲门 · 最高纪录 ${endlessGoal.best} 分`,
         img: assets.getSurvivor('bomber'),
         accent: '#38BDF8',
       };
     }
-    if (totalBanked >= 1) {
-      return {
-        title: '🔦 惊魂夜提灯救生员',
-        badge: `✨ 平安护送 ${totalBanked} 名逃生者出逃`,
-        subtitle: '攒够4人即可开门 · 队伍越长冲门分数翻倍!',
-        img: assets.getSurvivor('doctor'),
-        accent: '#8CE99A',
-      };
-    }
     return {
-      title: '🧸 庄园迷路小蛋仔',
-      badge: '⏰ 大门落锁 · 还没把队友送进逃生门',
-      subtitle: '救起4人或最后12秒记得冲向顶部金色大门!',
-      img: assets.getEggy(heroEggyId, 'sit'),
-      accent: '#FF7EB6',
+      title: snap.currentTitle,
+      badge: `🔦 第 ${manorFloor} 层潜行中 · 当前跟随 ${snakeTail.length} 人`,
+      subtitle: `救够 ${getGateReq()} 人开门或清场直撤 · 最高纪录 ${endlessGoal.best} 分`,
+      img: assets.getEggy(heroEggyId, 'pose'),
+      accent: '#8CE99A',
     };
   }
 
@@ -539,6 +614,7 @@ export function createDetail(progress, bridge) {
   function update(dt) {
     t += dt;
     redFlash = Math.max(0, redFlash - dt * 2.2);
+    goldFlash = Math.max(0, goldFlash - dt * 1.8);
     juice.update(dt);
 
     const simDt = juice.consumeDt(dt);
@@ -556,17 +632,16 @@ export function createDetail(progress, bridge) {
     if (hasSteered) {
       elapsed += simDt;
     }
-    timeLeft = Math.max(0, RUN_DURATION - elapsed);
     invulnTimer = Math.max(0, invulnTimer - simDt);
     fishTimer = Math.max(0, fishTimer - simDt);
     speedTimer = Math.max(0, speedTimer - simDt);
 
-    // Spawn 3rd patrolling Hunter at 22s!
-    if (!thirdHunterSpawned && elapsed >= 22.0) {
+    // Spawn 3rd patrolling Hunter if lingering long on Floor 1!
+    if (!thirdHunterSpawned && elapsed >= 26.0 && hunters.length + respawnTimers.length < 3) {
       thirdHunterSpawned = true;
       spawnHunter('eileen', 2);
       audio.play('alarm', 0.65, 1.05);
-      juice.floatText(W * 0.5, bounds.top + 40, '⚠️ 追捕者增援出没!', '#FF595E', 23);
+      juice.floatText(W * 0.5, bounds.top + 40, '⚠️ 追捕者增援出没!', '#FF595E', 22);
     }
 
     // Respawn knocked-out Hunters
@@ -581,7 +656,7 @@ export function createDetail(progress, bridge) {
     // Spawn power-ups (prop_fish & prop_headphones)
     pickupSpawnTimer -= simDt;
     if (pickupSpawnTimer <= 0) {
-      pickupSpawnTimer = 6.2;
+      pickupSpawnTimer = 6.0;
       spawnPickup();
     }
     for (let i = pickups.length - 1; i >= 0; i--) {
@@ -589,15 +664,15 @@ export function createDetail(progress, bridge) {
       if (pickups[i].life <= 0) pickups.splice(i, 1);
     }
 
-    // Escape Gate opening check (4+ squad OR final 12s!)
-    const shouldOpen = snakeTail.length >= 4 || timeLeft <= 12.0;
+    // Escape Gate opening check (getGateReq()+ rescued followers!)
+    const shouldOpen = snakeTail.length >= getGateReq();
     if (shouldOpen && !gateOpen) {
       gateOpen = true;
       audio.play('firework', 0.72, 1.15);
       audio.play('coin', 0.72, 1.2);
       juice.punch(6, 0, -1, 0.014);
       juice.ring(gateRect.x + gateRect.w * 0.5, gateRect.y + gateRect.h * 0.5, 110, '#FFD43B');
-      juice.floatText(W * 0.5, gateRect.y + 62, '⛩️ 逃生大门已开! 可冲门或继续连救!', '#FFD43B', 20);
+      juice.floatText(W * 0.5, gateRect.y + 62, '⛩️ 逃生大门已开! 可冲门或清场连救!', '#FFD43B', 19);
     } else if (!shouldOpen) {
       gateOpen = false;
     }
@@ -675,19 +750,19 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // Check Escape Gate banking!
+    // Check Escape Gate banking -> seamless transition to Floor N+1!
     if (gateOpen && snakeTail.length > 0) {
       const gx = gateRect.x + gateRect.w * 0.5;
       const gy = gateRect.y + gateRect.h;
       if (Math.abs(hero.x - gx) < gateRect.w * 0.48 && hero.y <= gy + 22) {
-        bankSquadAtGate();
-        spawnFieldSurvivorsToQuota(6);
+        bankSquadAtGate(false);
       }
     }
 
     // Check rescuing stranded Q-Chibi Survivors (+30% magnetic & pickup radius: 55px aura + 86px magnet, 96px + 234px during speedTimer!)
     const magnetRadius = speedTimer > 0 ? 234 : (hasSteered ? 86 : 0);
     const rescueRadius = speedTimer > 0 ? 96 : 55;
+    let sweptAll = false;
     for (let i = fieldSurvivors.length - 1; i >= 0; i--) {
       const fs = fieldSurvivors[i];
       const dist = Math.hypot(fs.x - hero.x, fs.y - hero.y);
@@ -699,7 +774,7 @@ export function createDetail(progress, bridge) {
       if (Math.hypot(fs.x - hero.x, fs.y - hero.y) <= rescueRadius) {
         fieldSurvivors.splice(i, 1);
         snakeTail.push({ id: fs.id, info: fs.info, pop: 1.0 });
-        score += 90;
+        const rPts = addScore(Math.round(90 * bountyMult));
         audio.playCombo('pop', snakeTail.length, 0.80);
         audio.playCombo('coin', snakeTail.length - 1, 0.60);
         if (snakeTail.length % 3 === 0) audio.play('giggle', 0.6, 1.1);
@@ -707,9 +782,14 @@ export function createDetail(progress, bridge) {
         juice.slash(fs.x, fs.y, 0.4, 48, '#FEF08A', 5);
         juice.burst(fs.x, fs.y, 14, ['#FFD43B', '#38BDF8', '#FFFFFF'], 210, 6);
         juice.ring(fs.x, fs.y, 64, '#FFD43B');
-        juice.floatText(fs.x, fs.y - 22, `${fs.info.icon}${fs.info.name}入队! +90`, '#FEF08A', 19);
-        spawnFieldSurvivorsToQuota(6);
+        juice.floatText(fs.x, fs.y - 22, `${fs.info.icon}${fs.info.name}入队! +${rPts}`, '#FEF08A', 19);
+        if (fieldSurvivors.length === 0 && snakeTail.length > 0) {
+          sweptAll = true;
+        }
       }
+    }
+    if (sweptAll && snakeTail.length > 0) {
+      bankSquadAtGate(true);
     }
 
     for (const m of snakeTail) {
@@ -767,7 +847,7 @@ export function createDetail(progress, bridge) {
         hunters.splice(i, 1);
         respawnTimers.push(3.5);
         hunterKos++;
-        score += 350;
+        const koPts = addScore(Math.round(350 * bountyMult));
         const outAng = Math.atan2(hu.y - hero.y, hu.x - hero.x);
         flyingHunters.push({
           id: hu.id,
@@ -786,7 +866,7 @@ export function createDetail(progress, bridge) {
         juice.slash(hu.x, hu.y, outAng + 0.5, 94, '#FEF08A', 8);
         juice.burst(hu.x, hu.y, 28, ['#FFD43B', '#4CC9F0', '#FF7EB6', '#FFFFFF'], 360, 8);
         juice.ring(hu.x, hu.y, 120, '#FFD43B');
-        juice.floatText(hu.x, hu.y - 26, '🐟 +350 反杀追捕者!', '#FFD43B', 24);
+        juice.floatText(hu.x, hu.y - 26, `🐟 +${koPts} 反杀追捕者!`, '#FFD43B', 24);
         continue;
       }
 
@@ -834,35 +914,14 @@ export function createDetail(progress, bridge) {
       gd.p += simDt * 2.4;
       if (gd.p >= 1) gateDives.splice(i, 1);
     }
-
-    // End of 45s courtyard countdown!
-    if (timeLeft <= 0) {
-      if (snakeTail.length > 0) {
-        // Give partial scramble rescue credit if carrying a tail at whistle!
-        const carryBonus = snakeTail.length * 90;
-        score += carryBonus;
-        totalBanked += snakeTail.length;
-        maxBatchBanked = Math.max(maxBatchBanked, snakeTail.length);
-        snakeTail.forEach((m) => uniqueBanked.add(m.id));
-        snakeTail = [];
-      }
-      phase = 'result';
-      phaseTimer = 0;
-      pointerActive = false;
-      if (totalBanked > 0) {
-        audio.play('win', 0.85);
-        audio.play('firework', 0.78);
-        juice.burst(W * 0.5, H * 0.32, 38, ['#FFD43B', '#38BDF8', '#FF7EB6', '#8CE99A'], 350, 8);
-      } else {
-        audio.play('fail', 0.8, 0.95);
-      }
-    }
   }
 
   function pointer(type, pt) {
     if (type === 'pointerdown') {
       audio.unlock();
-      if (soundRect && hitRect(pt, soundRect)) {
+      const hitSound = soundRect && hitRect(pt, soundRect);
+      const hitCash = phase === 'play' && cashOutRect && hitRect(pt, cashOutRect);
+      if (hitSound && (!hitCash || pt.y < (soundRect.y + soundRect.h * 0.5 + cashOutRect.y + cashOutRect.h * 0.5) * 0.5)) {
         audio.toggleMute();
         if (!audio.muted) audio.play('click', 0.6);
         return;
@@ -870,8 +929,27 @@ export function createDetail(progress, bridge) {
       if (phase === 'result') {
         if (resultBtnRect && hitRect(pt, resultBtnRect)) {
           audio.play('click', 0.7, 1.1);
-          restart();
+          if (voluntaryCashOut) {
+            voluntaryCashOut = false;
+            phase = 'play';
+          } else {
+            restart();
+          }
+          return;
         }
+        if (resultExtraBtnRect && hitRect(pt, resultExtraBtnRect)) {
+          audio.play('click', 0.7, 1.05);
+          restart();
+          return;
+        }
+        return;
+      }
+      if (hitCash) {
+        voluntaryCashOut = true;
+        phase = 'result';
+        pointerActive = false;
+        pointerId = null;
+        audio.play('win', 0.72, 1.12);
         return;
       }
       if (phase === 'play') {
@@ -976,13 +1054,15 @@ export function createDetail(progress, bridge) {
     ctx.textBaseline = 'middle';
     if (gateOpen) {
       ctx.fillStyle = '#FEF08A';
-      ctx.font = '900 15px "PingFang SC", system-ui, sans-serif';
-      const multPreview = snakeTail.length > 0 ? `冲门得+${180 * snakeTail.length + snakeTail.length * snakeTail.length * 25}` : '⛩️ 逃生大门已开!';
-      ctx.fillText(`⛩️ ${multPreview}`, gcx, gcy);
+      ctx.font = '900 14px "PingFang SC", system-ui, sans-serif';
+      const est = Math.round((180 * snakeTail.length + snakeTail.length * snakeTail.length * 28) * bountyMult);
+      const multPreview = snakeTail.length > 0 ? `冲门得+${est}` : '逃生大门已开!';
+      ctx.fillText(`⛩️ ${multPreview}`, gcx, gcy, gw - 12);
     } else {
+      const req = getGateReq();
       ctx.fillStyle = '#CBD5E1';
-      ctx.font = '800 13px "PingFang SC", system-ui, sans-serif';
-      ctx.fillText(`🔒 救够4人开门 (${snakeTail.length}/4)`, gcx, gcy);
+      ctx.font = '800 12.5px "PingFang SC", system-ui, sans-serif';
+      ctx.fillText(`🔒 救够${req}人开门 (${snakeTail.length}/${req})`, gcx, gcy, gw - 12);
     }
     ctx.restore();
   }
@@ -1383,31 +1463,59 @@ export function createDetail(progress, bridge) {
     ctx.restore();
   }
 
-  function drawHud(ctx, w) {
+  function drawHud(ctx) {
     const safe = bridge.getSafeRect();
-    const y = safe.top + 22;
+    const y1 = safe.top + 20;
+    const r1Right = Math.max(safe.left + 210, Math.min(safe.right, bridge.getRightSafeX(y1, 8)));
+    const pillH = 30;
 
-    const urgent = timeLeft <= 10;
-    drawBadge(ctx, safe.left + 46, y, `⏱️ ${Math.ceil(timeLeft)}s`, {
-      bg: urgent ? 'rgba(127,29,29,0.9)' : 'rgba(15,23,42,0.82)',
-      color: urgent ? '#FCA5A5' : '#FFD43B',
-      border: urgent ? '#EF4444' : 'rgba(255,212,59,0.5)',
-      fontSize: 15,
-      h: 32,
-      padX: 11,
-    });
+    ctx.save();
+    const floorX = safe.left;
+    const floorW = 92;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    roundRectPath(ctx, floorX, y1 - pillH * 0.5, floorW, pillH, 15);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 212, 59, 0.55)';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
 
-    const heartsStr = '❤️'.repeat(hearts) + '🖤'.repeat(3 - hearts);
-    drawBadge(ctx, w * 0.5, y, `${heartsStr} · 撤离${totalBanked} · ${score}分`, {
-      bg: 'rgba(15,23,42,0.82)',
-      color: '#FFFFFF',
-      border: 'rgba(255,255,255,0.22)',
-      fontSize: 13,
-      h: 32,
-      padX: 11,
-    });
+    const multStr = Number.isInteger(bountyMult) ? `${bountyMult}` : `${+bountyMult.toFixed(2)}`;
+    ctx.fillStyle = '#FFD43B';
+    ctx.font = '900 12px "PingFang SC", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`🏰第${manorFloor}层 ×${multStr}`, floorX + floorW * 0.5, y1 + 0.5, floorW - 10);
 
-    soundRect = drawSoundButton(ctx, safe.right - 26, y, audio.muted);
+    const soundCx = r1Right - 22;
+    soundRect = drawSoundButton(ctx, soundCx, y1, audio.muted);
+
+    const midX = floorX + floorW + 6;
+    const midW = Math.max(106, soundCx - 27 - midX);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+    roundRectPath(ctx, midX, y1 - pillH * 0.5, midW, pillH, 15);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    const heartsStr = '❤️'.repeat(hearts) + '🖤'.repeat(Math.max(0, 3 - hearts));
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '800 11.5px "PingFang SC", system-ui, sans-serif';
+    ctx.fillText(`${heartsStr} · 撤${totalBanked} · ${score}分`, midX + midW * 0.5, y1 + 0.5, midW - 12);
+    ctx.restore();
+
+    // Row 2: Always-visible Zeigarnik Near-Goal Bar + Voluntary Anytime Cash-Out Chip!
+    const y2 = safe.top + 53;
+    const r2Right = Math.max(safe.left + 210, Math.min(safe.right, bridge.getRightSafeX(y2, 8)));
+    const avail2 = r2Right - safe.left;
+    const chipW = 74;
+    const chipCx = r2Right - chipW * 0.5;
+    const zBarW = Math.max(128, Math.min(278, avail2 - chipW - 8));
+    const zBarCx = safe.left + zBarW * 0.5;
+    drawZeigarnikBar(ctx, zBarCx, y2, endlessGoal, score, { w: zBarW, h: 21 });
+    cashOutRect = phase === 'play'
+      ? drawCashOutChip(ctx, chipCx, y2, '🏆结算', { w: chipW, h: 26 })
+      : null;
   }
 
   function draw(ctx, w, h) {
@@ -1422,9 +1530,13 @@ export function createDetail(progress, bridge) {
       ctx.fillStyle = `rgba(239, 68, 68, ${redFlash * 0.42})`;
       ctx.fillRect(0, 0, w, h);
     }
+    if (goldFlash > 0.01) {
+      ctx.fillStyle = `rgba(253, 224, 71, ${goldFlash * 0.22})`;
+      ctx.fillRect(0, 0, w, h);
+    }
 
     drawStartHeroChips(ctx, w);
-    drawHud(ctx, w);
+    drawHud(ctx);
 
     if (phase === 'result') {
       const end = computeEnding();
@@ -1435,11 +1547,14 @@ export function createDetail(progress, bridge) {
         subtitle: end.subtitle,
         img: end.img,
         accent: end.accent,
-        btnLabel: '再来一局',
+        btnLabel: voluntaryCashOut ? '继续潜行' : '再来一局',
+        extraBtnLabel: voluntaryCashOut ? '再来一局' : '',
       });
       resultBtnRect = res.btnRect;
+      resultExtraBtnRect = res.extraRect;
     } else {
       resultBtnRect = null;
+      resultExtraBtnRect = null;
     }
   }
 

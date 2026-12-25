@@ -1,18 +1,30 @@
 import { createAssetBank } from '../../../shared/assets.js';
 import { createAudio } from '../../../shared/audio.js';
 import {
+  createEndlessGoal,
   createJuice,
   drawBadge,
   drawCachedBg,
+  drawCashOutChip,
   drawPillButton,
   drawResultCard,
   drawSoundButton,
   drawSprite,
+  drawZeigarnikBar,
   hitRect,
   roundRectPath,
 } from '../../../shared/canvas-ui.js';
 
-const GAME_DURATION = 45;
+const INITIAL_FLOOR_TIME = 34;
+const FLOOR_TIME_BONUS = 22;
+const MAX_FLOOR_TIME = 42;
+const VAULT_ENDLESS_TITLES = [
+  '🪙 翡翠灵宫主',
+  '💎 龙宫夜明王',
+  '👑 镇海聚宝皇',
+  '🐉 九霄金脉尊',
+  '🌌 无尽财神仙',
+];
 const CREW_ORDER = ['pink', 'blue', 'green', 'red', 'black'];
 const CREW_SLOTS_X = [-124, 58, -82, 102, 142];
 
@@ -504,22 +516,27 @@ export function createDetail(progress, bridge) {
   ]);
 
   const juice = createJuice();
+  const endlessGoal = createEndlessGoal(progress, 't3_01_vault_miner', 800, VAULT_ENDLESS_TITLES, '福分');
 
   let width = 390;
   let height = 720;
-  let deckY = 98;
+  let deckY = 136;
   let pivotX = 195;
-  let pivotY = 102;
-  let mineTop = 158;
+  let pivotY = 140;
+  let mineTop = 192;
   let mineBottom = 634;
 
   let time = 0;
   let phase = 'play'; // 'play' | 'over'
-  let timeLeft = GAME_DURATION;
+  let cashedOut = false;
+  let timeLeft = INITIAL_FLOOR_TIME;
   let wealth = 0;
   let wealthPop = 0;
   let grabsCount = 0;
-  let tierUnlocked = 0; // 0: base, 1: >=1200 Jade Ruyi, 2: >=3200 Dragon Pearl, 3: >=6500 Treasure Bowl
+  let vaultFloor = 1;
+  let prevVaultTarget = 0;
+  let vaultTarget = 800;
+  let tierUnlocked = 0; // 0: Floor 1, 1: Jade Ruyi, 2: Dragon Pearl, 3: Treasure Bowl
 
   const crew = []; // rescued Eggy IDs ('pink', 'blue', 'green', 'red', 'black')
   const items = [];
@@ -531,6 +548,9 @@ export function createDetail(progress, bridge) {
   let fishSlapAnim = 0;
 
   let soundRect = null;
+  let cashOutRect = null;
+  let hudRow1Y = 30;
+  let hudRow2Y = 62;
   let skillBtn = { x: 0, y: 0, w: 236, h: 48 };
   let resultBtns = { btnRect: null, extraRect: null };
 
@@ -538,6 +558,32 @@ export function createDetail(progress, bridge) {
   let yankSurge = 0;
   let yankHop = 0;
   let yankTapsOnCurrent = 0;
+
+  function computeStandardVaultTarget(floor) {
+    if (floor <= 1) return 800;
+    if (floor === 2) return 1850;
+    if (floor === 3) return 3200;
+    const extra = floor - 3;
+    return Math.round(3200 + extra * 1650 + extra * (extra + 1) * 240);
+  }
+
+  function getFloorValueMult(floor = vaultFloor) {
+    return 1 + (floor - 1) * 0.22;
+  }
+
+  const vaultGoalView = {
+    getSnapshot(sc) {
+      const span = Math.max(1, vaultTarget - prevVaultTarget);
+      const ratio = Math.max(0.06, Math.min(1, (sc - prevVaultTarget) / span));
+      const remain = Math.max(1, Math.ceil(vaultTarget - sc));
+      const best = endlessGoal.best || 0;
+      const chaseBest = best > sc && best < vaultTarget && (best - sc) <= 360;
+      const label = chaseBest
+        ? `🔥 差 ${(best - sc).toLocaleString()}福分 破最高纪录!`
+        : `🎯 差 ${remain.toLocaleString()}福分 轰开第${vaultFloor + 1}层(+${FLOOR_TIME_BONUS}s)`;
+      return { ratio, remain, goalVal: vaultTarget, label, tier: vaultFloor - 1, best };
+    },
+  };
 
   // Single reusable 256x512 offscreen background canvas (<=1024x1024 per C2D-15, allocated once per C2D-17!)
   const vaultBgCanvas = typeof document !== 'undefined' && typeof document.createElement === 'function'
@@ -614,10 +660,12 @@ export function createDetail(progress, bridge) {
     width = w;
     height = h;
     const safe = bridge.getSafeRect();
-    deckY = safe.top + 86;
+    hudRow1Y = safe.top + 18;
+    hudRow2Y = safe.top + 50;
+    deckY = safe.top + 124;
     pivotX = w * 0.5;
     pivotY = deckY + 4;
-    mineTop = deckY + 56;
+    mineTop = deckY + 52;
     const btnY = safe.bottom - 52;
     const symW = bridge.getSymSafeWidth(btnY + 24, 18);
     const bw = Math.min(248, Math.max(176, symW - 16));
@@ -663,12 +711,13 @@ export function createDetail(progress, bridge) {
   function spawnItem(type, minYFrac = 0.05, maxYFrac = 0.94, animatePop = false) {
     const spec = ITEM_SPECS[type];
     const spot = findOpenMineSpot(spec.r, minYFrac, maxYFrac);
+    const mult = type === 'rock' ? 1 : getFloorValueMult();
     const it = {
       type,
       x: spot.x,
       y: spot.y,
       r: spec.r,
-      value: spec.value,
+      value: Math.round(spec.value * mult),
       reelSpeed: spec.reelSpeed,
       label: spec.label,
       seed: Math.random() * 10,
@@ -681,28 +730,56 @@ export function createDetail(progress, bridge) {
     return it;
   }
 
-  function populateInitialVault() {
+  function populateVaultFloor(floor = 1, animatePop = false) {
     items.length = 0;
-    // Guarantee an instant center-arc treasure so frame-1 aiming ray locks onto loot right away!
-    const centerSpec = ITEM_SPECS.gold_giant;
+    const valMult = getFloorValueMult(floor);
+    // Guarantee an instant center-arc treasure so aiming ray locks onto juicy loot right away!
+    const centerType = floor >= 4
+      ? 'treasure_bowl'
+      : (floor === 3 ? 'dragon_pearl' : (floor === 2 ? 'jade_ruyi' : 'gold_giant'));
+    const centerSpec = ITEM_SPECS[centerType];
     items.push({
-      type: 'gold_giant',
-      x: Math.max(centerSpec.r + 24, Math.min(width - centerSpec.r - 24, pivotX + 16)),
+      type: centerType,
+      x: Math.max(centerSpec.r + 24, Math.min(width - centerSpec.r - 24, pivotX + (floor % 2 === 1 ? 16 : -16))),
       y: mineTop + (mineBottom - mineTop) * 0.44,
       r: centerSpec.r,
-      value: centerSpec.value,
+      value: Math.round(centerSpec.value * valMult),
       reelSpeed: centerSpec.reelSpeed,
       label: centerSpec.label,
-      seed: 0.8,
-      popIn: 1,
+      seed: 0.8 + floor * 0.3,
+      popIn: animatePop ? 0.08 : 1,
     });
-    // Balanced, rich starting layout with instant juicy targets!
-    spawnItem('gold_giant', 0.52, 0.90);
-    spawnItem('blind_box', 0.22, 0.58);
-    spawnItem('blind_box', 0.45, 0.84);
-    spawnItem('red_packet', 0.10, 0.46);
-    spawnItem('red_packet', 0.30, 0.70);
-    spawnItem('tnt_barrel', 0.30, 0.68);
+
+    if (floor >= 4) {
+      spawnItem('treasure_bowl', 0.56, 0.90, animatePop);
+      spawnItem('dragon_pearl', 0.24, 0.68, animatePop);
+      spawnItem('dragon_pearl', 0.48, 0.86, animatePop);
+      spawnItem('jade_ruyi', 0.16, 0.56, animatePop);
+      spawnItem('jade_ruyi', 0.36, 0.78, animatePop);
+    } else if (floor === 3) {
+      spawnItem('dragon_pearl', 0.50, 0.88, animatePop);
+      spawnItem('jade_ruyi', 0.22, 0.64, animatePop);
+      spawnItem('jade_ruyi', 0.42, 0.82, animatePop);
+      spawnItem('gold_giant', 0.52, 0.90, animatePop);
+    } else if (floor === 2) {
+      spawnItem('jade_ruyi', 0.48, 0.86, animatePop);
+      spawnItem('gold_giant', 0.28, 0.68, animatePop);
+      spawnItem('gold_giant', 0.54, 0.90, animatePop);
+    } else {
+      spawnItem('gold_giant', 0.52, 0.90, animatePop);
+    }
+
+    const blindCount = crew.length < CREW_ORDER.length ? 2 : 1;
+    for (let i = 0; i < blindCount; i++) {
+      spawnItem('blind_box', 0.22 + i * 0.20, 0.58 + i * 0.24, animatePop);
+    }
+    spawnItem('red_packet', 0.10, 0.46, animatePop);
+    spawnItem('red_packet', 0.30, 0.70, animatePop);
+    spawnItem('tnt_barrel', 0.28, 0.68, animatePop);
+    if (floor >= 2) {
+      spawnItem('tnt_barrel', 0.46, 0.84, animatePop);
+    }
+
     // Place 2 rocks near mid-field plus surrounding gold nuggets so TNT blasts feel awesome!
     const tnt = items[items.length - 1];
     if (tnt) {
@@ -717,19 +794,20 @@ export function createDetail(progress, bridge) {
         reelSpeed: ITEM_SPECS.rock.reelSpeed,
         label: ITEM_SPECS.rock.label,
         seed: 1.7,
-        popIn: 1,
+        popIn: animatePop ? 0.1 : 1,
       });
     }
-    spawnItem('rock', 0.18, 0.52);
-    for (let i = 0; i < 4; i++) {
-      spawnItem('gold_small', 0.08, 0.85);
+    spawnItem('rock', 0.18, 0.52, animatePop);
+    const smallCount = floor >= 3 ? 2 : 4;
+    for (let i = 0; i < smallCount; i++) {
+      spawnItem('gold_small', 0.08, 0.85, animatePop);
     }
   }
 
   function spawnCoinFountain(ox, oy, count = 14) {
     const safe = bridge.getSafeRect();
-    const targetX = safe.left + 74;
-    const targetY = safe.top + 20;
+    const targetX = safe.left + 72;
+    const targetY = safe.top + 18;
     const allowed = Math.min(count, Math.max(4, 64 - coinArcs.length));
     for (let i = 0; i < allowed; i++) {
       const a = -Math.PI * (0.15 + Math.random() * 0.70);
@@ -749,53 +827,43 @@ export function createDetail(progress, bridge) {
     }
   }
 
-  function checkWealthEscalation() {
-    if (tierUnlocked < 1 && wealth >= 1200) {
-      tierUnlocked = 1;
-      spawnItem('jade_ruyi', 0.26, 0.75, true);
-      spawnItem('jade_ruyi', 0.44, 0.88, true);
-      audio.play('combo', 0.8, 1.12);
-      juice.floatText(width * 0.5, mineTop + 26, '💚 宝库升级 · 翡翠玉如意(+1288福分)现世!', '#6EE7B7', 20);
-    }
-    if (tierUnlocked < 2 && wealth >= 3200) {
-      tierUnlocked = 2;
-      spawnItem('dragon_pearl', 0.30, 0.82, true);
-      spawnItem('jade_ruyi', 0.22, 0.70, true);
-      audio.play('combo', 0.85, 1.24);
-      juice.floatText(width * 0.5, mineTop + 26, '💎 龙宫宝藏 · 夜明珠(+1888福分)出世!', '#7DD3FC', 21);
-    }
-    if (tierUnlocked < 3 && wealth >= 6500) {
-      tierUnlocked = 3;
-      spawnItem('treasure_bowl', 0.42, 0.88, true);
-      spawnItem('dragon_pearl', 0.25, 0.74, true);
-      audio.play('win', 0.86, 1.06);
-      juice.addShake(10);
-      juice.floatText(width * 0.5, mineTop + 26, '👑 终极神宝 · 镇海聚宝盆(+2888福分)降临!', '#FDE047', 21);
-    }
+  function advanceToNextVaultFloor() {
+    if (phase !== 'play') return;
+    vaultFloor++;
+    prevVaultTarget = wealth;
+    const stdNext = computeStandardVaultTarget(vaultFloor);
+    const minDelta = Math.round((850 + (vaultFloor - 2) * 280) * Math.min(2.6, 1 + (vaultFloor - 2) * 0.15));
+    vaultTarget = Math.max(stdNext, wealth + minDelta);
+    timeLeft = Math.min(MAX_FLOOR_TIME, timeLeft + FLOOR_TIME_BONUS);
+    tierUnlocked = Math.max(tierUnlocked, Math.min(3, vaultFloor - 1));
+    vaultBgKey = '';
+
+    audio.play('win', 0.92, 1.08);
+    audio.play('firework', 0.92, 1.02);
+    juice.hitStop(0.052);
+    juice.flash('#FEF08A', 0.32, 0.12);
+    juice.punch(16, 0, 1, 0.032);
+    juice.ring(width * 0.5, (mineTop + mineBottom) * 0.45, 190, '#FFD43B');
+    juice.burst(width * 0.24, mineTop + 72, 24, ['#FFD43B', '#FF595E', '#38BDF8', '#FFFBEB'], 350, 7.5);
+    juice.burst(width * 0.76, mineTop + 72, 24, ['#FFD43B', '#34D399', '#F472B6', '#FFFBEB'], 350, 7.5);
+
+    const floorToast = vaultFloor === 2
+      ? `🧨 轰开第 2 层皇家地宫! 时间 +${FLOOR_TIME_BONUS}秒 · 刷新翡翠玉如意!`
+      : `🧨 轰开第 ${vaultFloor} 层皇家地宫! 时间 +${FLOOR_TIME_BONUS}秒 · 刷新夜明珠聚宝盆!`;
+    juice.floatText(width * 0.5, mineTop + 34, floorToast, '#FDE047', 19.5);
+
+    populateVaultFloor(vaultFloor, true);
   }
 
-  function replenishVaultIfNeeded() {
+  function checkFloorBreakthroughOrClear() {
+    if (phase !== 'play') return;
+    if (wealth >= vaultTarget) {
+      advanceToNextVaultFloor();
+      return;
+    }
     const valuableCount = items.filter((it) => it.type !== 'rock').length;
-    if (valuableCount >= 8) return;
-
-    const needed = 10 - valuableCount;
-    for (let i = 0; i < needed; i++) {
-      const r = Math.random();
-      if (tierUnlocked >= 3 && r < 0.16 && !items.some((x) => x.type === 'treasure_bowl')) {
-        spawnItem('treasure_bowl', 0.44, 0.90, true);
-      } else if (tierUnlocked >= 2 && r < 0.30) {
-        spawnItem('dragon_pearl', 0.28, 0.84, true);
-      } else if (tierUnlocked >= 1 && r < 0.46) {
-        spawnItem('jade_ruyi', 0.24, 0.80, true);
-      } else if (crew.length < CREW_ORDER.length && r < 0.62 && items.filter((x) => x.type === 'blind_box').length < 2) {
-        spawnItem('blind_box', 0.20, 0.78, true);
-      } else if (r < 0.74 && items.filter((x) => x.type === 'tnt_barrel').length < 2) {
-        spawnItem('tnt_barrel', 0.26, 0.72, true);
-      } else if (r < 0.87) {
-        spawnItem('gold_giant', 0.34, 0.88, true);
-      } else {
-        spawnItem(Math.random() < 0.55 ? 'red_packet' : 'gold_small', 0.12, 0.72, true);
-      }
+    if (valuableCount <= 1 && !claw.hooked) {
+      advanceToNextVaultFloor();
     }
   }
 
@@ -803,11 +871,15 @@ export function createDetail(progress, bridge) {
     wealth += amount;
     wealthPop = 1;
     progress.score = wealth;
+    const goalRes = endlessGoal.updateScore(wealth);
     spawnCoinFountain(fxX, fxY, coinCount);
     if (labelText) {
       juice.floatText(fxX, fxY - 18, labelText, color, 24);
     }
-    checkWealthEscalation();
+    if (goalRes.justBrokeBest) {
+      juice.floatText(width * 0.5, deckY + 26, '🏆 打破历史最高福分纪录!', '#FEF08A', 20);
+    }
+    checkFloorBreakthroughOrClear();
   }
 
   function triggerTntExplosion(barrel) {
@@ -859,7 +931,7 @@ export function createDetail(progress, bridge) {
     for (let k = 0; k < secondaryBarrels.length; k++) {
       triggerTntExplosion(secondaryBarrels[k]);
     }
-    replenishVaultIfNeeded();
+    checkFloorBreakthroughOrClear();
   }
 
   function activateSupersonicYank() {
@@ -904,7 +976,7 @@ export function createDetail(progress, bridge) {
       fishCharge = Math.min(3, fishCharge + 1);
     }
 
-    const fishBonus = wasSupersonic ? 188 : 0;
+    const fishBonus = wasSupersonic ? Math.round(188 * getFloorValueMult()) : 0;
 
     if (it.type === 'blind_box') {
       if (crew.length < CREW_ORDER.length) {
@@ -923,8 +995,9 @@ export function createDetail(progress, bridge) {
           14
         );
       } else {
+        const fullBonus = Math.round(1088 * getFloorValueMult()) + fishBonus;
         audio.play('win', 0.82);
-        awardWealth(1088 + fishBonus, pivotX, deckY + 18, '🥚 六小只满编暴击 +1,088福分!', '#FFD43B', 18);
+        awardWealth(fullBonus, pivotX, deckY + 18, `🥚 六小只满编暴击 +${fullBonus.toLocaleString()}福分!`, '#FFD43B', 18);
       }
     } else if (it.type === 'treasure_bowl') {
       audio.play('win', 0.90, 1.04);
@@ -979,7 +1052,7 @@ export function createDetail(progress, bridge) {
       );
     }
 
-    replenishVaultIfNeeded();
+    checkFloorBreakthroughOrClear();
   }
 
   function launchClaw() {
@@ -1043,11 +1116,16 @@ export function createDetail(progress, bridge) {
 
   function resetGame() {
     phase = 'play';
-    timeLeft = GAME_DURATION;
+    cashedOut = false;
+    timeLeft = INITIAL_FLOOR_TIME;
     wealth = 0;
     wealthPop = 0;
     grabsCount = 0;
+    vaultFloor = 1;
+    prevVaultTarget = 0;
+    vaultTarget = computeStandardVaultTarget(1);
     tierUnlocked = 0;
+    endlessGoal.reset();
     crew.length = 0;
     coinArcs.length = 0;
     fishCharge = 2;
@@ -1064,8 +1142,9 @@ export function createDetail(progress, bridge) {
     claw.hooked = null;
     claw.supersonic = false;
     claw.bufferedTap = false;
+    vaultBgKey = '';
     juice.clear();
-    populateInitialVault();
+    populateVaultFloor(1, false);
   }
 
   return {
@@ -1128,11 +1207,17 @@ export function createDetail(progress, bridge) {
 
       timeLeft = Math.max(0, timeLeft - simDt);
       if (timeLeft <= 0) {
-        phase = 'over';
-        progress.score = wealth;
-        audio.play('win', 0.86);
-        audio.play('firework', 0.8);
-        return;
+        if (wealth >= vaultTarget) {
+          advanceToNextVaultFloor();
+        } else {
+          cashedOut = false;
+          phase = 'over';
+          progress.score = wealth;
+          endlessGoal.updateScore(wealth);
+          audio.play('win', 0.86);
+          audio.play('firework', 0.8);
+          return;
+        }
       }
 
       // Claw state machine (+28% snappy launch speed & +30% high-tempo retraction speed!)
@@ -1225,7 +1310,9 @@ export function createDetail(progress, bridge) {
       if (type !== 'pointerdown') return;
       audio.unlock();
 
-      if (soundRect && hitRect(pt, soundRect)) {
+      const hitSound = soundRect && hitRect(pt, soundRect);
+      const hitCashOut = phase === 'play' && cashOutRect && hitRect(pt, cashOutRect);
+      if (hitSound && (!hitCashOut || Math.abs(pt.y - hudRow1Y) <= Math.abs(pt.y - hudRow2Y))) {
         audio.toggleMute();
         audio.play('click', 0.6);
         return;
@@ -1236,6 +1323,16 @@ export function createDetail(progress, bridge) {
           audio.play('click', 0.72);
           resetGame();
         }
+        return;
+      }
+
+      if (hitCashOut) {
+        cashedOut = true;
+        phase = 'over';
+        progress.score = wealth;
+        endlessGoal.updateScore(wealth);
+        audio.play('win', 0.88);
+        audio.play('coin', 0.84, 1.15);
         return;
       }
 
@@ -1252,7 +1349,7 @@ export function createDetail(progress, bridge) {
     },
     draw(ctx, w, h) {
       const safe = bridge.getSafeRect();
-      const frenzy = phase === 'play' && timeLeft <= 10;
+      const frenzy = phase === 'play' && timeLeft <= 9;
 
       // 0. Offscreen-baked full-bleed background clear (-28..w+28, -28..h+28) -> 100% immune to C2D-06 & shake seams!
       drawCachedBg(ctx, w, h, frenzy ? '#690818' : '#43050F', '#160602', '#2D1003');
@@ -1536,37 +1633,75 @@ export function createDetail(progress, bridge) {
       juice.draw(ctx);
       ctx.restore();
 
-      // 7. Clean Single-Row Top HUD (pure in-game 福分 — zero currency symbols!)
+      // 7. Clean 2-Row Endless Vault Top HUD (100% inside safeRect & clear of Douyin top-right capsule!)
+      const row1Y = safe.top + 18;
+      const row2Y = safe.top + 50;
+      hudRow1Y = row1Y;
+      hudRow2Y = row2Y;
+      const row1Right = Math.min(safe.right, bridge.getRightSafeX(row1Y, 6));
+      const row2Right = Math.min(safe.right, bridge.getRightSafeX(row2Y, 6));
+
+      soundRect = drawSoundButton(ctx, row1Right - 20, row1Y, audio.muted);
+
+      const availRow1W = Math.max(180, (row1Right - 46) - safe.left);
+      const wealthMaxW = Math.min(148, Math.floor(availRow1W * 0.52));
+      const floorMaxW = Math.max(96, availRow1W - wealthMaxW - 6);
+
       const popScale = 1 + Math.sin(wealthPop * Math.PI) * 0.12;
       ctx.save();
-      ctx.translate(safe.left + 84, safe.top + 20);
+      ctx.translate(safe.left + wealthMaxW * 0.5, row1Y);
       ctx.scale(popScale, popScale);
       drawBadge(ctx, 0, 0, `🪙 ${wealth.toLocaleString()} 福分`, {
-        bg: 'rgba(43, 9, 8, 0.84)',
+        bg: 'rgba(43, 9, 8, 0.86)',
         color: '#FFD43B',
         border: '#FFD43B',
-        fontSize: 16,
-        padX: 13,
-        h: 34,
+        fontSize: 14.5,
+        padX: 10,
+        h: 30,
+        maxWidth: wealthMaxW,
       });
       ctx.restore();
 
+      const floorCx = safe.left + wealthMaxW + 6 + floorMaxW * 0.5;
       drawBadge(
         ctx,
-        w * 0.5 + 36,
-        safe.top + 20,
-        frenzy ? `🔥 ${Math.ceil(timeLeft)}s 冲刺` : `⏱ ${Math.ceil(timeLeft)}s`,
+        floorCx,
+        row1Y,
+        frenzy
+          ? `🏯 第${vaultFloor}层 · 🔥${Math.ceil(timeLeft)}s`
+          : `🏯 第${vaultFloor}层 · ⏱${Math.ceil(timeLeft)}s`,
         {
-          bg: frenzy ? 'rgba(220, 38, 38, 0.90)' : 'rgba(43, 9, 8, 0.80)',
-          color: frenzy ? '#FEF08A' : '#FFFFFF',
-          border: frenzy ? '#FFD43B' : 'rgba(255,255,255,0.35)',
-          fontSize: 15.5,
-          padX: 12,
-          h: 34,
+          bg: frenzy ? 'rgba(220, 38, 38, 0.92)' : 'rgba(43, 9, 8, 0.82)',
+          color: frenzy ? '#FEF08A' : '#FFF3BF',
+          border: frenzy ? '#FFD43B' : 'rgba(255,212,59,0.45)',
+          fontSize: 13.5,
+          padX: 10,
+          h: 30,
+          maxWidth: floorMaxW,
         }
       );
 
-      soundRect = drawSoundButton(ctx, safe.right - 22, safe.top + 20, audio.muted);
+      // Row 2: Live Vault Target Zeigarnik Bar + Voluntary Cash-Out Chip (`🏆收手结算`)
+      const row2Span = Math.max(210, row2Right - safe.left);
+      const cashW = 88;
+      const gap = 8;
+      const zW = Math.max(120, Math.min(266, row2Span - cashW - gap));
+      const row2StartX = safe.left + (row2Span - (zW + gap + cashW)) * 0.5;
+      drawZeigarnikBar(ctx, row2StartX + zW * 0.5, row2Y, vaultGoalView, wealth, {
+        w: zW,
+        h: 21,
+        fill: '#FACC15',
+        fillHot: '#FB7185',
+        bg: 'rgba(26, 7, 4, 0.88)',
+      });
+      cashOutRect = drawCashOutChip(ctx, row2StartX + zW + gap + cashW * 0.5, row2Y, '🏆收手结算', {
+        w: cashW,
+        h: 24,
+        bg: '#5C161E',
+        bgBottom: '#38090F',
+        border: '#FDE047',
+        text: '#FEF08A',
+      });
 
       // 8. Bottom Compact Skill Button: 🐟 咸鱼神力拉钩
       const skillReady = fishCharge >= 3;
@@ -1595,17 +1730,18 @@ export function createDetail(progress, bridge) {
 
       // 9. End-of-Match Festive Result Card
       if (phase === 'over') {
-        const rank = wealth >= 8800
-          ? '掌管宝库的福星蛋'
-          : (wealth >= 5200 ? '黄金大矿王' : (wealth >= 2600 ? '招财掘金高手' : '新春淘金小蛋'));
+        const snap = endlessGoal.getSnapshot(wealth);
+        const rank = vaultFloor >= 5
+          ? '无尽地宫总掌柜'
+          : (vaultFloor >= 3 ? '皇家金库大矿王' : (wealth >= 1600 ? '招财掘金高手' : '新春淘金小蛋'));
         resultBtns = drawResultCard(ctx, w, h, {
-          title: '黄金大抓钩 · 满载归航',
+          title: cashedOut ? '无尽金库 · 见好就收满载归' : '无尽金库 · 满载归航',
           scoreText: `${wealth.toLocaleString()} 福分`,
-          badge: `🪝 ${rank}`,
-          subtitle: `共抓宝 ${grabsCount} 次 · 解救六小只帮手 ${crew.length}/5 只`,
+          badge: `🏯 闯至第 ${vaultFloor} 层 · ${rank}`,
+          subtitle: `共抓宝 ${grabsCount} 次 · 帮手 ${crew.length}/5 只 · 纪录 ${snap.best.toLocaleString()} 福分`,
           img: assets.getEggy('yellow', 'pose'),
           accent: '#FFD43B',
-          btnLabel: '再抓一局大元宝!',
+          btnLabel: '再闯无尽黄金金库!',
         });
       }
     },

@@ -897,3 +897,163 @@ export function createStandardFeed({ title, tagline, cta = '点击开玩', bgTop
     };
   };
 }
+
+const DEFAULT_ENDLESS_TITLES = [
+  '🌱 萌新破壳蛋',
+  '⚡ 派对连击王',
+  '🔥 黄金暴走蛋',
+  '💎 钻石无双神',
+  '👑 巅峰蛋仔皇',
+  '🌌 传说破界尊',
+];
+
+/**
+ * Infinite Zeigarnik Milestone & Session-Best Tracker ("去掉尽头 · 永远差一点点就突破下一阶").
+ * Dynamically scales targets forever with zero upper cap.
+ */
+export function createEndlessGoal(progress, gameKey = 'default', baseStep = 200, titles = DEFAULT_ENDLESS_TITLES, unit = '分') {
+  const store = progress._endlessBest || (progress._endlessBest = Object.create(null));
+  if (typeof store[gameKey] !== 'number') store[gameKey] = 0;
+
+  let tier = 0;
+  let prevTarget = 0;
+  let nextTarget = Math.max(10, baseStep);
+  let brokeBestThisRun = false;
+
+  function computeThreshold(idx) {
+    // Smoothly accelerating infinite ladder: 1x, 2.3x, 4.0x, 6.2x, 9.0x...
+    return Math.round(baseStep * (idx + 1) * (1 + idx * 0.32));
+  }
+
+  function reset() {
+    tier = 0;
+    prevTarget = 0;
+    nextTarget = computeThreshold(0);
+    brokeBestThisRun = false;
+  }
+
+  function updateScore(score) {
+    let leveledUp = false;
+    let unlockedTitle = '';
+    while (score >= nextTarget) {
+      leveledUp = true;
+      unlockedTitle = getTierTitle(tier);
+      prevTarget = nextTarget;
+      tier++;
+      nextTarget = computeThreshold(tier);
+    }
+    let justBrokeBest = false;
+    if (score > store[gameKey]) {
+      if (store[gameKey] > 0 && !brokeBestThisRun) {
+        justBrokeBest = true;
+        brokeBestThisRun = true;
+      }
+      store[gameKey] = score;
+    }
+    return { leveledUp, tier, unlockedTitle, nextTarget, justBrokeBest, best: store[gameKey] };
+  }
+
+  function getTierTitle(idx = tier) {
+    if (idx < titles.length) return titles[idx];
+    const star = idx - titles.length + 2;
+    return `${titles[titles.length - 1]}★${star}`;
+  }
+
+  function getSnapshot(score) {
+    const best = store[gameKey] || 0;
+    const chaseBest = best > score && best < nextTarget && (best - score) <= (nextTarget - prevTarget) * 0.85;
+    const goalVal = chaseBest ? best : nextTarget;
+    const span = Math.max(1, goalVal - prevTarget);
+    const ratio = Math.max(0.06, Math.min(1, (score - prevTarget) / span));
+    const remain = Math.max(1, Math.ceil(goalVal - score));
+    const nextTitle = getTierTitle(tier);
+    const label = chaseBest
+      ? `🔥 差 ${remain}${unit} 破最高纪录!`
+      : `🎯 差 ${remain}${unit} 晋升${nextTitle}`;
+    return { ratio, remain, goalVal, label, tier, currentRank: tier > 0 ? getTierTitle(tier - 1) : '初入赛场', nextTitle, best };
+  }
+
+  return { reset, updateScore, getSnapshot, get best() { return store[gameKey] || 0; } };
+}
+
+/**
+ * Compact zero-gradient (C2D-06-safe) Zeigarnik progress bar showing how close the player is to the next breakthrough.
+ */
+export function drawZeigarnikBar(ctx, cx, cy, goal, score, opts = {}) {
+  const {
+    w = 228,
+    h = 21,
+    fill = '#FACC15',
+    fillHot = '#FB7185',
+    bg = 'rgba(15, 23, 42, 0.82)',
+    textColor = '#FFFBEB',
+  } = opts;
+  const snap = goal.getSnapshot(score);
+  const x = cx - w * 0.5;
+  const y = cy - h * 0.5;
+  const hot = snap.ratio >= 0.78;
+  ctx.save();
+  ctx.fillStyle = bg;
+  roundRectPath(ctx, x, y, w, h, h * 0.5);
+  ctx.fill();
+
+  const innerPad = 2.5;
+  const maxInnerW = Math.max(10, w - innerPad * 2);
+  const barW = Math.max(h - innerPad * 2, maxInnerW * snap.ratio);
+  ctx.fillStyle = hot ? fillHot : fill;
+  roundRectPath(ctx, x + innerPad, y + innerPad, barW, h - innerPad * 2, (h - innerPad * 2) * 0.5);
+  ctx.fill();
+
+  // Dark translucent scrim behind text for crisp readability on bright yellow fill
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.52)';
+  roundRectPath(ctx, x + 3, y + 3, w - 6, h - 6, (h - 6) * 0.5);
+  ctx.fill();
+
+  ctx.strokeStyle = hot ? '#FDE047' : 'rgba(255,255,255,0.32)';
+  ctx.lineWidth = hot ? 2 : 1.5;
+  roundRectPath(ctx, x, y, w, h, h * 0.5);
+  ctx.stroke();
+
+  ctx.fillStyle = textColor;
+  ctx.font = '800 11.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(snap.label, cx, cy + 0.5, w - 16);
+  ctx.restore();
+  return snap;
+}
+
+/**
+ * Compact voluntary cash-out / report chip for endless non-stop modes.
+ * Returns a generous >= 44px height touch hitbox centered on (cx, cy).
+ */
+export function drawCashOutChip(ctx, cx, cy, label = '🏆结算', opts = {}) {
+  const {
+    w = 76,
+    h = 28,
+    bg = '#334155',
+    bgBottom = '#1E293B',
+    border = '#FDE047',
+    text = '#FEF08A',
+  } = opts;
+  const rx = cx - w * 0.5;
+  const ry = cy - h * 0.5;
+  ctx.save();
+  ctx.fillStyle = bgBottom;
+  roundRectPath(ctx, rx, ry, w, h, h * 0.5);
+  ctx.fill();
+  ctx.fillStyle = bg;
+  roundRectPath(ctx, rx, ry, w, h - 3, h * 0.5);
+  ctx.fill();
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 1.8;
+  roundRectPath(ctx, rx, ry, w, h, h * 0.5);
+  ctx.stroke();
+  ctx.fillStyle = text;
+  ctx.font = '800 12.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, cx, cy + 0.5, w - 10);
+  ctx.restore();
+  return { x: cx - Math.max(46, w * 0.5 + 6), y: cy - 22, w: Math.max(92, w + 12), h: 44 };
+}

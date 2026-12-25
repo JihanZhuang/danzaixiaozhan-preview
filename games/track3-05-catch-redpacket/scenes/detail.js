@@ -1,25 +1,28 @@
 import { createAssetBank } from '../../../shared/assets.js';
 import { createAudio } from '../../../shared/audio.js';
 import {
+  createEndlessGoal,
   createJuice,
   drawBadge,
   drawCachedBg,
+  drawCashOutChip,
   drawResultCard,
   drawSoundButton,
   drawSprite,
+  drawZeigarnikBar,
   hitRect,
   roundRectPath,
 } from '../../../shared/canvas-ui.js';
 
 const WORLD_SIZE = 1350;
-const GAME_DURATION = 45;
 
 const GROWTH_TIERS = [
   { lv: 1, minR: 22, nextR: 34, zoom: 1.00, name: '糯米汤圆小蛋', shortName: '汤圆小蛋', accent: '#4ADE80' },
-  { lv: 2, minR: 34, nextR: 50, zoom: 0.85, name: '招财福袋胖蛋', shortName: '福袋胖蛋', accent: '#FFD43B' },
-  { lv: 3, minR: 50, nextR: 74, zoom: 0.70, name: '威风醒狮巨蛋', shortName: '醒狮巨蛋', accent: '#FB7185' },
-  { lv: 4, minR: 74, nextR: 106, zoom: 0.58, name: '金甲战神巨蛋', shortName: '金甲战神', accent: '#FDE047' },
-  { lv: 5, minR: 106, nextR: 155, zoom: 0.48, name: '遮天财神巨无霸', shortName: '财神巨无霸', accent: '#F472B6' },
+  { lv: 2, minR: 34, nextR: 50, zoom: 0.86, name: '招财福袋胖蛋', shortName: '福袋胖蛋', accent: '#FFD43B' },
+  { lv: 3, minR: 50, nextR: 72, zoom: 0.72, name: '威风醒狮巨蛋', shortName: '醒狮巨蛋', accent: '#FB7185' },
+  { lv: 4, minR: 72, nextR: 96, zoom: 0.60, name: '金甲战神巨蛋', shortName: '金甲战神', accent: '#FDE047' },
+  { lv: 5, minR: 96, nextR: 118, zoom: 0.52, name: '镇海瑞兽天尊', shortName: '瑞兽天尊', accent: '#38BDF8' },
+  { lv: 6, minR: 118, nextR: 148, zoom: 0.45, name: '遮天财神巨无霸', shortName: '财神巨无霸', accent: '#F472B6' },
 ];
 
 const SURVIVOR_POOL = ['magician', 'dancer', 'noble', 'gambler', 'coachman', 'bomber'];
@@ -315,15 +318,29 @@ export function createDetail(progress, bridge) {
   ]);
 
   const juice = createJuice();
+  const goal = createEndlessGoal(
+    progress,
+    't3_05_devour',
+    800,
+    ['庙会小吃王', '招财大肚王', '醒狮吞金兽', '金甲伏猎尊', '遮天财神皇', '九重吞天仙'],
+    '分'
+  );
 
   let width = 390;
   let height = 720;
   let time = 0;
 
-  let started = false; // Timer waits until first touch!
+  let started = false;
   let phase = 'play';
-  let timeLeft = GAME_DURATION;
+  let defeated = false;
+  let defeatedBy = '追捕者';
   let score = 0;
+  let realm = 1;
+  let realmStartScore = 0;
+  let realmBossesEaten = 0;
+  let ascendBannerTimer = 0;
+  let maxTierReached = 1;
+
   let gobbledCount = 0;
   let huntersDevoured = 0;
   let bossDevoured = 0;
@@ -340,6 +357,8 @@ export function createDetail(progress, bridge) {
     squash: 0,
     flipX: false,
     invuln: 0,
+    shield: true,
+    shieldPop: 0,
     stepShakeTimer: 0,
   };
 
@@ -365,6 +384,9 @@ export function createDetail(progress, bridge) {
   const swallowing = []; // vacuum-spiral gobble animations!
 
   let soundRect = null;
+  let cashOutRect = null;
+  let hudRow1Y = 62;
+  let hudRow2Y = 92;
   let resultBtns = { btnRect: null, extraRect: null };
 
   // Pre-bake 1350x1350 Festive Plaza Floor onto a single 512x512 offscreen <canvas> (<=1024x1024 per C2D-15, allocated once per C2D-17!)
@@ -490,6 +512,10 @@ export function createDetail(progress, bridge) {
     });
   }
 
+  function getRealmScoreSpan(r) {
+    return Math.round(3600 * r);
+  }
+
   function spawnHunterRoamer(hSpec) {
     const pos = randomWorldPos(0, 340);
     const a = Math.random() * Math.PI * 2;
@@ -503,22 +529,23 @@ export function createDetail(progress, bridge) {
       vy: Math.sin(a) * 115,
       baseSpd: 122,
       r: 42,
-      reqR: 73,
+      reqR: 71,
       grow: 8.2,
       pts: 588,
       dirTimer: 1.5 + Math.random(),
     });
   }
 
-  function spawnElephantBoss() {
+  function spawnElephantBoss(customPos = null) {
+    const pos = customPos || randomWorldPos(180, 380);
     roamers.push({
       role: 'boss',
       spriteId: 'elephant',
       label: '疯象年兽王',
-      x: WORLD_SIZE * 0.20,
-      y: WORLD_SIZE * 0.18,
-      vx: 75,
-      vy: 30,
+      x: pos.x,
+      y: pos.y,
+      vx: 78 * (Math.random() < 0.5 ? -1 : 1),
+      vy: 34 * (Math.random() < 0.5 ? -1 : 1),
       baseSpd: 96,
       r: 64,
       reqR: 105,
@@ -533,7 +560,7 @@ export function createDetail(progress, bridge) {
     roamers.length = 0;
     swallowing.length = 0;
 
-    // Delicious curved arc of 5 green-ring Tier-1 snacks right in front/above Eggy (d = 48..82px, 100% clear of bottom start badge!)
+    // Delicious curved arc of 5 green-ring Tier-1 snacks right in front/above Eggy
     const starterArc = [
       { ang: -2.74, d: 48, kind: 'tanghulu' },
       { ang: -2.14, d: 62, kind: 'dumpling' },
@@ -564,7 +591,8 @@ export function createDetail(progress, bridge) {
     for (let i = 0; i < 6; i++) {
       spawnHunterRoamer(HUNTER_POOL[i % HUNTER_POOL.length]);
     }
-    spawnElephantBoss();
+    spawnElephantBoss({ x: WORLD_SIZE * 0.20, y: WORLD_SIZE * 0.18 });
+    spawnElephantBoss({ x: WORLD_SIZE * 0.80, y: WORLD_SIZE * 0.22 });
   }
 
   function worldToScreen(wx, wy) {
@@ -574,14 +602,80 @@ export function createDetail(progress, bridge) {
     };
   }
 
-  function applyGrowthAndScore(growAmt, pts, worldX, worldY, label, color = '#FFD43B') {
+  function triggerRealmAscension() {
+    realm++;
+    realmStartScore = score;
+    realmBossesEaten = 0;
+    ascendBannerTimer = 3.2;
+
+    // Recharge 1x 🛡️金光护体 shield & reset relative scale to agile Lv.2 with permanent Golden Aura Crown!
+    player.shield = true;
+    player.shieldPop = 1.0;
+    player.invuln = 2.2;
+    player.r = 34;
+    player.squash = 1.0;
+    currentTierLv = 2;
+
+    // Wide celebration camera pulse -> smoothly zooms back into agile Lv.2!
+    cam.zoom = Math.min(cam.zoom, 0.39);
+
+    // Push nearby predators out to safe distance & scatter celebratory feast around Eggy!
+    for (let i = 0; i < roamers.length; i++) {
+      const rm = roamers[i];
+      if (rm.role !== 'survivor' && Math.hypot(rm.x - player.x, rm.y - player.y) < 360) {
+        const safePos = randomWorldPos(160, 380);
+        rm.x = safePos.x;
+        rm.y = safePos.y;
+      }
+    }
+    const snackKinds = ['tanghulu', 'dumpling', 'orange', 'ingot'];
+    for (let k = 0; k < 8; k++) {
+      const ang = (k * Math.PI * 2) / 8;
+      const dist = 68 + (k % 2) * 38;
+      const fx = Math.max(70, Math.min(WORLD_SIZE - 70, player.x + Math.cos(ang) * dist));
+      const fy = Math.max(70, Math.min(WORLD_SIZE - 70, player.y + Math.sin(ang) * dist));
+      const isTier2 = k % 3 === 0;
+      foods.push({
+        tierGroup: isTier2 ? 2 : 1,
+        kind: isTier2 ? 'ingot' : snackKinds[k % 3],
+        x: fx,
+        y: fy,
+        r: isTier2 ? 23 : 15,
+        reqR: isTier2 ? 33 : 16,
+        grow: isTier2 ? 2.35 : 1.45,
+        pts: isTier2 ? 95 : 35,
+        seed: k * 1.1,
+      });
+    }
+
+    audio.play('firework', 0.94, 1.02);
+    audio.play('win', 0.92, 1.12);
+    audio.play('combo', 0.88, 1.24);
+
+    const pScreen = worldToScreen(player.x, player.y);
+    juice.hitStop(0.065);
+    juice.flash('#FEF08A', 0.36, 0.14);
+    juice.punch(18, 0, -1, 0.036);
+    juice.ring(pScreen.x, pScreen.y, 210, '#FDE047');
+    juice.ring(pScreen.x, pScreen.y, 145, '#38BDF8');
+    juice.burst(pScreen.x, pScreen.y, 48, ['#FFD43B', '#FEF08A', '#F472B6', '#38BDF8', '#4ADE80'], 440, 8.5);
+    juice.floatText(
+      width * 0.5,
+      height * 0.27,
+      `🦁 吞平全场 · 飞升第${realm}重财神界! 倍率×${realm}!`,
+      '#FEF08A',
+      21
+    );
+  }
+
+  function applyGrowthAndScore(growAmt, basePts, worldX, worldY, label, color = '#FFD43B') {
     const prevTier = getTierForRadius(player.r);
-    // Slight diminishing return only past Lv.5 max so screen stays readable
-    const scaleFactor = player.r >= 120 ? 0.45 : 1.0;
-    player.r = Math.min(156, player.r + growAmt * scaleFactor);
+    const scaleFactor = player.r >= 122 ? 0.55 : 1.0;
+    player.r = Math.min(148, player.r + growAmt * scaleFactor);
     player.squash = 1.0;
 
-    score += pts;
+    const earnedPts = Math.max(1, Math.round(basePts * realm));
+    score += earnedPts;
     gobbledCount++;
     progress.score = score;
 
@@ -592,6 +686,10 @@ export function createDetail(progress, bridge) {
 
     const nextTier = getTierForRadius(player.r);
     currentTierLv = nextTier.lv;
+    maxTierReached = Math.max(maxTierReached, currentTierLv);
+
+    const gRes = goal.updateScore(score);
+
     if (nextTier.lv > prevTier.lv) {
       audio.play('win', 0.85, 1.0 + nextTier.lv * 0.05);
       audio.play('combo', 0.84, 1.18);
@@ -602,11 +700,26 @@ export function createDetail(progress, bridge) {
       juice.burst(pScreen.x, pScreen.y, 28, ['#FFD43B', nextTier.accent, '#FFFBEB'], 340, 7.5);
 
       const evoBanner = nextTier.lv === 4
-        ? '🔥 进化金甲战神 · 可反吞追捕者(+588)!'
+        ? `🔥 进化金甲战神 · 可反吞追捕者(+${588 * realm})!`
         : (nextTier.lv === 5
-          ? '👑 进化遮天财神巨无霸 · 快吞疯象年兽王!'
-          : `✨ 进化 Lv.${nextTier.lv} · ${nextTier.name}!`);
-      juice.floatText(width * 0.5, height * 0.25, evoBanner, nextTier.accent, 22);
+          ? '🐉 进化瑞兽天尊 · 蓄势猎杀年兽王!'
+          : (nextTier.lv === 6
+            ? '👑 进化遮天财神巨无霸 · 吞年兽飞升仙界!'
+            : `✨ 进化 Lv.${nextTier.lv} · ${nextTier.name}!`));
+      juice.floatText(width * 0.5, height * 0.26, evoBanner, nextTier.accent, 21);
+    } else if (gRes.leveledUp) {
+      juice.floatText(width * 0.5, bridge.getSafeRect().top + 102, `🎖️ 晋升【${gRes.unlockedTitle}】!`, '#FDE047', 20);
+    } else if (gRes.justBrokeBest) {
+      juice.floatText(width * 0.5, bridge.getSafeRect().top + 102, '🏆 刷新最高纪录!', '#FEF08A', 19);
+    }
+
+    // Check Realm Breakthrough once Lv.6 Giant Caishen crosses the realm score threshold!
+    if (
+      currentTierLv >= 6 &&
+      (realmBossesEaten >= 1 || player.r >= 136) &&
+      score - realmStartScore >= getRealmScoreSpan(realm)
+    ) {
+      triggerRealmAscension();
     }
   }
 
@@ -635,17 +748,20 @@ export function createDetail(progress, bridge) {
       juice.punch(4.5, steer.dirX, steer.dirY || -1, 0.010);
     }
 
+    const shownPts = Math.round(it.pts * realm);
     applyGrowthAndScore(
       it.grow,
       it.pts,
       it.x,
       it.y,
-      it.tierGroup >= 2 ? `+${it.pts}` : '',
+      it.tierGroup >= 2 ? `+${shownPts}` : '',
       it.tierGroup >= 3 ? '#FDE047' : '#86EFAC'
     );
 
-    // Respawn same tier so the temple fair stays abundant!
-    spawnFoodItem(it.tierGroup);
+    // Respawn same tier if below soft cap so the temple fair stays abundant!
+    if (foods.length < 88) {
+      spawnFoodItem(it.tierGroup);
+    }
   }
 
   function gobbleRoamer(index) {
@@ -667,9 +783,11 @@ export function createDetail(progress, bridge) {
     const ldx = rm.x - player.x;
     const ldy = rm.y - player.y;
     const lungeAng = Math.atan2(ldy, ldx);
+    const shownPts = Math.round(rm.pts * realm);
 
     if (rm.role === 'boss') {
       bossDevoured++;
+      realmBossesEaten++;
       audio.play('slam', 0.90, 0.96);
       audio.play('firework', 0.90, 1.04);
       audio.play('win', 0.88, 1.08);
@@ -679,26 +797,9 @@ export function createDetail(progress, bridge) {
       juice.punch(18, ldx, ldy, 0.036);
       juice.burst(sp.x, sp.y, 42, ['#FFD43B', '#F472B6', '#38BDF8', '#FFFBEB'], 420, 8.5);
       juice.ring(sp.x, sp.y, 175, '#FFD43B');
-      applyGrowthAndScore(rm.grow, rm.pts, rm.x, rm.y, `👑 反吞疯象年兽王 +${rm.pts}!`, '#FDE047');
-      // Spawn a fresh Boss far away if match still has >7s left for extra rampage!
-      if (timeLeft > 7) {
-        const pos = randomWorldPos(200, 380);
-        roamers.push({
-          role: 'boss',
-          spriteId: 'elephant',
-          label: '疯象年兽王',
-          x: pos.x,
-          y: pos.y,
-          vx: 85,
-          vy: -40,
-          baseSpd: 98,
-          r: 64,
-          reqR: 105,
-          grow: 10,
-          pts: 1688,
-          dirTimer: 2.0,
-        });
-      }
+      // Always respawn a fresh Boss far across the plaza for endless rampage!
+      spawnElephantBoss();
+      applyGrowthAndScore(rm.grow, rm.pts, rm.x, rm.y, `👑 反吞疯象年兽王 +${shownPts}!`, '#FDE047');
     } else if (rm.role === 'hunter') {
       huntersDevoured++;
       audio.play('slam', 0.80, 1.10);
@@ -710,8 +811,8 @@ export function createDetail(progress, bridge) {
       juice.punch(14, ldx, ldy, 0.028);
       juice.burst(sp.x, sp.y, 26, ['#FFD43B', '#FF595E', '#FFFBEB'], 320, 7);
       juice.ring(sp.x, sp.y, 110, '#FFD43B');
-      applyGrowthAndScore(rm.grow, rm.pts, rm.x, rm.y, `🔥 反吞${rm.label} +588!`, '#FDE047');
       spawnHunterRoamer(HUNTER_POOL[Math.floor(Math.random() * HUNTER_POOL.length)]);
+      applyGrowthAndScore(rm.grow, rm.pts, rm.x, rm.y, `🔥 反吞${rm.label} +${shownPts}!`, '#FDE047');
     } else {
       gobbleCombo = gobbleComboTimer > 0 ? gobbleCombo + 1 : 0;
       gobbleComboTimer = 1.15;
@@ -720,8 +821,8 @@ export function createDetail(progress, bridge) {
       juice.slash(sp.x, sp.y, lungeAng, 74, '#86EFAC', 6, false);
       juice.punch(6.5, ldx, ldy, 0.014);
       juice.burst(sp.x, sp.y, 16, ['#4ADE80', '#FFD43B', '#FFF3BF'], 250, 6);
-      applyGrowthAndScore(rm.grow, rm.pts, rm.x, rm.y, `+${rm.pts}`, '#86EFAC');
       spawnSurvivorRoamer();
+      applyGrowthAndScore(rm.grow, rm.pts, rm.x, rm.y, `+${shownPts}`, '#86EFAC');
     }
   }
 
@@ -758,7 +859,6 @@ export function createDetail(progress, bridge) {
       steer.hasDragged = true;
       steer.dirX = jx / jd;
       steer.dirY = jy / jd;
-      // Floating thumb-pad leash (40px) so changing direction feels instant!
       if (jd > 40) {
         steer.originX = pt.x - steer.dirX * 40;
         steer.originY = pt.y - steer.dirY * 40;
@@ -777,8 +877,17 @@ export function createDetail(progress, bridge) {
   function resetGame() {
     started = false;
     phase = 'play';
-    timeLeft = GAME_DURATION;
+    defeated = false;
+    defeatedBy = '追捕者';
     score = 0;
+    progress.score = 0;
+    goal.reset();
+    realm = 1;
+    realmStartScore = 0;
+    realmBossesEaten = 0;
+    ascendBannerTimer = 0;
+    maxTierReached = 1;
+
     gobbledCount = 0;
     huntersDevoured = 0;
     bossDevoured = 0;
@@ -793,6 +902,8 @@ export function createDetail(progress, bridge) {
     player.r = 22;
     player.squash = 0;
     player.invuln = 0;
+    player.shield = true;
+    player.shieldPop = 0;
 
     cam.x = player.x;
     cam.y = player.y;
@@ -826,13 +937,15 @@ export function createDetail(progress, bridge) {
         gobbleComboTimer = Math.max(0, gobbleComboTimer - simDt);
         if (gobbleComboTimer <= 0) gobbleCombo = 0;
       }
+      if (ascendBannerTimer > 0) ascendBannerTimer = Math.max(0, ascendBannerTimer - dt);
 
       if (player.squash > 0) player.squash = Math.max(0, player.squash - simDt * 4.5);
       if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - simDt);
+      if (player.shieldPop > 0) player.shieldPop = Math.max(0, player.shieldPop - dt * 2.2);
 
-      // Smooth dynamic camera zoom-out & tracking
+      // Smooth dynamic camera zoom & tracking (including silky Realm-Ascension zoom transition!)
       const tier = GROWTH_TIERS[currentTierLv - 1];
-      cam.zoom += (tier.zoom - cam.zoom) * Math.min(1, simDt * 3.6);
+      cam.zoom += (tier.zoom - cam.zoom) * Math.min(1, simDt * 3.4);
       cam.x += (player.x - cam.x) * Math.min(1, simDt * 10);
       cam.y += (player.y - cam.y) * Math.min(1, simDt * 10);
 
@@ -844,21 +957,8 @@ export function createDetail(progress, bridge) {
 
       if (phase !== 'play') return;
 
-      // Timer strictly waits until player's first touch!
-      if (started) {
-        timeLeft = Math.max(0, timeLeft - simDt);
-        if (timeLeft <= 0) {
-          phase = 'over';
-          steer.active = false;
-          progress.score = score;
-          audio.play('win', 0.86);
-          audio.play('firework', 0.82);
-          return;
-        }
-      }
-
-      // Player movement (~+12% nimble Lv.1 base speed & snappy response, clean stop on thumb lift!)
-      const moveSpd = 267 / Math.max(0.46, cam.zoom);
+      // Player movement
+      const moveSpd = 268 / Math.max(0.44, cam.zoom);
       if (steer.active && (steer.dirX !== 0 || steer.dirY !== 0)) {
         const targetVx = steer.dirX * moveSpd;
         const targetVy = steer.dirY * moveSpd;
@@ -866,8 +966,8 @@ export function createDetail(progress, bridge) {
         player.vy += (targetVy - player.vy) * Math.min(1, simDt * 20);
         if (Math.abs(steer.dirX) > 0.12) player.flipX = steer.dirX < 0;
 
-        // Lv.5 Titan Eggy screen-shaking footsteps!
-        if (currentTierLv >= 5) {
+        // Lv.6 Giant Caishen screen-shaking footsteps!
+        if (currentTierLv >= 6) {
           player.stepShakeTimer -= simDt;
           if (player.stepShakeTimer <= 0) {
             player.stepShakeTimer = 0.28;
@@ -875,7 +975,6 @@ export function createDetail(progress, bridge) {
           }
         }
       } else {
-        // Lifting thumb stops cleanly!
         player.vx *= Math.pow(0.001, simDt);
         player.vy *= Math.pow(0.001, simDt);
         if (Math.hypot(player.vx, player.vy) < 4) {
@@ -891,7 +990,7 @@ export function createDetail(progress, bridge) {
       player.y = Math.max(boundPad, Math.min(WORLD_SIZE - boundPad, player.y));
 
       // Check vacuum-gobble & gentle +16px mouth-suction magnetism against static temple foods!
-      const vacuumMult = currentTierLv >= 5 ? 1.34 : 1.18;
+      const vacuumMult = currentTierLv >= 6 ? 1.36 : (currentTierLv >= 5 ? 1.26 : 1.18);
       const eatReach = player.r * vacuumMult;
 
       for (let i = foods.length - 1; i >= 0; i--) {
@@ -915,6 +1014,7 @@ export function createDetail(progress, bridge) {
       }
 
       // Update Roaming Survivors, Hunters, and Giant Boss 疯象年兽王!
+      const realmSpdBoost = 1 + Math.min(0.28, (realm - 1) * 0.05);
       for (let i = roamers.length - 1; i >= 0; i--) {
         const rm = roamers[i];
         const edible = player.r >= rm.reqR;
@@ -925,7 +1025,7 @@ export function createDetail(progress, bridge) {
         if (edible) {
           // PANIC & FLEE FROM YOU when your size flips their ring to BLAZING GOLD!
           if (dist < 320) {
-            const fleeSpd = rm.baseSpd * 1.42; // Slower than player's zoomed moveSpd so you can hunt them down!
+            const fleeSpd = rm.baseSpd * 1.40;
             rm.vx += ((dx / dist) * fleeSpd - rm.vx) * Math.min(1, simDt * 6);
             rm.vy += ((dy / dist) * fleeSpd - rm.vy) * Math.min(1, simDt * 6);
           }
@@ -936,33 +1036,73 @@ export function createDetail(progress, bridge) {
             continue;
           }
         } else {
-          // Larger red-ring Hunter / Boss pursues dynamically when close so weaving away feels exciting!
+          // Larger red-ring Hunter / Boss pursues dynamically when close!
           rm.dirTimer -= simDt;
           const aggroDist = rm.role === 'boss' ? 305 : 285;
           if (dist < aggroDist && rm.role !== 'survivor' && started) {
-            const chaseSpd = rm.baseSpd * (rm.role === 'boss' ? 1.18 : 1.16);
+            const chaseSpd = rm.baseSpd * (rm.role === 'boss' ? 1.18 : 1.16) * realmSpdBoost;
             rm.vx += ((-dx / dist) * chaseSpd - rm.vx) * Math.min(1, simDt * 5.8);
             rm.vy += ((-dy / dist) * chaseSpd - rm.vy) * Math.min(1, simDt * 5.8);
           } else if (rm.dirTimer <= 0) {
             rm.dirTimer = 1.6 + Math.random() * 1.4;
             const a = Math.random() * Math.PI * 2;
-            rm.vx = Math.cos(a) * rm.baseSpd;
-            rm.vy = Math.sin(a) * rm.baseSpd;
+            rm.vx = Math.cos(a) * rm.baseSpd * realmSpdBoost;
+            rm.vy = Math.sin(a) * rm.baseSpd * realmSpdBoost;
           }
 
-          // Forgiving bounce-back if player bumps into a larger red-ring beast!
-          const bumpR = player.r * 0.8 + rm.r * 0.72;
-          if (dist < bumpR && player.invuln <= 0) {
-            player.invuln = 1.05;
-            player.vx = (-dx / dist) * 320;
-            player.vy = (-dy / dist) * 320;
-            player.x -= (dx / dist) * 18;
-            player.y -= (dy / dist) * 18;
-            audio.play('boing', 0.75, 0.92);
-            juice.hitStop(0.032);
-            juice.punch(10, -dx, -dy, 0.018);
+          // Collision with larger entity!
+          const bumpR = player.r * 0.78 + rm.r * 0.70;
+          if (dist < bumpR && player.invuln <= 0 && started) {
             const sp = worldToScreen(player.x, player.y);
-            juice.floatText(sp.x, sp.y - 26, '⚠️ 还不够大! 先吃绿圈变大反吞它!', '#FCA5A5', 19);
+            if (rm.role === 'survivor') {
+              // Bumping an inedible survivor just gently boings without breaking shield
+              player.invuln = 0.85;
+              player.vx = (-dx / dist) * 290;
+              player.vy = (-dy / dist) * 290;
+              player.x -= (dx / dist) * 14;
+              player.y -= (dy / dist) * 14;
+              audio.play('boing', 0.68, 0.96);
+              juice.punch(7, -dx, -dy, 0.014);
+              juice.floatText(sp.x, sp.y - 24, '⚠️ 先吃绿圈美食变大!', '#FCA5A5', 18);
+            } else if (player.shield) {
+              // 1x 🛡️金光护体 absorbs the predator chomp & knocks hunter back!
+              player.shield = false;
+              player.shieldPop = 1.0;
+              player.invuln = 1.85;
+              player.vx = (-dx / dist) * 350;
+              player.vy = (-dy / dist) * 350;
+              player.x -= (dx / dist) * 22;
+              player.y -= (dy / dist) * 22;
+              rm.vx = (dx / dist) * 240;
+              rm.vy = (dy / dist) * 240;
+
+              audio.play('slam', 0.82, 1.12);
+              audio.play('boing', 0.82, 0.92);
+              juice.hitStop(0.048);
+              juice.flash('#38BDF8', 0.28, 0.11);
+              juice.punch(13, -dx, -dy, 0.024);
+              juice.ring(sp.x, sp.y, 135, '#FDE047');
+              juice.burst(sp.x, sp.y, 22, ['#38BDF8', '#FDE047', '#FFFBEB'], 310, 6.5);
+              juice.floatText(sp.x, sp.y - 28, '🛡️ 金光护体挡下一劫! (飞升可重铸)', '#7DD3FC', 20);
+            } else {
+              // Chomped by larger Hunter / Boss while shield is broken!
+              defeated = true;
+              defeatedBy = rm.label;
+              phase = 'over';
+              steer.active = false;
+              steer.dirX = 0;
+              steer.dirY = 0;
+              progress.score = score;
+
+              audio.play('slam', 0.88, 0.92);
+              audio.play('fail', 0.84);
+              juice.hitStop(0.06);
+              juice.flash('#EF233C', 0.34, 0.14);
+              juice.punch(16, -dx, -dy, 0.032);
+              juice.ring(sp.x, sp.y, 145, '#FF595E');
+              juice.burst(sp.x, sp.y, 26, ['#FF595E', '#FFD43B', '#FFFBEB'], 330, 7);
+              return;
+            }
           }
         }
 
@@ -978,9 +1118,21 @@ export function createDetail(progress, bridge) {
     pointer(type, pt) {
       if (type === 'pointerdown') {
         audio.unlock();
-        if (soundRect && hitRect(pt, soundRect)) {
+        const hitSound = soundRect && hitRect(pt, soundRect);
+        const hitCashOut = phase === 'play' && cashOutRect && hitRect(pt, cashOutRect);
+        if (hitSound && (!hitCashOut || Math.abs(pt.y - hudRow1Y) <= Math.abs(pt.y - hudRow2Y))) {
           audio.toggleMute();
           audio.play('click', 0.6);
+          return;
+        }
+        if (hitCashOut) {
+          steer.active = false;
+          steer.dirX = 0;
+          steer.dirY = 0;
+          defeated = false;
+          phase = 'over';
+          progress.score = score;
+          audio.play('win', 0.86, 1.08);
           return;
         }
         if (phase === 'over') {
@@ -1007,7 +1159,6 @@ export function createDetail(progress, bridge) {
     },
     draw(ctx, w, h) {
       const safe = bridge.getSafeRect();
-      const frenzy = phase === 'play' && started && timeLeft <= 10;
       const tier = GROWTH_TIERS[currentTierLv - 1];
 
       // 0. Offscreen-baked outer void clear (-28..w+28, -28..h+28) -> 100% immune to C2D-06 & shake seams!
@@ -1191,22 +1342,58 @@ export function createDetail(progress, bridge) {
         ctx.restore();
       }
 
-      // 5. HERO EGGY + 5 VISIBLE GROWTH & COSTUME EVOLUTIONS!
+      // 5. HERO EGGY + 6 VISIBLE GROWTH EVOLUTIONS + 🛡️金光护体 SHIELD + PERMANENT ASCENDED AURA CROWN!
       const blinkOk = player.invuln <= 0 || Math.floor(time * 18) % 2 === 0;
       if (blinkOk) {
         ctx.save();
         ctx.translate(player.x, player.y);
 
         // Outer player vacuum ring
-        const vacR = player.r * (currentTierLv >= 5 ? 1.32 : 1.15);
-        ctx.strokeStyle = currentTierLv >= 4 ? 'rgba(253, 224, 71, 0.72)' : 'rgba(74, 222, 128, 0.68)';
+        const vacR = player.r * (currentTierLv >= 6 ? 1.35 : (currentTierLv >= 5 ? 1.26 : 1.15));
+        ctx.strokeStyle = (currentTierLv >= 4 || realm >= 2)
+          ? 'rgba(253, 224, 71, 0.74)'
+          : 'rgba(74, 222, 128, 0.68)';
         ctx.lineWidth = 3 / cam.zoom;
         ctx.beginPath();
         ctx.arc(0, 4, vacR, 0, Math.PI * 2);
         ctx.stroke();
 
-        // Lv.4 Golden Dragon Aura + Orbiting Ingots (opaque hex + globalAlpha -> zero CanvasGradient!)
-        if (currentTierLv >= 4) {
+        // 1x `🛡️金光护体` Protective Shield Barrier (opaque hex + globalAlpha -> zero CanvasGradient!)
+        if (player.shield) {
+          const shScale = 1 + (player.shieldPop > 0 ? Math.sin(player.shieldPop * Math.PI) * 0.14 : 0);
+          const shR = player.r * 1.24 * shScale;
+          ctx.save();
+          ctx.fillStyle = '#38BDF8';
+          ctx.globalAlpha = 0.11;
+          ctx.beginPath();
+          ctx.arc(0, 0, shR, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.globalAlpha = 0.88;
+          ctx.strokeStyle = '#7DD3FC';
+          ctx.lineWidth = 2.6 / Math.max(0.55, cam.zoom);
+          ctx.setLineDash([12, 7]);
+          ctx.beginPath();
+          ctx.arc(0, 0, shR, time * 1.8, time * 1.8 + Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Twin orbiting golden shield beads
+          for (const s of [-1, 1]) {
+            const sa = time * 2.4 + (s > 0 ? 0 : Math.PI);
+            ctx.fillStyle = '#FDE047';
+            ctx.beginPath();
+            ctx.arc(Math.cos(sa) * shR, Math.sin(sa) * shR, Math.max(4.5, player.r * 0.11), 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#FFFBEB';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // Lv.4+ OR Ascended Realm (`realm >= 2`) Permanent Golden Caishen Aura + Orbiting Ingots!
+        if (currentTierLv >= 4 || realm >= 2) {
           ctx.save();
           ctx.fillStyle = '#F59E0B';
           ctx.globalAlpha = 0.16;
@@ -1220,13 +1407,14 @@ export function createDetail(progress, bridge) {
           ctx.fill();
           ctx.restore();
 
-          for (let k = 0; k < 3; k++) {
-            const ang = time * 2.8 + (k * Math.PI * 2) / 3;
+          const orbCount = Math.min(5, 2 + Math.max(1, realm));
+          for (let k = 0; k < orbCount; k++) {
+            const ang = time * 2.8 + (k * Math.PI * 2) / orbCount;
             const ox = Math.cos(ang) * (player.r * 1.08);
             const oy = Math.sin(ang) * (player.r * 0.72);
             ctx.fillStyle = '#FFD43B';
             ctx.beginPath();
-            ctx.arc(ox, oy, Math.max(7, player.r * 0.11), 0, Math.PI * 2);
+            ctx.arc(ox, oy, Math.max(6, player.r * 0.11), 0, Math.PI * 2);
             ctx.fill();
             ctx.strokeStyle = '#FFFBEB';
             ctx.lineWidth = 2;
@@ -1234,8 +1422,8 @@ export function createDetail(progress, bridge) {
           }
         }
 
-        // Lv.5 Spinning Rainbow Divine Halo!
-        if (currentTierLv >= 5) {
+        // Lv.6 Giant Caishen Spinning Rainbow Divine Halo!
+        if (currentTierLv >= 6) {
           const rainbow = ['#F472B6', '#FDE047', '#4ADE80', '#38BDF8', '#C084FC'];
           for (let k = 0; k < 5; k++) {
             ctx.strokeStyle = rainbow[k];
@@ -1260,12 +1448,11 @@ export function createDetail(progress, bridge) {
           shadow: true,
         });
 
-        // Lv.3 & Lv.4: Festive Red-Gold Lion-Dance Crown (威风醒狮帽)!
-        if (currentTierLv === 3 || currentTierLv === 4) {
-          drawLionDanceCrown(ctx, 0, -player.r * 0.82, player.r / 42);
-        } else if (currentTierLv >= 5) {
-          // Lv.5: Grand Caishen Winged Crown (遮天财神冠)!
+        // Permanent Golden Winged Caishen Crown once Ascended (`realm >= 2`) or at Lv.5-6!
+        if (currentTierLv >= 5 || realm >= 2) {
           drawCaishenWingedCrown(ctx, 0, -player.r * 0.85, player.r / 40);
+        } else if (currentTierLv === 3 || currentTierLv === 4) {
+          drawLionDanceCrown(ctx, 0, -player.r * 0.82, player.r / 42);
         }
 
         ctx.restore();
@@ -1282,12 +1469,12 @@ export function createDetail(progress, bridge) {
             const rm = roamers[i];
             if (rm.role === 'survivor' || player.r < rm.reqR) continue;
             const sp = worldToScreen(rm.x, rm.y);
-            if (sp.x >= 28 && sp.x <= w - 28 && sp.y >= safe.top + 60 && sp.y <= h - 36) continue;
+            if (sp.x >= 28 && sp.x <= w - 28 && sp.y >= safe.top + 82 && sp.y <= h - 36) continue;
 
             hasHunterPointer = true;
             const ang = Math.atan2(sp.y - h * 0.5, sp.x - w * 0.5);
             const edgeX = Math.max(32, Math.min(w - 32, w * 0.5 + Math.cos(ang) * (w * 0.44)));
-            const edgeY = Math.max(safe.top + 74, Math.min(safe.bottom - 34, h * 0.5 + Math.sin(ang) * (h * 0.40)));
+            const edgeY = Math.max(safe.top + 86, Math.min(safe.bottom - 34, h * 0.5 + Math.sin(ang) * (h * 0.40)));
             ctx.save();
             ctx.translate(edgeX, edgeY);
             ctx.fillStyle = rm.role === 'boss' ? '#EC4899' : '#D97706';
@@ -1309,7 +1496,7 @@ export function createDetail(progress, bridge) {
         // Subtle edge compass arrow pointing toward nearest eatable high-value target when none is close!
         if (started && !hasHunterPointer) {
           const highMinPts = currentTierLv >= 4 ? 240 : (currentTierLv === 3 ? 195 : (currentTierLv === 2 ? 95 : 35));
-          const closeWorldDist = 175 / Math.max(0.48, cam.zoom);
+          const closeWorldDist = 175 / Math.max(0.45, cam.zoom);
           let hasCloseHighTarget = false;
           let nearestHigh = null;
           let nearestHighDist = 1e9;
@@ -1346,7 +1533,7 @@ export function createDetail(progress, bridge) {
             const ang = Math.atan2(compassTarget.y - player.y, compassTarget.x - player.x);
             const bob = Math.sin(time * 7) * 4;
             const edgeX = Math.max(30, Math.min(w - 30, w * 0.5 + Math.cos(ang) * (w * 0.42 + bob)));
-            const edgeY = Math.max(safe.top + 74, Math.min(safe.bottom - 34, h * 0.5 + Math.sin(ang) * (h * 0.37 + bob)));
+            const edgeY = Math.max(safe.top + 86, Math.min(safe.bottom - 34, h * 0.5 + Math.sin(ang) * (h * 0.37 + bob)));
 
             ctx.save();
             ctx.translate(edgeX, edgeY);
@@ -1468,83 +1655,154 @@ export function createDetail(progress, bridge) {
       juice.draw(ctx);
       ctx.restore();
 
-      // 8. CLEAN SINGLE-ROW TOP HUD: 🪙 分数 | 👑 Lv.X 进化条 | ⏱ 时间 | 🔊
-      const hudY = safe.top + 20;
-      const hudH = 32;
+      // 8. CAPSULE-SAFE 2-ROW ENDLESS REALM-BREAKTHROUGH HUD
+      // Row 1: 🪙 分数 | 👑 第N重×N · Lv.X 进化/飞升条 | 🛡️护体 | 🔊
+      const hudY = safe.top + 18;
+      const hudH = 30;
+      hudRow1Y = hudY;
+      const row1Right = Math.min(safe.right, bridge.getRightSafeX(hudY, 6));
 
       ctx.save();
       // Score pill
       const scoreX = safe.left;
       const scoreW = 86;
-      ctx.fillStyle = 'rgba(38, 3, 8, 0.82)';
-      roundRectPath(ctx, scoreX, hudY - hudH * 0.5, scoreW, hudH, 16);
+      ctx.fillStyle = 'rgba(38, 3, 8, 0.84)';
+      roundRectPath(ctx, scoreX, hudY - hudH * 0.5, scoreW, hudH, 15);
       ctx.fill();
       ctx.strokeStyle = '#FFD43B';
       ctx.lineWidth = 1.8;
       ctx.stroke();
       ctx.fillStyle = '#FFD43B';
-      ctx.font = '900 14.5px "PingFang SC", system-ui, sans-serif';
+      ctx.font = '900 14px "PingFang SC", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(`🪙 ${score}`, scoreX + scoreW * 0.5, hudY + 0.5, scoreW - 8);
 
       // Sound button
-      soundRect = drawSoundButton(ctx, safe.right - 20, hudY, audio.muted);
+      soundRect = drawSoundButton(ctx, row1Right - 18, hudY, audio.muted);
 
-      // Timer pill
-      const timerW = 56;
-      const timerX = safe.right - 46 - timerW;
-      ctx.fillStyle = frenzy ? 'rgba(220, 38, 38, 0.92)' : 'rgba(38, 3, 8, 0.82)';
-      roundRectPath(ctx, timerX, hudY - hudH * 0.5, timerW, hudH, 16);
+      // 1x 🛡️金光护体 Shield Status Pill
+      const shieldW = 68;
+      const shieldX = row1Right - 40 - shieldW;
+      const shPop = player.shieldPop > 0 ? 1 + Math.sin(player.shieldPop * Math.PI) * 0.14 : 1;
+      ctx.save();
+      ctx.translate(shieldX + shieldW * 0.5, hudY);
+      ctx.scale(shPop, shPop);
+      ctx.fillStyle = player.shield ? 'rgba(12, 74, 110, 0.88)' : 'rgba(127, 29, 29, 0.88)';
+      roundRectPath(ctx, -shieldW * 0.5, -hudH * 0.5, shieldW, hudH, 15);
       ctx.fill();
-      ctx.strokeStyle = frenzy ? '#FFD43B' : 'rgba(255,255,255,0.35)';
+      ctx.strokeStyle = player.shield ? '#7DD3FC' : '#FB7185';
       ctx.lineWidth = 1.6;
       ctx.stroke();
-      ctx.fillStyle = frenzy ? '#FEF08A' : '#FFFFFF';
-      ctx.font = '900 14px "PingFang SC", system-ui, sans-serif';
-      ctx.fillText(`${frenzy ? '🔥' : '⏱'}${Math.ceil(timeLeft)}s`, timerX + timerW * 0.5, hudY + 0.5, timerW - 6);
+      ctx.fillStyle = player.shield ? '#E0F2FE' : '#FECDD3';
+      ctx.font = '900 12.5px "PingFang SC", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(player.shield ? '🛡️护体' : '⚠️无盾', 0, 0.5, shieldW - 6);
+      ctx.restore();
 
-      // Growth Evolution Bar pill
-      const evoX = scoreX + scoreW + 6;
-      const evoW = Math.max(120, timerX - 6 - evoX);
-      const growProg = currentTierLv >= 5
-        ? 1
+      // Growth / Realm-Ascension Progress Bar Pill
+      const evoX = scoreX + scoreW + 5;
+      const evoW = Math.max(82, shieldX - 5 - evoX);
+      const realmSpan = Math.max(1, getRealmScoreSpan(realm));
+      const growProg = currentTierLv >= 6
+        ? Math.max(0.12, Math.min(1, (score - realmStartScore) / realmSpan))
         : Math.max(0, Math.min(1, (player.r - tier.minR) / Math.max(1, tier.nextR - tier.minR)));
 
-      ctx.fillStyle = 'rgba(38, 3, 8, 0.84)';
-      roundRectPath(ctx, evoX, hudY - hudH * 0.5, evoW, hudH, 16);
+      ctx.fillStyle = 'rgba(38, 3, 8, 0.86)';
+      roundRectPath(ctx, evoX, hudY - hudH * 0.5, evoW, hudH, 15);
       ctx.fill();
 
       if (growProg > 0.02) {
-        ctx.fillStyle = tier.accent;
-        ctx.globalAlpha = 0.36;
-        roundRectPath(ctx, evoX + 2, hudY - hudH * 0.5 + 2, Math.max(16, (evoW - 4) * growProg), hudH - 4, 14);
+        ctx.fillStyle = currentTierLv >= 6 ? '#FDE047' : tier.accent;
+        ctx.globalAlpha = 0.38;
+        roundRectPath(ctx, evoX + 2, hudY - hudH * 0.5 + 2, Math.max(14, (evoW - 4) * growProg), hudH - 4, 13);
         ctx.fill();
         ctx.globalAlpha = 1;
       }
 
-      ctx.strokeStyle = tier.accent;
+      ctx.strokeStyle = currentTierLv >= 6 ? '#FDE047' : tier.accent;
       ctx.lineWidth = 1.8;
-      roundRectPath(ctx, evoX, hudY - hudH * 0.5, evoW, hudH, 16);
+      roundRectPath(ctx, evoX, hudY - hudH * 0.5, evoW, hudH, 15);
       ctx.stroke();
 
       ctx.fillStyle = '#FFFBEB';
-      ctx.font = '900 12.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
-      ctx.fillText(`👑 Lv.${tier.lv} ${tier.shortName}`, evoX + evoW * 0.5, hudY + 0.5, evoW - 10);
+      ctx.font = '900 11.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+      let evoLabel = '';
+      if (currentTierLv >= 6) {
+        evoLabel = `👑Lv.6 吞年兽冲第${realm + 1}重`;
+      } else if (realm >= 2) {
+        evoLabel = `✨第${realm}重×${realm}·Lv.${tier.lv}${tier.shortName}`;
+      } else {
+        evoLabel = `👑Lv.${tier.lv} ${tier.shortName}`;
+      }
+      ctx.fillText(evoLabel, evoX + evoW * 0.5, hudY + 0.5, evoW - 10);
       ctx.restore();
 
-      // 9. End-of-Match Result Card
-      if (phase === 'over') {
-        const bossNote = bossDevoured > 0 ? ` · 吞掉疯象年兽王 ${bossDevoured} 尊` : '';
-        resultBtns = drawResultCard(ctx, w, h, {
-          title: '新春庙会吞吞乐 · 满载而归',
-          scoreText: `${score.toLocaleString()} 分`,
-          badge: `👑 进化 Lv.${tier.lv} · ${tier.name}`,
-          subtitle: `横扫美食 ${gobbledCount} 份 · 反吞追捕者 ${huntersDevoured} 名${bossNote}`,
-          img: assets.getEggy('yellow', 'pose'),
-          accent: '#FFD43B',
-          btnLabel: '再吃一局巨无霸!',
+      // Row 2: Zeigarnik Milestone Bar + Voluntary Cash-Out Pill (`🏆结算`)
+      const row2Y = safe.top + 48;
+      hudRow2Y = row2Y;
+      const row2Right = Math.min(safe.right, bridge.getRightSafeX(row2Y, 6));
+      const cashW = 78;
+      const cashCx = row2Right - cashW * 0.5;
+      cashOutRect = phase === 'play'
+        ? drawCashOutChip(ctx, cashCx, row2Y, '🏆结算', { w: cashW, h: 26 })
+        : null;
+
+      const zLeft = safe.left;
+      const zRight = cashCx - cashW * 0.5 - 8;
+      const zW = Math.max(128, zRight - zLeft);
+      drawZeigarnikBar(ctx, zLeft + zW * 0.5, row2Y, goal, score, {
+        w: zW,
+        h: 22,
+        fill: '#FACC15',
+        fillHot: '#F472B6',
+      });
+
+      // Realm Ascension Celebratory Banner under Row 2!
+      if (ascendBannerTimer > 0 && phase === 'play') {
+        const pulse = 1 + Math.sin(time * 10) * 0.04;
+        ctx.save();
+        ctx.translate(w * 0.5, safe.top + 79);
+        ctx.scale(pulse, pulse);
+        drawBadge(ctx, 0, 0, `🦁 飞升第${realm}重财神仙界! 全场得分×${realm} · 护盾已重铸!`, {
+          bg: 'rgba(180, 83, 9, 0.94)',
+          color: '#FEF08A',
+          border: '#FFFBEB',
+          fontSize: 13,
+          padX: 12,
+          h: 27,
+          maxWidth: w - 24,
         });
+        ctx.restore();
+      }
+
+      // 9. Result Card (Chomped without Shield vs Voluntary Cash-Out)
+      if (phase === 'over') {
+        const snap = goal.getSnapshot(score);
+        const peakTier = GROWTH_TIERS[Math.min(GROWTH_TIERS.length - 1, Math.max(0, maxTierReached - 1))];
+        const bossNote = bossDevoured > 0 ? ` · 吞年兽王 ${bossDevoured} 尊` : '';
+        if (defeated) {
+          resultBtns = drawResultCard(ctx, w, h, {
+            title: `护盾已碎 · 被${defeatedBy}反扑`,
+            scoreText: `${score.toLocaleString()} 分`,
+            badge: `✨ 第${realm}重财神界(×${realm}) · ${snap.currentRank}`,
+            subtitle: `最高进化 Lv.${peakTier.lv} · 反吞追捕者 ${huntersDevoured} 名${bossNote}`,
+            img: assets.getEggy('yellow', 'pose'),
+            accent: '#FB7185',
+            btnLabel: '重铸金光再吞全场!',
+          });
+        } else {
+          resultBtns = drawResultCard(ctx, w, h, {
+            title: '无尽吞噬飞升 · 满载凯旋',
+            scoreText: `${score.toLocaleString()} 分`,
+            badge: `👑 第${realm}重财神界(×${realm}) · ${snap.currentRank}`,
+            subtitle: `横扫美食 ${gobbledCount} 份 · 反吞追捕者 ${huntersDevoured} 名${bossNote}`,
+            img: assets.getEggy('yellow', 'pose'),
+            accent: '#FFD43B',
+            btnLabel: '继续冲击更高仙界!',
+          });
+        }
       }
     },
     cancel() {

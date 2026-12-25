@@ -222,7 +222,7 @@ export function createFeed(progress, bridge) {
       ctx.fillStyle = '#FFD43B';
       ctx.fillText('切烟花：五阶进化秀', cx, safe.top + 32, w - 24);
 
-      drawBadge(ctx, cx, safe.top + 72, '🎆 最后4.5秒压轴万响礼花皇! 无限狂切飙分超解压', {
+      drawBadge(ctx, cx, safe.top + 72, '🎆 周期暴走万响礼花皇! 无尽进化烟花秀超解压', {
         bg: 'rgba(20, 5, 31, 0.84)',
         color: '#FFF3BF',
         border: '#FFD43B',

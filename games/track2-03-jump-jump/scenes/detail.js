@@ -1,8 +1,8 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank, EGGY_IDS, EGGY_INFO } from '../../../shared/assets.js';
 import {
-  drawCachedBg, createJuice, drawBadge, drawResultCard, drawSoundButton,
-  drawSprite, hitRect,
+  createEndlessGoal, createJuice, drawBadge, drawCachedBg, drawCashOutChip,
+  drawResultCard, drawSoundButton, drawSprite, drawZeigarnikBar, hitRect, roundRectPath,
 } from '../../../shared/canvas-ui.js';
 
 const COS30 = Math.cos(Math.PI / 6); // 0.8660254
@@ -64,6 +64,12 @@ export function createDetail(progress, bridge) {
   ]);
 
   const juice = createJuice();
+  const endlessGoal = createEndlessGoal(
+    progress,
+    't2_jump',
+    30,
+    ['🌱盲盒新手', '⚡连跳达人', '🔥空翻宗师', '👑云顶跳神']
+  );
   let w = 390, h = 844;
   let t = 0;
 
@@ -74,6 +80,9 @@ export function createDetail(progress, bridge) {
   let combo = 0;
   let maxCombo = 0;
   let jumpsMade = 0;
+  let totalBullseyes = 0;
+  let nextJackpotQueued = false;
+  let coinEruptions = [];
 
   // Player world state
   let state = 'idle'; // 'idle' | 'charging' | 'jumping' | 'wobble' | 'falling' | 'gameover'
@@ -115,13 +124,14 @@ export function createDetail(progress, bridge) {
 
   // Hitboxes & input buffer state
   let soundRect = { x: 0, y: 0, w: 0, h: 0 };
+  let cashOutRect = null;
   let avatarRect = { x: 14, y: 60, w: 48, h: 48 };
   let resultBtns = { btnRect: null, extraRect: null };
   let pointerDownHeld = false;
   let bufferedCharge = false;
   let activePtrId = null;
 
-  // 1x Salted-Fish Spring Shield per run + First-10-jumps sweet-spot pulse chime tracker
+  // Rechargeable Salted-Fish Spring Shield + First-10-jumps sweet-spot pulse chime tracker
   let fishSaveLeft = 1;
   let fishSaveFx = null; // { wx, wy, wz, timer }
   let sweetSpotChimed = false;
@@ -149,6 +159,35 @@ export function createDetail(progress, bridge) {
     camTargetY = -(mx + my) * SIN30 * sc - h * 0.03;
   }
 
+  function checkEndlessGoal(lx, ly) {
+    const gRes = endlessGoal.updateScore(score);
+    if (gRes.leveledUp) {
+      audio.play('win', 0.68, 1.15);
+      juice.ring(lx, ly, 120, '#FFD43B');
+      juice.floatText(lx, Math.max(96, ly - 88), `🎖️ 晋升 ${gRes.unlockedTitle}!`, '#FEF08A', 22);
+    } else if (gRes.justBrokeBest) {
+      audio.play('coin', 0.78, 1.22);
+      juice.floatText(lx, Math.max(96, ly - 88), '🏆 刷新最高分纪录!', '#FFD43B', 21);
+    }
+  }
+
+  function spawnCoinEruption(lx, ly) {
+    for (let i = 0; i < 10; i++) {
+      const ang = -Math.PI * 0.85 + (i / 9) * Math.PI * 0.70 + (Math.random() - 0.5) * 0.14;
+      const spd = 210 + Math.random() * 145;
+      coinEruptions.push({
+        x: lx + (Math.random() - 0.5) * 18,
+        y: ly - 10,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 95,
+        r: 7 + (i % 3) * 1.5,
+        phase: Math.random() * Math.PI * 2,
+        life: 0.78 + Math.random() * 0.22,
+        maxLife: 1.0,
+      });
+    }
+  }
+
   function spawnNextBlock() {
     const prev = blocks[blocks.length - 1];
     const dir = Math.random() < 0.5 ? 'x' : 'y';
@@ -158,42 +197,62 @@ export function createDetail(progress, bridge) {
     const maxDist = isStarterTarget ? 158 : 218 + diff * 26;
     const dist = minDist + Math.random() * (maxDist - minDist);
 
-    const isSpecial = blocks.length >= 2 && (blocks.length % 4 === 0 || (blocks.length > 3 && Math.random() < 0.24));
     let block;
-    if (isSpecial) {
-      const sp = SPECIAL_SPECS[Math.floor(Math.random() * SPECIAL_SPECS.length)];
+    if (nextJackpotQueued) {
+      nextJackpotQueued = false;
       block = {
         wx: prev.wx + (dir === 'x' ? dist : 0),
         wy: prev.wy + (dir === 'y' ? dist : 0),
-        hr: Math.max(40, 49 - diff * 7),
-        bh: 54,
-        shape: sp.shape,
-        theme: sp,
-        special: sp.kind,
-        specialLabel: sp.label,
-        specialBonus: sp.bonus,
-        hunterId: FRAME_HUNTERS[Math.floor(Math.random() * FRAME_HUNTERS.length)],
+        hr: Math.max(44, 51 - diff * 5),
+        bh: 58,
+        shape: 'cube',
+        theme: { top: '#FEF9C3', left: '#FACC15', right: '#D97706', rim: '#FFFBEB' },
+        jackpot: true,
+        special: null,
         bonusClaimed: false,
         depress: 0,
         dropIn: 1,
         dirFromPrev: dir,
       };
     } else {
-      const theme = BLOCK_THEMES[Math.floor(Math.random() * BLOCK_THEMES.length)];
-      const hr = isStarterTarget ? 50 : Math.max(32, (48 - diff * 12) + (Math.random() - 0.5) * 10);
-      block = {
-        wx: prev.wx + (dir === 'x' ? dist : 0),
-        wy: prev.wy + (dir === 'y' ? dist : 0),
-        hr,
-        bh: isStarterTarget ? 54 : 50 + Math.random() * 14,
-        shape: isStarterTarget ? 'cube' : (Math.random() < 0.34 ? 'cylinder' : 'cube'),
-        theme,
-        special: null,
-        bonusClaimed: false,
-        depress: 0,
-        dropIn: isStarterTarget ? 0 : 1,
-        dirFromPrev: dir,
-      };
+      const isSpecial = blocks.length >= 2 && (blocks.length % 4 === 0 || (blocks.length > 3 && Math.random() < 0.24));
+      if (isSpecial) {
+        const sp = SPECIAL_SPECS[Math.floor(Math.random() * SPECIAL_SPECS.length)];
+        block = {
+          wx: prev.wx + (dir === 'x' ? dist : 0),
+          wy: prev.wy + (dir === 'y' ? dist : 0),
+          hr: Math.max(40, 49 - diff * 7),
+          bh: 54,
+          shape: sp.shape,
+          theme: sp,
+          jackpot: false,
+          special: sp.kind,
+          specialLabel: sp.label,
+          specialBonus: sp.bonus,
+          hunterId: FRAME_HUNTERS[Math.floor(Math.random() * FRAME_HUNTERS.length)],
+          bonusClaimed: false,
+          depress: 0,
+          dropIn: 1,
+          dirFromPrev: dir,
+        };
+      } else {
+        const theme = BLOCK_THEMES[Math.floor(Math.random() * BLOCK_THEMES.length)];
+        const hr = isStarterTarget ? 50 : Math.max(32, (48 - diff * 12) + (Math.random() - 0.5) * 10);
+        block = {
+          wx: prev.wx + (dir === 'x' ? dist : 0),
+          wy: prev.wy + (dir === 'y' ? dist : 0),
+          hr,
+          bh: isStarterTarget ? 54 : 50 + Math.random() * 14,
+          shape: isStarterTarget ? 'cube' : (Math.random() < 0.34 ? 'cylinder' : 'cube'),
+          theme,
+          jackpot: false,
+          special: null,
+          bonusClaimed: false,
+          depress: 0,
+          dropIn: isStarterTarget ? 0 : 1,
+          dirFromPrev: dir,
+        };
+      }
     }
     blocks.push(block);
     // Keep last 10 blocks for crisp performance
@@ -208,6 +267,11 @@ export function createDetail(progress, bridge) {
     combo = 0;
     maxCombo = 0;
     jumpsMade = 0;
+    totalBullseyes = 0;
+    nextJackpotQueued = false;
+    coinEruptions = [];
+    cashOutRect = null;
+    endlessGoal.reset();
     state = 'idle';
     charge = 0;
     bufferedCharge = false;
@@ -230,7 +294,7 @@ export function createDetail(progress, bridge) {
 
     blocks = [{
       wx: 0, wy: 0, hr: 52, bh: 54, shape: 'cube',
-      theme: BLOCK_THEMES[0], special: null, bonusClaimed: false,
+      theme: BLOCK_THEMES[0], jackpot: false, special: null, bonusClaimed: false,
       depress: 0, dropIn: 0, dirFromPrev: 'x',
     }];
     curIdx = 0;
@@ -318,33 +382,73 @@ export function createDetail(progress, bridge) {
       const landScreen = project(px, py, pz);
       const lx = landScreen.x;
       const ly = landScreen.y;
+      const isJackpot = !!nxt.jackpot;
+      const scoreMult = isJackpot ? 2 : 1;
 
       const centerDist = Math.hypot(px - nxt.wx, py - nxt.wy);
+      let rechargedThisJump = false;
       if (centerDist <= 18) {
         // CENTER BULLSEYE!!
         combo++;
+        totalBullseyes++;
         if (combo > maxCombo) maxCombo = combo;
         const centerStreak = combo - 1;
-        const pts = combo * 2;
+        const pts = (combo * 2 + (isJackpot ? 8 : 0)) * scoreMult;
         score += pts;
         poseOverride = 'pose';
         poseTimer = 0.75;
         juice.hitStop(0.042);
         juice.punch(10, 0, 1, 0.024);
         juice.slash(lx, ly, Math.PI * 0.25, 86, '#FDE047', 7);
-        if (combo >= 2) juice.flash('#FEF08A', 0.16, 0.07);
+        if (combo >= 2 || isJackpot) juice.flash('#FEF08A', 0.16, 0.07);
         audio.playCombo('combo', centerStreak, 0.88);
         juice.ring(lx, ly, 85 + combo * 6, '#FFD43B');
         juice.burst(lx, ly, 18 + Math.min(12, combo * 2), ['#FFD43B', '#FFFFFF', '#FF7EB6', '#4CC9F0'], 260, 6);
-        juice.floatText(lx, ly - 54, combo > 1 ? `🎯 靶心连击 x${combo}! +${pts}` : `🎯 正中心! +${pts}`, '#FFD43B', 26);
+
+        if (isJackpot) {
+          spawnCoinEruption(lx, ly);
+          audio.play('coin', 0.92, 1.16);
+          audio.play('firework', 0.85, 1.06);
+          juice.floatText(lx, ly - 56, `🪙 黄金靶心×2暴击! +${pts}`, '#FDE047', 26);
+        } else {
+          juice.floatText(lx, ly - 54, combo > 1 ? `🎯 靶心连击 x${combo}! +${pts}` : `🎯 正中心! +${pts}`, '#FFD43B', 26);
+        }
+
+        // Every 5 bullseye center landings: recharge Salted-Fish shield & queue 2x Golden Jackpot Blind-Box!
+        if (totalBullseyes > 0 && totalBullseyes % 5 === 0) {
+          fishSaveLeft = 1;
+          nextJackpotQueued = true;
+          rechargedThisJump = true;
+          audio.play('coin', 0.90, 1.24);
+          audio.play('giggle', 0.80, 1.08);
+          juice.ring(lx, ly, 126, '#FDE047');
+          juice.floatText(lx, Math.max(92, ly - 86), '🐟免死护盾充能完毕! 下座2倍黄金盒!', '#FDE047', 22);
+        }
       } else {
         combo = 0;
-        score += 1;
-        audio.play('pop', 0.78, 1.0);
-        juice.punch(4, 0, 1, 0.009);
-        juice.ring(lx, ly, 54, '#FFFFFF');
-        juice.burst(lx, ly, 9, ['#FFFFFF', nxt.theme.left], 160, 5);
-        juice.floatText(lx, ly - 46, '+1', '#FFFFFF', 24);
+        const pts = isJackpot ? 12 : 1;
+        score += pts;
+        if (isJackpot) {
+          spawnCoinEruption(lx, ly);
+          audio.play('coin', 0.92, 1.12);
+          audio.play('firework', 0.82, 1.05);
+          juice.punch(7, 0, 1, 0.016);
+          juice.ring(lx, ly, 92, '#FFD43B');
+          juice.burst(lx, ly, 22, ['#FFD43B', '#FEF08A', '#F59E0B', '#FFFFFF'], 275, 6.8);
+          juice.floatText(lx, ly - 54, `🪙 黄金盲盒 ×2大爆! +${pts}`, '#FDE047', 25);
+        } else {
+          audio.play('pop', 0.78, 1.0);
+          juice.punch(4, 0, 1, 0.009);
+          juice.ring(lx, ly, 54, '#FFFFFF');
+          juice.burst(lx, ly, 9, ['#FFFFFF', nxt.theme.left], 160, 5);
+          juice.floatText(lx, ly - 46, '+1', '#FFFFFF', 24);
+        }
+      }
+
+      if (!rechargedThisJump) {
+        checkEndlessGoal(lx, ly);
+      } else {
+        endlessGoal.updateScore(score);
       }
 
       if (nxt.special && !nxt.bonusClaimed) {
@@ -376,7 +480,7 @@ export function createDetail(progress, bridge) {
       return;
     }
 
-    // 2b. 1x Salted-Fish Spring Shield (🐟 咸鱼弹簧神救场!) rescues first missed jump!
+    // 2b. Salted-Fish Spring Shield (🐟 咸鱼弹簧神救场!) rescues missed jump!
     if (fishSaveLeft > 0) {
       fishSaveLeft = 0;
       fishSaveFx = { wx: px, wy: py, wz: nxt.bh, timer: 0.95 };
@@ -440,6 +544,7 @@ export function createDetail(progress, bridge) {
     specialTriggeredBlock = b;
     score += b.specialBonus;
     const sp = project(b.wx, b.wy, b.bh);
+    checkEndlessGoal(sp.x, sp.y);
     bonusFx = { kind: b.special, wx: b.wx, wy: b.wy, wz: b.bh, timer: 1.5, hunterId: b.hunterId };
 
     // Burst into festive celebration!
@@ -596,10 +701,30 @@ export function createDetail(progress, bridge) {
       ctx.stroke();
 
       // Subtle center bullseye dot on top face
-      ctx.fillStyle = b.special ? '#F59E0B' : 'rgba(255,255,255,0.72)';
+      ctx.fillStyle = (b.special || b.jackpot) ? '#D97706' : 'rgba(255,255,255,0.72)';
       ctx.beginPath();
-      ctx.ellipse(cx, topY, 6 * sc, 3.6 * sc, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, topY, (b.jackpot ? 8 : 6) * sc, (b.jackpot ? 4.8 : 3.6) * sc, 0, 0, Math.PI * 2);
       ctx.fill();
+
+      // Golden Jackpot Blind-Box luxury red-gold cross ribbons!
+      if (b.jackpot) {
+        ctx.strokeStyle = '#EF4444';
+        ctx.lineWidth = 4.2 * sc;
+        ctx.beginPath();
+        ctx.moveTo(cx - hx, topY - hy);
+        ctx.lineTo(cx + hx, topY + hy);
+        ctx.moveTo(cx + hx, topY - hy);
+        ctx.lineTo(cx - hx, topY + hy);
+        ctx.stroke();
+
+        ctx.fillStyle = '#FEF08A';
+        ctx.strokeStyle = '#B45309';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.ellipse(cx, topY, 8.5 * sc, 5.2 * sc, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
 
       // Cute decorative badge on special blocks!
       if (b.special === 'music') {
@@ -616,6 +741,29 @@ export function createDetail(progress, bridge) {
         ctx.stroke();
       }
       void dx; void dy;
+    }
+
+    // Golden Jackpot 2x Score Blind-Box radiant ring & floating tag!
+    if (b.jackpot) {
+      const topPos = project(b.wx, b.wy, hEff + dropOffset);
+      const pulseA = 0.68 + 0.30 * Math.sin(t * 9);
+      ctx.strokeStyle = `rgba(250, 204, 21, ${pulseA.toFixed(3)})`;
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.ellipse(topPos.x, topPos.y, hr * 0.98, hr * 0.56, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (b !== blocks[curIdx] && b.dropIn <= 0.15) {
+        const bob = Math.sin(t * 6.5) * 4.5;
+        drawBadge(ctx, topPos.x, topPos.y - 28 * sc + bob, '🪙 2倍黄金盲盒!', {
+          bg: 'rgba(180, 83, 9, 0.94)',
+          color: '#FEF08A',
+          border: '#FDE047',
+          fontSize: Math.max(11.5, Math.round(12.5 * sc)),
+          h: 24,
+          padX: 10,
+        });
+      }
     }
 
     // Special block glowing ring on block surface
@@ -644,10 +792,10 @@ export function createDetail(progress, bridge) {
   }
 
   function getRank(s) {
-    if (s >= 150) return { badge: '👑 盲盒塔跳神', sub: '蓄力如尺 · 靶心连击停不下来!' };
-    if (s >= 80) return { badge: '🎯 靶心连击王', sub: '节奏稳准 · 彩蛋盒全被踩爆!' };
-    if (s >= 35) return { badge: '✨ 弹性跃迁蛋', sub: '彩蛋盒稳住 0.6 秒可领高分!' };
-    return { badge: '🥚 跳跳萌新蛋', sub: '按住蓄力 · 瞄准靶心连击翻倍!' };
+    if (s >= 150) return { badge: '👑 云顶跳神', sub: '蓄力如尺 · 靶心充能黄金盒停不下来!' };
+    if (s >= 80) return { badge: '🔥 空翻宗师', sub: '节奏稳准 · 黄金盲盒全被踩爆!' };
+    if (s >= 35) return { badge: '⚡ 连跳达人', sub: '满5次靶心自动充能免死护盾+2倍黄金盒!' };
+    return { badge: '🌱 盲盒新手', sub: '按住蓄力 · 瞄准靶心连击翻倍!' };
   }
 
   return {
@@ -657,7 +805,7 @@ export function createDetail(progress, bridge) {
       w = width;
       h = height;
       const safe = bridge.getSafeRect();
-      avatarRect = { x: 14, y: safe.top + 2, w: 44, h: 44 };
+      avatarRect = { x: Math.max(12, safe.left), y: safe.top + 2, w: 44, h: 44 };
       if (first) {
         resetGame();
       } else {
@@ -695,6 +843,20 @@ export function createDetail(progress, bridge) {
           }
           return;
         }
+        if (jumpsMade > 0 && cashOutRect && hitRect(pt, cashOutRect)) {
+          pointerDownHeld = false;
+          bufferedCharge = false;
+          activePtrId = null;
+          if (state === 'charging') {
+            charge = 0;
+            chargeParticles = [];
+          }
+          state = 'gameover';
+          progress.score = Math.max(progress.score || 0, score);
+          audio.play('win', 0.85);
+          audio.play('firework', 0.80);
+          return;
+        }
         // Avatar switcher button at top-left
         if (state === 'idle' && hitRect(pt, avatarRect)) {
           const idx = (EGGY_IDS.indexOf(selectedEggy) + 1) % EGGY_IDS.length;
@@ -725,6 +887,20 @@ export function createDetail(progress, bridge) {
       t += dt;
       juice.update(dt);
       const simDt = juice.consumeDt(dt);
+
+      // Update erupting golden coins from 2x Jackpot Blind-Box landings
+      for (let i = coinEruptions.length - 1; i >= 0; i--) {
+        const c = coinEruptions[i];
+        c.life -= simDt;
+        if (c.life <= 0) {
+          coinEruptions.splice(i, 1);
+          continue;
+        }
+        c.vy += 860 * simDt;
+        c.x += c.vx * simDt;
+        c.y += c.vy * simDt;
+        c.phase += simDt * 15;
+      }
 
       // Camera smooth spring follow
       camX += (camTargetX - camX) * Math.min(1, simDt * 6.5);
@@ -1277,8 +1453,8 @@ export function createDetail(progress, bridge) {
         ctx.textBaseline = 'middle';
         ctx.fillText('🎁', ringCx, ringCy + 1);
 
-        // Crisp floating/pulsing prompt pill above the filling ring (clamped below single-row top HUD)
-        const pillY = Math.max(safe.top + 62, ringCy - 35 + Math.sin(t * 10) * 3);
+        // Crisp floating/pulsing prompt pill above the filling ring (clamped below Top HUD)
+        const pillY = Math.max(safe.top + 98, ringCy - 35 + Math.sin(t * 10) * 3);
         const pillPulse = 1 + Math.sin(t * 11) * 0.045;
         const clampedPillX = Math.max(96, Math.min(width - 96, ringCx));
         ctx.translate(clampedPillX, pillY);
@@ -1316,12 +1492,36 @@ export function createDetail(progress, bridge) {
         ctx.restore();
       }
 
+      // Erupting spinning golden coins from 2x Golden Jackpot Blind-Box landings!
+      for (let i = 0; i < coinEruptions.length; i++) {
+        const c = coinEruptions[i];
+        const a = Math.max(0, Math.min(1, c.life * 2.2));
+        const spinX = Math.max(0.28, Math.abs(Math.cos(c.phase)));
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.translate(c.x, c.y);
+        ctx.scale(spinX, 1);
+        ctx.fillStyle = '#F59E0B';
+        ctx.beginPath();
+        ctx.arc(0, 1.5, c.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FDE047';
+        ctx.strokeStyle = '#FFFBEB';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, c.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
       juice.draw(ctx);
       ctx.restore();
 
-      // 3. Single-Row Compact Minimal Top HUD (y = safe.top + 24)
-      const topHudY = safe.top + 24;
-      avatarRect = { x: 14, y: topHudY - 22, w: 44, h: 44 };
+      // 3. Clean Safe-Area Top HUD: Avatar + Score/Combo + CashOut + Sound, Zeigarnik Bar & Shield/Jackpot Strip!
+      const topHudY = safe.top + 22;
+      const soundX = Math.min(width - 32, safe.right - 22);
+      avatarRect = { x: Math.max(12, safe.left), y: topHudY - 22, w: 44, h: 44 };
 
       // Top-left Eggy avatar switch button
       ctx.save();
@@ -1335,61 +1535,81 @@ export function createDetail(progress, bridge) {
       drawSprite(ctx, assets.getEggy(selectedEggy, 'std'), avatarRect.x + 22, topHudY, 35, 35);
       ctx.restore();
 
-      // Centered crisp score (+ same-row compact combo pill when combo > 0!)
+      if (state !== 'gameover' && jumpsMade > 0) {
+        cashOutRect = drawCashOutChip(ctx, soundX - 72, topHudY, '🏆结算', { w: 70, h: 28 });
+      } else {
+        cashOutRect = null;
+      }
+
+      // Crisp score (+ same-row compact combo pill when combo > 0) fitted cleanly between Avatar and CashOut/Sound!
+      const scoreLeftBound = avatarRect.x + 52;
+      const scoreRightBound = cashOutRect ? (soundX - 72 - 42) : (soundX - 34);
+      const scoreCenter = (scoreLeftBound + scoreRightBound) * 0.5;
+
       ctx.save();
       ctx.textBaseline = 'middle';
       const scoreStr = String(score);
-      ctx.font = '900 42px "PingFang SC", system-ui, sans-serif';
+      ctx.font = '900 36px "PingFang SC", system-ui, sans-serif';
       const scoreW = ctx.measureText(scoreStr).width;
 
       if (combo > 0) {
-        const comboStr = `🔥 x${combo}`;
-        ctx.font = '800 14px "PingFang SC", system-ui, sans-serif';
-        const pillW = ctx.measureText(comboStr).width + 20;
-        const gap = 10;
+        const comboStr = `🔥x${combo}`;
+        ctx.font = '800 13px "PingFang SC", system-ui, sans-serif';
+        const pillW = ctx.measureText(comboStr).width + 18;
+        const gap = 8;
         const groupW = scoreW + gap + pillW;
-        const startGroupX = Math.max(66, Math.round(width / 2 - groupW / 2));
+        const startGroupX = Math.max(scoreLeftBound, Math.round(scoreCenter - groupW * 0.5));
 
-        ctx.font = '900 42px "PingFang SC", system-ui, sans-serif';
+        ctx.font = '900 36px "PingFang SC", system-ui, sans-serif';
         ctx.textAlign = 'left';
-        ctx.lineWidth = 6.5;
+        ctx.lineWidth = 6;
         ctx.strokeStyle = 'rgba(255,255,255,0.92)';
         ctx.strokeText(scoreStr, startGroupX, topHudY + 2);
         ctx.fillStyle = '#1E293B';
         ctx.fillText(scoreStr, startGroupX, topHudY + 2);
 
-        drawBadge(ctx, startGroupX + scoreW + gap + pillW / 2, topHudY, comboStr, {
-          bg: 'rgba(245, 158, 11, 0.92)', color: '#111827', border: '#FEF08A', fontSize: 14, h: 28, padX: 10,
+        drawBadge(ctx, Math.min(scoreRightBound - pillW * 0.5, startGroupX + scoreW + gap + pillW * 0.5), topHudY, comboStr, {
+          bg: 'rgba(245, 158, 11, 0.92)', color: '#111827', border: '#FEF08A', fontSize: 13, h: 26, padX: 9,
         });
       } else {
         ctx.textAlign = 'center';
-        ctx.lineWidth = 6.5;
+        ctx.lineWidth = 6;
         ctx.strokeStyle = 'rgba(255,255,255,0.92)';
-        ctx.strokeText(scoreStr, width / 2, topHudY + 2);
+        ctx.strokeText(scoreStr, cashOutRect ? scoreCenter : width * 0.5, topHudY + 2);
         ctx.fillStyle = '#1E293B';
-        ctx.fillText(scoreStr, width / 2, topHudY + 2);
+        ctx.fillText(scoreStr, cashOutRect ? scoreCenter : width * 0.5, topHudY + 2);
       }
       ctx.restore();
 
-      if (fishSaveLeft > 0) {
-        drawBadge(ctx, width / 2, topHudY + 34, `🐟免死护盾×${fishSaveLeft}`, {
-          bg: 'rgba(15, 23, 42, 0.80)',
-          color: '#FEF08A',
-          border: '#FFD43B',
-          fontSize: 12.5,
-          h: 24,
-          padX: 10,
-        });
-      }
+      const zeigY = safe.top + 53;
+      const symW = Math.min(width - 24, bridge.getSymSafeWidth(zeigY, 12));
+      drawZeigarnikBar(ctx, width * 0.5, zeigY, endlessGoal, score, {
+        w: Math.min(272, symW),
+        h: 21,
+      });
+
+      const bullStep = totalBullseyes % 5;
+      const shieldStatus = fishSaveLeft > 0
+        ? `🐟免死护盾×1 · 🎯靶心 ${bullStep}/5 召唤2倍黄金盒`
+        : `🎯再中 ${5 - bullStep} 次靶心 → 充能🐟护盾+2倍黄金盒`;
+      drawBadge(ctx, width * 0.5, safe.top + 79, shieldStatus, {
+        bg: fishSaveLeft > 0 ? 'rgba(15, 23, 42, 0.80)' : 'rgba(30, 41, 59, 0.78)',
+        color: fishSaveLeft > 0 ? '#FEF08A' : '#F8FAFC',
+        border: fishSaveLeft > 0 ? '#FFD43B' : 'rgba(253, 224, 71, 0.55)',
+        fontSize: 11.5,
+        h: 22,
+        padX: 10,
+        maxWidth: Math.min(296, symW),
+      });
 
       if (jumpsMade === 0 && (state === 'idle' || state === 'charging')) {
         const botMsg = state === 'charging' ? '🟢 光圈变绿对准盲盒 · 立刻松手!' : '👆 按住屏幕蓄力 · 光圈变绿松手!';
-        drawBadge(ctx, width / 2, Math.min(height - 46, safe.bottom - 22), botMsg, {
+        drawBadge(ctx, width * 0.5, Math.min(height - 46, safe.bottom - 22), botMsg, {
           bg: 'rgba(15,23,42,0.74)', color: '#FFFFFF', fontSize: 14, h: 34, padX: 16,
         });
       }
 
-      soundRect = drawSoundButton(ctx, width - 32, topHudY, audio.muted);
+      soundRect = drawSoundButton(ctx, soundX, topHudY, audio.muted);
 
       // 4. Result Card
       if (state === 'gameover') {

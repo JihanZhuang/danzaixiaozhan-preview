@@ -10,10 +10,14 @@ import {
   drawSoundButton,
   drawResultCard,
   createJuice,
+  createEndlessGoal,
+  drawZeigarnikBar,
+  drawCashOutChip,
 } from '../../../shared/canvas-ui.js';
 
-const ROUND_DURATION = 34.0;
-const CLIMAX_DURATION = 7.5;
+const MAX_PILLOWS = 3;
+const FEVER_WAVE_DURATION = 5.5;
+const DREAM_WAVE_BASE_SEC = 18.0;
 const SWEET_PHASE = 0.76;
 const SWEET_WINDOW = 0.22;
 
@@ -21,37 +25,37 @@ const STAGE_SPECS = [
   {
     lv: 1,
     short: '第一重·瞪眼硬熬',
-    banner: '第一重：03:00 瞪眼硬熬期',
+    banner: '🌙 无尽梦境第 1 层 · 守护3个护梦枕头!',
     accent: '#FB7185',
     hopPeriod: 1.06,
   },
   {
     lv: 2,
     short: '第二重·478微醺',
-    banner: '🌙 突破第二重：4-7-8 呼吸微醺期!',
+    banner: '🌙 渐入佳境：4-7-8 呼吸微醺期!',
     accent: '#38BDF8',
     hopPeriod: 0.99,
   },
   {
     lv: 3,
     short: '第三重·鼻涕泡大成',
-    banner: '🫧 突破第三重：呼呼鼻涕泡大成!',
+    banner: '🫧 呼呼大睡：巨型鼻涕泡大成!',
     accent: '#4ADE80',
     hopPeriod: 0.92,
   },
   {
     lv: 4,
     short: '第四重·梦游骑咸鱼',
-    banner: '🐟 突破第四重：梦游御剑骑咸鱼!',
+    banner: '🐟 深度入梦：梦游御剑骑咸鱼!',
     accent: '#C084FC',
     hopPeriod: 0.86,
   },
   {
     lv: 5,
-    short: '👑第五重·美梦暴走!',
-    banner: '👑 第五重成仙：黄金美梦暴走! 狂点全屏!',
+    short: '👑美梦盲盒暴走!',
+    banner: '✨ 睡穿梦境! 护梦枕头+1 · 狂点漫天美梦盲盒!',
     accent: '#FDE047',
-    hopPeriod: 0.72,
+    hopPeriod: 0.70,
   },
 ];
 
@@ -65,6 +69,7 @@ const ASSASSIN_SPECS = [
   {
     kind: 'phone',
     tag: '📱 再刷亿条视频',
+    deepTag: '📱 老板凌晨夺命消息',
     hitMsg: '🐟 拍飞熬夜手机 +220!',
     bonus: 220,
     speed: 1.0,
@@ -73,6 +78,7 @@ const ASSASSIN_SPECS = [
   {
     kind: 'coffee',
     tag: '🧋 超浓冰美式',
+    deepTag: '🧋 十倍浓缩特调美式',
     hitMsg: '🐟 打翻冰美式 +220!',
     bonus: 220,
     speed: 0.96,
@@ -81,6 +87,7 @@ const ASSASSIN_SPECS = [
   {
     kind: 'bbq',
     tag: '🍢 深夜灵魂烧烤',
+    deepTag: '🍢 变态辣夜宵烧烤',
     hitMsg: '🐟 戒掉灵魂夜宵 +230!',
     bonus: 230,
     speed: 0.94,
@@ -89,6 +96,7 @@ const ASSASSIN_SPECS = [
   {
     kind: 'mosquito',
     tag: '🦟 嗡嗡花蚊子',
+    deepTag: '🦟 超音速轰炸花蚊',
     hitMsg: '🐟 拍扁花蚊子 +250!',
     bonus: 250,
     speed: 1.12,
@@ -97,6 +105,7 @@ const ASSASSIN_SPECS = [
   {
     kind: 'nightmare',
     tag: '🤡 噩梦惊魂小丑',
+    deepTag: '🤡 凌晨3点噩梦暴走',
     hitMsg: '🐟 暴打噩梦小丑 +280!',
     bonus: 280,
     speed: 0.92,
@@ -453,10 +462,78 @@ function drawDreamTarget(ctx, assets, d, t) {
   ctx.restore();
 }
 
+function drawMoonPillowIcon(ctx, cx, cy, active, flashT = 0) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (flashT > 0 && active) {
+    const sc = 1 + Math.sin(clamp(flashT, 0, 1) * Math.PI) * 0.22;
+    ctx.scale(sc, sc);
+  }
+
+  if (active) {
+    // Cute puffy corner tassels
+    ctx.fillStyle = '#FDE047';
+    const ears = [
+      [-7.2, -4.4],
+      [7.2, -4.4],
+      [-7.2, 4.4],
+      [7.2, 4.4],
+    ];
+    for (let i = 0; i < ears.length; i++) {
+      ctx.beginPath();
+      ctx.arc(ears[i][0], ears[i][1], 2.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Soft dreamy lavender-indigo plush pillow body
+    ctx.fillStyle = '#312E81';
+    roundRectPath(ctx, -8, -5.2, 16, 10.4, 4);
+    ctx.fill();
+    ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Cute golden crescent moon emblem in center of pillow
+    ctx.fillStyle = '#FEF08A';
+    ctx.beginPath();
+    ctx.arc(-0.5, 0, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#312E81';
+    ctx.beginPath();
+    ctx.arc(1.2, -1.0, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Broken/empty pillow slot
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+    roundRectPath(ctx, -7.5, -4.8, 15, 9.6, 3.8);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.38)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(248, 113, 113, 0.55)';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(-2.5, -2.2);
+    ctx.lineTo(2.5, 2.2);
+    ctx.moveTo(2.5, -2.2);
+    ctx.lineTo(-2.5, 2.2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 export function createDetail(progress, bridge) {
   const audio = progress.audio || (progress.audio = createAudio('../../shared/sfx/'));
   const assets = progress.assets || (progress.assets = createAssetBank('../../shared/assets/'));
   const juice = createJuice();
+  const endlessGoal = createEndlessGoal(
+    progress,
+    't2_sleep',
+    1500,
+    ['🌱微醺入梦蛋', '🫧鼻涕泡大师', '🐟御鱼梦游仙', '👑黄金梦宙神'],
+    '分'
+  );
 
   assets.preload([
     ['eggies', 'red_std'],
@@ -478,9 +555,14 @@ export function createDetail(progress, bridge) {
   let t = 0;
 
   let phase = 'playing'; // 'playing' | 'result'
-  let timeLeft = ROUND_DURATION;
   let score = 0;
-  let sleepMeter = 10; // 0..100
+  let dreamLayer = 1; // Endless Dream-Layer Ascension: 1 -> ∞
+  let maxDreamLayer = 1;
+  let dreamPillows = MAX_PILLOWS; // Starts with 3 🌙护梦枕头
+  let pillowFlashTimer = 0;
+  let dreamGauge = 10; // 0..100 -> fills every ~18s (or faster with taps) to trigger 5.5s Fever Wave!
+  let feverWaveTimer = 0; // > 0 during 5.5s Golden Dream Blind-Box Fever Wave
+  let naturalWake = false; // true when cashed out voluntarily via 🌅自然醒
   let stageLv = 1; // 1..5
   let combo = 0;
   let maxCombo = 0;
@@ -504,45 +586,94 @@ export function createDetail(progress, bridge) {
   const dreamTargets = []; // Stage 5 Climax Fever floating blind-boxes & stars
   const zzzBubbles = []; // Rising dreamy Zzz / musical notes
 
-  let assassinSpawnTimer = 1.35;
+  let assassinSpawnTimer = 1.25;
   let assassinBagIdx = 0;
   let dreamSpawnTimer = 0;
 
   let soundRect = { x: 0, y: 0, w: 48, h: 48 };
+  let cashOutRect = null;
   let resultBtns = { btnRect: null, extraRect: null };
 
   function computeStageLv() {
-    if (timeLeft <= CLIMAX_DURATION) return 5;
-    if (sleepMeter >= 76) return 4;
-    if (sleepMeter >= 48) return 3;
-    if (sleepMeter >= 22) return 2;
-    return 1;
+    if (feverWaveTimer > 0) return 5;
+    if (dreamLayer === 1) {
+      if (dreamGauge >= 82) return 4;
+      if (dreamGauge >= 54) return 3;
+      if (dreamGauge >= 24) return 2;
+      return 1;
+    }
+    if (dreamLayer === 2) {
+      if (dreamGauge >= 68) return 4;
+      if (dreamGauge >= 32) return 3;
+      return 2;
+    }
+    return dreamGauge >= 42 ? 4 : 3;
+  }
+
+  function getCurrentHopPeriod() {
+    if (feverWaveTimer > 0) {
+      return Math.max(0.52, 0.70 - (dreamLayer - 1) * 0.025);
+    }
+    const base = STAGE_SPECS[stageLv - 1].hopPeriod;
+    return clamp(base - (dreamLayer - 1) * 0.068, 0.56, 1.06);
   }
 
   function getLayout(w, h) {
     const safe = bridge.getSafeRect();
     const cx = w * 0.5;
     const hudY = safe.top + 18;
-    const barY = safe.top + 46;
+    const barY = safe.top + 42;
+    const zeigY = safe.top + 63;
 
-    const bedCy = Math.round(clamp(h * 0.63, barY + 280, safe.bottom - 108));
+    const bedCy = Math.round(clamp(h * 0.65, zeigY + 266, safe.bottom - 102));
     const symBedW = bridge.getSymSafeWidth(bedCy, 16);
     const bedW = Math.min(272, Math.max(204, symBedW - 16));
 
-    const fenceY = Math.round(clamp((barY + 56 + bedCy - 100) * 0.54, barY + 124, bedCy - 126));
-    const winY = Math.round(barY + 20);
+    const fenceY = Math.round(clamp((zeigY + 60 + bedCy - 96) * 0.54, zeigY + 120, bedCy - 122));
+    const winY = Math.round(zeigY + 16);
 
     return {
       safe,
       cx,
       hudY,
       barY,
+      zeigY,
       winY,
       fenceY,
       bedCx: cx,
       bedCy,
       bedW,
     };
+  }
+
+  function addScore(pts, m) {
+    score += pts;
+    progress.score = Math.max(progress.score || 0, score);
+    const goalState = endlessGoal.updateScore(score);
+    if (goalState.leveledUp && m) {
+      audio.play('win', 0.66, 1.08);
+      juice.floatText(m.cx, m.winY + 34, `🎖️ 晋升「${goalState.unlockedTitle}」!`, '#FDE047', 20);
+    }
+  }
+
+  function finishGame(isNatural, m) {
+    naturalWake = isNatural;
+    phase = 'result';
+    cashOutRect = null;
+    progress.score = Math.max(progress.score || 0, score);
+    endlessGoal.updateScore(score);
+    audio.play('win', 0.84, 1.0);
+    if (isNatural) {
+      audio.play('firework', 0.72, 1.0);
+    }
+    juice.burst(
+      m ? m.cx : viewW * 0.5,
+      viewH * 0.38,
+      32,
+      ['#FDE047', '#FB7185', '#38BDF8', '#4ADE80', '#FFFFFF'],
+      320,
+      8
+    );
   }
 
   function spawnZzz(x, y, label = 'Zzz', color = '#FEF08A') {
@@ -566,81 +697,122 @@ export function createDetail(progress, bridge) {
     const margin = 48;
     const minX = m.safe.left + margin;
     const maxX = Math.max(minX + 40, m.safe.right - margin);
-    const minY = m.barY + 46;
+    const minY = m.zeigY + 30;
     const maxY = Math.max(minY + 80, m.bedCy + 42);
     dreamTargets.push({
       kind,
       x: minX + Math.random() * (maxX - minX),
       y: minY + Math.random() * (maxY - minY),
-      vy: 22 + Math.random() * 26,
-      vx: (Math.random() - 0.5) * 34,
+      vy: 24 + Math.random() * 28,
+      vx: (Math.random() - 0.5) * 38,
       seed: Math.random() * 10,
       popIn: 0.2,
     });
   }
 
+  function startFeverWave(m) {
+    feverWaveTimer = FEVER_WAVE_DURATION;
+    dreamGauge = 100;
+    stageLv = 5;
+    snotPopTimer = 0;
+
+    const gainedPillow = dreamPillows < MAX_PILLOWS;
+    dreamPillows = Math.min(MAX_PILLOWS, dreamPillows + 1);
+    pillowFlashTimer = 1.0;
+    if (!gainedPillow) {
+      addScore(260, m);
+    }
+
+    stageBannerText = `✨ 睡穿第 ${dreamLayer} 重梦境! 护梦枕头+1 · 狂点漫天美梦盲盒!`;
+    stageBannerTimer = 3.2;
+
+    // Pop active harmful assassins into celebratory golden stars!
+    for (let i = 0; i < assassins.length; i++) {
+      const a = assassins[i];
+      if (!a.smacked) {
+        juice.burst(a.x, a.y, 12, ['#FDE047', '#FFFBEB', '#F472B6'], 220, 6.5);
+      }
+    }
+    assassins.length = 0;
+    dreamTargets.length = 0;
+    for (let k = 0; k < 6; k++) {
+      spawnDreamTarget(m);
+    }
+
+    audio.play('firework', 0.82, 1.0);
+    audio.play('coin', 0.78, 1.08);
+    juice.flash('#FEF08A', 0.28, 0.14);
+    juice.ring(m.bedCx, m.bedCy - 36, 152, '#FDE047');
+    juice.burst(m.bedCx, m.bedCy - 36, 28, ['#FDE047', '#FFFBEB', '#38BDF8', '#F472B6'], 310, 8);
+  }
+
+  function enterNextDreamLayer(m) {
+    feverWaveTimer = 0;
+    dreamTargets.length = 0;
+    dreamLayer += 1;
+    if (dreamLayer > maxDreamLayer) maxDreamLayer = dreamLayer;
+    dreamGauge = 0;
+    stageLv = computeStageLv();
+    assassinSpawnTimer = Math.max(0.58, 1.08 - (dreamLayer - 1) * 0.07);
+
+    stageBannerText = `🌌 杀入第 ${dreamLayer} 层黄金梦宇宙! 羊跳加速 · 夜宵刺客升级!`;
+    stageBannerTimer = 2.4;
+
+    audio.play('giggle', 0.68, 1.06);
+    audio.play('coin', 0.70, 1.12);
+    juice.ring(m.bedCx, m.bedCy - 30, 126, '#38BDF8');
+    juice.burst(m.bedCx, m.bedCy - 30, 18, ['#38BDF8', '#C084FC', '#FEF08A'], 240, 7);
+  }
+
   function triggerStageAdvance(nextLv, m) {
     stageLv = nextLv;
     const spec = STAGE_SPECS[stageLv - 1];
-    stageBannerText = spec.banner;
-    stageBannerTimer = stageLv === 5 ? 2.6 : 1.85;
-
-    if (stageLv === 5) {
-      sleepMeter = 100;
-      snotPopTimer = 0;
-      // Clear remaining harmful assassins into celebratory golden stars!
-      for (let i = 0; i < assassins.length; i++) {
-        const a = assassins[i];
-        if (!a.smacked) {
-          juice.burst(a.x, a.y, 12, ['#FDE047', '#FFFBEB', '#F472B6'], 220, 6.5);
-        }
-      }
-      assassins.length = 0;
-      for (let k = 0; k < 6; k++) {
-        spawnDreamTarget(m);
-      }
-      audio.play('firework', 0.80, 1.0);
-      audio.play('coin', 0.76, 1.08);
-      juice.flash('#FEF08A', 0.30, 0.14);
-      juice.ring(m.bedCx, m.bedCy - 36, 150, '#FDE047');
-      juice.burst(m.bedCx, m.bedCy - 36, 28, ['#FDE047', '#FFFBEB', '#38BDF8', '#F472B6'], 310, 8);
-    } else {
-      audio.play('giggle', 0.66, 1.04);
-      audio.play('coin', 0.68, 1.0 + stageLv * 0.05);
-      juice.ring(m.bedCx, m.bedCy - 30, 118, spec.accent);
-      juice.burst(m.bedCx, m.bedCy - 30, 18, [spec.accent, '#FEF08A', '#FFFFFF'], 240, 7);
-    }
+    stageBannerText = `第${dreamLayer}层 · ${spec.banner}`;
+    stageBannerTimer = 1.75;
+    audio.play('giggle', 0.64, 1.04);
+    audio.play('coin', 0.66, 1.0 + stageLv * 0.05);
+    juice.ring(m.bedCx, m.bedCy - 30, 114, spec.accent);
+    juice.burst(m.bedCx, m.bedCy - 30, 16, [spec.accent, '#FEF08A', '#FFFFFF'], 230, 6.5);
   }
 
   function spawnAssassin(m) {
     const activeCount = assassins.filter((a) => !a.smacked).length;
-    const elapsed = ROUND_DURATION - timeLeft;
-    const maxConcurrent = elapsed < 7 ? 1 : (elapsed < 18 ? 2 : 3);
+    const maxConcurrent = clamp(
+      dreamLayer === 1 ? (dreamGauge < 45 ? 1 : 2) : 1 + Math.floor(dreamLayer * 0.8),
+      1,
+      4
+    );
     if (activeCount >= maxConcurrent) return;
 
-    const poolLen = elapsed < 6 ? 2 : (elapsed < 13 ? 4 : ASSASSIN_SPECS.length);
+    const poolLen = dreamLayer === 1 && dreamGauge < 35 ? 3 : ASSASSIN_SPECS.length;
     const spec = ASSASSIN_SPECS[assassinBagIdx % poolLen];
     assassinBagIdx++;
 
-    const fromLeft = (assassinBagIdx % 2 === 1);
+    const fromLeft = assassinBagIdx % 2 === 1;
     const laneSpread = Math.min(138, m.safe.width * 0.38);
     const startX = m.cx + (fromLeft ? -1 : 1) * (laneSpread * (0.65 + Math.random() * 0.35));
-    const startY = m.barY + 46 + Math.random() * 68;
+    const startY = m.zeigY + 30 + Math.random() * 62;
 
     const targetX = m.bedCx + (fromLeft ? -26 : 26);
     const targetY = m.bedCy - 24;
     const dx = targetX - startX;
     const dy = targetY - startY;
     const dist = Math.hypot(dx, dy) || 1;
-    const travelSec = clamp((2.85 - stageLv * 0.16) / spec.speed, 1.95, 3.1);
+    const travelSec = clamp(
+      (2.78 - (dreamLayer - 1) * 0.23 - stageLv * 0.08) / spec.speed,
+      1.18,
+      2.95
+    );
     const spd = dist / travelSec;
+    const zigScale = 1 + Math.min(1.15, (dreamLayer - 1) * 0.18);
+    const useDeepTag = dreamLayer >= 2 && (assassinBagIdx + dreamLayer) % 2 === 0;
 
     assassins.push({
       kind: spec.kind,
-      tag: spec.tag,
+      tag: useDeepTag && spec.deepTag ? spec.deepTag : spec.tag,
       hitMsg: spec.hitMsg,
-      bonus: spec.bonus,
-      zigzag: spec.zigzag,
+      bonus: Math.round(spec.bonus * (1 + (dreamLayer - 1) * 0.12)),
+      zigzag: spec.zigzag * zigScale,
       hunterId: assassinBagIdx % 2 === 0 ? 'clown' : 'stella',
       x: clamp(startX, m.safe.left + 38, m.safe.right - 38),
       y: startY,
@@ -659,9 +831,17 @@ export function createDetail(progress, bridge) {
 
   function resetGame() {
     phase = 'playing';
-    timeLeft = ROUND_DURATION;
     score = 0;
-    sleepMeter = Math.min(18, 8 + (progress.feedTaps || 0) * 4);
+    dreamLayer = 1;
+    maxDreamLayer = 1;
+    dreamPillows = MAX_PILLOWS;
+    pillowFlashTimer = 0;
+    dreamGauge = Math.min(18, 6 + (progress.feedTaps || 0) * 4);
+    feverWaveTimer = 0;
+    naturalWake = false;
+    cashOutRect = null;
+    endlessGoal.reset();
+
     stageLv = computeStageLv();
     combo = 0;
     maxCombo = 0;
@@ -675,14 +855,14 @@ export function createDetail(progress, bridge) {
     patCooldown = 0;
     quiltSquish = 0;
     snotPopTimer = 0;
-    stageBannerTimer = 1.4;
-    stageBannerText = STAGE_SPECS[stageLv - 1].banner;
+    stageBannerTimer = 1.8;
+    stageBannerText = '🌙 无尽梦境第 1 层 · 3个护梦枕头已就位!';
 
     assassins.length = 0;
     fishSlaps.length = 0;
     dreamTargets.length = 0;
     zzzBubbles.length = 0;
-    assassinSpawnTimer = 1.35;
+    assassinSpawnTimer = 1.25;
     dreamSpawnTimer = 0;
     juice.clear();
   }
@@ -708,9 +888,9 @@ export function createDetail(progress, bridge) {
     smackedCount++;
     combo++;
     if (combo > maxCombo) maxCombo = combo;
-    const pts = a.bonus + Math.min(180, combo * 15);
-    score += pts;
-    sleepMeter = clamp(sleepMeter + 12.5, 0, 100);
+    const pts = a.bonus + Math.min(200, combo * 15);
+    addScore(pts, m);
+    dreamGauge = clamp(dreamGauge + 8.5, 0, 100);
     quiltSquish = Math.max(quiltSquish, 0.55);
 
     audio.play('fish_slap', 0.86, 0.96 + Math.random() * 0.12);
@@ -721,7 +901,7 @@ export function createDetail(progress, bridge) {
     juice.slash(a.x, a.y, -0.45 * outDir, 96, '#FEF08A', 8, true);
     juice.ring(a.x, a.y, 88, '#FFD43B');
     juice.burst(a.x, a.y, 20, ['#FFD43B', '#FB7185', '#38BDF8', '#FFFFFF'], 285, 7.5);
-    juice.floatText(a.x, a.y - 22, `${a.hitMsg}`, '#FEF08A', 22);
+    juice.floatText(a.x, a.y - 22, `🐟 拍飞 +${pts}!`, '#FEF08A', 22);
     spawnZzz(m.bedCx - 16, m.bedCy - 56, '呼~Zzz', '#A5F3FC');
   }
 
@@ -744,7 +924,7 @@ export function createDetail(progress, bridge) {
     let bx = pt.x;
     let by = pt.y;
     let basePts = 200;
-    let callout = '✨ 美梦暴击 +200!';
+    let tagPrefix = '✨ 美梦暴击';
 
     if (pickedIdx >= 0) {
       const d = dreamTargets[pickedIdx];
@@ -752,13 +932,13 @@ export function createDetail(progress, bridge) {
       by = d.y;
       if (d.kind === 'box') {
         basePts = 260;
-        callout = '🎁 美梦盲盒大爆 +260!';
+        tagPrefix = '🎁 美梦盲盒大爆';
       } else if (d.kind === 'fish') {
         basePts = 240;
-        callout = '🐟 锦鲤美梦暴击 +240!';
+        tagPrefix = '🐟 锦鲤美梦暴击';
       } else {
         basePts = 210;
-        callout = '⭐ 黄金秒睡暴击 +210!';
+        tagPrefix = '⭐ 黄金秒睡暴击';
       }
       dreamTargets.splice(pickedIdx, 1);
       spawnDreamTarget(m);
@@ -768,8 +948,9 @@ export function createDetail(progress, bridge) {
     if (combo > maxCombo) maxCombo = combo;
     sheepCount++;
     quiltSquish = 1.0;
-    const totalPts = basePts + Math.min(160, combo * 10);
-    score += totalPts;
+    const layerMult = 1 + (dreamLayer - 1) * 0.12;
+    const totalPts = Math.round(basePts * layerMult) + Math.min(180, combo * 10);
+    addScore(totalPts, m);
 
     audio.playCombo('coin', Math.min(9, combo % 10), 0.78);
     if (combo % 3 === 0) {
@@ -782,7 +963,7 @@ export function createDetail(progress, bridge) {
     juice.slash(bx, by, 0.35, 84, '#FEF08A', 7, true);
     juice.ring(bx, by, 82, '#FDE047');
     juice.burst(bx, by, 18, ['#FDE047', '#FFFBEB', '#F472B6', '#38BDF8'], 270, 7);
-    juice.floatText(bx, by - 18, callout, '#FEF08A', 23);
+    juice.floatText(bx, by - 18, `${tagPrefix} +${totalPts}!`, '#FEF08A', 23);
     spawnZzz(m.bedCx + (Math.random() - 0.5) * 44, m.bedCy - 66, '👑Zzz', '#FDE047');
   }
 
@@ -798,10 +979,11 @@ export function createDetail(progress, bridge) {
     sheepCount++;
     quiltSquish = 1.0;
 
+    const layerBonus = (dreamLayer - 1) * 15;
     if (isPerfect) {
-      const pts = 120 + Math.min(180, combo * 15);
-      score += pts;
-      sleepMeter = clamp(sleepMeter + 8.8, 0, 100);
+      const pts = 120 + layerBonus + Math.min(180, combo * 15);
+      addScore(pts, m);
+      dreamGauge = clamp(dreamGauge + 6.2, 0, 100);
       sheepFlipSpin = 1.0;
 
       audio.playCombo('pop', Math.min(9, combo), 0.80);
@@ -816,9 +998,9 @@ export function createDetail(progress, bridge) {
       // Smoothly advance beat to post-apex so each sheep gets one clean apex hop
       if (beatPhase < 0.88) beatPhase = 0.89;
     } else {
-      const pts = 55 + Math.min(75, combo * 5);
-      score += pts;
-      sleepMeter = clamp(sleepMeter + 4.4, 0, 100);
+      const pts = 55 + Math.round(layerBonus * 0.5) + Math.min(75, combo * 5);
+      addScore(pts, m);
+      dreamGauge = clamp(dreamGauge + 2.8, 0, 100);
 
       audio.play('squish', 0.60, 1.08);
       juice.ring(pt.x, pt.y, 62, '#93C5FD');
@@ -837,22 +1019,16 @@ export function createDetail(progress, bridge) {
 
     const m = getLayout(viewW, viewH);
 
-    timeLeft = Math.max(0, timeLeft - simDt);
     if (patCooldown > 0) patCooldown = Math.max(0, patCooldown - simDt);
     if (quiltSquish > 0) quiltSquish = Math.max(0, quiltSquish - simDt * 3.8);
     if (sheepFlipSpin > 0) sheepFlipSpin = Math.max(0, sheepFlipSpin - simDt * 2.8);
     if (snotPopTimer > 0) snotPopTimer = Math.max(0, snotPopTimer - simDt);
     if (stageBannerTimer > 0) stageBannerTimer = Math.max(0, stageBannerTimer - simDt);
+    if (pillowFlashTimer > 0) pillowFlashTimer = Math.max(0, pillowFlashTimer - simDt * 1.4);
 
-    // Check stage evolution (1 -> 5)
-    const targetLv = computeStageLv();
-    if (targetLv > stageLv) {
-      triggerStageAdvance(targetLv, m);
-    }
-
-    // Advance Sheep-Eggy Hop & Golden Breathing Sleep Halo cycle
-    const curSpec = STAGE_SPECS[stageLv - 1];
-    beatPhase += simDt / curSpec.hopPeriod;
+    // Advance Sheep-Eggy Hop & Golden Breathing Sleep Halo cycle (accelerates each Dream Layer!)
+    const hopPeriod = getCurrentHopPeriod();
+    beatPhase += simDt / hopPeriod;
     if (beatPhase >= 1.0) {
       beatPhase -= 1.0;
       sheepSkinIdx = (sheepSkinIdx + 1) % SHEEP_SKINS.length;
@@ -878,11 +1054,13 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    if (stageLv === 5) {
-      // Stage 5 Golden Starry Dreamland Climax!
+    if (feverWaveTimer > 0) {
+      // 5.5-second Golden Dream Blind-Box Fever Wave!
+      stageLv = 5;
+      feverWaveTimer = Math.max(0, feverWaveTimer - simDt);
       dreamSpawnTimer -= simDt;
       if (dreamSpawnTimer <= 0) {
-        dreamSpawnTimer = 0.34;
+        dreamSpawnTimer = 0.32;
         spawnDreamTarget(m);
       }
       for (let i = dreamTargets.length - 1; i >= 0; i--) {
@@ -892,17 +1070,32 @@ export function createDetail(progress, bridge) {
         d.y += d.vy * simDt;
         if (d.x < m.safe.left + 38 || d.x > m.safe.right - 38) d.vx *= -1;
         if (d.y > m.bedCy + 56) {
-          d.y = m.barY + 46;
+          d.y = m.zeigY + 30;
         }
       }
+      if (feverWaveTimer <= 0) {
+        enterNextDreamLayer(m);
+      }
     } else {
-      // Spawn & update Midnight Insomnia Assassins
+      // Passive + active Dream Gauge fill (~18s baseline per Dream Layer)
+      dreamGauge = clamp(dreamGauge + (100 / DREAM_WAVE_BASE_SEC) * simDt, 0, 100);
+      if (dreamGauge >= 100) {
+        startFeverWave(m);
+        return;
+      }
+
+      // Check stage evolution within current Dream Layer (1 -> 4)
+      const targetLv = computeStageLv();
+      if (targetLv > stageLv) {
+        triggerStageAdvance(targetLv, m);
+      }
+
+      // Spawn & update Midnight Insomnia Assassins (faster & zanier with each Dream Layer!)
       assassinSpawnTimer -= simDt;
       if (assassinSpawnTimer <= 0) {
         spawnAssassin(m);
-        const elapsed = ROUND_DURATION - timeLeft;
-        const baseInterval = elapsed < 8 ? 1.85 : (elapsed < 19 ? 1.38 : 1.08);
-        assassinSpawnTimer = baseInterval + Math.random() * 0.35;
+        const baseInterval = clamp(1.66 - (dreamLayer - 1) * 0.15, 0.72, 1.66);
+        assassinSpawnTimer = baseInterval + Math.random() * 0.28;
       }
 
       for (let i = assassins.length - 1; i >= 0; i--) {
@@ -918,37 +1111,43 @@ export function createDetail(progress, bridge) {
         }
 
         a.age += simDt;
-        const perpZig = Math.cos(a.age * 7.5 + a.seed) * a.zigzag * 4.2;
+        const perpZig = Math.cos(a.age * (7.5 + dreamLayer * 0.45) + a.seed) * a.zigzag * 4.2;
         a.x += (a.baseVx + perpZig) * simDt;
         a.y += a.baseVy * simDt;
         a.x = clamp(a.x, m.safe.left + 30, m.safe.right - 30);
 
-        // Did the un-swatted assassin reach Eggy's bed?
+        // Did the un-swatted assassin reach Eggy's bed? Pop snot bubble & consume 1 🌙护梦枕头!
         const distBed = Math.hypot(a.x - m.bedCx, a.y - (m.bedCy - 22));
         if (distBed < 48 || a.y >= m.bedCy - 12) {
           assassins.splice(i, 1);
           combo = 0;
-          sleepMeter = Math.max(0, sleepMeter - 10);
+          dreamGauge = Math.max(0, dreamGauge - 8);
+          dreamPillows = Math.max(0, dreamPillows - 1);
+          pillowFlashTimer = 1.0;
           snotPopTimer = 0.78;
           quiltSquish = 0.85;
 
-          audio.play('crack', 0.76, 1.04);
-          audio.play('alarm', 0.50, 1.12);
-          juice.punch(9, 0, 1, 0.020);
-          juice.ring(m.bedCx, m.bedCy - 32, 92, '#FB7185');
-          juice.burst(m.bedCx + 16, m.bedCy - 28, 16, ['#BAE6FD', '#FFFFFF', '#FB7185'], 240, 6.5);
-          juice.floatText(m.bedCx, m.bedCy - 80, '💥 惊醒啦! 鼻涕泡破了!', '#FDA4AF', 22);
+          audio.play('crack', 0.78, 1.04);
+          audio.play('alarm', 0.54, 1.12);
+          juice.punch(10, 0, 1, 0.022);
+          juice.ring(m.bedCx, m.bedCy - 32, 96, '#FB7185');
+          juice.burst(m.bedCx + 16, m.bedCy - 28, 18, ['#BAE6FD', '#FFFFFF', '#FB7185'], 245, 6.5);
+
+          if (dreamPillows <= 0) {
+            juice.floatText(m.bedCx, m.bedCy - 80, '💥 3个护梦枕头全碎! 彻底惊醒啦!', '#FDA4AF', 21);
+            finishGame(false, m);
+            return;
+          } else {
+            juice.floatText(
+              m.bedCx,
+              m.bedCy - 80,
+              `💥 惊醒破泡! 🌙护梦枕头-1 (剩${dreamPillows})`,
+              '#FDA4AF',
+              20
+            );
+          }
         }
       }
-    }
-
-    // Round Complete!
-    if (timeLeft <= 0) {
-      phase = 'result';
-      progress.score = Math.max(progress.score || 0, score);
-      audio.play('win', 0.84, 1.0);
-      audio.play('firework', 0.72, 1.0);
-      juice.burst(m.cx, viewH * 0.38, 32, ['#FDE047', '#FB7185', '#38BDF8', '#4ADE80', '#FFFFFF'], 320, 8);
     }
   }
 
@@ -959,6 +1158,14 @@ export function createDetail(progress, bridge) {
     if (hitRect(pt, soundRect)) {
       audio.toggleMute();
       audio.play('click', 0.6);
+      return;
+    }
+
+    if (phase === 'playing' && cashOutRect && hitRect(pt, cashOutRect)) {
+      const m = getLayout(viewW, viewH);
+      audio.play('click', 0.72);
+      juice.floatText(m.cx, m.bedCy - 72, '🌅 满载黄金美梦自然醒!', '#FEF08A', 22);
+      finishGame(true, m);
       return;
     }
 
@@ -973,8 +1180,8 @@ export function createDetail(progress, bridge) {
     const m = getLayout(viewW, viewH);
     hasTappedOnce = true;
 
-    // Stage 5 Climax Fever: single-tapping ANYWHERE triggers Dream-Burst explosions!
-    if (stageLv === 5) {
+    // 5.5s Golden Dream Blind-Box Fever Wave: single-tapping ANYWHERE triggers Dream-Burst explosions!
+    if (feverWaveTimer > 0 || stageLv === 5) {
       handleClimaxTap(pt, m);
       return;
     }
@@ -1003,7 +1210,7 @@ export function createDetail(progress, bridge) {
 
   function drawBedroomBackdrop(ctx, w, h, m) {
     const isClimax = stageLv === 5;
-    const isDeepDream = stageLv >= 3 && stageLv < 5;
+    const isDeepDream = (stageLv >= 3 || dreamLayer >= 2) && !isClimax;
 
     // 100% C2D-06 safe offscreen-baked background!
     if (isClimax) {
@@ -1028,7 +1235,7 @@ export function createDetail(progress, bridge) {
     const symTopW = bridge.getSymSafeWidth(m.winY + 46, 16);
     const spanHalf = Math.min(156, symTopW * 0.46);
     const winW = 104;
-    const winH = 86;
+    const winH = 82;
     const winX = Math.round(m.cx - spanHalf);
     const winY = m.winY;
 
@@ -1039,17 +1246,17 @@ export function createDetail(progress, bridge) {
     ctx.lineWidth = 3.5;
     ctx.stroke();
 
-    // Crescent Moon -> Golden 07:00 Sunrise Orb!
+    // Crescent Moon -> Golden Dream Orb!
     const moonX = winX + 40;
-    const moonY = winY + 36;
+    const moonY = winY + 35;
     if (isClimax) {
       ctx.fillStyle = 'rgba(253, 224, 71, 0.28)';
       ctx.beginPath();
-      ctx.arc(moonX + 10, moonY, 25 + Math.sin(t * 6) * 3, 0, Math.PI * 2);
+      ctx.arc(moonX + 10, moonY, 24 + Math.sin(t * 6) * 3, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#FDE047';
       ctx.beginPath();
-      ctx.arc(moonX + 10, moonY, 16, 0, Math.PI * 2);
+      ctx.arc(moonX + 10, moonY, 15, 0, Math.PI * 2);
       ctx.fill();
     } else {
       ctx.fillStyle = '#FDE047';
@@ -1072,13 +1279,13 @@ export function createDetail(progress, bridge) {
     ctx.lineTo(winX + winW - 3, winY + winH * 0.55);
     ctx.stroke();
 
-    // Upper-right Bedside Digital Neon Clock (`凌晨 03:00` -> `07:00 金光自然醒!`)
+    // Upper-right Bedside Digital Neon Clock (`03:00` -> `07:00` per Dream Layer!)
     const clkW = 118;
-    const clkH = 68;
+    const clkH = 66;
     const clkX = Math.round(m.cx + spanHalf - clkW);
-    const clkY = winY + 10;
+    const clkY = winY + 8;
 
-    const effProg = isClimax ? 1.0 : clamp(sleepMeter / 100, 0, 0.96);
+    const effProg = isClimax ? 1.0 : clamp(dreamGauge / 100, 0, 0.96);
     const totalMins = 180 + Math.round(effProg * 240); // 03:00 (180m) -> 07:00 (420m)
     const hh = String(Math.floor(totalMins / 60)).padStart(2, '0');
     const mm = String(totalMins % 60).padStart(2, '0');
@@ -1095,11 +1302,15 @@ export function createDetail(progress, bridge) {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = isClimax ? '#FEF08A' : '#94A3B8';
     ctx.font = '800 11px "PingFang SC", system-ui, sans-serif';
-    ctx.fillText(isClimax ? '☀️ 金光自然醒!' : '🌙 卧室助眠钟', clkX + clkW * 0.5, clkY + 16);
+    ctx.fillText(
+      isClimax ? `✨ 美梦暴走 ${feverWaveTimer.toFixed(1)}s` : `🌙 第${dreamLayer}重梦境钟`,
+      clkX + clkW * 0.5,
+      clkY + 16
+    );
 
     ctx.fillStyle = isClimax ? '#FDE047' : '#67E8F9';
-    ctx.font = '900 24px "Arial Black", "PingFang SC", system-ui, sans-serif';
-    ctx.fillText(`${hh}${colon}${mm}`, clkX + clkW * 0.5, clkY + 44);
+    ctx.font = '900 23px "Arial Black", "PingFang SC", system-ui, sans-serif';
+    ctx.fillText(`${hh}${colon}${mm}`, clkX + clkW * 0.5, clkY + 43);
   }
 
   function drawFenceAndHoppingSheep(ctx, m) {
@@ -1474,89 +1685,139 @@ export function createDetail(progress, bridge) {
 
   function drawHud(ctx, w, m) {
     const curSpec = STAGE_SPECS[stageLv - 1];
-    const soundX = Math.min(m.safe.right - 22, bridge.getRightSafeX(m.hudY, 12) - 18);
+    const soundX = Math.min(m.safe.right - 20, bridge.getRightSafeX(m.hudY, 10) - 18);
 
     // 1. Top-Left Score Badge
-    drawBadge(ctx, m.safe.left + 58, m.hudY, `🌙 ${score}`, {
+    drawBadge(ctx, m.safe.left + 46, m.hudY, `🌙 ${score}`, {
       bg: 'rgba(15, 23, 42, 0.88)',
       color: '#FDE047',
       border: 'rgba(253, 224, 71, 0.55)',
-      fontSize: 14,
-      h: 28,
-      padX: 11,
-      maxWidth: 112,
+      fontSize: 13,
+      h: 26,
+      padX: 9,
+      maxWidth: 86,
     });
 
-    // 2. Top-Center Stage + Timer Pill
-    const centerLeft = m.safe.left + 118;
-    const centerRight = soundX - 28;
-    const centerCx = (centerLeft + centerRight) * 0.5;
-    const centerMaxW = Math.max(128, centerRight - centerLeft - 4);
-    const secs = Math.ceil(timeLeft);
-    drawBadge(ctx, centerCx, m.hudY, `${curSpec.short} · ${secs}s`, {
-      bg: stageLv === 5 ? 'rgba(180, 83, 9, 0.94)' : 'rgba(15, 23, 42, 0.88)',
-      color: '#FFFBEB',
-      border: curSpec.accent,
-      fontSize: 12.5,
-      h: 28,
-      padX: 10,
-      maxWidth: centerMaxW,
-    });
+    // 2. Voluntary Cash-Out Chip (`🌅自然醒`) right beside Mute Button during active play
+    const cashW = 78;
+    const cashCx = soundX - 62;
+    if (phase === 'playing') {
+      cashOutRect = drawCashOutChip(ctx, cashCx, m.hudY, '🌅自然醒', {
+        w: cashW,
+        h: 26,
+        bg: 'rgba(120, 53, 15, 0.92)',
+        border: '#FDE047',
+        color: '#FEF08A',
+        fontSize: 11.5,
+      });
+    } else {
+      cashOutRect = null;
+    }
 
-    // 3. Top-Right Mute Button
+    // 3. Center Dream-Layer + 3 Cute Moon-Pillows (`🌙护梦枕头`) Capsule
+    const gapLeft = m.safe.left + 93;
+    const gapRight = phase === 'playing' ? cashCx - 43 : soundX - 24;
+    const availW = Math.max(94, gapRight - gapLeft);
+    const capW = Math.min(132, availW);
+    const capH = 26;
+    const capCx = (gapLeft + gapRight) * 0.5;
+    const capX = capCx - capW * 0.5;
+    const capY = m.hudY - capH * 0.5;
+
+    ctx.save();
+    ctx.fillStyle = feverWaveTimer > 0 ? 'rgba(180, 83, 9, 0.94)' : 'rgba(15, 23, 42, 0.88)';
+    roundRectPath(ctx, capX, capY, capW, capH, capH * 0.5);
+    ctx.fill();
+    ctx.strokeStyle = curSpec.accent;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    ctx.fillStyle = '#FEF08A';
+    ctx.font = '900 11.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`第${dreamLayer}层`, capX + 24, m.hudY + 0.5, 42);
+
+    const stepX = capW >= 114 ? 20 : 17.5;
+    const p0X = capX + capW - 14 - stepX * 2;
+    for (let i = 0; i < MAX_PILLOWS; i++) {
+      drawMoonPillowIcon(ctx, p0X + i * stepX, m.hudY, i < dreamPillows, pillowFlashTimer);
+    }
+    ctx.restore();
+
+    // 4. Top-Right Mute Button
     soundRect = drawSoundButton(ctx, soundX, m.hudY, audio.muted);
 
-    // 4. Sleepiness Mastery Bar (`困意值 0%..100%` + Combo Pill)
-    const barMaxW = Math.min(m.safe.width - 12, 344);
+    // 5. Row 2: Dream Gauge Bar (`梦境充能 0%..100%` -> 5.5s Golden Blind-Box Fever Wave!)
+    const barMaxW = Math.min(m.safe.width - 14, 336);
     const barX = (w - barMaxW) * 0.5;
-    const barH = 12;
-    const fillRatio = stageLv === 5 ? 1 : clamp(sleepMeter / 100, 0, 1);
+    const barH = 11;
+    const fillRatio =
+      feverWaveTimer > 0
+        ? clamp(feverWaveTimer / FEVER_WAVE_DURATION, 0, 1)
+        : clamp(dreamGauge / 100, 0, 1);
 
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
-    roundRectPath(ctx, barX, m.barY - barH * 0.5, barMaxW, barH, 6);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+    roundRectPath(ctx, barX, m.barY - barH * 0.5, barMaxW, barH, 5.5);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = feverWaveTimer > 0 ? '#FDE047' : 'rgba(148, 163, 184, 0.45)';
+    ctx.lineWidth = 1.4;
     ctx.stroke();
 
     if (fillRatio > 0.01) {
-      ctx.fillStyle = curSpec.accent;
-      roundRectPath(ctx, barX + 1.5, m.barY - barH * 0.5 + 1.5, Math.max(10, (barMaxW - 3) * fillRatio), barH - 3, 5);
+      ctx.fillStyle = feverWaveTimer > 0 ? '#FDE047' : curSpec.accent;
+      roundRectPath(
+        ctx,
+        barX + 1.5,
+        m.barY - barH * 0.5 + 1.5,
+        Math.max(10, (barMaxW - 3) * fillRatio),
+        barH - 3,
+        4.5
+      );
       ctx.fill();
     }
 
-    // Milestone notches at 22%, 48%, 76%
-    const ticks = [0.22, 0.48, 0.76];
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
-    for (let i = 0; i < ticks.length; i++) {
-      ctx.fillRect(barX + barMaxW * ticks[i], m.barY - barH * 0.5 + 1, 1.5, barH - 2);
+    if (feverWaveTimer <= 0) {
+      const ticks = dreamLayer === 1 ? [0.24, 0.54, 0.82] : [0.34, 0.68];
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.60)';
+      for (let i = 0; i < ticks.length; i++) {
+        ctx.fillRect(barX + barMaxW * ticks[i], m.barY - barH * 0.5 + 1, 1.5, barH - 2);
+      }
     }
 
-    if (combo >= 2) {
-      drawBadge(ctx, barX + barMaxW - 44, m.barY + 18, `🔥 ${combo}连哄`, {
-        bg: 'rgba(180, 83, 9, 0.90)',
+    // 6. Row 3: Endless Zeigarnik Next-Rank Progress Strip (`🎯 差 X分 晋升...`)
+    drawZeigarnikBar(ctx, m.cx, m.zeigY, endlessGoal, score, {
+      w: Math.min(308, m.safe.width - 16),
+      h: 20,
+      accent: '#FDE047',
+    });
+
+    // 7. Combo Pill tucked cleanly above right corner of Eggy's bed headboard (zero HUD overlap!)
+    if (combo >= 2 && phase === 'playing') {
+      drawBadge(ctx, m.bedCx + m.bedW * 0.30, m.bedCy - 98, `🔥 ${combo}连哄`, {
+        bg: 'rgba(180, 83, 9, 0.92)',
         color: '#FEF08A',
         border: '#FDE047',
         fontSize: 11.5,
-        h: 21,
-        padX: 8,
-        maxWidth: 96,
+        h: 22,
+        padX: 9,
+        maxWidth: 98,
       });
     }
 
-    // Stage Breakthrough Toast Banner
+    // 8. Dream-Layer / Fever Wave Breakthrough Banner positioned cleanly below Zeigarnik bar
     if (stageBannerTimer > 0 && stageBannerText) {
       const a = clamp(stageBannerTimer / 0.35, 0, 1);
       ctx.save();
       ctx.globalAlpha = a;
-      drawBadge(ctx, m.cx, m.barY + 22, stageBannerText, {
-        bg: 'rgba(30, 27, 75, 0.94)',
+      drawBadge(ctx, m.cx, m.winY + 14, stageBannerText, {
+        bg: 'rgba(30, 27, 75, 0.95)',
         color: '#FEF08A',
         border: curSpec.accent,
-        fontSize: 13,
-        h: 27,
-        padX: 13,
-        maxWidth: Math.min(312, bridge.getSymSafeWidth(m.barY + 22, 14)),
+        fontSize: 12.5,
+        h: 26,
+        padX: 12,
+        maxWidth: Math.min(316, bridge.getSymSafeWidth(m.winY + 14, 14)),
       });
       ctx.restore();
     }
@@ -1615,7 +1876,7 @@ export function createDetail(progress, bridge) {
           fontSize: 11.5,
           padX: 9,
           h: 22,
-          maxWidth: 136,
+          maxWidth: 142,
         });
       }
     }
@@ -1659,21 +1920,22 @@ export function createDetail(progress, bridge) {
     // Hit-sparks, rings, particles & floating callouts
     juice.draw(ctx);
 
-    // End-of-Round Viral Sleep Report Card
+    // Viral Sleep Report Card (on 3 Moon-Pillows broken OR voluntary 🌅自然醒!)
     if (phase === 'result') {
-      let badge = '🦉 凌晨三点修仙党';
-      if (score >= 8800) badge = '👑 国家一级秒睡真神';
-      else if (score >= 5600) badge = '🐟 梦游骑咸鱼宗师';
-      else if (score >= 2800) badge = '🫧 呼噜鼻涕泡大师';
+      const snap = endlessGoal.getSnapshot(score);
+      let badge = snap.currentTitle || '🌱 微醺入梦蛋';
+      if (score >= 10000 || maxDreamLayer >= 5) badge = '👑 黄金梦宇宙真神';
+      else if (score >= 5600 || maxDreamLayer >= 3) badge = '🐟 御鱼梦游大宗师';
+      else if (score >= 2600 || maxDreamLayer >= 2) badge = '🫧 呼噜鼻涕泡大师';
 
       resultBtns = drawResultCard(ctx, w, h, {
-        title: '🌙 睡觉大法修炼报告',
-        scoreText: `哄睡 ${score} 分`,
+        title: naturalWake ? '🌅 黄金自然醒 · 美梦报告' : '🌙 睡觉大法修炼报告',
+        scoreText: `睡穿第 ${maxDreamLayer} 重梦境 · ${score} 分`,
         badge,
-        subtitle: `数羊连击 ${maxCombo} · 拍飞熬夜刺客 ${smackedCount} 个!`,
-        img: assets.getEggy('green', 'sleep'),
+        subtitle: `最高连哄 ${maxCombo} · 数羊 ${sheepCount} 只 · 拍飞刺客 ${smackedCount} 个!`,
+        img: assets.getEggy('green', naturalWake ? 'happy' : 'sleep'),
         accent: '#FFD43B',
-        btnLabel: '再睡亿觉!',
+        btnLabel: '继续睡穿宇宙!',
       });
     }
   }

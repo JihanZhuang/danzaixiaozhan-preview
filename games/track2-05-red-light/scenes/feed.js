@@ -162,7 +162,7 @@ export function createFeed(progress, bridge) {
       });
       drawFeedTrialBar(ctx, cx, ctaRect.y - 20, taps, 3, {
         idleText: '👆 点蛋仔试玩狂奔与极限装睡', progressPrefix: '🚦 心跳冲线',
-        doneText: '🔥 急刹神技已掌握! 点下方30秒冲线', maxWidth: Math.min(268, bridge.getSymSafeWidth(ctaRect.y - 20, 16)),
+        doneText: '🔥 急刹神技已掌握! 点下方无尽冲线', maxWidth: Math.min(268, bridge.getSymSafeWidth(ctaRect.y - 20, 16)),
       });
 
       const pulse = 1 + Math.sin(t * 5.2) * 0.028;

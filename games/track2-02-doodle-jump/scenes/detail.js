@@ -1,8 +1,8 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank, EGGY_IDS, EGGY_INFO } from '../../../shared/assets.js';
 import {
-  drawCachedBg, createJuice, drawBadge, drawResultCard, drawSoundButton,
-  drawSprite, hitRect, roundRectPath,
+  createEndlessGoal, createJuice, drawBadge, drawCachedBg, drawCashOutChip,
+  drawResultCard, drawSoundButton, drawSprite, drawZeigarnikBar, hitRect, roundRectPath,
 } from '../../../shared/canvas-ui.js';
 
 function lerpColor(hexA, hexB, t) {
@@ -50,6 +50,13 @@ export function createDetail(progress, bridge) {
   ]);
 
   const juice = createJuice();
+  const endlessGoal = createEndlessGoal(
+    progress,
+    't2_doodle',
+    250,
+    ['🌱云端小蛋', '🚀平流层飞蛋', '🌌星河宇航员', '👑九天太空神'],
+    'm'
+  );
   let w = 390, h = 844;
   let t = 0;
 
@@ -75,6 +82,11 @@ export function createDetail(progress, bridge) {
   let nextCannonMeters = 130;
   let comboStreak = 0;
   let comboTimer = 0;
+
+  // Rechargeable Salted-Fish Bottom-Save Shield (`🐟 咸鱼弹簧免死底垫 ×1`, recharges every 500m!)
+  let bottomShield = 1;
+  let nextShieldRechargeM = 500;
+  let fishPadSaveFx = null; // { x, timer }
 
   // Player state
   const player = {
@@ -117,6 +129,7 @@ export function createDetail(progress, bridge) {
 
   // UI hitboxes
   let soundRect = { x: 0, y: 0, w: 0, h: 0 };
+  let cashOutRect = null;
   let chipRects = [];
   let resultBtns = { btnRect: null, extraRect: null };
 
@@ -248,6 +261,11 @@ export function createDetail(progress, bridge) {
     maxAltitude = 0;
     comboStreak = 0;
     comboTimer = 0;
+    bottomShield = 1;
+    nextShieldRechargeM = 500;
+    fishPadSaveFx = null;
+    cashOutRect = null;
+    endlessGoal.reset();
     nextCannonMeters = 120 + Math.floor(Math.random() * 26);
     platforms = [];
     items = [];
@@ -390,6 +408,15 @@ export function createDetail(progress, bridge) {
           }
           return;
         }
+        if (phase === 'playing' && cashOutRect && hitRect(pt, cashOutRect)) {
+          phase = 'gameover';
+          pointerActive = false;
+          pointerId = null;
+          progress.score = Math.max(progress.score || 0, maxAltitude);
+          audio.play('win', 0.85);
+          audio.play('firework', 0.80);
+          return;
+        }
         // Check 6 Eggy selector chips while near launchpad (< 80m)
         if (maxAltitude < 80) {
           for (const c of chipRects) {
@@ -442,6 +469,11 @@ export function createDetail(progress, bridge) {
       t += dt;
       juice.update(dt);
       const simDt = juice.consumeDt(dt);
+
+      if (fishPadSaveFx) {
+        fishPadSaveFx.timer -= dt;
+        if (fishPadSaveFx.timer <= 0) fishPadSaveFx = null;
+      }
 
       if (comboTimer > 0) {
         comboTimer -= simDt;
@@ -858,7 +890,33 @@ export function createDetail(progress, bridge) {
       camY += (desiredCam - camY) * Math.min(1, simDt * (highSpeedSkyward ? 16 : 12));
 
       const alt = currentMeters();
-      if (alt > maxAltitude) maxAltitude = alt;
+      if (alt > maxAltitude) {
+        maxAltitude = alt;
+        const gRes = endlessGoal.updateScore(maxAltitude);
+        if (gRes.leveledUp) {
+          audio.play('win', 0.70, 1.15);
+          juice.ring(player.x, Math.max(96, player.y - camY), 118, '#FFD43B');
+          juice.floatText(w * 0.5, Math.max(108, player.y - camY - 36), `🎖️ 晋升 ${gRes.unlockedTitle}!`, '#FEF08A', 23);
+        } else if (gRes.justBrokeBest) {
+          audio.play('coin', 0.78, 1.22);
+          juice.floatText(w * 0.5, Math.max(108, player.y - camY - 36), '🏆 刷新最高海拔纪录!', '#FFD43B', 22);
+        }
+        while (maxAltitude >= nextShieldRechargeM) {
+          const milestoneM = nextShieldRechargeM;
+          nextShieldRechargeM += 500;
+          if (bottomShield < 1) {
+            bottomShield = 1;
+            audio.play('coin', 0.86, 1.16);
+            audio.play('giggle', 0.74, 1.08);
+            juice.ring(player.x, Math.max(96, player.y - camY), 110, '#FFD43B');
+            juice.floatText(w * 0.5, Math.max(112, player.y - camY - 26), `🐟 突破${milestoneM}m! 免死底垫充能×1!`, '#FFD43B', 22);
+          } else {
+            bonusMeters += 60;
+            audio.play('coin', 0.78, 1.22);
+            juice.floatText(w * 0.5, Math.max(112, player.y - camY - 26), `🐟 ${milestoneM}m满盾奖 +60m!`, '#FEF08A', 21);
+          }
+        }
+      }
 
       // Spawn new platforms well ahead of extra lookahead & prune below camera
       spawnPlatformsUpTo(camY - h * 1.15);
@@ -868,11 +926,37 @@ export function createDetail(progress, bridge) {
       cannons = cannons.filter((cn) => cn.y < cullY || player.inCannon === cn);
       hazards = hazards.filter((hz) => hz.y < cullY);
 
-      // Falling below screen ends run cleanly
-      if (!player.inCannon && player.y - camY > h + 70) {
+      // Rechargeable Salted-Fish Bottom-Save Shield (`🐟 咸鱼弹簧免死底垫 ×1`) launches Eggy sky-high instead of abrupt death!
+      if (!player.inCannon && bottomShield > 0 && player.y - camY > h + 4 && player.vy > 0) {
+        bottomShield = 0;
+        phase = 'playing';
+        player.x = Math.max(36, Math.min(w - 36, player.x));
+        player.y = camY + h - 38;
+        player.vx *= 0.35;
+        player.vy = ROCKET_VY;
+        player.rocketTimer = 1.38;
+        player.invulnTimer = 1.95;
+        player.sx = 0.72;
+        player.sy = 1.38;
+        player.flipping = true;
+        player.flipAng = 0;
+        player.pose = 'pose';
+        player.poseTimer = 1.5;
+        fishPadSaveFx = { x: player.x, timer: 0.95 };
+
+        audio.play('fish_slap', 0.94, 1.04);
+        audio.play('boing', 0.95, 1.14);
+        audio.play('rocket', 0.90, 1.08);
+        juice.hitStop(0.042);
+        juice.punch(12, 0, -1, 0.026);
+        juice.flash('#FEF08A', 0.24, 0.09);
+        juice.ring(player.x, h - 32, 142, '#FFD43B');
+        juice.burst(player.x, h - 32, 30, ['#FFD43B', '#FEF08A', '#4CC9F0', '#FF85B8', '#FFFFFF'], 385, 8);
+        juice.floatText(w * 0.5, h - 106, '🚀 咸鱼神级救场冲天!', '#FFD43B', 26);
+      } else if (!player.inCannon && player.y - camY > h + 70) {
         if (phase !== 'knocked') audio.play('fail', 0.8);
         phase = 'gameover';
-        progress.score = maxAltitude;
+        progress.score = Math.max(progress.score || 0, maxAltitude);
       }
     },
     draw(ctx, width, height) {
@@ -1333,43 +1417,106 @@ export function createDetail(progress, bridge) {
         }
       }
 
+      // 5b. Active Bottom Salted-Fish Trampoline Safety Mat & Rescue Spring FX!
+      if (bottomShield > 0 && maxAltitude >= 80 && phase === 'playing') {
+        const padY = Math.min(height - 10, safe.bottom - 6);
+        const pulseA = 0.52 + 0.28 * Math.sin(t * 5.5);
+        ctx.save();
+        ctx.strokeStyle = `rgba(255, 212, 59, ${pulseA.toFixed(3)})`;
+        ctx.lineWidth = 3.2;
+        ctx.setLineDash([12, 8]);
+        ctx.beginPath();
+        ctx.moveTo(22, padY);
+        ctx.lineTo(width - 22, padY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        drawBadge(ctx, width * 0.5, padY - 11, '🐟 咸鱼弹簧免死底垫守护中', {
+          bg: 'rgba(15, 23, 42, 0.76)',
+          color: '#FEF08A',
+          border: 'rgba(255, 212, 59, 0.65)',
+          fontSize: 11,
+          h: 20,
+          padX: 10,
+        });
+        ctx.restore();
+      }
+
+      if (fishPadSaveFx) {
+        const pFx = 1 - fishPadSaveFx.timer / 0.95;
+        const fxY = height - 24 - Math.sin(Math.min(1, pFx * 1.45) * Math.PI) * 68;
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, fishPadSaveFx.timer * 2.4);
+        ctx.fillStyle = 'rgba(255, 212, 59, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(fishPadSaveFx.x, height - 14, 62 + pFx * 24, 16 + pFx * 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        drawSprite(ctx, assets.getProp('prop_fish'), fishPadSaveFx.x, fxY, 118, 118, {
+          rot: -0.25 + Math.sin(pFx * Math.PI * 3) * 0.32,
+        });
+        ctx.restore();
+      }
+
       juice.draw(ctx);
       ctx.restore();
 
-      // 6. Single-row unobstructed Top HUD (y = safe.top + 22): Altitude + Compact Buff Pill + Sound
-      const topHudY = safe.top + 22;
+      // 6. Clean 2-Row Safe-Area Top HUD: Altitude + Buff/Shield + CashOut + Sound, plus Zeigarnik Bar!
+      const topHudY = safe.top + 20;
+      const soundX = Math.min(width - 32, safe.right - 22);
+      const leftStart = Math.max(12, safe.left);
       const altText = `🚀 ${maxAltitude.toLocaleString()}m`;
       ctx.save();
-      ctx.font = '800 17.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
-      const altW = ctx.measureText(altText).width + 24;
+      ctx.font = '800 16.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+      const altW = ctx.measureText(altText).width + 22;
       ctx.restore();
-      const altCx = 12 + altW * 0.5;
+      const altCx = leftStart + altW * 0.5;
       drawBadge(ctx, altCx, topHudY, altText, {
-        bg: 'rgba(15,23,42,0.72)', color: '#FFD43B', border: 'rgba(255,212,59,0.52)', fontSize: 17.5, h: 34, padX: 12,
+        bg: 'rgba(15,23,42,0.76)', color: '#FFD43B', border: 'rgba(255,212,59,0.52)', fontSize: 16.5, h: 32, padX: 11,
       });
+
+      if (phase === 'playing' && maxAltitude > 0) {
+        cashOutRect = drawCashOutChip(ctx, soundX - 72, topHudY, '🏆结算', { w: 70, h: 28 });
+      } else {
+        cashOutRect = null;
+      }
 
       let buffText = '';
       let buffOpts = null;
+      const fishTag = bottomShield > 0 ? ' · 🐟×1' : '';
       if (player.cannonBlastTimer > 0) {
-        buffText = `🎪 ${player.cannonBlastTimer.toFixed(1)}s${player.shield ? ' · 🎧' : ''}`;
-        buffOpts = { bg: 'rgba(147,51,234,0.88)', color: '#FEF08A', border: '#FFD43B', fontSize: 13.5, h: 30, padX: 10 };
+        buffText = `🎪${player.cannonBlastTimer.toFixed(1)}s${player.shield ? '·🎧' : ''}${fishTag}`;
+        buffOpts = { bg: 'rgba(147,51,234,0.88)', color: '#FEF08A', border: '#FFD43B', fontSize: 12, h: 28, padX: 9 };
       } else if (player.rocketTimer > 0) {
-        buffText = `🐟 ${player.rocketTimer.toFixed(1)}s${player.shield ? ' · 🎧' : ''}`;
-        buffOpts = { bg: 'rgba(245,158,11,0.90)', color: '#111827', border: '#FEF08A', fontSize: 13.5, h: 30, padX: 10 };
+        buffText = `🐟${player.rocketTimer.toFixed(1)}s${player.shield ? '·🎧' : ''}`;
+        buffOpts = { bg: 'rgba(245,158,11,0.90)', color: '#111827', border: '#FEF08A', fontSize: 12, h: 28, padX: 9 };
       } else if (player.shield) {
-        buffText = '🎧 护盾';
-        buffOpts = { bg: 'rgba(14,165,233,0.85)', color: '#FFFFFF', border: 'rgba(255,255,255,0.42)', fontSize: 13.5, h: 30, padX: 10 };
-      }
-      if (buffText && buffOpts) {
-        ctx.save();
-        ctx.font = `800 ${buffOpts.fontSize}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
-        const buffW = ctx.measureText(buffText).width + buffOpts.padX * 2;
-        ctx.restore();
-        const buffCx = Math.min(width - 66 - buffW * 0.5, 12 + altW + 8 + buffW * 0.5);
-        drawBadge(ctx, buffCx, topHudY, buffText, buffOpts);
+        buffText = `🎧护盾${fishTag}`;
+        buffOpts = { bg: 'rgba(14,165,233,0.85)', color: '#FFFFFF', border: 'rgba(255,255,255,0.42)', fontSize: 12, h: 28, padX: 9 };
+      } else if (bottomShield > 0) {
+        buffText = '🐟底垫×1';
+        buffOpts = { bg: 'rgba(15,23,42,0.78)', color: '#FEF08A', border: 'rgba(255,212,59,0.58)', fontSize: 12, h: 27, padX: 9 };
+      } else {
+        buffText = `🐟差${Math.max(1, nextShieldRechargeM - maxAltitude)}m充能`;
+        buffOpts = { bg: 'rgba(15,23,42,0.68)', color: '#CBD5E1', border: 'rgba(148,163,184,0.35)', fontSize: 11.5, h: 26, padX: 8 };
       }
 
-      soundRect = drawSoundButton(ctx, width - 32, topHudY, audio.muted);
+      const midLeft = leftStart + altW + 6;
+      const midRight = cashOutRect ? (soundX - 72 - 40) : (soundX - 32);
+      const midAvail = midRight - midLeft;
+      if (buffText && buffOpts && midAvail >= 58) {
+        drawBadge(ctx, (midLeft + midRight) * 0.5, topHudY, buffText, {
+          ...buffOpts,
+          maxWidth: midAvail,
+        });
+      }
+
+      soundRect = drawSoundButton(ctx, soundX, topHudY, audio.muted);
+
+      const zeigY = safe.top + 48;
+      const zeigW = Math.min(276, bridge.getSymSafeWidth(zeigY, 12));
+      drawZeigarnikBar(ctx, width * 0.5, zeigY, endlessGoal, maxAltitude, {
+        w: zeigW,
+        h: 21,
+      });
 
       // 7. Quick 6 Eggy Selector Chips + Animated Glowing Slider Finger Cue at launchpad!
       if (maxAltitude < 80 && phase !== 'gameover') {

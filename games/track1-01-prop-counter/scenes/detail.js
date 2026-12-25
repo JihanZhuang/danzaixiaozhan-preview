@@ -9,10 +9,21 @@ import {
   drawSoundButton,
   createJuice,
   drawResultCard,
+  createEndlessGoal,
+  drawZeigarnikBar,
+  drawCashOutChip,
 } from '../../../shared/canvas-ui.js';
 
 const HERO_POOL = ['yellow', 'red', 'pink', 'blue'];
 const MEDIUM_HUNTERS = ['clown', 'catgirl', 'stella', 'heather', 'eileen'];
+const WAVE_BOSSES = [
+  { id: 'clown', title: '惊魂小丑王' },
+  { id: 'elephant', title: '疯象·莫比王' },
+  { id: 'shenzhao', title: '赤焰·沈昭王' },
+  { id: 'belinda', title: '魅影·画中女皇' },
+  { id: 'liwen', title: '血月·礼温伯爵' },
+  { id: 'raymond', title: '雷霆·雷蒙德王' },
+];
 
 // Vast Seamless Open Haunted Manor Estate (no cramped box cage!)
 const WORLD_W = 3200;
@@ -62,6 +73,13 @@ export function createDetail(progress, bridge) {
   const assets = progress._assets || (progress._assets = createAssetBank());
   const juice = createJuice();
 
+  const endlessGoal = createEndlessGoal(
+    progress,
+    't1_mow',
+    300,
+    ['🌱割草学徒', '⚡旋风猎手', '🔥咸鱼剑圣', '💎暗夜无双', '👑惊魂收割神'],
+  );
+
   const preloadSpecs = [
     ['props', 'prop_fish'],
     ['props', 'prop_headphones'],
@@ -71,6 +89,10 @@ export function createDetail(progress, bridge) {
     ['hunters', 'heather'],
     ['hunters', 'eileen'],
     ['hunters', 'elephant'],
+    ['hunters', 'shenzhao'],
+    ['hunters', 'belinda'],
+    ['hunters', 'liwen'],
+    ['hunters', 'raymond'],
     ['eggies', 'yellow_walk'], ['eggies', 'yellow_pose'], ['eggies', 'yellow_sit'], ['eggies', 'yellow_std'],
     ['eggies', 'red_run1'], ['eggies', 'red_cheer'], ['eggies', 'red_sit'], ['eggies', 'red_std'],
     ['eggies', 'pink_walk'], ['eggies', 'pink_pose'], ['eggies', 'pink_sit'], ['eggies', 'pink_std'],
@@ -91,15 +113,20 @@ export function createDetail(progress, bridge) {
   let camX = HERO_START_X - 195;
   let camY = HERO_START_Y - 422;
 
-  const RUN_DURATION = 45.0;
+  const WAVE_DURATION = 22.0;
   const MAX_HEARTS = 5;
 
-  let phase = 'play'; // 'play' | 'ko' | 'victory' | 'result'
+  let phase = 'play'; // 'play' | 'ko' | 'result'
   let phaseTimer = 0;
-  let started = false; // Countdown paused until first touch!
+  let started = false;
   let hasMoved = false;
   let elapsed = 0;
-  let timeLeft = RUN_DURATION;
+  let wave = 1;
+  let waveTimer = 0;
+  let waveBossSpawned = false;
+  let awakeningTier = 0;
+  let overdriveLv = 0;
+  let voluntaryCashOut = false;
 
   // Hero & Weapon State
   let heroId = HERO_POOL.includes(progress.selectedEggy) ? progress.selectedEggy : 'yellow';
@@ -127,8 +154,6 @@ export function createDetail(progress, bridge) {
   let minionSpawnAcc = 0;
   let hunterSpawnAcc = 0;
   let chestSpawnTimer = 8.5;
-  let boss18Spawned = false;
-  let boss32Spawned = false;
 
   // Flat entity arrays (zero per-frame closures / sorts / filters)
   const enemies = [];
@@ -146,11 +171,32 @@ export function createDetail(progress, bridge) {
   let dragCurr = { x: 0, y: 0 };
 
   let soundRect = null;
+  let cashOutRect = null;
   let resultBtnRect = null;
+  let resultExtraBtnRect = null;
+
+  function getEffOrbitRadius(cfg) {
+    return cfg.radius + Math.min(24, awakeningTier * 3) + (chestFeverTimer > 0 ? 12 : 0);
+  }
+
+  function addScore(pts) {
+    if (pts <= 0) return;
+    score += pts;
+    progress.score = Math.max(progress.score || 0, score);
+    const gRes = endlessGoal.updateScore(score);
+    const safe = bridge.getSafeRect();
+    if (gRes.justBrokeBest) {
+      audio.play('firework', 0.82, 1.15);
+      juice.floatText(W * 0.5, safe.top + 92, `🏆 破最高纪录! ${score}分!`, '#FDE047', 21);
+    } else if (gRes.leveledUp) {
+      audio.play('win', 0.76, 1.18);
+      juice.floatText(W * 0.5, safe.top + 92, `🎯 晋升 ${gRes.unlockedTitle}!`, '#38BDF8', 20);
+    }
+  }
 
   function syncCamera(immediate = false, dt = 0.016) {
     const safe = bridge.getSafeRect();
-    const viewCenterY = (safe.top + 46 + safe.bottom) * 0.5;
+    const viewCenterY = (safe.top + 74 + safe.bottom) * 0.5;
     const targetX = clamp(hero.x - W * 0.5, 0, Math.max(0, worldW - W));
     const targetY = clamp(hero.y - viewCenterY, 0, Math.max(0, worldH - H));
     if (immediate) {
@@ -246,7 +292,7 @@ export function createDetail(progress, bridge) {
     });
     audio.play('coin', 0.65, 1.32);
     const safe = bridge.getSafeRect();
-    juice.floatText(W * 0.5, safe.top + 68, '🎁 空投狂暴盲盒已刷新!', '#FFD43B', 18);
+    juice.floatText(W * 0.5, safe.top + 88, '🎁 空投狂暴盲盒已刷新!', '#FFD43B', 18);
   }
 
   function spawnMinion(customX, customY, forceHp1 = false) {
@@ -254,12 +300,13 @@ export function createDetail(progress, bridge) {
     const sInfo = SURVIVORS[Math.floor(Math.random() * SURVIVORS.length)];
     const pt = customX != null ? { x: customX, y: customY } : pickPerimeterPoint(185, 320);
 
-    // From 8s onward, mix 2-HP tough minions so a stationary Lv.1 single fish gets overrun!
+    // From 8s onward, mix tough minions & scale HP gently with endless blood-moon waves!
     const toughChance = (!forceHp1 && elapsed >= 8.0)
-      ? (elapsed < 18 ? 0.45 : (elapsed < 30 ? 0.65 : 0.80))
+      ? Math.min(0.88, 0.42 + wave * 0.10)
       : 0;
     const isTough = Math.random() < toughChance;
-    const hp = isTough ? 2 : 1;
+    const extraWaveHp = (!forceHp1 && isTough && wave >= 4) ? Math.min(4, Math.floor((wave - 2) * 0.5)) : 0;
+    const hp = (isTough ? 2 : 1) + extraWaveHp;
 
     enemies.push({
       kind: 'minion',
@@ -270,7 +317,7 @@ export function createDetail(progress, bridge) {
       y: pt.y,
       hp,
       maxHp: hp,
-      speed: (isTough ? 92 : 84) + Math.min(40, elapsed * 0.85) + Math.random() * 16,
+      speed: (isTough ? 92 : 84) + Math.min(54, elapsed * 0.55 + wave * 3) + Math.random() * 16,
       hitR: isTough ? 23 : 20,
       drawSize: isTough ? 56 : 48,
       kbVx: 0,
@@ -279,7 +326,8 @@ export function createDetail(progress, bridge) {
       flash: 0,
       squash: 0,
       phase: Math.random() * Math.PI * 2,
-      bonus: isTough ? 45 : 25,
+      bonus: (isTough ? 45 : 25) + Math.min(40, (wave - 1) * 5),
+      bossWave: 0,
       dashCd: 999,
       dashState: 'none',
       dashTimer: 0,
@@ -297,7 +345,7 @@ export function createDetail(progress, bridge) {
     if (enemies.length >= 64) return;
     const hid = MEDIUM_HUNTERS[Math.floor(Math.random() * MEDIUM_HUNTERS.length)];
     const pt = pickPerimeterPoint(210, 330);
-    const hp = elapsed >= 22 ? 5 : 4;
+    const hp = 4 + Math.min(10, Math.floor(wave * 1.1));
     enemies.push({
       kind: 'hunter',
       id: hid,
@@ -307,7 +355,7 @@ export function createDetail(progress, bridge) {
       y: pt.y,
       hp,
       maxHp: hp,
-      speed: 78 + Math.min(28, elapsed * 0.6),
+      speed: 78 + Math.min(38, elapsed * 0.35 + wave * 2.5),
       hitR: 28,
       drawSize: 80,
       kbVx: 0,
@@ -316,7 +364,8 @@ export function createDetail(progress, bridge) {
       flash: 0,
       squash: 0,
       phase: Math.random() * Math.PI * 2,
-      bonus: 150,
+      bonus: 150 + Math.min(150, (wave - 1) * 20),
+      bossWave: 0,
       dashCd: 1.5 + Math.random() * 1.3,
       dashState: 'none',
       dashTimer: 0,
@@ -330,18 +379,32 @@ export function createDetail(progress, bridge) {
     });
   }
 
-  function spawnGiantBoss(hid, title, hp, drawSize, bonus) {
+  function spawnWaveBoss(waveNum) {
+    let activeBossCount = 0;
+    for (let i = 0; i < enemies.length; i++) {
+      if (enemies[i].kind === 'boss') activeBossCount++;
+    }
+    if (activeBossCount >= 2) return;
+
+    const spec = WAVE_BOSSES[(waveNum - 1) % WAVE_BOSSES.length];
+    const cycle = Math.floor((waveNum - 1) / WAVE_BOSSES.length);
+    const prefix = cycle <= 0 ? '' : (cycle === 1 ? '魔化·' : `无双★${cycle}·`);
+    const title = `${prefix}${spec.title}`;
+    const hp = 18 + (waveNum - 1) * 8;
+    const drawSize = waveNum % 2 === 0 ? 152 : 140;
+    const bonus = 650 + (waveNum - 1) * 180;
     const pt = pickPerimeterPoint(225, 295);
+
     enemies.push({
       kind: 'boss',
-      id: hid,
+      id: spec.id,
       title,
       tough: true,
       x: pt.x,
       y: pt.y,
       hp,
       maxHp: hp,
-      speed: 70,
+      speed: 70 + Math.min(24, waveNum * 2),
       hitR: 46,
       drawSize,
       kbVx: 0,
@@ -351,6 +414,7 @@ export function createDetail(progress, bridge) {
       squash: 0,
       phase: 0,
       bonus,
+      bossWave: waveNum,
       dashCd: 1.8,
       dashState: 'none',
       dashTimer: 0,
@@ -365,7 +429,64 @@ export function createDetail(progress, bridge) {
     audio.play('alarm', 0.85, 0.96);
     juice.punch(14, 0, 1, 0.028);
     juice.flash('#EF4444', 0.20, 0.09);
-    juice.floatText(W * 0.5, H * 0.25, `👑 巨型Boss ${title} 来袭!`, '#FF595E', 24);
+    juice.floatText(W * 0.5, H * 0.26, `👑 第${waveNum}波兽王 ${title} 来袭!`, '#FF595E', 22);
+  }
+
+  function advanceEndlessWave(fromBossKill = false) {
+    const clearedWave = wave;
+    wave++;
+    waveTimer = 0;
+    waveBossSpawned = false;
+    awakeningTier++;
+    hearts = Math.min(MAX_HEARTS, hearts + 1);
+    invulnTimer = Math.max(invulnTimer, 0.95);
+    levelFlash = 1.0;
+
+    const waveBonus = (fromBossKill ? 280 : 180) + clearedWave * 75;
+    addScore(waveBonus);
+
+    // Shower of celebratory XP gems around Hero!
+    const gemCount = 7;
+    for (let g = 0; g < gemCount; g++) {
+      const ang = (g * Math.PI * 2) / gemCount + 0.25;
+      spawnGem(hero.x, hero.y, g % 2 === 0 ? 'cyan' : 'gold', g % 2 === 0 ? 3 : 2, true, ang);
+    }
+
+    novas.push({
+      x: hero.x,
+      y: hero.y,
+      r: 22,
+      maxR: 230,
+      life: 0.44,
+      maxLife: 0.44,
+      color: '#FFD43B',
+    });
+
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      const dx = e.x - hero.x;
+      const dy = e.y - hero.y;
+      const d = Math.hypot(dx, dy) || 1;
+      if (d < 210) {
+        const push = e.kind === 'boss' ? 150 : 280;
+        e.kbVx += (dx / d) * push;
+        e.kbVy += (dy / d) * push;
+      }
+    }
+
+    audio.play('win', 0.88, 1.08);
+    audio.play('firework', 0.84, 1.05);
+    juice.hitStop(0.052);
+    juice.flash('#FEF08A', 0.24, 0.09);
+    juice.punch(15, 0, -1, 0.030);
+    juice.burst(hero.x - camX, hero.y - camY, 32, ['#FFD43B', '#38BDF8', '#FF7EB6', '#8CE99A'], 340, 7);
+    juice.floatText(
+      W * 0.5,
+      H * 0.28,
+      `🔥 杀穿第 ${clearedWave} 波兽潮! 生命+1 · 旋风攻速&暴击再觉醒!`,
+      '#FFD43B',
+      18,
+    );
   }
 
   function buildRun() {
@@ -374,7 +495,12 @@ export function createDetail(progress, bridge) {
     started = false;
     hasMoved = false;
     elapsed = 0;
-    timeLeft = RUN_DURATION;
+    wave = 1;
+    waveTimer = 0;
+    waveBossSpawned = false;
+    awakeningTier = 0;
+    overdriveLv = 0;
+    voluntaryCashOut = false;
 
     heroId = HERO_POOL.includes(progress.selectedEggy) ? progress.selectedEggy : 'yellow';
     hero.x = HERO_START_X;
@@ -405,8 +531,6 @@ export function createDetail(progress, bridge) {
     minionSpawnAcc = 0;
     hunterSpawnAcc = 0;
     chestSpawnTimer = 8.5;
-    boss18Spawned = false;
-    boss32Spawned = false;
 
     enemies.length = 0;
     gems.length = 0;
@@ -415,6 +539,7 @@ export function createDetail(progress, bridge) {
     novas.length = 0;
     hitTexts.length = 0;
     juice.clear();
+    endlessGoal.reset();
 
     pointerActive = false;
     pointerId = null;
@@ -472,9 +597,31 @@ export function createDetail(progress, bridge) {
       }
       juice.floatText(W * 0.5, H * 0.30, cfg.banner, level === 5 ? '#FFD43B' : '#FEF08A', level === 5 ? 27 : 24);
     }
+
+    // Infinite Overdrive Awakenings beyond Lv.5 so XP gems stay rewarding forever!
+    while (level >= 5 && xp >= 48 + (overdriveLv + 1) * 26) {
+      overdriveLv++;
+      levelFlash = 1.0;
+      chestFeverTimer = Math.max(chestFeverTimer, 2.2);
+      addScore(220);
+      audio.play('combo', 0.84, 1.25);
+      audio.play('rocket', 0.76, 1.14);
+      juice.hitStop(0.038);
+      juice.punch(11, 0, -1, 0.022);
+      novas.push({
+        x: hero.x,
+        y: hero.y,
+        r: 20,
+        maxR: 228,
+        life: 0.38,
+        maxLife: 0.38,
+        color: '#FDE047',
+      });
+      juice.floatText(W * 0.5, H * 0.32, `⚡ 黄金龙卷超频 ★${overdriveLv}! +220`, '#FDE047', 22);
+    }
   }
 
-  function damageEnemy(idx, dmg, outAng, isNova = false, hitWx = null, hitWy = null, bladeAng = 0) {
+  function damageEnemy(idx, dmg, outAng, isNova = false, hitWx = null, hitWy = null, bladeAng = 0, isCrit = false) {
     const e = enemies[idx];
     if (!e) return;
 
@@ -493,23 +640,24 @@ export function createDetail(progress, bridge) {
     // Razor anime cross-slash spark right at blade contact!
     const sx = (hitWx != null ? hitWx : e.x) - camX;
     const sy = (hitWy != null ? hitWy : e.y) - camY;
-    juice.slash(sx, sy, isNova ? outAng : (bladeAng + 1.57), isNova ? 54 : 64, '#FEF08A', 6);
+    juice.slash(sx, sy, isNova ? outAng : (bladeAng + 1.57), isCrit ? 82 : (isNova ? 54 : 64), isCrit ? '#FDE047' : '#FEF08A', isCrit ? 8 : 6);
 
     slapPitchStep = Math.min(9, slapPitchStep + 1);
     slapPitchDecay = 0.58;
-    audio.playCombo(isNova ? 'crack' : 'fish_slap', slapPitchStep, 0.74);
+    audio.playCombo(isNova ? 'crack' : 'fish_slap', slapPitchStep, isCrit ? 0.84 : 0.74);
 
     if (e.hp > 0) {
       juice.punch(e.kind === 'boss' ? 5 : 3.2, Math.cos(outAng), Math.sin(outAng), 0.006);
-      const hitLabel = wasLunging ? '⚡闪避反击!' : (isNova ? '⚡啪!' : '啪!');
-      spawnWorldText(e.x, e.y - e.drawSize * 0.45, hitLabel, wasLunging ? '#38BDF8' : '#FEF08A', 17);
+      const hitLabel = wasLunging ? '⚡闪避反击!' : (isCrit ? `💥暴击-${dmg}!` : (isNova ? '⚡啪!' : '啪!'));
+      spawnWorldText(e.x, e.y - e.drawSize * 0.45, hitLabel, wasLunging ? '#38BDF8' : (isCrit ? '#FFD43B' : '#FEF08A'), isCrit ? 19 : 17);
       return;
     }
 
     // Enemy defeated!
     kills++;
     const dodgeBonus = wasLunging ? 60 : 0;
-    score += e.bonus + dodgeBonus;
+    const killedBossWave = e.kind === 'boss' ? e.bossWave : 0;
+    addScore(e.bonus + dodgeBonus);
 
     if (e.kind === 'boss') {
       bossesDefeated++;
@@ -521,7 +669,7 @@ export function createDetail(progress, bridge) {
       juice.punch(18, Math.cos(outAng), Math.sin(outAng), 0.035);
       juice.slash(e.x - camX, e.y - camY, outAng + 0.4, 118, '#FFD43B', 9);
       juice.burst(e.x - camX, e.y - camY, 36, ['#FFD43B', '#38BDF8', '#FF7EB6', '#FFFFFF'], 360, 8);
-      juice.floatText(W * 0.5, H * 0.34, `💥 轰飞${e.title}! +${e.bonus}`, '#FFD43B', 26);
+      juice.floatText(W * 0.5, H * 0.36, `💥 轰飞${e.title}! +${e.bonus}`, '#FFD43B', 25);
 
       const side = Math.cos(outAng) >= 0 ? 1 : -1;
       ragdolls.push({
@@ -597,20 +745,28 @@ export function createDetail(progress, bridge) {
 
     enemies[idx] = enemies[enemies.length - 1];
     enemies.pop();
+
+    // Defeating the current wave's Boss immediately triggers seamless Wave N+1 breakthrough!
+    if (killedBossWave > 0 && killedBossWave === wave) {
+      advanceEndlessWave(true);
+    }
   }
 
   function triggerLightningNova() {
     const cfg = WEAPON_LEVELS[level];
-    if (cfg.novaPeriod <= 0) return;
+    const baseRadius = cfg.novaRadius > 0 ? cfg.novaRadius : (awakeningTier >= 2 ? 156 : 0);
+    if (baseRadius <= 0) return;
+    const effNovaR = baseRadius + Math.min(60, awakeningTier * 8);
+    const novaDmg = (level === 5 ? 2 : 1) + Math.floor(awakeningTier / 2);
 
     novas.push({
       x: hero.x,
       y: hero.y,
       r: 22,
-      maxR: cfg.novaRadius,
+      maxR: effNovaR,
       life: 0.34,
       maxLife: 0.34,
-      color: level === 5 ? '#FDE047' : '#38BDF8',
+      color: (level === 5 || awakeningTier >= 3) ? '#FDE047' : '#38BDF8',
     });
 
     let hitAny = false;
@@ -619,10 +775,10 @@ export function createDetail(progress, bridge) {
       const dx = e.x - hero.x;
       const dy = e.y - hero.y;
       const dist = Math.hypot(dx, dy);
-      if (dist <= cfg.novaRadius + e.hitR) {
+      if (dist <= effNovaR + e.hitR) {
         hitAny = true;
         const ang = dist > 1 ? Math.atan2(dy, dx) : 0;
-        damageEnemy(i, level === 5 ? 2 : 1, ang, true, e.x, e.y, ang);
+        damageEnemy(i, novaDmg, ang, true, e.x, e.y, ang, false);
       }
     }
     if (hitAny) {
@@ -639,7 +795,7 @@ export function createDetail(progress, bridge) {
     chests.splice(idx, 1);
 
     chestsOpened++;
-    score += 220;
+    addScore(220);
     chestFeverTimer = 3.5;
     levelFlash = 1.0;
 
@@ -717,6 +873,7 @@ export function createDetail(progress, bridge) {
     }
 
     if (hearts <= 0) {
+      voluntaryCashOut = false;
       phase = 'ko';
       phaseTimer = 0;
       pointerActive = false;
@@ -729,38 +886,40 @@ export function createDetail(progress, bridge) {
   }
 
   function computeEnding() {
-    if (hearts <= 0) {
+    const snap = endlessGoal.getSnapshot(score);
+    const rankLabel = snap.tier > 0 ? snap.currentRank : '🌱割草学徒';
+    if (hearts <= 0 && !voluntaryCashOut) {
       return {
-        title: '🐟 咸鱼风车惜败',
-        badge: `⚔️ 爽割 ${kills} 怪 · 升至 Lv.${level}`,
-        subtitle: '走位吃宝石+抢空投盲盒升级，记得侧滑躲开红线冲锋!',
+        title: `🐟 ${rankLabel} · 血月惜败`,
+        badge: `🌙 杀至第 ${wave} 波 · 爽割 ${kills} 怪 · 斩 ${bossesDefeated} 王`,
+        subtitle: `最高纪录 ${endlessGoal.best} 分 · 差 ${snap.remain} 分晋升 ${snap.nextTitle}!`,
         img: assets.getHunter(lastKillerId),
         accent: '#FF595E',
       };
     }
-    if (level >= 5 && bossesDefeated >= 2) {
+    if (wave >= 4 || bossesDefeated >= 2) {
       return {
-        title: '🌪️ 黄金咸鱼割草战神',
-        badge: `👑 满级龙卷 · 连斩双王 · 狂割 ${kills} 怪!`,
-        subtitle: `游走庄园连开 ${chestsOpened} 个狂暴盲盒 · 追捕者瑟瑟发抖!`,
+        title: `🌪️ ${rankLabel}`,
+        badge: `👑 杀至第 ${wave} 波 · 连斩 ${bossesDefeated} 王 · 狂割 ${kills} 怪!`,
+        subtitle: `最高纪录 ${endlessGoal.best} 分 · 再拿 ${snap.remain} 分冲击 ${snap.nextTitle}!`,
         img: assets.getEggy(heroId, 'pose'),
         accent: '#FFD43B',
       };
     }
     if (level >= 4 || bossesDefeated >= 1) {
       return {
-        title: '🎧 电音咸鱼狂人',
-        badge: `🔥 Lv.${level} 咸鱼风车 · 爽割 ${kills} 怪!`,
-        subtitle: '跟着空投箭头抢狂暴磁铁盲盒，全图吸金直冲 Lv.5!',
+        title: `🎧 ${rankLabel}`,
+        badge: `🔥 第 ${wave} 波兽潮 · Lv.${level} 风车爽割 ${kills} 怪!`,
+        subtitle: `再差 ${snap.remain} 分晋升 ${snap.nextTitle} · 点继续割草接着爽!`,
         img: assets.getProp('prop_fish'),
         accent: '#38BDF8',
       };
     }
     return {
-      title: '🥚 惊魂夜游走新星',
-      badge: `✨ 坚守45秒 · 击退 ${kills} 怪!`,
-      subtitle: '持续移动不仅能吃宝石开盲盒，还能触发+30%疾走旋斩!',
-      img: assets.getEggy(heroId, 'std'),
+      title: `🥚 ${rankLabel}`,
+      badge: `🌙 无尽割草第 ${wave} 波 · 已击退 ${kills} 怪!`,
+      subtitle: `差 ${snap.remain} 分晋升 ${snap.nextTitle} · 游走吃宝石觉醒黄金龙卷!`,
+      img: assets.getEggy(heroId, 'pose'),
       accent: '#FFD43B',
     };
   }
@@ -840,7 +999,7 @@ export function createDetail(progress, bridge) {
       rg.rot += rg.vrot * simDt;
     }
 
-    if (phase === 'ko' || phase === 'victory') {
+    if (phase === 'ko') {
       phaseTimer += dt;
       const cfg = WEAPON_LEVELS[level];
       fishAngle += cfg.spin * dt;
@@ -890,7 +1049,7 @@ export function createDetail(progress, bridge) {
     }
 
     const feverSpeedBoost = chestFeverTimer > 0 ? 1.16 : 1.0;
-    const moveMaxSpeed = (266 + (level - 1) * 13) * feverSpeedBoost;
+    const moveMaxSpeed = (266 + (level - 1) * 13 + Math.min(24, awakeningTier * 3)) * feverSpeedBoost;
     if (moving) {
       const desired = Math.atan2(inY, inX);
       hero.angle = lerpAngle(hero.angle, desired, 1 - Math.exp(-24 * simDt));
@@ -905,14 +1064,15 @@ export function createDetail(progress, bridge) {
       hero.y = clamp(hero.y + Math.sin(hero.angle) * hero.speed * simDt, 82, worldH - 82);
     }
 
-    // Active Roaming Bonus: +30% "疾走旋斩加成" spin speed while moving (+42% during Blind-Box Golden Whirlwind!)
+    // Active Roaming Bonus (+30%) + Blind-Box Fever (+42%) + Endless Wave Awakening Spin Scaling!
     const moveSpinMult = hero.speed > 10 ? 1.30 : 1.0;
     const feverSpinMult = chestFeverTimer > 0 ? 1.42 : 1.0;
-    fishAngle += cfg.spin * moveSpinMult * feverSpinMult * simDt;
+    const awakenSpinMult = 1 + Math.min(0.85, awakeningTier * 0.11);
+    fishAngle += cfg.spin * moveSpinMult * feverSpinMult * awakenSpinMult * simDt;
 
     syncCamera(false, simDt);
 
-    const effRadius = cfg.radius + (chestFeverTimer > 0 ? 12 : 0);
+    const effRadius = getEffOrbitRadius(cfg);
     for (let k = 0; k < cfg.count; k++) {
       const ang = fishAngle + (k * Math.PI * 2) / cfg.count;
       bladePositions[k].ang = ang;
@@ -923,7 +1083,7 @@ export function createDetail(progress, bridge) {
     if (!started) return;
 
     elapsed += simDt;
-    timeLeft = Math.max(0, RUN_DURATION - elapsed);
+    waveTimer += simDt;
     invulnTimer = Math.max(0, invulnTimer - simDt);
     chestFeverTimer = Math.max(0, chestFeverTimer - simDt);
 
@@ -940,17 +1100,20 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // Auto-pulsing Lv.4 / Lv.5 Headphones Electric Shockwave Nova!
-    if (cfg.novaPeriod > 0) {
+    // Auto-pulsing Headphones / Wave-Awakened Electric Shockwave Nova!
+    const effNovaPeriod = cfg.novaPeriod > 0
+      ? Math.max(0.68, cfg.novaPeriod - awakeningTier * 0.08)
+      : (awakeningTier >= 2 ? 1.85 : 0);
+    if (effNovaPeriod > 0) {
       novaTimer -= simDt;
       if (novaTimer <= 0) {
-        novaTimer = cfg.novaPeriod;
+        novaTimer = effNovaPeriod;
         triggerLightningNova();
       }
     }
 
-    // --- Escalating Wave Spawners & 2 Giant Boss Milestones (18s & 32s) ---
-    const minionRate = elapsed < 8 ? 2.5 : (elapsed < 22 ? 4.2 : 5.8);
+    // --- Endless Blood-Moon Wave Spawners & Every ~22s Wave Boss Cycle ---
+    const minionRate = elapsed < 8 ? 2.5 : Math.min(8.2, 3.8 + wave * 0.65);
     minionSpawnAcc += simDt * minionRate;
     while (minionSpawnAcc >= 1) {
       minionSpawnAcc -= 1;
@@ -958,7 +1121,7 @@ export function createDetail(progress, bridge) {
     }
 
     if (elapsed >= 3.2) {
-      const hunterRate = elapsed < 16 ? 0.48 : (elapsed < 30 ? 0.80 : 1.15);
+      const hunterRate = Math.min(1.65, 0.45 + wave * 0.18);
       hunterSpawnAcc += simDt * hunterRate;
       while (hunterSpawnAcc >= 1) {
         hunterSpawnAcc -= 1;
@@ -966,18 +1129,20 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    if (!boss18Spawned && elapsed >= 18.0) {
-      boss18Spawned = true;
-      spawnGiantBoss('clown', '惊魂小丑王', 18, 138, 800);
+    if (!waveBossSpawned && waveTimer >= 14.0) {
+      waveBossSpawned = true;
+      spawnWaveBoss(wave);
     }
-    if (!boss32Spawned && elapsed >= 32.0) {
-      boss32Spawned = true;
-      spawnGiantBoss('elephant', '疯象·莫比王', 26, 154, 1200);
+
+    // Surviving the 22s wave seamlessly breaks through to Wave N+1 (NEVER stops the game!)
+    if (waveTimer >= WAVE_DURATION) {
+      advanceEndlessWave(false);
     }
 
     // --- Update Enemies + Anti-AFK Red Telegraph Lunge + Salted-Fish Blade Collisions ---
     const bladeHitR = cfg.fishSize * 0.47;
-    const bladeDmg = (cfg.chainsaw ? 2 : 1) + (chestFeverTimer > 0 ? 1 : 0);
+    const baseBladeDmg = (cfg.chainsaw ? 2 : 1) + (chestFeverTimer > 0 ? 1 : 0) + Math.floor((awakeningTier + 1) / 2);
+    const critChance = Math.min(0.55, awakeningTier * 0.12 + (chestFeverTimer > 0 ? 0.20 : 0));
     const kbDecay = Math.exp(-8.5 * simDt);
 
     let activeTelegraphs = 0;
@@ -987,6 +1152,7 @@ export function createDetail(progress, bridge) {
 
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i];
+      if (!e) continue;
       if (e.hitCd > 0) e.hitCd -= simDt;
       if (e.flash > 0) e.flash -= dt;
       if (e.squash > 0) e.squash = Math.max(0, e.squash - dt * 7.5);
@@ -1067,7 +1233,9 @@ export function createDetail(progress, bridge) {
           if (bDist <= bladeHitR + e.hitR) {
             const outAng = Math.atan2(e.y - hero.y, e.x - hero.x);
             const prevLen = enemies.length;
-            damageEnemy(i, bladeDmg, outAng, false, bp.x, bp.y, bp.ang);
+            const isCrit = critChance > 0 && Math.random() < critChance;
+            const hitDmg = isCrit ? baseBladeDmg + Math.max(1, Math.ceil(baseBladeDmg * 0.5)) : baseBladeDmg;
+            damageEnemy(i, hitDmg, outAng, false, bp.x, bp.y, bp.ang, isCrit);
             killed = enemies.length < prevLen;
             break;
           }
@@ -1110,12 +1278,12 @@ export function createDetail(progress, bridge) {
       if (dist <= 28) {
         if (g.kind === 'heart') {
           if (hearts < MAX_HEARTS) hearts++;
-          score += 80;
+          addScore(80);
           audio.play('win', 0.65, 1.25);
           spawnWorldText(hero.x, hero.y - 36, '❤️ +1 护心!', '#FF7EB6', 19);
         } else {
           xp += g.val;
-          score += g.val * 15;
+          addScore(g.val * 15);
           gemPitchStep = Math.min(9, gemPitchStep + 1);
           gemPitchDecay = 0.6;
           audio.playCombo('coin', gemPitchStep, 0.56);
@@ -1125,26 +1293,14 @@ export function createDetail(progress, bridge) {
         gems.pop();
       }
     }
-
-    // --- 45s Survival Victory! ---
-    if (timeLeft <= 0) {
-      phase = 'victory';
-      phaseTimer = 0;
-      pointerActive = false;
-      score += hearts * 150;
-      audio.play('win', 0.9, 1.04);
-      audio.play('firework', 0.85, 1.0);
-      juice.hitStop(0.055);
-      juice.punch(14, 0, -1, 0.03);
-      juice.burst(W * 0.5, H * 0.34, 40, ['#FFD43B', '#38BDF8', '#FF7EB6', '#8CE99A'], 360, 8);
-      juice.floatText(W * 0.5, H * 0.36, `🏆 坚守成功! 护心奖励 +${hearts * 150}`, '#FFD43B', 24);
-    }
   }
 
   function pointer(type, pt) {
     if (type === 'pointerdown') {
       audio.unlock();
-      if (soundRect && hitRect(pt, soundRect)) {
+      const hitSound = soundRect && hitRect(pt, soundRect);
+      const hitCash = phase === 'play' && cashOutRect && hitRect(pt, cashOutRect);
+      if (hitSound && (!hitCash || pt.y < (soundRect.y + soundRect.h * 0.5 + cashOutRect.y + cashOutRect.h * 0.5) * 0.5)) {
         audio.toggleMute();
         if (!audio.muted) audio.play('click', 0.6);
         return;
@@ -1152,8 +1308,27 @@ export function createDetail(progress, bridge) {
       if (phase === 'result') {
         if (resultBtnRect && hitRect(pt, resultBtnRect)) {
           audio.play('click', 0.7, 1.1);
-          restart();
+          if (voluntaryCashOut) {
+            voluntaryCashOut = false;
+            phase = 'play';
+          } else {
+            restart();
+          }
+          return;
         }
+        if (resultExtraBtnRect && hitRect(pt, resultExtraBtnRect)) {
+          audio.play('click', 0.7, 1.05);
+          restart();
+          return;
+        }
+        return;
+      }
+      if (hitCash) {
+        voluntaryCashOut = true;
+        phase = 'result';
+        pointerActive = false;
+        pointerId = null;
+        audio.play('win', 0.72, 1.12);
         return;
       }
       if (phase === 'play') {
@@ -1332,7 +1507,7 @@ export function createDetail(progress, bridge) {
 
   function drawWorldEntities(ctx, w, h) {
     const cfg = WEAPON_LEVELS[level];
-    const effRadius = cfg.radius + (chestFeverTimer > 0 ? 12 : 0);
+    const effRadius = getEffOrbitRadius(cfg);
 
     ctx.save();
     ctx.translate(-camX, -camY);
@@ -1740,14 +1915,14 @@ export function createDetail(progress, bridge) {
     const sx = nearC.x - camX;
     const sy = nearC.y - camY;
     const safe = bridge.getSafeRect();
-    const inView = sx >= safe.left + 32 && sx <= safe.right - 32 && sy >= safe.top + 68 && sy <= safe.bottom - 36;
+    const inView = sx >= safe.left + 32 && sx <= safe.right - 32 && sy >= safe.top + 88 && sy <= safe.bottom - 36;
     if (inView && nearD < 150) return;
 
     const heroSx = hero.x - camX;
     const heroSy = hero.y - camY;
     const ang = Math.atan2(sy - heroSy, sx - heroSx);
     const padX = 68;
-    const minY = safe.top + 72;
+    const minY = safe.top + 92;
     const maxY = safe.bottom - 48;
 
     const edgeR = Math.min((w * 0.5 - padX) / Math.max(0.25, Math.abs(Math.cos(ang))), (h * 0.5 - 88) / Math.max(0.25, Math.abs(Math.sin(ang))));
@@ -1876,7 +2051,7 @@ export function createDetail(progress, bridge) {
       ctx.textBaseline = 'middle';
       ctx.fillText('👆', figX, figY + 4);
 
-      drawBadge(ctx, clamp(heroSx, 128, w - 128), gy + 38, '∞ 游走吃宝石开盲盒 · 疾走旋斩+30%!', {
+      drawBadge(ctx, clamp(heroSx, 128, w - 128), gy + 38, '∞ 无尽兽潮游走割草 · 疾走旋斩+30%!', {
         bg: 'rgba(15, 23, 42, 0.90)',
         color: '#FEF08A',
         border: 'rgba(255, 212, 59, 0.65)',
@@ -1910,58 +2085,70 @@ export function createDetail(progress, bridge) {
     }
   }
 
-  function drawHud(ctx, w) {
+  function drawHud(ctx) {
     const safe = bridge.getSafeRect();
-    const y = safe.top + 22;
-    const pillH = 32;
+    const y1 = safe.top + 20;
+    const pillH = 30;
+    const r1Right = Math.max(safe.left + 210, Math.min(safe.right, bridge.getRightSafeX(y1, 8)));
 
-    const urgent = timeLeft <= 10;
-    const timerW = 66;
-    const timerX = safe.left;
+    const waveW = 74;
+    const waveX = safe.left;
+    const waveFrac = clamp(waveTimer / WAVE_DURATION, 0, 1);
+
     ctx.save();
-    ctx.fillStyle = urgent ? 'rgba(127, 29, 29, 0.92)' : 'rgba(15, 23, 42, 0.86)';
-    roundRectPath(ctx, timerX, y - pillH * 0.5, timerW, pillH, 16);
+    ctx.fillStyle = waveBossSpawned ? 'rgba(127, 29, 29, 0.90)' : 'rgba(15, 23, 42, 0.88)';
+    roundRectPath(ctx, waveX, y1 - pillH * 0.5, waveW, pillH, 15);
     ctx.fill();
-    ctx.strokeStyle = urgent ? '#EF4444' : 'rgba(255, 212, 59, 0.5)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = waveBossSpawned ? '#FB7185' : 'rgba(255, 212, 59, 0.55)';
+    ctx.lineWidth = 1.8;
     ctx.stroke();
-    ctx.fillStyle = urgent ? '#FCA5A5' : '#FFD43B';
-    ctx.font = '900 14px "PingFang SC", system-ui, sans-serif';
+
+    const wBarW = waveW - 18;
+    const wBarY = y1 + pillH * 0.5 - 6.5;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    roundRectPath(ctx, waveX + 9, wBarY, wBarW, 3.5, 1.8);
+    ctx.fill();
+    ctx.fillStyle = waveBossSpawned ? '#FB7185' : '#FFD43B';
+    roundRectPath(ctx, waveX + 9, wBarY, Math.max(4, wBarW * waveFrac), 3.5, 1.8);
+    ctx.fill();
+
+    ctx.fillStyle = '#FFD43B';
+    ctx.font = '900 12.5px "PingFang SC", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`⏱${Math.ceil(timeLeft)}s`, timerX + timerW * 0.5, y + 1);
+    ctx.fillText(`🌙第${wave}波`, waveX + waveW * 0.5, y1 - 2.5, waveW - 8);
 
-    const soundCx = safe.right - 22;
-    soundRect = drawSoundButton(ctx, soundCx, y, audio.muted);
+    const soundCx = r1Right - 22;
+    soundRect = drawSoundButton(ctx, soundCx, y1, audio.muted);
 
-    const spanL = timerX + timerW + 6;
-    const spanR = soundCx - 28;
-    const spanW = Math.max(180, spanR - spanL);
+    const spanL = waveX + waveW + 5;
+    const spanR = soundCx - 27;
+    const spanW = Math.max(120, spanR - spanL);
 
-    const heartsW = Math.min(96, spanW * 0.42);
+    const heartsW = Math.min(88, Math.max(66, spanW * 0.40));
     const heartsX = spanR - heartsW;
     ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
-    roundRectPath(ctx, heartsX, y - pillH * 0.5, heartsW, pillH, 16);
+    roundRectPath(ctx, heartsX, y1 - pillH * 0.5, heartsW, pillH, 15);
     ctx.fill();
     ctx.strokeStyle = 'rgba(244, 63, 94, 0.42)';
     ctx.lineWidth = 1.8;
     ctx.stroke();
 
-    ctx.font = '700 12px system-ui, sans-serif';
-    const stepH = (heartsW - 14) / MAX_HEARTS;
+    ctx.font = '700 11.5px system-ui, sans-serif';
+    const stepH = (heartsW - 12) / MAX_HEARTS;
     for (let i = 0; i < MAX_HEARTS; i++) {
       ctx.globalAlpha = i < hearts ? 1 : 0.25;
-      ctx.fillText('❤️', heartsX + 7 + stepH * (i + 0.5), y + 1);
+      ctx.fillText('❤️', heartsX + 6 + stepH * (i + 0.5), y1 + 1);
     }
     ctx.globalAlpha = 1;
 
     const lvX = spanL;
-    const lvW = Math.max(96, heartsX - 6 - lvX);
+    const lvW = Math.max(76, heartsX - 5 - lvX);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-    roundRectPath(ctx, lvX, y - pillH * 0.5, lvW, pillH, 16);
+    roundRectPath(ctx, lvX, y1 - pillH * 0.5, lvW, pillH, 15);
     ctx.fill();
     ctx.strokeStyle = (level === 5 || chestFeverTimer > 0) ? '#FFD43B' : 'rgba(56, 189, 248, 0.5)';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.8;
     ctx.stroke();
 
     let xpFrac = 1;
@@ -1969,24 +2156,41 @@ export function createDetail(progress, bridge) {
       const curFloor = WEAPON_LEVELS[level].xpReq;
       const nextReq = WEAPON_LEVELS[level + 1].xpReq;
       xpFrac = clamp((xp - curFloor) / Math.max(1, nextReq - curFloor), 0, 1);
+    } else {
+      const prevOd = 48 + overdriveLv * 26;
+      xpFrac = clamp((xp - prevOd) / 26, 0.08, 1);
     }
-    const barPad = 10;
-    const barW = lvW - barPad * 2;
-    const barY = y + pillH * 0.5 - 7;
+    const barPad = 9;
+    const barW = Math.max(16, lvW - barPad * 2);
+    const barY = y1 + pillH * 0.5 - 6.5;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
-    roundRectPath(ctx, lvX + barPad, barY, barW, 4, 2);
+    roundRectPath(ctx, lvX + barPad, barY, barW, 3.5, 1.8);
     ctx.fill();
     ctx.fillStyle = (level === 5 || chestFeverTimer > 0) ? '#FFD43B' : '#38BDF8';
-    roundRectPath(ctx, lvX + barPad, barY, Math.max(4, barW * xpFrac), 4, 2);
+    roundRectPath(ctx, lvX + barPad, barY, Math.max(4, barW * xpFrac), 3.5, 1.8);
     ctx.fill();
 
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = '900 12px "PingFang SC", system-ui, sans-serif';
+    ctx.font = '900 11.5px "PingFang SC", system-ui, sans-serif';
+    const lvTag = level >= 5 && overdriveLv > 0 ? `Lv.5+${overdriveLv}` : `Lv.${level}`;
     const lvLabel = chestFeverTimer > 0
       ? `🌪️狂暴 ${chestFeverTimer.toFixed(1)}s`
-      : (level === 5 ? `Lv.5满 · ${score}分` : `Lv.${level} · ${score}分`);
-    ctx.fillText(lvLabel, lvX + lvW * 0.5, y - 3, lvW - 12);
+      : `${lvTag} · ${score}分`;
+    ctx.fillText(lvLabel, lvX + lvW * 0.5, y1 - 2.5, lvW - 10);
     ctx.restore();
+
+    // Row 2: Always-visible Zeigarnik Near-Goal Bar + Voluntary Anytime Cash-Out Chip!
+    const y2 = safe.top + 53;
+    const r2Right = Math.max(safe.left + 210, Math.min(safe.right, bridge.getRightSafeX(y2, 8)));
+    const avail2 = r2Right - safe.left;
+    const chipW = 74;
+    const chipCx = r2Right - chipW * 0.5;
+    const zBarW = Math.max(128, Math.min(278, avail2 - chipW - 8));
+    const zBarCx = safe.left + zBarW * 0.5;
+    drawZeigarnikBar(ctx, zBarCx, y2, endlessGoal, score, { w: zBarW, h: 21 });
+    cashOutRect = phase === 'play'
+      ? drawCashOutChip(ctx, chipCx, y2, '🏆结算', { w: chipW, h: 26 })
+      : null;
   }
 
   function draw(ctx, w, h) {
@@ -2010,7 +2214,7 @@ export function createDetail(progress, bridge) {
 
     drawChestPointer(ctx, w, h);
     drawTouchGuideAndJoystick(ctx, w, h);
-    drawHud(ctx, w);
+    drawHud(ctx);
 
     if (phase === 'result') {
       const end = computeEnding();
@@ -2021,11 +2225,14 @@ export function createDetail(progress, bridge) {
         subtitle: end.subtitle,
         img: end.img,
         accent: end.accent,
-        btnLabel: '再来一局',
+        btnLabel: voluntaryCashOut ? '继续割草' : '再来一局',
+        extraBtnLabel: voluntaryCashOut ? '再来一局' : '',
       });
       resultBtnRect = res.btnRect;
+      resultExtraBtnRect = res.extraRect;
     } else {
       resultBtnRect = null;
+      resultExtraBtnRect = null;
     }
   }
 

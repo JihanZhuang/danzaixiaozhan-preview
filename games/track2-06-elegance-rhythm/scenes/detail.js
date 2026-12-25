@@ -8,8 +8,11 @@ import {
   drawPillButton,
   drawFeedFingerCue,
   drawBadge,
+  drawCashOutChip,
   drawSoundButton,
   drawResultCard,
+  drawZeigarnikBar,
+  createEndlessGoal,
   createJuice,
 } from '../../../shared/canvas-ui.js';
 import {
@@ -394,6 +397,13 @@ export function createDetail(progress, bridge) {
 
   const eleganceAudio = ensureEleganceAudio(progress, audio);
   const juice = createJuice();
+  const endlessGoal = createEndlessGoal(
+    progress,
+    't2_elegance',
+    12000,
+    ['🌱初登舞池', '🎩优雅琴师', '🔥安可舞王', '👑永不过时真神'],
+    '分'
+  );
 
   let viewW = 390;
   let viewH = 844;
@@ -403,10 +413,11 @@ export function createDetail(progress, bridge) {
   let diffKey = progress.eleganceDiff === 'master' ? 'master' : 'easy';
   let propIdx = typeof progress.elegancePropIdx === 'number' ? clamp(progress.elegancePropIdx, 0, 2) : 0;
 
-  // Phase: 'ready' -> 'playing' -> 'over'
+  // Phase: 'ready' -> 'playing' -> 'over' (voluntary curtain-call cash-out!)
   let phase = 'ready';
   let uiTime = 0;
   let songTime = 0;
+  let encoreLap = 0;
   let bgmStarted = false;
   let bgmPausedOffset = 0;
   let currentAct = 1;
@@ -463,6 +474,7 @@ export function createDetail(progress, bridge) {
 
   // UI Hitboxes
   let soundRect = { x: 340, y: 18, w: 44, h: 44 };
+  let cashOutRect = null;
   let diffPillRects = [
     { x: 30, y: 80, w: 124, h: 30 },
     { x: 162, y: 80, w: 124, h: 30 },
@@ -483,11 +495,11 @@ export function createDetail(progress, bridge) {
   function getHighwayMetrics() {
     const safe = bridge.getSafeRect();
     const cx = viewW * 0.5;
-    const headerTop = safe.top + 44;
-    const availH = Math.max(400, safe.bottom - headerTop);
+    const headerTop = safe.top + 66;
+    const availH = Math.max(380, safe.bottom - headerTop);
 
     // Upper Ballroom Spotlight Stage + Tall 2-Key Ultra-Wide 3D《节奏大师》Runway
-    const vanishY = Math.round(headerTop + clamp(availH * 0.25, 114, 156));
+    const vanishY = Math.round(headerTop + clamp(availH * 0.24, 108, 150));
     const keyPadH = 58;
     const judgeY = Math.round(safe.bottom - keyPadH - 20);
     const keyBottomY = judgeY + keyPadH;
@@ -641,13 +653,18 @@ export function createDetail(progress, bridge) {
 
     const isFever = feverTimer > 0;
     const feverMult = isFever ? 2 : 1;
+    const encoreMult = 1 + encoreLap * 0.35;
     const basePts = isHoldTick
       ? 160
       : (isGoldenSlide ? 380 : (tier === 'PERFECT' ? 320 : (tier === 'GREAT' ? 220 : 140)));
-    score += (basePts + Math.min(combo, 56) * 14) * feverMult;
+    score += Math.round((basePts + Math.min(combo, 80) * 14) * feverMult * encoreMult);
+    const gRes = endlessGoal.updateScore(score);
+    if (gRes.leveledUp && !justEnteredFever && !isHoldTick) {
+      stageBanner = { text: `🎖️ 晋升 ${gRes.unlockedTitle}!`, color: '#FDE047', timer: 1.45 };
+    }
 
     laneFlash[lane] = 1.0;
-    laneFlashGold[lane] = isGoldenSlide || note.type === 'slide' || isFever;
+    laneFlashGold[lane] = isGoldenSlide || note.type === 'slide' || isFever || encoreLap > 0;
     laneHitPop[lane] = 1.0;
 
     const projJ = projectNorm(1.0, m);
@@ -688,11 +705,11 @@ export function createDetail(progress, bridge) {
           6.5,
         );
         if (lane === 1 || combo % 6 === 0) {
-          spawnPetals(m.cx + (lane === 1 ? 42 : -42), m.vanishY - 30, combo % 10 === 0 ? 10 : 5, isFever);
+          spawnPetals(m.cx + (lane === 1 ? 42 : -42), m.vanishY - 30, combo % 10 === 0 ? 10 : 5, isFever || encoreLap > 0);
         }
       }
 
-      if (combo > 0 && combo % 10 === 0 && !justEnteredFever && !note.cue) {
+      if (combo > 0 && combo % 10 === 0 && !justEnteredFever && !gRes.leveledUp && !note.cue) {
         stageBanner = {
           text: combo >= 30 ? `🔥 ${combo} 连击 · 单手优雅主宰!` : `✨ ${combo} 连击 · 丝滑卡点!`,
           color: '#FEF08A',
@@ -704,9 +721,10 @@ export function createDetail(progress, bridge) {
       juice.burst(edge.cx, m.judgeY, 6, ['#34D399', '#A7F3D0', '#FEF08A'], 190, 5.5);
     }
 
+    const encoreTag = encoreLap > 0 ? `安可 ×${encoreMult.toFixed(2)}` : '';
     const slideSub = (isGoldenSlide || note.type === 'slide')
-      ? (isFever ? '✨ 鎏金滑步 · FEVER ×2' : '✨ 鎏金滑步!')
-      : (isFever ? 'FEVER ×2' : '');
+      ? (isFever ? '✨ 鎏金滑步 · FEVER ×2' : (encoreTag ? `✨ 鎏金滑步 · ${encoreTag}` : '✨ 鎏金滑步!'))
+      : (isFever ? 'FEVER ×2' : encoreTag);
 
     if (tier === 'PERFECT') {
       showCenterJudge('PERFECT', '#FDE047', '#FFFBEB', slideSub);
@@ -716,7 +734,7 @@ export function createDetail(progress, bridge) {
       showCenterJudge('GOOD', '#38BDF8', '#E0F2FE', '');
     }
 
-    if (note.cue && !isHoldTick) {
+    if (note.cue && !isHoldTick && encoreLap === 0) {
       stageBanner = { text: note.cue, color: '#FEF08A', timer: 1.55 };
     }
   }
@@ -729,6 +747,9 @@ export function createDetail(progress, bridge) {
     holdElapsed = new Float32Array(activeChart.length);
 
     songTime = 0;
+    encoreLap = 0;
+    cashOutRect = null;
+    endlessGoal.reset();
     bgmStarted = false;
     bgmPausedOffset = 0;
     currentAct = 1;
@@ -965,6 +986,17 @@ export function createDetail(progress, bridge) {
         return;
       }
 
+      // Voluntary Curtain-Call Cash-Out (`🏆谢幕结算`) during nonstop Encore play!
+      if (cashOutRect && hitRect(pt, cashOutRect)) {
+        phase = 'over';
+        activePointers.clear();
+        eleganceAudio.stopBgm();
+        progress.bestEleganceScore = Math.max(progress.bestEleganceScore || 0, score);
+        progress.score = Math.max(progress.score || 0, score);
+        eleganceAudio.playSfx('tap_flourish', 0.58, 1.04, 8);
+        return;
+      }
+
       // `phase === 'playing'`: Clean full-half screen split (`pt.x < viewW * 0.5 ? 0 : 1`)!
       const lane = pt.x < viewW * 0.5 ? 0 : 1;
       activePointers.set(pt.id ?? 0, {
@@ -1164,11 +1196,33 @@ export function createDetail(progress, bridge) {
       }
     }
 
+    // Zero-Endpoint Seamless Encore Loop! Preserve combo, maxCombo, score & perfectCount into Encore Lap N!
     if (songTime >= ELEGANCE_DURATION) {
-      phase = 'over';
-      eleganceAudio.stopBgm();
+      encoreLap++;
+      songTime = 0;
+      currentAct = 1;
+      noteStates.fill(0);
+      holdTickTimers.fill(0);
+      holdElapsed.fill(0);
+      bgmStarted = eleganceAudio.startBgm(0);
       progress.bestEleganceScore = Math.max(progress.bestEleganceScore || 0, score);
-      eleganceAudio.playSfx('tap_flourish', 0.55, 1.0, 10);
+      progress.score = Math.max(progress.score || 0, score);
+
+      // Ignite golden Encore stage lights & celebratory duet pirouette!
+      feverTimer = Math.max(feverTimer, 5.2);
+      stageFlash = 0.95;
+      duetSpinTimer = 0.56;
+      glassesGlint = 1.0;
+      bouquetLift = 1.0;
+      spawnPetals(m.cx, m.vanishY - 34, 18, true);
+      const multStr = (1 + encoreLap * 0.35).toFixed(2);
+      stageBanner = {
+        text: `🔥 安可狂热第 ${encoreLap} 轮 (得分倍率 ×${multStr} · COMBO不断档!)`,
+        color: '#FDE047',
+        timer: 2.8,
+      };
+      eleganceAudio.playSfx('tap_flourish', 0.58, 1.06, 8);
+      juice.flash('#FDE047', 0.18, 0.11);
     }
   }
 
@@ -1363,10 +1417,11 @@ export function createDetail(progress, bridge) {
     const stageFloorY = m.vanishY - 2;
     const suitBaseX = m.cx - Math.min(72, w * 0.188);
     const roseBaseX = m.cx + Math.min(72, w * 0.188);
-    const spotAlpha = 0.22 + energy * 0.24 + (isFever ? 0.14 : 0);
+    const isEncoreGold = isFever || encoreLap > 0;
+    const spotAlpha = 0.22 + energy * 0.24 + (isEncoreGold ? 0.14 : 0);
 
-    const [lr, lg, lb] = isFever ? [253, 224, 71] : actCfg.leftSpot;
-    const [rr, rg, rb] = actCfg.rightSpot;
+    const [lr, lg, lb] = isEncoreGold ? [253, 224, 71] : actCfg.leftSpot;
+    const [rr, rg, rb] = encoreLap > 0 ? [251, 146, 60] : actCfg.rightSpot;
     drawSpotlightCone(ctx, suitBaseX, m.safe.top, stageFloorY, lr, lg, lb, spotAlpha);
     drawSpotlightCone(ctx, roseBaseX, m.safe.top, stageFloorY, rr, rg, rb, spotAlpha + 0.04);
 
@@ -1377,12 +1432,12 @@ export function createDetail(progress, bridge) {
     const eqStartX = m.cx - eqSpan * 0.5;
     for (let i = 0; i < eqCount; i++) {
       const wave = Math.abs(Math.sin(beatFloat * Math.PI + i * 0.52));
-      const barH = 8 + (energy * 34 + wave * 15) * (isFever ? 1.32 : 1.0);
+      const barH = 8 + (energy * 34 + wave * 15) * (isEncoreGold ? 1.32 : 1.0);
       const bx = eqStartX + i * eqStep + 1.5;
       const bw = Math.max(3, eqStep - 3);
-      ctx.fillStyle = isFever ? '#B45309' : '#0369A1';
+      ctx.fillStyle = isEncoreGold ? '#B45309' : '#0369A1';
       ctx.fillRect(bx, stageFloorY - barH, bw, barH);
-      ctx.fillStyle = isFever ? '#FDE047' : (i < 8 ? '#38BDF8' : '#F472B6');
+      ctx.fillStyle = isEncoreGold ? '#FDE047' : (i < 8 ? '#38BDF8' : '#F472B6');
       ctx.fillRect(bx, stageFloorY - barH, bw, Math.min(barH, 5));
     }
 
@@ -1942,55 +1997,76 @@ export function createDetail(progress, bridge) {
     const { safe, cx } = m;
     const hudY = safe.top + 18;
     const isFever = feverTimer > 0;
+    const soundX = Math.min(w - 30, safe.right - 22);
 
     // 1. Top-Left Score Badge
-    drawBadge(ctx, safe.left + 58, hudY, `🎵 ${score.toLocaleString()}`, {
+    drawBadge(ctx, safe.left + 52, hudY, `🎵 ${score.toLocaleString()}`, {
       bg: 'rgba(8, 15, 36, 0.92)',
       color: '#FDE047',
       border: '#00E5FF',
-      fontSize: 13.5,
+      fontSize: 13,
       h: 27,
-      padX: 10,
-      maxWidth: 112,
+      padX: 9,
+      maxWidth: 102,
     });
 
-    // 2. Top-Center FEVER / Act Pill
-    const soundX = Math.min(w - 34, safe.right - 22);
-    const centerPillX = (safe.left + 116 + (soundX - 26)) * 0.5;
-    const maxCenterW = Math.max(124, (soundX - 30) - (safe.left + 118));
-    const actLabel = isFever
-      ? `👑 FEVER ×2 · ${Math.ceil(feverTimer)}s`
-      : (ACT_INFO[currentAct] || ACT_INFO[1]).label;
+    // 2. Voluntary Curtain-Call Cash-Out Chip (`🏆谢幕结算`) during active gameplay!
+    if (phase === 'playing') {
+      cashOutRect = drawCashOutChip(ctx, soundX - 75, hudY, '🏆谢幕结算', {
+        w: 82,
+        h: 27,
+      });
+    } else {
+      cashOutRect = null;
+    }
 
-    drawBadge(ctx, centerPillX, hudY, actLabel, {
-      bg: isFever ? 'rgba(180, 83, 9, 0.94)' : 'rgba(8, 15, 36, 0.90)',
-      color: '#FFFBEB',
-      border: isFever ? '#FDE047' : 'rgba(56, 189, 248, 0.48)',
-      fontSize: 12,
-      h: 27,
-      padX: 10,
-      maxWidth: maxCenterW,
-    });
+    // 3. Top-Center FEVER / Encore / Act Pill (cleanly fitted between Score and CashOut/Mute!)
+    const centerLeft = safe.left + 106;
+    const centerRight = cashOutRect ? (soundX - 75 - 46) : (soundX - 28);
+    const centerPillX = (centerLeft + centerRight) * 0.5;
+    const maxCenterW = Math.max(72, centerRight - centerLeft);
+    let actLabel;
+    if (isFever) {
+      actLabel = encoreLap > 0
+        ? `👑安可${encoreLap}·${Math.ceil(feverTimer)}s`
+        : `👑FEVER×2·${Math.ceil(feverTimer)}s`;
+    } else if (encoreLap > 0) {
+      actLabel = `🔥安可${encoreLap}轮 ×${(1 + encoreLap * 0.35).toFixed(2)}`;
+    } else {
+      actLabel = (ACT_INFO[currentAct] || ACT_INFO[1]).label;
+    }
 
-    // 3. Top-Right Mute Button
+    if (maxCenterW >= 74) {
+      drawBadge(ctx, centerPillX, hudY, actLabel, {
+        bg: (isFever || encoreLap > 0) ? 'rgba(180, 83, 9, 0.94)' : 'rgba(8, 15, 36, 0.90)',
+        color: '#FFFBEB',
+        border: (isFever || encoreLap > 0) ? '#FDE047' : 'rgba(56, 189, 248, 0.48)',
+        fontSize: 11.5,
+        h: 27,
+        padX: 8,
+        maxWidth: maxCenterW,
+      });
+    }
+
+    // 4. Top-Right Mute Button
     soundRect = drawSoundButton(ctx, soundX, hudY, audio.muted);
 
-    // 4. Opaque-Layered Song Progress + FEVER Mini-Bar (`safe.top + 36`, zero CanvasGradient!)
+    // 5. Opaque-Layered Song Progress + FEVER Mini-Bar (`safe.top + 35`, zero CanvasGradient!)
     const barW = Math.min(safe.width - 12, 346);
     const barX = (w - barW) * 0.5;
-    const barY = safe.top + 36;
+    const barY = safe.top + 35;
     const songProg = phase === 'playing' ? clamp(songTime / ELEGANCE_DURATION, 0, 1) : (phase === 'over' ? 1 : 0);
 
     ctx.fillStyle = '#0F1E3D';
-    roundRectPath(ctx, barX, barY, barW, 5, 2.5);
+    roundRectPath(ctx, barX, barY, barW, 4.5, 2.25);
     ctx.fill();
     if (songProg > 0) {
       const fillW = Math.max(6, barW * songProg);
-      ctx.fillStyle = isFever ? '#FDE047' : '#00E5FF';
-      roundRectPath(ctx, barX, barY, fillW, 5, 2.5);
+      ctx.fillStyle = (isFever || encoreLap > 0) ? '#FDE047' : '#00E5FF';
+      roundRectPath(ctx, barX, barY, fillW, 4.5, 2.25);
       ctx.fill();
       ctx.fillStyle = '#FFFFFF';
-      roundRectPath(ctx, barX + 1, barY + 0.8, Math.max(4, fillW - 2), 1.6, 0.8);
+      roundRectPath(ctx, barX + 1, barY + 0.7, Math.max(4, fillW - 2), 1.4, 0.7);
       ctx.fill();
     }
 
@@ -1998,17 +2074,23 @@ export function createDetail(progress, bridge) {
     if (phase === 'playing') {
       const fProg = isFever ? clamp(feverTimer / 6.8, 0, 1) : feverGauge;
       if (fProg > 0.01) {
-        const fy = barY + 7;
+        const fy = barY + 6;
         ctx.fillStyle = '#141B33';
-        roundRectPath(ctx, barX + 36, fy, barW - 72, 3.5, 1.75);
+        roundRectPath(ctx, barX + 36, fy, barW - 72, 3, 1.5);
         ctx.fill();
         ctx.fillStyle = isFever ? '#FDE047' : '#34D399';
-        roundRectPath(ctx, barX + 36, fy, Math.max(6, (barW - 72) * fProg), 3.5, 1.75);
+        roundRectPath(ctx, barX + 36, fy, Math.max(6, (barW - 72) * fProg), 3, 1.5);
         ctx.fill();
       }
     }
 
-    // 5. Ready Overlay: Difficulty Switch (`🌱 单手轻松` / `🔥 单手大师`), Costume Pills & Start Button!
+    // 5b. Compact Zeigarnik Endless Milestone Strip (`safe.top + 54`)
+    drawZeigarnikBar(ctx, cx, safe.top + 54, endlessGoal, score, {
+      w: Math.min(284, safe.width - 18),
+      h: 19,
+    });
+
+    // 6. Ready Overlay: Difficulty Switch (`🌱 单手轻松` / `🔥 单手大师`), Costume Pills & Start Button!
     if (phase === 'ready') {
       ctx.save();
       ctx.textAlign = 'center';
@@ -2044,7 +2126,7 @@ export function createDetail(progress, bridge) {
       }
 
       const legY = startBtnRect.y - 26;
-      drawBadge(ctx, cx, legY, '👍 单手大拇指：💙点左右半屏 · 💚长按 · 💛跨中线顺划', {
+      drawBadge(ctx, cx, legY, '👍 单手大拇指：无尽安可不断连 · 随时点谢幕结算!', {
         bg: '#071026',
         color: '#E0F2FE',
         border: '#00E5FF',
@@ -2074,7 +2156,7 @@ export function createDetail(progress, bridge) {
       return;
     }
 
-    // 6. Playing State: Metallic PERFECT / GREAT × COMBO Center Bursts!
+    // 7. Playing State: Metallic PERFECT / GREAT × COMBO Center Bursts!
     const centerY = m.vanishY + m.runwayH * 0.34;
     if (combo >= 2) {
       const cScale = 1 + comboPop * 0.24;
@@ -2088,14 +2170,14 @@ export function createDetail(progress, bridge) {
       ctx.lineWidth = 4;
       ctx.strokeStyle = '#04091A';
       ctx.strokeText('COMBO', 0, -17);
-      ctx.fillStyle = isFever ? '#FDE047' : '#67E8F9';
+      ctx.fillStyle = (isFever || encoreLap > 0) ? '#FDE047' : '#67E8F9';
       ctx.fillText('COMBO', 0, -17);
 
       ctx.font = '900 36px "Arial Black", "PingFang SC", system-ui, sans-serif';
       ctx.lineWidth = 7;
       ctx.strokeStyle = '#04091A';
       ctx.strokeText(`${combo}`, 0, 8);
-      ctx.fillStyle = isFever ? '#FEF08A' : '#FFFFFF';
+      ctx.fillStyle = (isFever || encoreLap > 0) ? '#FEF08A' : '#FFFFFF';
       ctx.fillText(`${combo}`, 0, 8);
       ctx.restore();
     }
@@ -2151,12 +2233,13 @@ export function createDetail(progress, bridge) {
     const totalJudged = Math.max(1, perfectCount + greatCount + goodCount + missCount);
     const hitRate = (perfectCount + greatCount + goodCount) / totalJudged;
     const suitImg = assets.getEggy('black', 'pose');
+    const encoreNote = encoreLap > 0 ? `安可连弹 ${encoreLap + 1} 轮 · ` : '';
 
     if (missCount === 0 || hitRate >= 0.93) {
       return {
         title: '👑 SSS · 单手节奏大师!',
-        badge: `最高 ${maxCombo} 连击 · FULL COMBO 级优雅!`,
-        subtitle: `PERFECT ${perfectCount} · GREAT ${greatCount} · 优雅永不过时`,
+        badge: `最高 ${maxCombo} 连击 · ${encoreLap > 0 ? `安可×${encoreLap}轮全开` : 'FULL COMBO 级优雅'}!`,
+        subtitle: `${encoreNote}PERFECT ${perfectCount} · GREAT ${greatCount} · 优雅永不过时`,
         img: suitImg,
         accent: '#FDE047',
       };
@@ -2165,7 +2248,7 @@ export function createDetail(progress, bridge) {
       return {
         title: '🎩 SS · 灵魂单手琴师!',
         badge: `最高 ${maxCombo} 连击 · 命中率 ${Math.round(hitRate * 100)}%`,
-        subtitle: `PERFECT ${perfectCount} · GREAT ${greatCount} · 全场起立鼓掌`,
+        subtitle: `${encoreNote}PERFECT ${perfectCount} · GREAT ${greatCount} · 全场起立鼓掌`,
         img: suitImg,
         accent: '#38BDF8',
       };
@@ -2173,7 +2256,7 @@ export function createDetail(progress, bridge) {
     return {
       title: '🌹 S · 优雅返场!',
       badge: `最高 ${maxCombo} 连击 · 命中率 ${Math.round(hitRate * 100)}%`,
-      subtitle: `PERFECT ${perfectCount} · GREAT ${greatCount} · 再弹一曲冲击SSS!`,
+      subtitle: `${encoreNote}PERFECT ${perfectCount} · GREAT ${greatCount} · 再弹一曲冲击SSS!`,
       img: suitImg,
       accent: '#34D399',
     };

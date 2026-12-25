@@ -1,8 +1,9 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank } from '../../../shared/assets.js';
 import {
-  createJuice, drawBadge, drawCachedBg, drawPillButton, drawResultCard,
-  drawSoundButton, drawSprite, hitRect, roundRectPath,
+  createEndlessGoal, createJuice, drawBadge, drawCachedBg, drawCashOutChip,
+  drawPillButton, drawResultCard, drawSoundButton, drawSprite, drawZeigarnikBar,
+  hitRect, roundRectPath,
 } from '../../../shared/canvas-ui.js';
 
 const TIERS = [
@@ -34,6 +35,12 @@ export function createDetail(progress, bridge) {
   ]);
 
   const juice = createJuice();
+  const endlessGoal = createEndlessGoal(
+    progress,
+    't2_merge',
+    120,
+    ['🌱弹射新星', '🎯连合猎手', '🔥合蛋大师', '👑24蛋真神']
+  );
   let w = 390;
   let h = 844;
   let t = 0;
@@ -59,6 +66,8 @@ export function createDetail(progress, bridge) {
   let score = 0;
   let shotsMade = 0;
   let highestTier = 2;
+  let ascendedCount = 0;
+  let supernovaFx = null; // { x, y, timer, maxTimer, rays }
   let curTier = 1;
   let nextTier = 0;
   let aimAngle = 0;
@@ -90,6 +99,7 @@ export function createDetail(progress, bridge) {
   let dragging = false;
   let activePtr = null;
   let soundRect = { x: 0, y: 0, w: 0, h: 0 };
+  let cashOutRect = null;
   let fishBtnRect = { x: 0, y: 0, w: 156, h: 48 };
   let gustBtnRect = { x: 0, y: 0, w: 156, h: 48 };
   let resultBtns = { btnRect: null, extraRect: null };
@@ -135,6 +145,18 @@ export function createDetail(progress, bridge) {
     return 0;
   }
 
+  function checkEndlessGoal(fxX, fxY) {
+    const gRes = endlessGoal.updateScore(score);
+    if (gRes.leveledUp) {
+      audio.play('win', 0.68, 1.15);
+      juice.ring(fxX, fxY, 118, '#FFD43B');
+      juice.floatText(w * 0.5, box.y + 42, `🎖️ 晋升 ${gRes.unlockedTitle}!`, '#FEF08A', 22);
+    } else if (gRes.justBrokeBest) {
+      audio.play('coin', 0.78, 1.22);
+      juice.floatText(w * 0.5, box.y + 42, '🏆 刷新最高分纪录!', '#FFD43B', 21);
+    }
+  }
+
   function computeLayout() {
     const prevBox = initialized ? { ...box } : null;
     const safe = bridge.getSafeRect();
@@ -142,7 +164,7 @@ export function createDetail(progress, bridge) {
     const btnH = 48;
     const btnY = bottomPad - btnH - 2;
 
-    const hudBottom = safe.top + 88;
+    const hudBottom = safe.top + 94;
     const boxTopMin = hudBottom + 4;
     const boxBotMax = btnY - 12;
     const availH = Math.max(300, boxBotMax - boxTopMin);
@@ -198,6 +220,10 @@ export function createDetail(progress, bridge) {
     shotsMade = 0;
     queuedAimAngle = null;
     highestTier = 2;
+    ascendedCount = 0;
+    supernovaFx = null;
+    cashOutRect = null;
+    endlessGoal.reset();
     curTier = 1;
     nextTier = 0;
     aimAngle = 0;
@@ -327,6 +353,7 @@ export function createDetail(progress, bridge) {
 
     const bonus = TIERS[target.tier].pts * 2 + 6;
     score += bonus;
+    checkEndlessGoal(target.x, target.y);
 
     flyingBalls.push({
       ...target,
@@ -819,30 +846,82 @@ export function createDetail(progress, bridge) {
         ceilingFlash = Math.max(ceilingFlash, 0.65);
 
         if (a.tier >= TIERS.length - 1) {
-          // Two Max-Tier Elephants merged -> MEGA JACKPOT!!
+          // Two Max-Tier Elephants touch -> `💥 疯象飞升·超神清场大爆破 (+600分)`!!
           const maxTier = TIERS.length - 1;
           const maxRadius = tierRadius(maxTier);
+          ascendedCount++;
+          progress.bestAscended = Math.max(progress.bestAscended || 0, ascendedCount);
           applyRadialMergeImpulse(mx, my, maxTier, maxRadius);
-          score += 600;
-          audio.play('firework', 0.95);
-          audio.play('win', 0.85);
-          audio.playCombo('combo', chainStep, 0.9);
-          juice.hitStop(0.055);
-          juice.punch(18, 0, -1, 0.032);
-          juice.slash(mx, my, Math.random() * Math.PI, 136, '#FFFBEB', 8);
-          juice.flash('#FEF08A', 0.26, 0.10);
-          juice.addShake(18);
-          juice.burst(mx, my, 42, ['#FFD43B', '#FF7EB6', '#4CC9F0', '#FFFFFF'], 420, 9);
-          juice.ring(mx, my, 165, '#FFD43B');
-          juice.floatText(mx, my + 12, '👑 终极双疯象大爆 +600!', '#FFD43B', 28);
-          if (fishLeft < 3) {
-            fishLeft = Math.min(3, fishLeft + 1);
-            fishBtnPulse = 1.0;
+
+          // Auto-clear up to 3 nearby low-tier clutter orbs in a dazzling golden supernova!
+          const clutterCandidates = balls
+            .filter((cand) => !cand.merged && !cand.isFlyingShot && cand.tier < maxTier)
+            .slice()
+            .sort((u, v) => {
+              const lowU = u.tier <= 5 ? 0 : 1;
+              const lowV = v.tier <= 5 ? 0 : 1;
+              if (lowU !== lowV) return lowU - lowV;
+              const du = Math.hypot(u.x - mx, u.y - my) + u.tier * 24 * box.scale;
+              const dv = Math.hypot(v.x - mx, v.y - my) + v.tier * 24 * box.scale;
+              return du - dv;
+            });
+          const clearedOrbs = clutterCandidates.slice(0, 3);
+          const rayTargets = [];
+          let clearBonus = 0;
+          for (const cl of clearedOrbs) {
+            cl.merged = true;
+            clearBonus += TIERS[cl.tier].pts * 2 + 12;
+            rayTargets.push({ x: cl.x, y: cl.y, color: TIERS[cl.tier].rim });
+            flyingBalls.push({
+              ...cl,
+              vx: (cl.x < mx ? -1 : 1) * (460 + Math.random() * 180),
+              vy: -520 - Math.random() * 140,
+              vr: (cl.x < mx ? -1 : 1) * 18,
+              life: 0.78,
+            });
+            juice.ring(cl.x, cl.y, cl.r * 2.3, '#FFD43B');
+            juice.burst(cl.x, cl.y, 15, ['#FFD43B', '#FEF08A', TIERS[cl.tier].rim, '#FFFFFF'], 290, 6);
           }
-          if (gustLeft < 2) {
-            gustLeft = Math.min(2, gustLeft + 1);
+          if (clearedOrbs.length > 0) {
+            balls = balls.filter((cand) => !cand.merged);
+          }
+
+          supernovaFx = {
+            x: mx,
+            y: my,
+            timer: 0.76,
+            maxTimer: 0.76,
+            rays: rayTargets,
+          };
+
+          score += 600 + clearBonus;
+          endlessGoal.updateScore(score);
+
+          fishLeft = Math.min(5, fishLeft + 1);
+          fishBtnPulse = 1.0;
+          if (gustLeft < 3) {
+            gustLeft = Math.min(3, gustLeft + 1);
             gustBtnPulse = 1.0;
           }
+
+          audio.play('firework', 0.95);
+          audio.play('win', 0.88);
+          audio.playCombo('combo', chainStep, 0.9);
+          juice.hitStop(0.058);
+          juice.punch(18, 0, -1, 0.032);
+          juice.slash(mx, my, Math.random() * Math.PI, 142, '#FFFBEB', 8.5);
+          juice.flash('#FEF08A', 0.28, 0.11);
+          juice.addShake(19);
+          juice.burst(mx, my, 44, ['#FFD43B', '#FEF08A', '#FF7EB6', '#4CC9F0', '#FFFFFF'], 430, 9);
+          juice.ring(mx, my, 175, '#FFD43B');
+          juice.floatText(mx, my + 8, '💥 疯象飞升·超神清场大爆破 +600!', '#FFD43B', 24);
+          juice.floatText(
+            mx,
+            Math.min(box.dangerY - 22, my + 40),
+            `👑神象飞升×${ascendedCount} · 🐟破阵炮+1!`,
+            '#FEF08A',
+            21
+          );
         } else {
           const newTier = a.tier + 1;
           const newRadius = tierRadius(newTier);
@@ -873,6 +952,7 @@ export function createDetail(progress, bridge) {
           const comboMult = 1 + (mergeChain - 1) * 0.5;
           const bonus = Math.round(TIERS[newTier].pts * comboMult);
           score += bonus;
+          checkEndlessGoal(cx, cy);
 
           juice.hitStop(0.03 + Math.min(0.028, newTier * 0.003));
           juice.punch(6.5 + newTier * 1.2, 0, -1, 0.015 + newTier * 0.002);
@@ -908,8 +988,8 @@ export function createDetail(progress, bridge) {
           const isChainCombo = mergeChain >= 2 && !shotChainFishRewarded;
           if (isChainCombo || isBigEggy) {
             if (isChainCombo) shotChainFishRewarded = true;
-            if (fishLeft < 3) {
-              fishLeft = Math.min(3, fishLeft + 1);
+            if (fishLeft < 4) {
+              fishLeft = Math.min(4, fishLeft + 1);
               fishBtnPulse = 1.0;
               audio.play('giggle', 0.76, 1.06);
               audio.play('coin', 0.84, 1.12);
@@ -1300,6 +1380,16 @@ export function createDetail(progress, bridge) {
           }
           return;
         }
+        if (shotsMade > 0 && cashOutRect && hitRect(pt, cashOutRect)) {
+          dragging = false;
+          activePtr = null;
+          queuedAimAngle = null;
+          gameOver = true;
+          progress.score = Math.max(progress.score || 0, score);
+          audio.play('win', 0.85);
+          audio.play('firework', 0.80);
+          return;
+        }
         // Bottom Skill 1: Salted Fish Piercing Torpedo UPWARD!
         if (hitRect(pt, fishBtnRect)) {
           if (fishLeft > 0 && !fishTorpedo) {
@@ -1365,6 +1455,11 @@ export function createDetail(progress, bridge) {
         if (gustWaveFx.timer <= 0) gustWaveFx = null;
       }
 
+      if (supernovaFx) {
+        supernovaFx.timer -= dt;
+        if (supernovaFx.timer <= 0) supernovaFx = null;
+      }
+
       for (let i = wallFlashes.length - 1; i >= 0; i--) {
         wallFlashes[i].timer -= dt;
         if (wallFlashes[i].timer <= 0) wallFlashes.splice(i, 1);
@@ -1422,7 +1517,7 @@ export function createDetail(progress, bridge) {
         dangerTimer += simDt;
         if (dangerTimer >= DANGER_LIMIT) {
           gameOver = true;
-          progress.score = score;
+          progress.score = Math.max(progress.score || 0, score);
           audio.play('fail', 0.85);
           juice.punch(12, 0, 1, 0.024);
           juice.flash('#FF595E', 0.22, 0.09);
@@ -1437,59 +1532,85 @@ export function createDetail(progress, bridge) {
       drawCachedBg(ctx, width, height, '#0B1026', '#1A113A', '#131B42');
 
       const safe = bridge.getSafeRect();
+      const soundX = Math.min(width - 32, safe.right - 22);
       ctx.save();
       juice.applyShake(ctx, width, height);
 
-      // 2. Top HUD (safe.top .. safe.top + 88): Score, Combo/Best Badge, Sound, & Evolution Strip (0..10)
-      const topHudY = safe.top + 22;
+      // 2. Top HUD (safe.top .. safe.top + 94): Score + Combo/Ascension + CashOut + Sound, Zeigarnik Bar, & Evolution Strip!
+      const topHudY = safe.top + 19;
       const scoreText = `🎯 ${score}`;
       ctx.save();
-      ctx.font = '800 18px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
-      const scoreW = Math.max(82, ctx.measureText(scoreText).width + 28);
+      ctx.font = '800 16.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+      const scoreW = Math.max(76, ctx.measureText(scoreText).width + 24);
       ctx.restore();
       const scoreCx = Math.max(14, box.x) + scoreW * 0.5;
       drawBadge(ctx, scoreCx, topHudY, scoreText, {
         bg: 'rgba(15, 23, 42, 0.78)',
         color: '#FFD43B',
         border: 'rgba(255, 212, 59, 0.45)',
-        fontSize: 18,
-        h: 36,
-        padX: 13,
+        fontSize: 16.5,
+        h: 32,
+        padX: 11,
       });
 
-      // Combo badge (or highest unlocked Eggy badge when idle)
-      const midHudLeft = scoreCx + scoreW * 0.5 + 8;
-      const midHudRight = width - 66;
-      const midAvailW = Math.max(96, midHudRight - midHudLeft);
-      const midHudCx = (midHudLeft + midHudRight) * 0.5;
-      if (mergeChain >= 2) {
-        drawBadge(ctx, midHudCx, topHudY, `🔥 ${mergeChain}连合 x${(1 + (mergeChain - 1) * 0.5).toFixed(1)}`, {
-          bg: 'rgba(180, 83, 9, 0.92)',
-          color: '#FEF08A',
-          border: '#FDE047',
-          fontSize: 14,
-          h: 32,
-          padX: 11,
-          maxWidth: midAvailW,
-        });
+      if (!gameOver && shotsMade > 0) {
+        cashOutRect = drawCashOutChip(ctx, soundX - 70, topHudY, '🏆结算', { w: 68, h: 27 });
       } else {
-        drawBadge(ctx, midHudCx, topHudY, `👑 最高 · ${TIERS[highestTier].name}`, {
-          bg: 'rgba(15, 23, 42, 0.68)',
-          color: '#E2E8F0',
-          border: 'rgba(148, 163, 184, 0.32)',
-          fontSize: 12.5,
-          h: 30,
-          padX: 10,
-          maxWidth: midAvailW,
-        });
+        cashOutRect = null;
       }
 
-      // Evolution Preview Strip (TIERS 0..10) at safe.top + 62
-      const evoY = safe.top + 62;
+      // Combo badge (or Elephant Ascension / highest unlocked Eggy badge)
+      const midHudLeft = scoreCx + scoreW * 0.5 + 6;
+      const midHudRight = cashOutRect ? (soundX - 70 - 38) : (soundX - 32);
+      const midAvailW = Math.max(64, midHudRight - midHudLeft);
+      const midHudCx = (midHudLeft + midHudRight) * 0.5;
+      if (midAvailW >= 68) {
+        if (mergeChain >= 2) {
+          drawBadge(ctx, midHudCx, topHudY, `🔥 ${mergeChain}连合 x${(1 + (mergeChain - 1) * 0.5).toFixed(1)}`, {
+            bg: 'rgba(180, 83, 9, 0.92)',
+            color: '#FEF08A',
+            border: '#FDE047',
+            fontSize: 13,
+            h: 29,
+            padX: 10,
+            maxWidth: midAvailW,
+          });
+        } else if (ascendedCount > 0) {
+          drawBadge(ctx, midHudCx, topHudY, `👑 神象飞升×${ascendedCount}`, {
+            bg: 'rgba(180, 83, 9, 0.88)',
+            color: '#FEF08A',
+            border: '#FFD43B',
+            fontSize: 12.5,
+            h: 28,
+            padX: 9,
+            maxWidth: midAvailW,
+          });
+        } else {
+          drawBadge(ctx, midHudCx, topHudY, `👑 ${TIERS[highestTier].name}`, {
+            bg: 'rgba(15, 23, 42, 0.68)',
+            color: '#E2E8F0',
+            border: 'rgba(148, 163, 184, 0.32)',
+            fontSize: 12,
+            h: 28,
+            padX: 9,
+            maxWidth: midAvailW,
+          });
+        }
+      }
+
+      // Row 2: Zeigarnik Endless Progress Strip (`safe.top + 47`)
+      const zeigY = safe.top + 47;
+      drawZeigarnikBar(ctx, width * 0.5, zeigY, endlessGoal, score, {
+        w: Math.min(284, box.w - 8),
+        h: 20,
+      });
+
+      // Row 3: Evolution Preview Strip (TIERS 0..10) at `safe.top + 76`
+      const evoY = safe.top + 76;
       const stripW = Math.min(width - 20, box.w);
       const stripX = (width - stripW) * 0.5;
       ctx.fillStyle = 'rgba(15, 23, 42, 0.66)';
-      roundRectPath(ctx, stripX, evoY - 16, stripW, 32, 16);
+      roundRectPath(ctx, stripX, evoY - 14, stripW, 28, 14);
       ctx.fill();
       ctx.strokeStyle = 'rgba(125, 211, 252, 0.25)';
       ctx.lineWidth = 1.5;
@@ -1497,21 +1618,31 @@ export function createDetail(progress, bridge) {
 
       const ladStep = (stripW - 26) / (TIERS.length - 1);
       const ladX0 = stripX + 13;
-      const dotBaseR = Math.max(8, Math.min(10.5, 9.2 * box.scale));
+      const dotBaseR = Math.max(7.5, Math.min(9.8, 8.8 * box.scale));
       for (let i = 0; i < TIERS.length; i++) {
         const lx = ladX0 + i * ladStep;
         const unlocked = i <= highestTier;
         ctx.save();
         ctx.globalAlpha = unlocked ? 1 : 0.32;
-        drawCandyBall(ctx, lx, evoY, dotBaseR + (i >= 6 ? 1.2 : 0), i);
+        drawCandyBall(ctx, lx, evoY, dotBaseR + (i >= 6 ? 1.1 : 0), i);
         if (i === highestTier) {
           ctx.strokeStyle = '#FFD43B';
           ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.arc(lx, evoY, dotBaseR + 3.2, 0, Math.PI * 2);
+          ctx.arc(lx, evoY, dotBaseR + 3, 0, Math.PI * 2);
           ctx.stroke();
         }
         ctx.restore();
+      }
+      if (ascendedCount > 0) {
+        drawBadge(ctx, ladX0 + (TIERS.length - 1) * ladStep, evoY - 13, `×${ascendedCount}`, {
+          bg: '#F59E0B',
+          color: '#111827',
+          border: '#FEF08A',
+          fontSize: 9.5,
+          h: 15,
+          padX: 5,
+        });
       }
 
       // 3. Bouncy Upper Merge Chamber
@@ -1653,6 +1784,50 @@ export function createDetail(progress, bridge) {
         }
       }
 
+      // Golden Elephant Ascension Supernova & Clutter-Clear Lightning Rays (zero CanvasGradient / zero shadowBlur!)
+      if (supernovaFx) {
+        const p = 1 - supernovaFx.timer / supernovaFx.maxTimer;
+        const a = Math.max(0, 1 - p);
+        ctx.save();
+        ctx.globalAlpha = a;
+        // Golden lightning arcs to cleared low-tier clutter orbs
+        for (const rt of supernovaFx.rays) {
+          ctx.strokeStyle = '#FDE047';
+          ctx.lineWidth = 5 * a;
+          ctx.beginPath();
+          ctx.moveTo(supernovaFx.x, supernovaFx.y);
+          ctx.lineTo((supernovaFx.x + rt.x) * 0.5 + 12, (supernovaFx.y + rt.y) * 0.5 - 10);
+          ctx.lineTo(rt.x, rt.y);
+          ctx.stroke();
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 2 * a;
+          ctx.stroke();
+        }
+        // Expanding golden supernova rings & 8-point burst star
+        ctx.fillStyle = 'rgba(254, 240, 138, 0.36)';
+        ctx.beginPath();
+        ctx.arc(supernovaFx.x, supernovaFx.y, (36 + p * 145) * box.scale, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FFD43B';
+        ctx.lineWidth = 5 * a + 1.5;
+        ctx.stroke();
+
+        const starR = (54 + p * 82) * box.scale;
+        ctx.fillStyle = '#FFFBEB';
+        ctx.beginPath();
+        for (let k = 0; k < 16; k++) {
+          const ang = (k * Math.PI) / 8 + p * 1.2;
+          const rad = k % 2 === 0 ? starR : starR * 0.32;
+          const sx = supernovaFx.x + Math.cos(ang) * rad;
+          const sy = supernovaFx.y + Math.sin(ang) * rad;
+          if (k === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
       // Active Giant Spinning Salted Fish Piercing Torpedo rocketing UPWARD!
       if (fishTorpedo) {
         ctx.save();
@@ -1728,20 +1903,24 @@ export function createDetail(progress, bridge) {
       juice.draw(ctx);
       ctx.restore();
 
-      soundRect = drawSoundButton(ctx, width - 32, safe.top + 22, audio.muted);
+      soundRect = drawSoundButton(ctx, soundX, topHudY, audio.muted);
 
-      // 5. Game Over Result Card
+      // 5. Game Over / Voluntary Cash-Out Result Card
       if (gameOver) {
         const best = TIERS[highestTier];
         resultBtns = drawResultCard(ctx, width, height, {
           title: '🎯 弹射合合战报',
           scoreText: `${score} 分`,
-          badge: `最高合成 · ${best.name}`,
-          subtitle: highestTier >= 10
-            ? '传说达成 · 弹射合出巨型疯象莫比!'
-            : highestTier >= 6
-              ? '已解锁主角蛋仔 · 冲刺巨型疯象!'
-              : '善用反弹瞄准与咸鱼破阵炮冲刺高阶!',
+          badge: ascendedCount > 0
+            ? `👑 神象飞升×${ascendedCount} · ${best.name}`
+            : `最高合成 · ${best.name}`,
+          subtitle: ascendedCount > 0
+            ? `双疯象超神爆破 ${ascendedCount} 次 · 真正无尽合蛋真神!`
+            : highestTier >= 10
+              ? '传说达成 · 再合一只巨型疯象触发飞升清场!'
+              : highestTier >= 6
+                ? '已解锁主角蛋仔 · 冲刺双疯象飞升大爆破!'
+                : '善用反弹瞄准与咸鱼破阵炮冲刺高阶!',
           img: assets.get(best.cat, best.id),
           accent: '#FFD43B',
           btnLabel: '再来一局',

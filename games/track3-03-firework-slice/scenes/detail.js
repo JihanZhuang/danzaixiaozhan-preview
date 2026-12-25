@@ -1,17 +1,22 @@
 import { createAssetBank } from '../../../shared/assets.js';
 import { createAudio } from '../../../shared/audio.js';
 import {
+  createEndlessGoal,
   createJuice,
   drawBadge,
   drawCachedBg,
+  drawCashOutChip,
   drawResultCard,
   drawSoundButton,
   drawSprite,
+  drawZeigarnikBar,
   hitRect,
   roundRectPath,
 } from '../../../shared/canvas-ui.js';
 
-const GAME_DURATION = 45;
+const MAX_LIVES = 3;
+const CLIMAX_CYCLE_SEC = 22.0;
+const CLIMAX_BASE_PTS = 450;
 const FINALE_DURATION = 4.5;
 const LANE_FRACS = [0.155, 0.385, 0.615, 0.845]; // Spacing = 0.23 * w (>= 0.20 * w!)
 
@@ -482,8 +487,8 @@ function drawPhoenixKingDrum(ctx, it, time, eggyImg) {
   ctx.restore();
 }
 
-// Endgame Fruit-Ninja Pomegranate Climax: 🏮 万响聚宝礼花皇 (r = 64px + swell!)
-function drawColossalFinaleDrum(ctx, drum, finaleHits, finaleTimer, time, eggyImg) {
+// Periodic Climax Drum: 👑 万响聚宝礼花皇 (r = 64px + swell!)
+function drawColossalFinaleDrum(ctx, drum, finaleHits, finaleTimer, time, eggyImg, nightMult = 1) {
   const swell = Math.min(20, finaleHits * 0.44);
   const effR = drum.r + swell;
   const whiteGoldHeat = Math.min(1, finaleHits / 30);
@@ -569,7 +574,7 @@ function drawColossalFinaleDrum(ctx, drum, finaleHits, finaleTimer, time, eggyIm
 
   // Royal nameplate on drum
   ctx.fillStyle = '#7F0A17';
-  roundRectPath(ctx, -50, effR * 0.26, 100, 23, 11.5);
+  roundRectPath(ctx, -52, effR * 0.26, 104, 23, 11.5);
   ctx.fill();
   ctx.strokeStyle = '#FEF08A';
   ctx.lineWidth = 2.2;
@@ -578,7 +583,7 @@ function drawColossalFinaleDrum(ctx, drum, finaleHits, finaleTimer, time, eggyIm
   ctx.font = '900 12px "PingFang SC", system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('🏮 万响聚宝礼花皇', 0, effR * 0.26 + 11.5);
+  ctx.fillText('👑 万响聚宝礼花皇', 0, effR * 0.26 + 11.5);
 
   if (drum.hitFlash > 0) {
     ctx.globalAlpha = drum.hitFlash * 0.78;
@@ -606,7 +611,7 @@ function drawColossalFinaleDrum(ctx, drum, finaleHits, finaleTimer, time, eggyIm
   ctx.stroke();
 
   // Countdown badge at bottom of ring
-  drawBadge(ctx, 0, ringR + 14, `⏱ ${finaleTimer.toFixed(1)}s 后大引爆`, {
+  drawBadge(ctx, 0, ringR + 14, `⏱ ${finaleTimer.toFixed(1)}s 后大引爆 · 升夜加倍`, {
     bg: 'rgba(153, 18, 28, 0.94)',
     color: '#FEF08A',
     border: '#FFD43B',
@@ -635,7 +640,7 @@ function drawColossalFinaleDrum(ctx, drum, finaleHits, finaleTimer, time, eggyIm
 
     ctx.font = '900 14px "PingFang SC", system-ui, sans-serif';
     ctx.lineWidth = 4;
-    const perHitPts = 45 + finaleHits * 4;
+    const perHitPts = Math.round((45 + finaleHits * 4) * nightMult);
     ctx.strokeText(`每刀 +${perHitPts} 分!`, 0, 20);
     ctx.fillStyle = '#7DD3FC';
     ctx.fillText(`每刀 +${perHitPts} 分!`, 0, 20);
@@ -667,6 +672,13 @@ export function createDetail(progress, bridge) {
   ]);
 
   const juice = createJuice();
+  const goal = createEndlessGoal(
+    progress,
+    't3_03_firework',
+    450,
+    ['迎春爆竹手', '七彩掌灯官', '星河礼花师', '盘龙烟火王', '万响烟花皇', '九霄天火神'],
+    '分'
+  );
   const GRAVITY = 820;
 
   let width = 390;
@@ -674,7 +686,18 @@ export function createDetail(progress, bridge) {
   let time = 0;
 
   let phase = 'play';
-  let timeLeft = GAME_DURATION;
+  let defeated = false;
+  let lives = MAX_LIVES;
+  let hurtInvuln = 0;
+  let heartPopTimer = 0;
+  let heartFlashTimer = 0;
+  let nextComboHealAt = 25;
+
+  let nightWave = 1;
+  let climaxCount = 0;
+  let cycleTimer = 0;
+  let cycleScoreBase = 0;
+
   let score = 0;
   let currentTierLv = 1;
   let auroraBlend = 0;
@@ -683,18 +706,18 @@ export function createDetail(progress, bridge) {
   let slicedCount = 0;
   let phoenixDefeated = 0;
 
-  // Mid-game Fountain Frenzy (~19s)
+  // Periodic Mid-Wave Fountain Frenzy
   let fountainBoxSpawned = false;
   let fountainFrenzyTimer = 0;
   let fountainSpawnTick = 0;
   let fountainSideToggle = 0;
 
-  // Endgame 4.5s Infinite-Slice Climax (`🏮 万响聚宝礼花皇`)
-  let finaleTriggered = false;
+  // Periodic 4.5s Infinite-Slice Climax (`👑 万响聚宝礼花皇`)
   let finaleDrumActive = false;
   let finaleTimer = 0;
   let finaleAftermathTimer = 0;
   let finaleHits = 0;
+  let lastClimaxMaxHits = 0;
   let finaleSpotlightBlend = 0;
   const finaleDrum = {
     x: 195,
@@ -707,6 +730,9 @@ export function createDetail(progress, bridge) {
   };
 
   let soundRect = null;
+  let cashOutRect = null;
+  let hudRow1Y = 62;
+  let hudRow2Y = 92;
   let resultBtns = { btnRect: null, extraRect: null };
 
   let slicing = false;
@@ -729,9 +755,17 @@ export function createDetail(progress, bridge) {
   let blackPeek = { active: false, x: 195, timer: 0 };
   let phoenixCooldown = 0;
 
+  function getNightMult() {
+    return +(1 + (nightWave - 1) * 0.4).toFixed(1);
+  }
+
+  function scalePts(base) {
+    return Math.max(1, Math.round(base * getNightMult()));
+  }
+
   function clampSkyY(y) {
     const safe = bridge.getSafeRect();
-    return Math.max(safe.top + 82, Math.min(height * 0.34, y - 35));
+    return Math.max(safe.top + 98, Math.min(height * 0.36, y - 35));
   }
 
   function spawnRedGoldBurst(x, y) {
@@ -870,6 +904,42 @@ export function createDetail(progress, bridge) {
     skyFireworks.push({ sparks, life: 1.9, maxLife: 1.9 });
   }
 
+  function restoreFuHeart(reason) {
+    if (lives < MAX_LIVES) {
+      lives = Math.min(MAX_LIVES, lives + 1);
+      heartPopTimer = 0.9;
+      audio.play('win', 0.68, 1.22);
+      juice.floatText(
+        width * 0.5,
+        bridge.getSafeRect().top + 106,
+        `❤️ 福心 +1 · ${reason}!`,
+        '#FB7185',
+        20
+      );
+      return true;
+    }
+    return false;
+  }
+
+  function incrementCombo(delta = 1) {
+    combo += delta;
+    maxCombo = Math.max(maxCombo, combo);
+    while (combo >= nextComboHealAt) {
+      const milestone = nextComboHealAt;
+      nextComboHealAt += 25;
+      if (!restoreFuHeart(`${milestone}连切回心`)) {
+        heartPopTimer = 0.55;
+        juice.floatText(
+          width * 0.5,
+          bridge.getSafeRect().top + 106,
+          `🔥 ${milestone}连切满心暴走!`,
+          '#FDE047',
+          20
+        );
+      }
+    }
+  }
+
   function checkTierEvolution(prevScore, newScore) {
     const prevTier = getTierForScore(prevScore);
     const nextTier = getTierForScore(newScore);
@@ -880,6 +950,7 @@ export function createDetail(progress, bridge) {
       audio.play('combo', 0.82, 1.15);
       juice.punch(10, 0, -1, 0.020);
       juice.ring(width * 0.5, height * 0.34, 150, nextTier.accent);
+      restoreFuHeart(`Lv.${nextTier.lv}升阶回心`);
       if (!finaleDrumActive) {
         juice.floatText(
           width * 0.5,
@@ -889,17 +960,37 @@ export function createDetail(progress, bridge) {
           22
         );
       }
-      if (nextTier.lv === 5 && !hasActivePhoenix() && !finaleTriggered && timeLeft > 7.5) {
+      if (nextTier.lv === 5 && !hasActivePhoenix() && !finaleDrumActive) {
         spawnPhoenixKingDrum();
       }
+      return true;
     }
+    return false;
   }
 
   function addScore(pts) {
     const prev = score;
     score += pts;
     progress.score = score;
-    checkTierEvolution(prev, score);
+    const tierEvolved = checkTierEvolution(prev, score);
+    const gRes = goal.updateScore(score);
+    if (gRes.leveledUp) {
+      if (!tierEvolved && currentTierLv >= 5) {
+        restoreFuHeart('晋爵突破回心');
+      }
+      if (!tierEvolved && !finaleDrumActive) {
+        juice.floatText(
+          width * 0.5,
+          height * 0.25,
+          `🎖️ 晋升【${gRes.unlockedTitle}】!`,
+          '#FDE047',
+          21
+        );
+      }
+    }
+    if (gRes.justBrokeBest && !finaleDrumActive) {
+      juice.floatText(width * 0.5, bridge.getSafeRect().top + 130, '🏆 刷新最高纪录!', '#FEF08A', 19);
+    }
   }
 
   function purgeAllFishHazards() {
@@ -967,14 +1058,12 @@ export function createDetail(progress, bridge) {
   }
 
   function startFinaleClimax() {
-    finaleTriggered = true;
     finaleDrumActive = true;
     fountainFrenzyTimer = 0;
     finaleTimer = FINALE_DURATION;
-    timeLeft = FINALE_DURATION;
     finaleHits = 0;
 
-    // 0 bombs during finale — clear pending waves & hazards!
+    // 0 bombs during Climax Drum — clear pending waves & hazards!
     pendingLaunches.length = 0;
     purgeAllFishHazards();
     for (let i = items.length - 1; i >= 0; i--) {
@@ -1001,11 +1090,11 @@ export function createDetail(progress, bridge) {
     if (!finaleDrumActive || finaleDrum.hitCooldown > 0) return;
     finaleDrum.hitCooldown = 0.045; // Up to ~22 cuts/sec -> 30–50+ cuts!
     finaleHits++;
+    lastClimaxMaxHits = Math.max(lastClimaxMaxHits, finaleHits);
     slicedCount++;
-    combo++;
-    maxCombo = Math.max(maxCombo, combo);
+    incrementCombo(1);
 
-    const pts = 45 + finaleHits * 4;
+    const pts = scalePts(45 + finaleHits * 4);
     addScore(pts);
 
     finaleDrum.hitFlash = 1.0;
@@ -1039,24 +1128,32 @@ export function createDetail(progress, bridge) {
 
   function detonateFinaleDrum() {
     finaleDrumActive = false;
-    finaleAftermathTimer = 1.1;
-    timeLeft = 0;
+    finaleAftermathTimer = 0.85; // Spotlight glow fade only — play continues seamlessly!
     flushSwipeCombo();
 
-    const superBonus = finaleHits * 35 + 688;
+    const superBonus = scalePts(finaleHits * 32 + 460);
     addScore(superBonus);
     eggyCheerBoost = 2.5;
 
+    // Seamless Night-Sky Wave Upgrade!
+    climaxCount++;
+    nightWave++;
+    const nextMult = getNightMult();
+    cycleTimer = 0;
+    cycleScoreBase = score;
+    fountainBoxSpawned = false;
+    spawnTimer = 0.48;
+
     // 60ms Hitstop -> SUPERNOVA DETONATION!
     juice.hitStop(0.06);
-    juice.flash('#FFFBEB', 0.44, 0.16);
-    juice.punch(22, 0, -1, 0.042);
+    juice.flash('#FFFBEB', 0.40, 0.15);
+    juice.punch(20, 0, -1, 0.038);
     juice.slash(finaleDrum.x, finaleDrum.y, 0.24, 230, '#FFFBEB', 12, true);
     juice.slash(finaleDrum.x, finaleDrum.y, 1.02, 195, '#FDE047', 10, true);
     juice.burst(
       finaleDrum.x,
       finaleDrum.y,
-      58,
+      54,
       ['#FFFBEB', '#FDE047', '#F472B6', '#38BDF8', '#6EE7B7', '#FF595E'],
       460,
       9
@@ -1091,10 +1188,10 @@ export function createDetail(progress, bridge) {
 
     juice.floatText(
       width * 0.5,
-      height * 0.38,
-      `💥 万响齐鸣 · ${finaleHits}连斩大爆分 +${superBonus}!`,
+      height * 0.36,
+      `💥 万响齐鸣 +${superBonus} · 第${nightWave}夜 倍率×${nextMult.toFixed(1)}!`,
       '#FDE047',
-      23
+      21
     );
   }
 
@@ -1103,7 +1200,7 @@ export function createDetail(progress, bridge) {
   }
 
   function spawnPhoenixKingDrum() {
-    phoenixCooldown = 7.5;
+    phoenixCooldown = 9.0;
     audio.play('rocket', 0.82, 0.96);
     juice.punch(9, 0, -1, 0.018);
 
@@ -1135,9 +1232,9 @@ export function createDetail(progress, bridge) {
     });
   }
 
-  function pickItemTypeForTier(tierLv, allowFish) {
+  function pickItemTypeForTier(tierLv, allowFish, fishChance) {
     const r = Math.random();
-    if (allowFish && r < 0.11) return 'fish';
+    if (allowFish && r < fishChance) return 'fish';
 
     if (tierLv === 1) {
       return r < 0.48 ? 'lantern' : 'cracker';
@@ -1162,12 +1259,12 @@ export function createDetail(progress, bridge) {
   }
 
   function scheduleStaggeredLaneWave() {
-    if (finaleTriggered) return;
-    const frenzy = timeLeft <= 10;
+    if (finaleDrumActive) return;
+    const highIntensity = nightWave >= 2 || currentTierLv >= 4;
     const phoenixAlive = hasActivePhoenix();
     const tierLv = currentTierLv;
 
-    if (tierLv >= 5 && !phoenixAlive && phoenixCooldown <= 0 && timeLeft > 7.5) {
+    if (tierLv >= 5 && !phoenixAlive && phoenixCooldown <= 0 && cycleTimer < CLIMAX_CYCLE_SEC - 5.0) {
       spawnPhoenixKingDrum();
     }
 
@@ -1181,37 +1278,38 @@ export function createDetail(progress, bridge) {
 
     const waveCount = phoenixAlive
       ? 2
-      : (frenzy || tierLv >= 4 ? (3 + (Math.random() < 0.55 ? 1 : 0)) : (2 + (Math.random() < 0.65 ? 1 : 0)));
+      : (highIntensity ? (3 + (Math.random() < 0.55 ? 1 : 0)) : (2 + (Math.random() < 0.65 ? 1 : 0)));
 
-    audio.play('rocket', frenzy ? 0.30 : 0.20, 0.98 + Math.random() * 0.20);
+    audio.play('rocket', highIntensity ? 0.28 : 0.20, 0.98 + Math.random() * 0.20);
 
-    let fishScheduled = false;
+    let fishScheduled = 0;
+    const maxFishPerWave = nightWave >= 3 ? 2 : 1;
+    const fishChance = Math.min(0.22, 0.13 + (nightWave - 1) * 0.02);
     const eggyVariants = ['yellow', 'pink', 'blue'];
 
     for (let i = 0; i < waveCount; i++) {
       const laneIdx = lanes[i];
       const allowFish =
         !phoenixAlive &&
-        !frenzy &&
         fountainFrenzyTimer <= 0 &&
-        !fishScheduled &&
-        tierLv <= 4 &&
-        (GAME_DURATION - timeLeft) > 3.5;
-      const type = pickItemTypeForTier(tierLv, allowFish);
-      if (type === 'fish') fishScheduled = true;
+        !finaleDrumActive &&
+        fishScheduled < maxFishPerWave &&
+        time > 3.2;
+      const type = pickItemTypeForTier(tierLv, allowFish, fishChance);
+      if (type === 'fish') fishScheduled++;
 
       pendingLaunches.push({
-        delay: i * 0.16,
+        delay: i * 0.15,
         laneIdx,
         type,
         eggyId: eggyVariants[(i + Math.floor(time * 3)) % eggyVariants.length],
-        peakFrac: 0.21 + (i % 3) * 0.065 + Math.random() * 0.04,
+        peakFrac: 0.22 + (i % 3) * 0.062 + Math.random() * 0.04,
       });
     }
   }
 
   function launchFromLane(spec) {
-    if (finaleTriggered && spec.type === 'fish') return;
+    if (finaleDrumActive && spec.type === 'fish') return;
     const x = width * LANE_FRACS[spec.laneIdx] + (Math.random() - 0.5) * 10;
     const startY = height - 66;
     const targetPeakY = height * spec.peakFrac;
@@ -1257,9 +1355,10 @@ export function createDetail(progress, bridge) {
     }
 
     if (targets.length === 0) {
-      addScore(88);
+      const pts = scalePts(88);
+      addScore(pts);
       spawnPeacockDoubleRing(originItem.x, originItem.y);
-      juice.floatText(originItem.x, originItem.y - 26, '🐉 盘龙金雷 +88!', '#FDE047', 24);
+      juice.floatText(originItem.x, originItem.y - 26, `🐉 盘龙金雷 +${pts}!`, '#FDE047', 24);
       return;
     }
 
@@ -1293,7 +1392,7 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    const chainBonus = 88 * chainedCount;
+    const chainBonus = scalePts(88 * chainedCount);
     addScore(chainBonus);
     audio.play('combo', 0.88, 1.24);
     audio.play('firework', 0.88, 1.08);
@@ -1322,11 +1421,10 @@ export function createDetail(progress, bridge) {
     juice.punch(7, Math.cos(slashAngle), Math.sin(slashAngle), 0.016);
 
     if (it.hp > 0) {
-      const pts = 75;
+      const pts = scalePts(75);
       addScore(pts);
       slicedCount++;
-      combo++;
-      maxCombo = Math.max(maxCombo, combo);
+      incrementCombo(1);
       eggyCheerBoost = Math.min(1.6, eggyCheerBoost + 0.4);
 
       const pitch = Math.min(1.72, 0.98 + it.slashesDone * 0.1);
@@ -1347,9 +1445,9 @@ export function createDetail(progress, bridge) {
     it.sliced = true;
     phoenixDefeated++;
     slicedCount++;
-    combo += 3;
-    maxCombo = Math.max(maxCombo, combo);
-    addScore(420);
+    incrementCombo(3);
+    const killPts = scalePts(420);
+    addScore(killPts);
     eggyCheerBoost = 2.0;
 
     audio.play('slam', 0.88, 0.96);
@@ -1381,7 +1479,7 @@ export function createDetail(progress, bridge) {
       });
     }
 
-    juice.floatText(width * 0.5, Math.max(135, it.y - 36), '👑 凤凰礼花皇满贯 +420!', '#FDE047', 26);
+    juice.floatText(width * 0.5, Math.max(135, it.y - 36), `👑 凤凰礼花皇满贯 +${killPts}!`, '#FDE047', 26);
   }
 
   function sliceItem(it, slashAngle, fromChain = false) {
@@ -1395,23 +1493,39 @@ export function createDetail(progress, bridge) {
 
     if (it.type === 'fish') {
       combo = 0;
+      nextComboHealAt = 25;
       swipeHits = 0;
-      score = Math.max(0, score - 40);
-      progress.score = score;
-      eggyRecoil = 0.7;
-      audio.play('fish_slap', 0.84);
-      audio.play('fail', 0.62);
-      juice.hitStop(0.036);
-      juice.flash('#84CC16', 0.22, 0.09);
-      juice.punch(12, 0, 1, 0.022);
-      juice.burst(it.x, it.y, 18, ['#84CC16', '#A855F7', '#D9F99D'], 250, 7.5);
-      juice.floatText(it.x, it.y - 18, '🐟 臭咸鱼 -40', '#BEF264', 22);
+      eggyRecoil = 0.85;
+      audio.play('fish_slap', 0.86);
+      audio.play('fail', 0.68);
+      juice.hitStop(0.042);
+      juice.flash('#FB7185', 0.24, 0.10);
+      juice.punch(13, 0, 1, 0.025);
+      juice.burst(it.x, it.y, 20, ['#84CC16', '#FB7185', '#D9F99D'], 260, 7.5);
+
+      if (hurtInvuln <= 0) {
+        lives = Math.max(0, lives - 1);
+        hurtInvuln = 0.6;
+        heartFlashTimer = 0.65;
+        if (lives <= 0) {
+          juice.floatText(it.x, it.y - 18, '💔 3颗福心耗尽 · 烟花秀收官!', '#FB7185', 22);
+          defeated = true;
+          phase = 'over';
+          slicing = false;
+          lastPt = null;
+          finaleDrumActive = false;
+          progress.score = score;
+        } else {
+          juice.floatText(it.x, it.y - 18, `💥 误切臭咸鱼! ❤️福心 -1 (剩${lives})`, '#FB7185', 21);
+        }
+      } else {
+        juice.floatText(it.x, it.y - 18, '🐟 余波护体免伤!', '#BEF264', 19);
+      }
       return;
     }
 
     slicedCount++;
-    combo++;
-    maxCombo = Math.max(maxCombo, combo);
+    incrementCombo(1);
     if (!fromChain) {
       swipeHits++;
       swipeWindow = 0.2;
@@ -1452,7 +1566,8 @@ export function createDetail(progress, bridge) {
 
     if (it.type === 'fountain_box') {
       // Activate 3.8s 礼花大喷泉 with ZERO 臭咸鱼!
-      addScore(168);
+      const pts = scalePts(168);
+      addScore(pts);
       purgeAllFishHazards();
       fountainFrenzyTimer = 3.8;
       fountainSpawnTick = 0.04;
@@ -1471,25 +1586,28 @@ export function createDetail(progress, bridge) {
     }
 
     if (it.type === 'cracker') {
-      addScore(35);
+      const pts = scalePts(35);
+      addScore(pts);
       if (!fromChain) {
         audio.playCombo('slice', Math.min(9, combo - 1), 0.66);
         audio.play('crack', 0.72, 0.96 + Math.random() * 0.22);
       }
       spawnRedGoldBurst(it.x, it.y);
       juice.burst(it.x, it.y, 14, ['#EF233C', '#FFD43B', '#FFF3BF'], 260, 5.8);
-      if (!fromChain) juice.floatText(it.x, it.y - 16, '🧨 +35', '#FFF3BF', 21);
+      if (!fromChain) juice.floatText(it.x, it.y - 16, `🧨 +${pts}`, '#FFF3BF', 21);
     } else if (it.type === 'lantern') {
-      addScore(55);
+      const pts = scalePts(55);
+      addScore(pts);
       if (!fromChain) {
         audio.playCombo('coin', Math.min(9, combo - 1), 0.74);
         audio.play('crack', 0.65, 1.12);
       }
       spawnRedGoldBurst(it.x, it.y);
       juice.burst(it.x, it.y, 18, ['#FFD43B', '#FF922B', '#EF233C'], 280, 6.2);
-      if (!fromChain) juice.floatText(it.x, it.y - 18, '🏮 +55', '#FFD43B', 22);
+      if (!fromChain) juice.floatText(it.x, it.y - 18, `🏮 +${pts}`, '#FFD43B', 22);
     } else if (it.type === 'peacock') {
-      addScore(90);
+      const pts = scalePts(90);
+      addScore(pts);
       if (!fromChain) {
         audio.playCombo('slice', Math.min(9, combo - 1), 0.72);
         audio.play('firework', 0.78, 1.06);
@@ -1497,9 +1615,10 @@ export function createDetail(progress, bridge) {
       juice.ring(it.x, it.y, 92, '#38BDF8');
       spawnPeacockDoubleRing(it.x, it.y);
       juice.burst(it.x, it.y, 20, ['#38BDF8', '#34D399', '#FDE047', '#F472B6'], 300, 6.5);
-      if (!fromChain) juice.floatText(it.x, it.y - 18, '🎆 七彩牡丹 +90', '#7DD3FC', 23);
+      if (!fromChain) juice.floatText(it.x, it.y - 18, `🎆 七彩牡丹 +${pts}`, '#7DD3FC', 23);
     } else if (it.type === 'eggy_mortar') {
-      addScore(135);
+      const pts = scalePts(135);
+      addScore(pts);
       if (!fromChain) {
         audio.playCombo('slice', Math.min(9, combo - 1), 0.74);
         audio.play('firework', 0.82, 1.12);
@@ -1508,9 +1627,10 @@ export function createDetail(progress, bridge) {
       juice.ring(it.x, it.y, 102, '#E879F9');
       spawnEggyConstellation(it.x, it.y);
       juice.burst(it.x, it.y, 22, ['#E879F9', '#FF7EB6', '#FFD43B', '#FFFFFF'], 310, 6.8);
-      if (!fromChain) juice.floatText(it.x, it.y - 20, '🥚 呆毛星座 +135!', '#F5D0FE', 23);
+      if (!fromChain) juice.floatText(it.x, it.y - 20, `🥚 呆毛星座 +${pts}!`, '#F5D0FE', 23);
     } else if (it.type === 'dragon_cannon') {
-      addScore(175);
+      const pts = scalePts(175);
+      addScore(pts);
       audio.play('slam', 0.80, 1.12);
       audio.play('firework', 0.85, 1.0);
       juice.ring(it.x, it.y, 120, '#FDE047');
@@ -1523,7 +1643,7 @@ export function createDetail(progress, bridge) {
 
   function flushSwipeCombo() {
     if (swipeHits >= 3) {
-      const bonus = swipeHits * 45;
+      const bonus = scalePts(swipeHits * 45);
       addScore(bonus);
       eggyCheerBoost = 1.6;
       audio.playCombo('combo', Math.min(9, swipeHits), 0.84);
@@ -1668,8 +1788,21 @@ export function createDetail(progress, bridge) {
 
   function resetGame() {
     phase = 'play';
-    timeLeft = GAME_DURATION;
+    defeated = false;
+    lives = MAX_LIVES;
+    hurtInvuln = 0;
+    heartPopTimer = 0;
+    heartFlashTimer = 0;
+    nextComboHealAt = 25;
+
+    nightWave = 1;
+    climaxCount = 0;
+    cycleTimer = 0;
+    cycleScoreBase = 0;
+
     score = 0;
+    progress.score = 0;
+    goal.reset();
     currentTierLv = 1;
     auroraBlend = 0;
     combo = 0;
@@ -1682,11 +1815,11 @@ export function createDetail(progress, bridge) {
     fountainSpawnTick = 0;
     fountainSideToggle = 0;
 
-    finaleTriggered = false;
     finaleDrumActive = false;
     finaleTimer = 0;
     finaleAftermathTimer = 0;
     finaleHits = 0;
+    lastClimaxMaxHits = 0;
     finaleSpotlightBlend = 0;
 
     pendingLaunches.length = 0;
@@ -1722,12 +1855,20 @@ export function createDetail(progress, bridge) {
       time += simDt;
       juice.update(dt);
 
+      if (hurtInvuln > 0) hurtInvuln = Math.max(0, hurtInvuln - dt);
+      if (heartPopTimer > 0) heartPopTimer = Math.max(0, heartPopTimer - dt);
+      if (heartFlashTimer > 0) heartFlashTimer = Math.max(0, heartFlashTimer - dt);
+
       if (eggyCheerBoost > 0) eggyCheerBoost = Math.max(0, eggyCheerBoost - simDt * 2.2);
       if (eggyRecoil > 0) eggyRecoil = Math.max(0, eggyRecoil - simDt * 1.8);
       if (phoenixCooldown > 0) phoenixCooldown = Math.max(0, phoenixCooldown - simDt);
       if (blackPeek.active) {
         blackPeek.timer -= simDt;
         if (blackPeek.timer <= 0) blackPeek.active = false;
+      }
+
+      if (finaleAftermathTimer > 0) {
+        finaleAftermathTimer = Math.max(0, finaleAftermathTimer - simDt);
       }
 
       const targetAurora = currentTierLv >= 5 ? 1 : (currentTierLv === 4 ? 0.25 : 0);
@@ -1782,30 +1923,17 @@ export function createDetail(progress, bridge) {
 
       if (phase !== 'play') return;
 
-      // 1. Post-detonation 1.1s Supernova Sky Spectacle before showing Result Card!
-      if (finaleAftermathTimer > 0) {
-        finaleAftermathTimer -= simDt;
-        if (finaleAftermathTimer <= 0) {
-          finaleAftermathTimer = 0;
-          phase = 'over';
-          progress.score = score;
-        }
-        return;
-      }
-
-      // 2. Active 4.5s Fruit-Ninja Pomegranate Infinite-Slice Climax!
+      // 1. Active Periodic 4.5s `👑 万响聚宝礼花皇` Infinite-Slice Climax Drum!
       if (finaleDrumActive) {
         finaleTimer = Math.max(0, finaleTimer - simDt);
-        timeLeft = finaleTimer;
 
         if (finaleDrum.hitCooldown > 0) finaleDrum.hitCooldown = Math.max(0, finaleDrum.hitCooldown - dt);
         if (finaleDrum.hitFlash > 0) finaleDrum.hitFlash = Math.max(0, finaleDrum.hitFlash - dt * 8);
         if (finaleDrum.hitSquash > 0) finaleDrum.hitSquash = Math.max(0, finaleDrum.hitSquash - dt * 7);
         if (finaleDrum.comboPop > 0) finaleDrum.comboPop = Math.max(0, finaleDrum.comboPop - dt * 6.5);
 
-        // Hover dynamically near screen center (x ~ w * 0.5 + gentle sway, y ~ h * 0.44)
         const targetX = width * 0.5 + Math.sin(time * 2.5) * 24;
-        const targetY = height * 0.44 + Math.cos(time * 3.1) * 11;
+        const targetY = height * 0.45 + Math.cos(time * 3.1) * 11;
         finaleDrum.x += (targetX - finaleDrum.x) * Math.min(1, simDt * 11);
         finaleDrum.y += (targetY - finaleDrum.y) * Math.min(1, simDt * 11);
 
@@ -1825,18 +1953,27 @@ export function createDetail(progress, bridge) {
         return;
       }
 
-      // 3. Normal & Mid-Game Fountain Frenzy Play
-      timeLeft = Math.max(0, timeLeft - simDt);
-      const elapsed = GAME_DURATION - timeLeft;
+      // 2. Endless Night-Sky Wave & Periodic Fountain / Climax Progression
+      if (fountainFrenzyTimer <= 0) {
+        cycleTimer += simDt;
+      }
 
-      // Enter Fruit-Ninja Endgame Infinite-Slice Climax at <= 4.6s!
-      if (!finaleTriggered && timeLeft <= 4.6) {
+      const climaxScoreSpan = Math.round(CLIMAX_BASE_PTS * getNightMult());
+      if (
+        fountainFrenzyTimer <= 0 &&
+        (cycleTimer >= CLIMAX_CYCLE_SEC || (cycleTimer >= 7.0 && score - cycleScoreBase >= climaxScoreSpan))
+      ) {
         startFinaleClimax();
         return;
       }
 
-      // Mid-Game (~19s) Special Sparkling 🎆 狂欢喷泉礼花盒!
-      if (!fountainBoxSpawned && elapsed >= 19.0) {
+      // Periodic Mid-Wave Sparkling 🎆 狂欢喷泉礼花盒 (~10.5s into wave)!
+      if (
+        !fountainBoxSpawned &&
+        fountainFrenzyTimer <= 0 &&
+        cycleTimer >= 10.5 &&
+        score - cycleScoreBase < climaxScoreSpan * 0.82
+      ) {
         spawnMidGameFountainBox();
       }
 
@@ -1862,8 +1999,8 @@ export function createDetail(progress, bridge) {
         spawnTimer -= simDt;
         if (spawnTimer <= 0 && pendingLaunches.length === 0) {
           scheduleStaggeredLaneWave();
-          const frenzy = timeLeft <= 10;
-          spawnTimer = frenzy ? (0.82 + Math.random() * 0.26) : (1.12 + Math.random() * 0.38);
+          const paceSpeedup = Math.min(0.28, (nightWave - 1) * 0.05);
+          spawnTimer = Math.max(0.76, 1.08 - paceSpeedup) + Math.random() * 0.30;
         }
       }
 
@@ -1901,9 +2038,22 @@ export function createDetail(progress, bridge) {
     pointer(type, pt) {
       if (type === 'pointerdown') {
         audio.unlock();
-        if (soundRect && hitRect(pt, soundRect)) {
+        const hitSound = soundRect && hitRect(pt, soundRect);
+        const hitCashOut = phase === 'play' && cashOutRect && hitRect(pt, cashOutRect);
+        if (hitSound && (!hitCashOut || Math.abs(pt.y - hudRow1Y) <= Math.abs(pt.y - hudRow2Y))) {
           audio.toggleMute();
           audio.play('click', 0.6);
+          return;
+        }
+        if (hitCashOut) {
+          flushSwipeCombo();
+          slicing = false;
+          lastPt = null;
+          finaleDrumActive = false;
+          defeated = false;
+          phase = 'over';
+          progress.score = score;
+          audio.play('win', 0.82, 1.08);
           return;
         }
         if (phase === 'over') {
@@ -1913,7 +2063,6 @@ export function createDetail(progress, bridge) {
           }
           return;
         }
-        if (finaleAftermathTimer > 0) return;
 
         slicing = true;
         lastPt = { x: pt.x, y: pt.y };
@@ -1954,7 +2103,7 @@ export function createDetail(progress, bridge) {
           }
         }
       } else if (type === 'pointermove') {
-        if (!slicing || phase !== 'play' || finaleAftermathTimer > 0) return;
+        if (!slicing || phase !== 'play') return;
         const prev = lastPt || pt;
         const dx = pt.x - prev.x;
         const dy = pt.y - prev.y;
@@ -1996,7 +2145,7 @@ export function createDetail(progress, bridge) {
     },
     draw(ctx, w, h) {
       const safe = bridge.getSafeRect();
-      const frenzy = phase === 'play' && (timeLeft <= 10 || fountainFrenzyTimer > 0 || finaleDrumActive);
+      const frenzy = phase === 'play' && (nightWave >= 2 || fountainFrenzyTimer > 0 || finaleDrumActive);
       const tier = EVO_TIERS[currentTierLv - 1];
 
       // 1. Offscreen-baked Night Sky (evolves into Aurora Night at Lv.5 & Golden-Crimson during Finale — 100% immune to C2D-06 & shake seams!)
@@ -2224,9 +2373,9 @@ export function createDetail(progress, bridge) {
         }
       }
 
-      // 6a. COLOSSAL ENDGAME FINALE DRUM (`🏮 万响聚宝礼花皇`)!
+      // 6a. PERIODIC CLIMAX DRUM (`👑 万响聚宝礼花皇`)!
       if (finaleDrumActive) {
-        drawColossalFinaleDrum(ctx, finaleDrum, finaleHits, finaleTimer, time, redEggy);
+        drawColossalFinaleDrum(ctx, finaleDrum, finaleHits, finaleTimer, time, redEggy, getNightMult());
       }
 
       // 6b. Instant Visual Swipe Cue (until first slice!)
@@ -2314,111 +2463,156 @@ export function createDetail(progress, bridge) {
       juice.draw(ctx);
       ctx.restore();
 
-      // 8. SINGLE CLEAN TOP HUD ROW: 🎆 分数 | 🔥 Lv.X 烟花进化条 | ⏱ 时间 | 🔊
-      const hudY = safe.top + 20;
-      const hudH = 32;
+      // 8. CAPSULE-SAFE 2-ROW ENDLESS HUD
+      // Row 1: 🎆 分数 | 🔥 Lv.X · 第N夜×M | ❤️❤️❤️ 福心 | 🔊
+      const hudY = safe.top + 18;
+      const hudH = 30;
+      hudRow1Y = hudY;
+      const row1Right = Math.min(safe.right, bridge.getRightSafeX(hudY, 6));
+      const nightMult = getNightMult();
 
       const scoreX = safe.left;
-      const scoreW = 88;
+      const scoreW = 86;
       ctx.save();
-      ctx.fillStyle = 'rgba(20, 5, 31, 0.80)';
-      roundRectPath(ctx, scoreX, hudY - hudH * 0.5, scoreW, hudH, 16);
+      ctx.fillStyle = 'rgba(20, 5, 31, 0.82)';
+      roundRectPath(ctx, scoreX, hudY - hudH * 0.5, scoreW, hudH, 15);
       ctx.fill();
       ctx.strokeStyle = '#FFD43B';
       ctx.lineWidth = 1.8;
       ctx.stroke();
       ctx.fillStyle = '#FFD43B';
-      ctx.font = '900 15px "PingFang SC", system-ui, sans-serif';
+      ctx.font = '900 14.5px "PingFang SC", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(`🎆 ${score}`, scoreX + scoreW * 0.5, hudY + 0.5, scoreW - 10);
 
-      soundRect = drawSoundButton(ctx, safe.right - 20, hudY, audio.muted);
+      soundRect = drawSoundButton(ctx, row1Right - 18, hudY, audio.muted);
 
-      const timerW = 56;
-      const timerX = safe.right - 46 - timerW;
-      ctx.fillStyle = frenzy ? 'rgba(220, 38, 38, 0.90)' : 'rgba(20, 5, 31, 0.80)';
-      roundRectPath(ctx, timerX, hudY - hudH * 0.5, timerW, hudH, 16);
+      const heartW = 74;
+      const heartX = row1Right - 40 - heartW;
+      const heartScale = heartPopTimer > 0 ? 1 + Math.sin(heartPopTimer * Math.PI) * 0.12 : 1;
+      ctx.save();
+      ctx.translate(heartX + heartW * 0.5, hudY);
+      ctx.scale(heartScale, heartScale);
+      ctx.fillStyle = heartFlashTimer > 0
+        ? 'rgba(225, 29, 72, 0.92)'
+        : (lives <= 1 ? 'rgba(153, 27, 27, 0.88)' : 'rgba(20, 5, 31, 0.82)');
+      roundRectPath(ctx, -heartW * 0.5, -hudH * 0.5, heartW, hudH, 15);
       ctx.fill();
-      ctx.strokeStyle = frenzy ? '#FFD43B' : 'rgba(255,255,255,0.35)';
+      ctx.strokeStyle = lives <= 1 ? '#FB7185' : '#FDA4AF';
       ctx.lineWidth = 1.6;
       ctx.stroke();
-      ctx.fillStyle = frenzy ? '#FEF08A' : '#FFFFFF';
-      ctx.font = '900 14px "PingFang SC", system-ui, sans-serif';
-      ctx.fillText(`${frenzy ? '🔥' : '⏱'}${Math.ceil(timeLeft)}s`, timerX + timerW * 0.5, hudY + 0.5, timerW - 6);
+      let heartsStr = '';
+      for (let i = 0; i < MAX_LIVES; i++) {
+        heartsStr += i < lives ? '❤️' : '🖤';
+      }
+      ctx.fillStyle = '#FFFBEB';
+      ctx.font = '900 13px "PingFang SC", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(heartsStr, 0, 0.5, heartW - 6);
+      ctx.restore();
 
-      const evoX = scoreX + scoreW + 6;
-      const evoW = Math.max(120, timerX - 6 - evoX);
-      const tierProg = currentTierLv >= 5
+      const evoX = scoreX + scoreW + 5;
+      const evoW = Math.max(82, heartX - 5 - evoX);
+      const climaxSpan = Math.max(1, Math.round(CLIMAX_BASE_PTS * nightMult));
+      const cycleRatio = finaleDrumActive
         ? 1
-        : Math.max(0, Math.min(1, (score - tier.minScore) / Math.max(1, tier.nextScore - tier.minScore)));
+        : Math.max(
+            Math.min(1, cycleTimer / CLIMAX_CYCLE_SEC),
+            Math.min(1, Math.max(0, score - cycleScoreBase) / climaxSpan)
+          );
 
-      ctx.fillStyle = 'rgba(24, 6, 36, 0.82)';
-      roundRectPath(ctx, evoX, hudY - hudH * 0.5, evoW, hudH, 16);
+      ctx.fillStyle = 'rgba(24, 6, 36, 0.84)';
+      roundRectPath(ctx, evoX, hudY - hudH * 0.5, evoW, hudH, 15);
       ctx.fill();
 
-      if (tierProg > 0.02) {
-        const fw = Math.max(16, (evoW - 4) * tierProg);
+      if (cycleRatio > 0.02) {
+        const fw = Math.max(14, (evoW - 4) * cycleRatio);
         ctx.save();
-        ctx.globalAlpha = 0.44;
+        ctx.globalAlpha = 0.46;
         ctx.fillStyle = tier.barStart;
-        roundRectPath(ctx, evoX + 2, hudY - hudH * 0.5 + 2, fw, hudH - 4, 14);
+        roundRectPath(ctx, evoX + 2, hudY - hudH * 0.5 + 2, fw, hudH - 4, 13);
         ctx.fill();
         ctx.fillStyle = tier.barEnd;
-        roundRectPath(ctx, evoX + 2, hudY - hudH * 0.5 + 2, fw, Math.max(10, (hudH - 4) * 0.54), 11);
+        roundRectPath(ctx, evoX + 2, hudY - hudH * 0.5 + 2, fw, Math.max(9, (hudH - 4) * 0.52), 10);
         ctx.fill();
         ctx.restore();
       }
 
       ctx.strokeStyle = tier.accent;
       ctx.lineWidth = 1.8;
-      roundRectPath(ctx, evoX, hudY - hudH * 0.5, evoW, hudH, 16);
+      roundRectPath(ctx, evoX, hudY - hudH * 0.5, evoW, hudH, 15);
       ctx.stroke();
 
       ctx.fillStyle = '#FFFBEB';
-      ctx.font = '900 12.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
-      ctx.fillText(`🔥 Lv.${tier.lv} ${tier.shortName}`, evoX + evoW * 0.5, hudY + 0.5, evoW - 12);
+      ctx.font = '900 11.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+      const waveText = nightWave >= 2
+        ? `🌙第${nightWave}夜×${nightMult.toFixed(1)}·Lv.${tier.lv}`
+        : `🔥Lv.${tier.lv} ${tier.shortName}`;
+      ctx.fillText(waveText, evoX + evoW * 0.5, hudY + 0.5, evoW - 10);
       ctx.restore();
 
-      // 8b. Top Climax / Fountain Frenzy Callout Banner right under HUD!
+      // Row 2: Zeigarnik Milestone Bar + Voluntary Cash-Out Pill (`🏆结算`)
+      const row2Y = safe.top + 48;
+      hudRow2Y = row2Y;
+      const row2Right = Math.min(safe.right, bridge.getRightSafeX(row2Y, 6));
+      const cashW = 78;
+      const cashCx = row2Right - cashW * 0.5;
+      cashOutRect = phase === 'play'
+        ? drawCashOutChip(ctx, cashCx, row2Y, '🏆结算', { w: cashW, h: 26 })
+        : null;
+
+      const zLeft = safe.left;
+      const zRight = cashCx - cashW * 0.5 - 8;
+      const zW = Math.max(128, zRight - zLeft);
+      drawZeigarnikBar(ctx, zLeft + zW * 0.5, row2Y, goal, score, {
+        w: zW,
+        h: 22,
+        fill: '#FACC15',
+        fillHot: '#F472B6',
+      });
+
+      // 8b. Top Climax / Fountain Frenzy Callout Banner right under Row 2!
       if (finaleDrumActive && phase === 'play') {
         const pulse = 1 + Math.sin(time * 12) * 0.04;
         ctx.save();
-        ctx.translate(w * 0.5, safe.top + 56);
+        ctx.translate(w * 0.5, safe.top + 79);
         ctx.scale(pulse, pulse);
-        drawBadge(ctx, 0, 0, '🔥 压轴无限狂切! 疯狂划屏飙高分!', {
+        drawBadge(ctx, 0, 0, `👑 第${nightWave}夜礼花皇狂暴! 狂划升入第${nightWave + 1}夜!`, {
           bg: 'rgba(185, 28, 28, 0.94)',
           color: '#FEF08A',
           border: '#FFFBEB',
-          fontSize: 14,
-          padX: 14,
-          h: 29,
+          fontSize: 13.5,
+          padX: 13,
+          h: 28,
           maxWidth: w - 24,
         });
         ctx.restore();
       } else if (fountainFrenzyTimer > 0 && phase === 'play') {
-        drawBadge(ctx, w * 0.5, safe.top + 55, `🎆 狂欢双喷泉 ${fountainFrenzyTimer.toFixed(1)}s · 零咸鱼爽切!`, {
+        drawBadge(ctx, w * 0.5, safe.top + 78, `🎆 狂欢双喷泉 ${fountainFrenzyTimer.toFixed(1)}s · 零咸鱼爽切!`, {
           bg: 'rgba(3, 105, 161, 0.92)',
           color: '#FEF08A',
           border: '#7DD3FC',
-          fontSize: 13.5,
-          padX: 13,
-          h: 27,
+          fontSize: 13,
+          padX: 12,
+          h: 26,
           maxWidth: w - 24,
         });
       }
 
       // 9. Result Card
       if (phase === 'over') {
-        const finaleNote = finaleHits > 0 ? ` · 压轴狂斩 ×${finaleHits}` : '';
+        const snap = goal.getSnapshot(score);
+        const climaxNote = lastClimaxMaxHits > 0 ? ` · 礼花皇连斩 ×${lastClimaxMaxHits}` : '';
         resultBtns = drawResultCard(ctx, w, h, {
-          title: '五阶进化烟花秀 · 圆满落幕',
+          title: defeated ? '福心燃尽 · 烟花秀收官' : '无尽烟花秀 · 荣耀结算',
           scoreText: `${score.toLocaleString()} 分`,
-          badge: `🔥 Lv.${tier.lv} · ${tier.name}`,
-          subtitle: `最高连切 ×${maxCombo}${finaleNote} · 点燃礼花 ${slicedCount} 发`,
+          badge: `${snap.currentRank} · 第${nightWave}夜(×${nightMult.toFixed(1)})`,
+          subtitle: `最高连切 ×${maxCombo}${climaxNote} · 绽放 ${slicedCount} 发`,
           img: assets.getEggy('red', 'pose'),
           accent: '#FFD43B',
-          btnLabel: '再来一场烟花秀!',
+          btnLabel: '再放一场无尽烟花!',
         });
       }
     },

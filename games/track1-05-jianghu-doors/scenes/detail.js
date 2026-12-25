@@ -9,7 +9,12 @@ import {
   drawSoundButton,
   createJuice,
   drawResultCard,
+  createEndlessGoal,
+  drawZeigarnikBar,
+  drawCashOutChip,
 } from '../../../shared/canvas-ui.js';
+
+const STAGE_BOSS_POOL = ['clown', 'elephant', 'shenzhao', 'catgirl', 'stella', 'liwen', 'raymond'];
 
 // Precomputed 16-Eggy golden-angle Phyllotaxis cluster formation (sorted back-to-front by oy)
 const FORMATION_SLOTS = Array.from({ length: 16 }, (_, i) => {
@@ -57,6 +62,13 @@ export function createDetail(progress, bridge) {
   const assets = progress._assets || (progress._assets = createAssetBank());
   const juice = createJuice();
 
+  const endlessGoal = createEndlessGoal(
+    progress,
+    't1_doors',
+    500,
+    ['🌱江湖虾米', '⚡分身少侠', '🔥百蛋掌门', '💎破关武圣', '👑无双盟主'],
+  );
+
   assets.preload([
     ['eggies', 'yellow_walk'], ['eggies', 'yellow_pose'], ['eggies', 'yellow_sit'],
     ['eggies', 'pink_walk'], ['eggies', 'pink_pose'], ['eggies', 'pink_sit'],
@@ -65,7 +77,7 @@ export function createDetail(progress, bridge) {
     ['eggies', 'red_run1'], ['eggies', 'red_cheer'], ['eggies', 'red_angry'],
     ['eggies', 'black_walk'], ['eggies', 'black_pose'], ['eggies', 'black_sit'],
     ['props', 'prop_fish'], ['props', 'prop_headphones'],
-    ['hunters', 'clown'], ['hunters', 'elephant'], ['hunters', 'shenzhao'],
+    ...STAGE_BOSS_POOL.map((id) => ['hunters', id]),
   ]);
 
   let W = 390;
@@ -75,11 +87,19 @@ export function createDetail(progress, bridge) {
   const VIEW_DIST = 4.2;
   const RUN_SPEED = 1.76;
 
-  // Game phases: 'run' | 'clash' | 'victory' | 'wipeout' | 'result'
+  // Game phases: 'run' | 'clash' | 'wipeout' | 'result'
   let phase = 'run';
+  let resumePhase = 'run';
+  let voluntaryCashOut = false;
   let phaseTimer = 0;
   let worldZ = 0;
-  let currentWave = 1; // 1..8
+  let currentStage = 1;
+  let bossesCleared = 0;
+  let peakSquad = 3;
+  let nextSpawnZ = 0;
+  let nextStageToGen = 1;
+  let gateSeq = 0;
+  let goldFlash = 0;
 
   // Squad state
   let squadCount = 3;
@@ -90,14 +110,13 @@ export function createDetail(progress, bridge) {
   let score = 0;
   let fishGates = 0;
   let discoGates = 0;
-  let wonRun = false;
   let failReasonText = '';
   let lastBossId = 'clown';
 
   // World entities along z
-  let gates = []; // [{ z, wave, laneX, halfSpan, movingAmp, movingFreq, movingPhase, label, sub, icon, sprite, op, val, good, tag, triggered }]
+  let gates = []; // [{ z, stageNum, laneX, halfSpan, movingAmp, movingFreq, movingPhase, label, sub, icon, sprite, op, val, good, tag, triggered }]
   let items = []; // [{ z, laneX, moveAmp, movePhase, kind: 'eggy'|'coin'|'barrel'|'poison', eggyId, val, taken }]
-  let bosses = []; // [{ z, wave, hunterId, req, triggered, defeated }]
+  let bosses = []; // [{ z, stageNum, hunterId, req, triggered, defeated }]
   let activeBoss = null;
   let clashTickTimer = 0;
   let clashHitStep = 0;
@@ -115,11 +134,30 @@ export function createDetail(progress, bridge) {
   let dragMoved = 0;
 
   let soundRect = null;
+  let cashOutRect = null;
   let resultBtnRect = null;
+  let resultExtraBtnRect = null;
+
+  function addScore(pts) {
+    if (pts <= 0) return 0;
+    const gained = Math.round(pts);
+    score += gained;
+    progress.score = Math.max(progress.score || 0, score);
+    const gRes = endlessGoal.updateScore(score);
+    const safe = bridge.getSafeRect();
+    if (gRes.justBrokeBest) {
+      audio.play('firework', 0.82, 1.15);
+      juice.floatText(W * 0.5, safe.top + 96, `🏆 破最高纪录! ${score}分!`, '#FDE047', 21);
+    } else if (gRes.leveledUp) {
+      audio.play('win', 0.76, 1.18);
+      juice.floatText(W * 0.5, safe.top + 96, `🎯 晋升 ${gRes.unlockedTitle}!`, '#38BDF8', 20);
+    }
+    return gained;
+  }
 
   function roadGeometry(relZ) {
     const safe = bridge.getSafeRect();
-    const horizonY = safe.top + 86;
+    const horizonY = safe.top + 94;
     const squadY = safe.bottom - 108;
     const clamped = Math.max(0, relZ);
     const pz = clamped * clamped * 0.36 + clamped * 0.64;
@@ -129,37 +167,69 @@ export function createDetail(progress, bridge) {
     return { y, halfW, scale, horizonY, squadY };
   }
 
-  function addDualPair(z, wave, optA, optB) {
+  function addDualPair(z, stageNum, optA, optB) {
     const swap = Math.random() < 0.5;
     const leftOpt = swap ? optB : optA;
     const rightOpt = swap ? optA : optB;
+    const pid = `g${++gateSeq}`;
     gates.push({
       ...leftOpt,
       z,
-      wave,
+      stageNum,
       baseLaneX: -0.48,
       laneX: -0.48,
       halfSpan: 0.45,
       movingAmp: 0,
       triggered: false,
-      pairId: `w${wave}`,
+      pairId: pid,
     });
     gates.push({
       ...rightOpt,
       z,
-      wave,
+      stageNum,
       baseLaneX: 0.48,
       laneX: 0.48,
       halfSpan: 0.45,
       movingAmp: 0,
       triggered: false,
-      pairId: `w${wave}`,
+      pairId: pid,
     });
   }
 
-  function addGapItems(zStart, zEnd, seed) {
+  function addMovingGatePair(zBase, stageNum, freq, phase0, goodOpt, trapOpt) {
+    gates.push({
+      ...goodOpt,
+      z: zBase,
+      stageNum,
+      baseLaneX: 0,
+      laneX: 0,
+      halfSpan: 0.42,
+      movingAmp: 0.49,
+      movingFreq: freq,
+      movingPhase: phase0,
+      triggered: false,
+      pairId: `m${++gateSeq}`,
+    });
+    gates.push({
+      ...trapOpt,
+      z: zBase + 0.75,
+      stageNum,
+      baseLaneX: 0,
+      laneX: 0,
+      halfSpan: 0.38,
+      movingAmp: 0.49,
+      movingFreq: freq,
+      movingPhase: phase0 + Math.PI,
+      triggered: false,
+      pairId: `m${++gateSeq}`,
+    });
+  }
+
+  function addGapItems(zStart, zEnd, seed, stageNum = 1) {
     const mid = (zStart + zEnd) * 0.5;
     const side = seed % 2 === 0 ? -0.45 : 0.45;
+    const eggyVal = stageNum >= 3 ? 2 : 1;
+    const hazardVal = Math.min(6, 2 + Math.floor((stageNum - 1) * 0.8));
     items.push({
       z: zStart + 0.42,
       baseLaneX: side,
@@ -168,7 +238,7 @@ export function createDetail(progress, bridge) {
       movePhase: 0,
       kind: 'eggy',
       eggyId: EGGY_IDS[seed % EGGY_IDS.length],
-      val: 1,
+      val: eggyVal,
       taken: false,
     });
     items.push({
@@ -178,7 +248,7 @@ export function createDetail(progress, bridge) {
       moveAmp: seed >= 3 ? 0.52 : 0,
       movePhase: seed * 1.3,
       kind: seed % 2 === 0 ? 'barrel' : 'poison',
-      val: 2,
+      val: hazardVal,
       taken: false,
     });
     items.push({
@@ -189,189 +259,205 @@ export function createDetail(progress, bridge) {
       movePhase: 0,
       kind: seed % 3 === 0 ? 'coin' : 'eggy',
       eggyId: EGGY_IDS[(seed + 2) % EGGY_IDS.length],
-      val: seed % 3 === 0 ? 40 : 1,
+      val: seed % 3 === 0 ? 40 + stageNum * 15 : eggyVal,
       taken: false,
     });
   }
 
-  function buildWorld() {
-    gates = [];
-    items = [];
-    bosses = [];
+  function appendNextStageChunk() {
+    const stageNum = nextStageToGen++;
 
-    // Starter +1 Eggies right ahead (z = 0.85 & z = 1.42) + Wave 1 dual gates at z = 2.05 (zero empty stretch!)
-    items.push({
-      z: 0.85,
-      baseLaneX: 0,
-      laneX: 0,
-      moveAmp: 0,
-      movePhase: 0,
-      kind: 'eggy',
-      eggyId: EGGY_IDS[0],
-      val: 1,
-      taken: false,
-    });
-    items.push({
-      z: 1.42,
-      baseLaneX: 0.36,
-      laneX: 0.36,
-      moveAmp: 0,
-      movePhase: 0,
-      kind: 'eggy',
-      eggyId: EGGY_IDS[1],
-      val: 1,
-      taken: false,
-    });
+    if (stageNum === 1) {
+      // Starter +1 Eggies right ahead (z = 0.85 & z = 1.42) + Stage 1 dual gates at z = 2.05 (zero empty stretch!)
+      items.push({
+        z: 0.85,
+        baseLaneX: 0,
+        laneX: 0,
+        moveAmp: 0,
+        movePhase: 0,
+        kind: 'eggy',
+        eggyId: EGGY_IDS[0],
+        val: 1,
+        taken: false,
+      });
+      items.push({
+        z: 1.42,
+        baseLaneX: 0.36,
+        laneX: 0.36,
+        moveAmp: 0,
+        movePhase: 0,
+        kind: 'eggy',
+        eggyId: EGGY_IDS[1],
+        val: 1,
+        taken: false,
+      });
 
-    // Wave 1: +5 江湖虾米 vs ×2 分身神功
+      addDualPair(
+        2.05,
+        1,
+        { label: '+5', sub: '江湖虾米', icon: '🥚', op: 'add', val: 5, good: true, tag: 'recruit' },
+        { label: '×2', sub: '分身神功', icon: '✨', op: 'mul', val: 2, good: true, tag: 'clone' },
+      );
+
+      addGapItems(2.65, 4.55, 1, 1);
+      addDualPair(
+        5.15,
+        1,
+        { label: '+12', sub: '咸鱼神兵', icon: '🐟', sprite: 'prop_fish', op: 'add', val: 12, good: true, tag: 'fish' },
+        { label: '÷2', sub: '天雷陷阱', icon: '⚡', op: 'div', val: 2, good: false, tag: 'trap' },
+      );
+
+      addGapItems(5.75, 7.65, 2, 1);
+      addDualPair(
+        8.25,
+        1,
+        { label: '×2', sub: '电音狂暴', icon: '🎧', sprite: 'prop_headphones', op: 'mul', val: 2, good: true, tag: 'disco' },
+        { label: '-8', sub: '独木断桥', icon: '🕳️', op: 'sub', val: 8, good: false, tag: 'trap' },
+      );
+
+      addGapItems(8.85, 10.75, 3, 1);
+      bosses.push({
+        z: 11.45,
+        stageNum: 1,
+        hunterId: 'clown',
+        req: 18,
+        triggered: false,
+        defeated: false,
+      });
+      nextSpawnZ = 12.25;
+      return;
+    }
+
+    if (stageNum === 2) {
+      const z0 = nextSpawnZ;
+      addGapItems(z0, z0 + 1.90, 4, 2);
+      addMovingGatePair(
+        z0 + 2.55,
+        2,
+        2.3,
+        0,
+        { label: '+16', sub: '绿蛋援军', icon: '🥚', op: 'add', val: 16, good: true, tag: 'green' },
+        { label: '-40%', sub: '迷魂毒雾', icon: '☠️', op: 'pct40', val: 0.4, good: false, tag: 'trap' },
+      );
+
+      addGapItems(z0 + 3.95, z0 + 5.85, 5, 2);
+      addDualPair(
+        z0 + 6.45,
+        2,
+        { label: '×2', sub: '分身神功', icon: '🔥', op: 'mul', val: 2, good: true, tag: 'clone' },
+        { label: '-10', sub: '滚木机关', icon: '🪵', op: 'sub', val: 10, good: false, tag: 'trap' },
+      );
+
+      addGapItems(z0 + 7.05, z0 + 8.95, 6, 2);
+      addMovingGatePair(
+        z0 + 9.60,
+        2,
+        2.55,
+        0.7,
+        { label: '+22', sub: '万剑咸鱼', icon: '🐟', sprite: 'prop_fish', op: 'add', val: 22, good: true, tag: 'fish' },
+        { label: '÷2', sub: '天雷劫阵', icon: '⚡', op: 'div', val: 2, good: false, tag: 'trap' },
+      );
+
+      addGapItems(z0 + 11.00, z0 + 12.90, 7, 2);
+      bosses.push({
+        z: z0 + 13.65,
+        stageNum: 2,
+        hunterId: Math.random() < 0.5 ? 'elephant' : 'shenzhao',
+        req: 58,
+        triggered: false,
+        defeated: false,
+      });
+      nextSpawnZ = z0 + 14.55;
+      return;
+    }
+
+    // Stage 3..∞: Endless High-Tier Jianghu Escalation (+26/+30/+36, ×2, ×3 gates + rotating tough Stage Bosses!)
+    const tier = stageNum - 2;
+    const z0 = nextSpawnZ;
+    const freq = Math.min(3.35, 2.4 + tier * 0.14);
+    const addBig = Math.min(38, 26 + tier * 4); // +30 at Stage 3, +34 at Stage 4, +38 at Stage 5+
+    const subTrap = Math.min(28, 12 + tier * 3);
+    const seedBase = stageNum * 4;
+
+    // Encounter 1: High-tier +30 Reinforcements vs Trap
+    addGapItems(z0, z0 + 1.85, seedBase, stageNum);
+    const z1 = z0 + 2.50;
+    if (stageNum % 2 === 1) {
+      addDualPair(
+        z1,
+        stageNum,
+        { label: `+${addBig}`, sub: '御林咸鱼', icon: '🐟', sprite: 'prop_fish', op: 'add', val: addBig, good: true, tag: 'fish' },
+        { label: `-${subTrap}`, sub: '断魂滚木', icon: '🪵', op: 'sub', val: subTrap, good: false, tag: 'trap' },
+      );
+    } else {
+      addMovingGatePair(
+        z1,
+        stageNum,
+        freq,
+        stageNum * 0.6,
+        { label: `+${addBig}`, sub: '江湖义军', icon: '🥚', op: 'add', val: addBig, good: true, tag: 'recruit' },
+        { label: '-40%', sub: '迷魂毒雾', icon: '☠️', op: 'pct40', val: 0.4, good: false, tag: 'trap' },
+      );
+    }
+
+    // Encounter 2: ×2 / ×3 Multiplier Gate Showdown!
+    const zGap2 = stageNum % 2 === 1 ? z1 + 0.60 : z1 + 1.35;
+    addGapItems(zGap2, zGap2 + 1.85, seedBase + 1, stageNum);
+    const z2 = zGap2 + 2.50;
+    const useTripleMid = stageNum % 2 === 1;
     addDualPair(
-      2.05,
-      1,
-      { label: '+5', sub: '江湖虾米', icon: '🥚', op: 'add', val: 5, good: true, tag: 'recruit' },
-      { label: '×2', sub: '分身神功', icon: '✨', op: 'mul', val: 2, good: true, tag: 'clone' },
+      z2,
+      stageNum,
+      useTripleMid
+        ? { label: '×3', sub: '三花聚顶', icon: '🔥', op: 'mul', val: 3, good: true, tag: 'clone' }
+        : { label: '×2', sub: '电音狂暴', icon: '🎧', sprite: 'prop_headphones', op: 'mul', val: 2, good: true, tag: 'disco' },
+      { label: '÷2', sub: '天雷劫阵', icon: '⚡', op: 'div', val: 2, good: false, tag: 'trap' },
     );
 
-    // Wave 2: 🐟 咸鱼神兵 (+12) vs ⚡ 天雷陷阱 (÷2)
-    addGapItems(2.65, 4.55, 1);
-    addDualPair(
-      5.15,
-      2,
-      { label: '+12', sub: '咸鱼神兵', icon: '🐟', sprite: 'prop_fish', op: 'add', val: 12, good: true, tag: 'fish' },
-      { label: '÷2', sub: '天雷陷阱', icon: '⚡', op: 'div', val: 2, good: false, tag: 'trap' },
+    // Encounter 3: Moving Horizontal Gate (pairs ×2 with ×3 so every Stage 3+ features both ×2 and ×3!)
+    addGapItems(z2 + 0.60, z2 + 2.45, seedBase + 2, stageNum);
+    const z3 = z2 + 3.10;
+    addMovingGatePair(
+      z3,
+      stageNum,
+      freq + 0.15,
+      stageNum * 1.1,
+      useTripleMid
+        ? { label: '×2', sub: '分身神功', icon: '✨', op: 'mul', val: 2, good: true, tag: 'clone' }
+        : { label: '×3', sub: '乾坤分身', icon: '🔥', op: 'mul', val: 3, good: true, tag: 'clone' },
+      { label: '-40%', sub: '修罗血雾', icon: '☠️', op: 'pct40', val: 0.4, good: false, tag: 'trap' },
     );
 
-    // Wave 3: 🎧 电音狂暴 (×2) vs 🕳️ 独木断桥 (-8)
-    addGapItems(5.75, 7.65, 2);
-    addDualPair(
-      8.25,
-      3,
-      { label: '×2', sub: '电音狂暴', icon: '🎧', sprite: 'prop_headphones', op: 'mul', val: 2, good: true, tag: 'disco' },
-      { label: '-8', sub: '独木断桥', icon: '🕳️', op: 'sub', val: 8, good: false, tag: 'trap' },
-    );
-
-    // Wave 4: MID-BOSS CLASH — 惊魂小丑 战力 18
-    addGapItems(8.85, 10.75, 3);
+    // Stage Boss Clash!
+    addGapItems(z3 + 1.35, z3 + 3.20, seedBase + 3, stageNum);
+    const zBoss = z3 + 3.90;
+    const bossHunterId = STAGE_BOSS_POOL[(stageNum - 1) % STAGE_BOSS_POOL.length];
+    const bossReq = Math.min(240, 68 + tier * 22);
     bosses.push({
-      z: 11.45,
-      wave: 4,
-      hunterId: 'clown',
-      req: 18,
-      isFinal: false,
+      z: zBoss,
+      stageNum,
+      hunterId: bossHunterId,
+      req: bossReq,
       triggered: false,
       defeated: false,
     });
 
-    // Wave 5: MOVING HORIZONTAL GATES — +15 绿蛋援军 vs ☠️ 迷魂毒雾 (-40%)
-    addGapItems(12.25, 14.15, 4);
-    gates.push({
-      z: 14.80,
-      wave: 5,
-      baseLaneX: 0,
-      laneX: 0,
-      halfSpan: 0.42,
-      movingAmp: 0.48,
-      movingFreq: 2.3,
-      movingPhase: 0,
-      label: '+15',
-      sub: '绿蛋援军',
-      icon: '🥚',
-      op: 'add',
-      val: 15,
-      good: true,
-      tag: 'green',
-      triggered: false,
-      pairId: 'w5a',
-    });
-    gates.push({
-      z: 15.55,
-      wave: 5,
-      baseLaneX: 0,
-      laneX: 0,
-      halfSpan: 0.38,
-      movingAmp: 0.48,
-      movingFreq: 2.3,
-      movingPhase: Math.PI,
-      label: '-40%',
-      sub: '迷魂毒雾',
-      icon: '☠️',
-      op: 'pct40',
-      val: 0.4,
-      good: false,
-      tag: 'trap',
-      triggered: false,
-      pairId: 'w5b',
-    });
-
-    // Wave 6: Dual Gate — ×2 分身神功 vs 🪵 滚木机关 (-10)
-    addGapItems(16.20, 18.10, 5);
-    addDualPair(
-      18.70,
-      6,
-      { label: '×2', sub: '分身神功', icon: '🔥', op: 'mul', val: 2, good: true, tag: 'clone' },
-      { label: '-10', sub: '滚木机关', icon: '🪵', op: 'sub', val: 10, good: false, tag: 'trap' },
-    );
-
-    // Wave 7: MOVING HORIZONTAL GATES — 🐟 万剑咸鱼 (+18) vs ⚡ 天雷劫阵 (÷2)
-    addGapItems(19.30, 21.20, 6);
-    gates.push({
-      z: 21.85,
-      wave: 7,
-      baseLaneX: 0,
-      laneX: 0,
-      halfSpan: 0.42,
-      movingAmp: 0.50,
-      movingFreq: 2.6,
-      movingPhase: 0.7,
-      label: '+18',
-      sub: '万剑咸鱼',
-      icon: '🐟',
-      sprite: 'prop_fish',
-      op: 'add',
-      val: 18,
-      good: true,
-      tag: 'fish',
-      triggered: false,
-      pairId: 'w7a',
-    });
-    gates.push({
-      z: 22.60,
-      wave: 7,
-      baseLaneX: 0,
-      laneX: 0,
-      halfSpan: 0.38,
-      movingAmp: 0.50,
-      movingFreq: 2.6,
-      movingPhase: 0.7 + Math.PI,
-      label: '÷2',
-      sub: '天雷劫阵',
-      icon: '⚡',
-      op: 'div',
-      val: 2,
-      good: false,
-      tag: 'trap',
-      triggered: false,
-      pairId: 'w7b',
-    });
-
-    // Wave 8: FINAL BOSS CLASH — 疯象·莫比 or 沈昭 战力 65
-    addGapItems(23.25, 25.15, 7);
-    const finalBossId = Math.random() < 0.5 ? 'elephant' : 'shenzhao';
-    bosses.push({
-      z: 25.90,
-      wave: 8,
-      hunterId: finalBossId,
-      req: 65,
-      isFinal: true,
-      triggered: false,
-      defeated: false,
-    });
+    nextSpawnZ = zBoss + 1.05;
   }
 
   function buildRun() {
     phase = 'run';
+    resumePhase = 'run';
+    voluntaryCashOut = false;
     phaseTimer = 0;
     worldZ = 0;
-    currentWave = 1;
+    currentStage = 1;
+    bossesCleared = 0;
+    peakSquad = 3;
+    nextSpawnZ = 0;
+    nextStageToGen = 1;
+    gateSeq = 0;
+    goldFlash = 0;
 
     squadCount = 3;
     badgePop = 0;
@@ -381,9 +467,12 @@ export function createDetail(progress, bridge) {
     score = 0;
     fishGates = 0;
     discoGates = 0;
-    wonRun = false;
     failReasonText = '';
     lastBossId = 'clown';
+
+    gates = [];
+    items = [];
+    bosses = [];
 
     activeBoss = null;
     clashTickTimer = 0;
@@ -397,8 +486,10 @@ export function createDetail(progress, bridge) {
     dragging = false;
     dragPid = null;
     juice.clear();
+    endlessGoal.reset();
 
-    buildWorld();
+    appendNextStageChunk();
+    appendNextStageChunk();
   }
 
   function scatterLostEggies(count) {
@@ -422,9 +513,9 @@ export function createDetail(progress, bridge) {
   }
 
   function triggerWipeout(reason, bossId = 'clown') {
+    voluntaryCashOut = false;
     phase = 'wipeout';
     phaseTimer = 0;
-    wonRun = false;
     failReasonText = reason;
     lastBossId = bossId;
     scatterLostEggies(Math.max(6, squadCount));
@@ -445,9 +536,9 @@ export function createDetail(progress, bridge) {
 
     const prev = squadCount;
     if (g.op === 'add') {
-      squadCount += g.val;
+      squadCount = Math.min(999, squadCount + g.val);
     } else if (g.op === 'mul') {
-      squadCount *= g.val;
+      squadCount = Math.min(999, squadCount * g.val);
     } else if (g.op === 'sub') {
       squadCount -= g.val;
     } else if (g.op === 'div') {
@@ -455,6 +546,7 @@ export function createDetail(progress, bridge) {
     } else if (g.op === 'pct40') {
       squadCount = Math.floor(squadCount * 0.6);
     }
+    peakSquad = Math.max(peakSquad, squadCount);
 
     badgePop = 1.0;
     const geo = roadGeometry(1.0);
@@ -463,12 +555,12 @@ export function createDetail(progress, bridge) {
 
     if (g.good) {
       const gained = Math.max(0, squadCount - prev);
-      score += 120 + gained * 10;
+      addScore(120 + gained * 10);
       if (g.tag === 'fish') {
         fishGates++;
         audio.play('fish_slap', 0.85, 1.08);
       }
-      audio.playCombo('combo', Math.min(9, currentWave), 0.84);
+      audio.playCombo('combo', Math.min(9, currentStage + 1), 0.84);
       audio.play('pop', 0.75, 1.2);
       if (g.op === 'mul') {
         juice.hitStop(0.035);
@@ -496,43 +588,45 @@ export function createDetail(progress, bridge) {
       juice.burst(sx, sy - 16, 20, ['#EF4444', '#A855F7', '#FFFFFF'], 260, 7);
       juice.floatText(sx, sy - 56, `${g.sub} ${g.label}! (-${lost}蛋)`, '#FF595E', 24);
       if (squadCount <= 0) {
-        triggerWipeout(`误闯${g.sub}全军覆没!`, currentWave <= 4 ? 'clown' : 'elephant');
+        const nextB = bosses.find((b) => !b.defeated);
+        triggerWipeout(`误闯${g.sub}全军覆没!`, nextB ? nextB.hunterId : lastBossId);
       }
     }
   }
 
   function computeEnding() {
-    if (!wonRun) {
+    const snap = endlessGoal.getSnapshot(score);
+    if (!voluntaryCashOut && squadCount <= 0) {
       return {
-        title: '鼻青脸肿小虾米',
-        badge: `💥 ${failReasonText || '被Boss一脚踢飞!'}`,
-        subtitle: '瞄准青金色倍增门 · 躲开红紫陷阱再来一局!',
+        title: bossesCleared >= 2 ? snap.currentTitle : '鼻青脸肿小虾米',
+        badge: `💥 ${failReasonText || '被守关大将踢飞!'}`,
+        subtitle: `连破 ${bossesCleared} 重江湖关 · 巅峰 ${peakSquad} 蛋 · 最高 ${endlessGoal.best} 分`,
         img: assets.getHunter(lastBossId),
         accent: '#FF595E',
       };
     }
-    if (squadCount >= 90) {
+    if (bossesCleared >= 3 || peakSquad >= 110) {
       return {
-        title: '👑 百蛋武林盟主',
-        badge: `🥚 终局 ${squadCount} 只蛋仔大军碾压终极Boss!`,
-        subtitle: '算无遗策选对每道倍增门 · 惊魂江湖第一人!',
+        title: `${snap.currentTitle} · 无双盟主`,
+        badge: `⛩️ 连撞 ${bossesCleared} 关守将 · 杀至第 ${currentStage} 重江湖关!`,
+        subtitle: `巅峰统率 ${peakSquad} 只蛋仔大军 · 历史最高 ${endlessGoal.best} 分`,
         img: assets.getEggy('yellow', 'pose'),
         accent: '#FFD43B',
       };
     }
     if (fishGates >= 1) {
       return {
-        title: '🐟 咸鱼江湖霸主',
-        badge: `🐟 率 ${squadCount} 只咸鱼大军拍飞终极Boss!`,
-        subtitle: '咸鱼神兵加成拉满 · Boss连夜逃出江湖!',
+        title: `${snap.currentTitle} · 咸鱼掌门`,
+        badge: `🐟 已破 ${bossesCleared} 关 · 现统率 ${squadCount} 只蛋仔团!`,
+        subtitle: `巅峰兵力 ${peakSquad} 蛋 · 最高纪录 ${endlessGoal.best} 分`,
         img: assets.getProp('prop_fish'),
         accent: '#FFD43B',
       };
     }
     return {
-      title: '⚔️ 险胜过江龙',
-      badge: `🔥 率 ${squadCount} 只蛋仔惊险撞飞终极Boss!`,
-      subtitle: '再攒满 90 只蛋仔即可加冕【百蛋武林盟主】!',
+      title: snap.currentTitle,
+      badge: `⚔️ 闯至第 ${currentStage} 重江湖关 · 当前 ${squadCount} 只蛋仔`,
+      subtitle: `已撞飞 ${bossesCleared} 关守将 · 最高纪录 ${endlessGoal.best} 分`,
       img: assets.getEggy('red', 'pose'),
       accent: '#38BDF8',
     };
@@ -546,6 +640,7 @@ export function createDetail(progress, bridge) {
   function update(dt) {
     t += dt;
     badgePop = Math.max(0, badgePop - dt * 3.8);
+    goldFlash = Math.max(0, goldFlash - dt * 1.9);
     bossJoltY *= Math.exp(-16 * dt);
     bossSquash = Math.max(0, bossSquash - dt * 8.5);
     bossFlash = Math.max(0, bossFlash - dt * 8.5);
@@ -592,15 +687,6 @@ export function createDetail(progress, bridge) {
       return;
     }
 
-    if (phase === 'victory') {
-      phaseTimer += dt;
-      if (phaseTimer >= 1.15) {
-        phase = 'result';
-        phaseTimer = 0;
-      }
-      return;
-    }
-
     if (phase === 'clash' && activeBoss) {
       phaseTimer += simDt;
       clashTickTimer -= simDt;
@@ -629,46 +715,46 @@ export function createDetail(progress, bridge) {
       if (phaseTimer >= 0.92) {
         const bInfo = hunterById(activeBoss.hunterId);
         if (squadCount >= activeBoss.req) {
-          // BOSS BLASTED INTO THE SKY!
+          // BOSS BLASTED INTO THE SKY — SEAMLESS ENDLESS STAGE BREAKTHROUGH!
           activeBoss.defeated = true;
           bossFly = {
             hunterId: activeBoss.hunterId,
             x: bx,
             y: by,
-            vx: (Math.random() < 0.5 ? -1 : 1) * 190,
-            vy: -760,
+            vx: (Math.random() < 0.5 ? -1 : 1) * 195,
+            vy: -780,
             rot: 0,
           };
-          const bonus = activeBoss.isFinal ? 800 : 500;
-          score += bonus + squadCount * (activeBoss.isFinal ? 12 : 5);
-          if (!activeBoss.isFinal) {
-            squadCount = Math.max(10, squadCount - 5);
-          }
-          audio.play('rocket', 0.9, 1.05);
-          audio.play('firework', 0.88, 1.0);
-          audio.play('win', 0.85, 1.08);
+          bossesCleared++;
+          const clearedStage = activeBoss.stageNum;
+          currentStage = clearedStage + 1;
+          const remainingSquad = squadCount;
+          const bonus = addScore(520 + clearedStage * 160 + remainingSquad * 8);
+          squadCount = Math.min(48, Math.max(12, Math.round(remainingSquad * 0.65)));
+          badgePop = 1.0;
+          goldFlash = 0.85;
+
+          audio.play('win', 0.88, 1.08);
+          audio.play('firework', 0.88, 1.02);
+          audio.play('rocket', 0.90, 1.05);
           juice.hitStop(0.06);
           juice.flash('#FEF08A', 0.25, 0.09);
           juice.punch(16, 0, -1, 0.034);
-          juice.slash(bx, by, 0.38, 122, '#FFD43B', 9);
+          juice.slash(bx, by, 0.38, 124, '#FFD43B', 9);
           juice.burst(bx, by, 38, ['#FFD43B', '#4CC9F0', '#FF7EB6', '#8CE99A'], 380, 9);
-          juice.ring(bx, by, 150, '#FFD43B');
-          juice.floatText(W * 0.5, by - 48, `🚀 撞飞${bInfo.short}! +${bonus}`, '#FFD43B', 27);
+          juice.ring(bx, by, 155, '#FFD43B');
+          juice.floatText(W * 0.5, by - 64, `⛩️ 撞飞第 ${clearedStage} 关守将! +${bonus}`, '#FFD43B', 22);
+          juice.floatText(W * 0.5, by - 34, `继承精锐兵力(${squadCount}蛋) · 杀入第 ${currentStage} 重江湖关!`, '#38BDF8', 17.5);
 
-          if (activeBoss.isFinal) {
-            wonRun = true;
-            phase = 'victory';
-            phaseTimer = 0;
-          } else {
-            activeBoss = null;
-            phase = 'run';
-            phaseTimer = 0;
-          }
+          activeBoss = null;
+          phase = 'run';
+          phaseTimer = 0;
         } else {
           // Squad count < Boss requirement -> hilarious wipeout!
+          const failedBossId = activeBoss.hunterId;
           const lackMsg = `仅${squadCount}蛋(需${activeBoss.req}) · 被${bInfo.short}一脚踢飞!`;
           activeBoss = null;
-          triggerWipeout(lackMsg, bosses[bosses.length - 1]?.triggered ? bosses[bosses.length - 1].hunterId : 'clown');
+          triggerWipeout(lackMsg, failedBossId);
         }
       }
       return;
@@ -676,20 +762,20 @@ export function createDetail(progress, bridge) {
 
     if (phase !== 'run') return;
 
+    // Stream upcoming Jianghu stages seamlessly ahead & prune passed entities behind camera!
+    while (nextSpawnZ - worldZ < VIEW_DIST * 3.5) {
+      appendNextStageChunk();
+    }
+    const pruneZ = worldZ - 1.6;
+    while (items.length > 0 && items[0].z < pruneZ) items.shift();
+    while (gates.length > 0 && gates[0].z < pruneZ) gates.shift();
+    while (bosses.length > 0 && bosses[0].z < pruneZ && bosses[0] !== activeBoss) bosses.shift();
+
     squadLaneX += (targetLaneX - squadLaneX) * (1 - Math.exp(-24 * simDt));
 
-    // Scroll forward up the Jianghu bridge!
-    worldZ += RUN_SPEED * simDt;
-
-    // Track current wave (1..8) for HUD
-    if (worldZ < 2.35) currentWave = 1;
-    else if (worldZ < 5.45) currentWave = 2;
-    else if (worldZ < 8.55) currentWave = 3;
-    else if (worldZ < 11.85) currentWave = 4;
-    else if (worldZ < 15.90) currentWave = 5;
-    else if (worldZ < 19.00) currentWave = 6;
-    else if (worldZ < 22.95) currentWave = 7;
-    else currentWave = 8;
+    // Scroll forward up the endless Jianghu bridge!
+    const curRunSpeed = RUN_SPEED * Math.min(1.26, 1 + (currentStage - 1) * 0.032);
+    worldZ += curRunSpeed * simDt;
 
     // Check road collectibles & obstacles
     const geoSquad = roadGeometry(1.0);
@@ -702,18 +788,19 @@ export function createDetail(progress, bridge) {
         if (Math.abs(squadLaneX - it.laneX) <= 0.34) {
           it.taken = true;
           if (it.kind === 'eggy') {
-            squadCount += it.val;
-            score += 30;
+            squadCount = Math.min(999, squadCount + it.val);
+            peakSquad = Math.max(peakSquad, squadCount);
+            addScore(30 * it.val);
             badgePop = 0.7;
             audio.playCombo('pop', Math.min(9, Math.max(0, squadCount - 3)), 0.76);
             juice.slash(sx, sy - 14, 0.4, 44, '#8CE99A', 4);
             juice.burst(sx, sy - 10, 10, ['#FFD43B', '#8CE99A', '#FFFFFF'], 190, 5);
             juice.floatText(sx, sy - 44, `+${it.val} 援军!`, '#8CE99A', 20);
           } else if (it.kind === 'coin') {
-            score += it.val;
+            const cPts = addScore(it.val);
             audio.play('coin', 0.8, 1.2);
             juice.burst(sx, sy - 12, 12, ['#FFD43B', '#FEF08A'], 200, 5);
-            juice.floatText(sx, sy - 44, `🪙 +${it.val}分`, '#FFD43B', 20);
+            juice.floatText(sx, sy - 44, `🪙 +${cPts}分`, '#FFD43B', 20);
           } else {
             // Rolling barrel or poison puddle!
             squadCount -= it.val;
@@ -724,7 +811,8 @@ export function createDetail(progress, bridge) {
             juice.slash(sx, sy - 14, 0.4, 54, '#FF595E', 5);
             juice.floatText(sx, sy - 44, `-${it.val} 踩中机关!`, '#FF595E', 20);
             if (squadCount <= 0) {
-              triggerWipeout('踩中机关全军覆没!', currentWave <= 4 ? 'clown' : 'elephant');
+              const nextB = bosses.find((b) => !b.defeated);
+              triggerWipeout('踩中机关全军覆没!', nextB ? nextB.hunterId : lastBossId);
               return;
             }
           }
@@ -755,11 +843,12 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // Check Boss Clashes (Wave 4 Mid-Boss & Wave 8 Final Boss)
+    // Check Stage Boss Clashes!
     for (const b of bosses) {
       if (b.triggered) continue;
       if (worldZ >= b.z - 0.18) {
         b.triggered = true;
+        currentStage = b.stageNum;
         lastBossId = b.hunterId;
         activeBoss = b;
         phase = 'clash';
@@ -779,7 +868,10 @@ export function createDetail(progress, bridge) {
   function pointer(type, pt) {
     if (type === 'pointerdown') {
       audio.unlock();
-      if (soundRect && hitRect(pt, soundRect)) {
+      const canCashOut = phase === 'run' || phase === 'clash';
+      const hitSound = soundRect && hitRect(pt, soundRect);
+      const hitCash = canCashOut && cashOutRect && hitRect(pt, cashOutRect);
+      if (hitSound && (!hitCash || pt.y < (soundRect.y + soundRect.h * 0.5 + cashOutRect.y + cashOutRect.h * 0.5) * 0.5)) {
         audio.toggleMute();
         if (!audio.muted) audio.play('click', 0.6);
         return;
@@ -787,8 +879,28 @@ export function createDetail(progress, bridge) {
       if (phase === 'result') {
         if (resultBtnRect && hitRect(pt, resultBtnRect)) {
           audio.play('click', 0.7, 1.1);
-          restart();
+          if (voluntaryCashOut) {
+            voluntaryCashOut = false;
+            phase = resumePhase;
+          } else {
+            restart();
+          }
+          return;
         }
+        if (resultExtraBtnRect && hitRect(pt, resultExtraBtnRect)) {
+          audio.play('click', 0.7, 1.05);
+          restart();
+          return;
+        }
+        return;
+      }
+      if (hitCash) {
+        resumePhase = phase;
+        voluntaryCashOut = true;
+        phase = 'result';
+        dragging = false;
+        dragPid = null;
+        audio.play('win', 0.72, 1.12);
         return;
       }
       if (phase === 'run') {
@@ -831,7 +943,7 @@ export function createDetail(progress, bridge) {
 
   function drawJianghuBridge(ctx, w, h) {
     const safe = bridge.getSafeRect();
-    const horizonY = safe.top + 86;
+    const horizonY = safe.top + 94;
     const squadY = safe.bottom - 108;
 
     // Sunset Jianghu sky (offscreen-baked — 100% immune to C2D-06 & Android cross-frame gradient bugs!)
@@ -1031,7 +1143,7 @@ export function createDetail(progress, bridge) {
       const hop = Math.abs(Math.sin(t * 10 + it.z * 3)) * 8 * s;
       drawSprite(ctx, assets.getEggy(it.eggyId, 'pose'), ix, iy - 16 * s - hop, 44 * s, 44 * s, { shadow: true });
       if (s > 0.55) {
-        drawBadge(ctx, ix, iy - 42 * s - hop, '+1🥚', {
+        drawBadge(ctx, ix, iy - 42 * s - hop, `+${it.val}🥚`, {
           bg: 'rgba(20,83,45,0.9)',
           color: '#8CE99A',
           border: '#22C55E',
@@ -1055,7 +1167,7 @@ export function createDetail(progress, bridge) {
       ctx.textBaseline = 'middle';
       ctx.fillText('★', ix, iy - 15 * s + bob);
     } else if (it.kind === 'barrel') {
-      // Rolling wooden barrel hazard (-2)
+      // Rolling wooden barrel hazard
       ctx.translate(ix, iy - 16 * s);
       ctx.rotate(t * 6);
       ctx.fillStyle = '#92400E';
@@ -1069,10 +1181,10 @@ export function createDetail(progress, bridge) {
         ctx.fillStyle = '#FCA5A5';
         ctx.font = `900 ${Math.round(12 * s)}px system-ui, sans-serif`;
         ctx.textAlign = 'center';
-        ctx.fillText('-2', 0, -24 * s);
+        ctx.fillText(`-${it.val}`, 0, -24 * s);
       }
     } else {
-      // Bubbling purple poison puddle (-2)
+      // Bubbling purple poison puddle
       ctx.fillStyle = 'rgba(147, 51, 234, 0.72)';
       ctx.beginPath();
       ctx.ellipse(ix, iy - 4 * s, 26 * s, 10 * s, 0, 0, Math.PI * 2);
@@ -1084,7 +1196,7 @@ export function createDetail(progress, bridge) {
         ctx.fillStyle = '#F5D0FE';
         ctx.font = `900 ${Math.round(12 * s)}px system-ui, sans-serif`;
         ctx.textAlign = 'center';
-        ctx.fillText('☠️-2', ix, iy - 20 * s);
+        ctx.fillText(`☠️-${it.val}`, ix, iy - 20 * s);
       }
     }
     ctx.restore();
@@ -1113,7 +1225,7 @@ export function createDetail(progress, bridge) {
     ctx.lineWidth = 2.5 * s;
     ctx.stroke();
 
-    const size = (b.isFinal ? 182 : 158) * s;
+    const size = (b.stageNum >= 3 ? 184 : (b.stageNum === 2 ? 174 : 160)) * s;
     const sq = isClashing ? bossSquash : 0;
     drawSprite(ctx, assets.getHunter(b.hunterId), bx, by - size * 0.44, size, size * 1.1, {
       rot: isClashing ? Math.sin(t * 46) * 0.11 : Math.sin(t * 5) * 0.05,
@@ -1134,12 +1246,11 @@ export function createDetail(progress, bridge) {
 
     if (s > 0.42) {
       const enough = squadCount >= b.req;
-      const tagTitle = b.isFinal ? '👹 终极Boss' : '👹 守关Boss';
-      drawBadge(ctx, bx, by - size * 0.96, `${tagTitle} ${hInfo.short} · 需 ${b.req} 只蛋仔!`, {
+      drawBadge(ctx, bx, by - size * 0.96, `👹 第${b.stageNum}关守将 ${hInfo.short} · 需 ${b.req} 蛋!`, {
         bg: enough ? 'rgba(20, 83, 45, 0.94)' : 'rgba(127, 29, 29, 0.94)',
         color: enough ? '#8CE99A' : '#FEF08A',
         border: enough ? '#22C55E' : '#EF4444',
-        fontSize: Math.max(11, Math.round(14 * Math.min(1.05, s + 0.15))),
+        fontSize: Math.max(11, Math.round(13.5 * Math.min(1.05, s + 0.15))),
         h: Math.max(24, Math.round(30 * Math.min(1.05, s + 0.15))),
         padX: 10,
       });
@@ -1172,7 +1283,7 @@ export function createDetail(progress, bridge) {
 
       let mx = centerX + sl.ox * spreadScale;
       let my = centerY + sl.oy * spreadScale;
-      let hop = Math.abs(Math.sin(t * 14 + sl.phase)) * 7;
+      const hop = Math.abs(Math.sin(t * 14 + sl.phase)) * 7;
       let pose = 'walk';
 
       // During Boss Clash, mini Eggies lunge rapidly into a dogpile on the Boss!
@@ -1180,9 +1291,6 @@ export function createDetail(progress, bridge) {
         const lunge = Math.abs(Math.sin(t * 18 + sl.phase));
         mx = mx + (W * 0.5 - mx) * (0.35 + lunge * 0.45);
         my = my - lunge * 46 - 14;
-        pose = 'pose';
-      } else if (phase === 'victory') {
-        hop = Math.abs(Math.sin(t * 14 + sl.phase)) * 22;
         pose = 'pose';
       }
 
@@ -1264,30 +1372,63 @@ export function createDetail(progress, bridge) {
     }
   }
 
-  function drawHud(ctx, w) {
+  function drawHud(ctx) {
     const safe = bridge.getSafeRect();
-    const y = safe.top + 24;
+    const y1 = safe.top + 20;
+    const r1Right = Math.max(safe.left + 210, Math.min(safe.right, bridge.getRightSafeX(y1, 8)));
+    const pillH = 30;
 
-    drawBadge(ctx, safe.left + 46, y, `第${currentWave}/8关`, {
-      bg: 'rgba(28,18,13,0.88)',
-      color: '#FFD43B',
-      border: '#FFD43B',
-      fontSize: 14,
-      h: 32,
-      padX: 11,
-    });
+    ctx.save();
+    const stgX = safe.left;
+    const stgW = 86;
+    ctx.fillStyle = 'rgba(28, 18, 13, 0.90)';
+    roundRectPath(ctx, stgX, y1 - pillH * 0.5, stgW, pillH, 15);
+    ctx.fill();
+    ctx.strokeStyle = '#FFD43B';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
 
-    const nextReq = currentWave <= 4 ? '小丑需18蛋' : '终极Boss需65蛋';
-    drawBadge(ctx, w * 0.5, y, `${nextReq} · ${score}分`, {
-      bg: 'rgba(28,18,13,0.88)',
-      color: '#FFFFFF',
-      border: 'rgba(255,212,59,0.35)',
-      fontSize: 13,
-      h: 32,
-      padX: 11,
-    });
+    ctx.fillStyle = '#FFD43B';
+    ctx.font = '900 12.5px "PingFang SC", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`⛩️第${currentStage}重关`, stgX + stgW * 0.5, y1 + 0.5, stgW - 10);
 
-    soundRect = drawSoundButton(ctx, safe.right - 26, y, audio.muted);
+    const soundCx = r1Right - 22;
+    soundRect = drawSoundButton(ctx, soundCx, y1, audio.muted);
+
+    const midX = stgX + stgW + 6;
+    const midW = Math.max(110, soundCx - 27 - midX);
+    const nextBoss = activeBoss || bosses.find((b) => !b.defeated);
+    const enough = nextBoss ? squadCount >= nextBoss.req : true;
+
+    ctx.fillStyle = 'rgba(28, 18, 13, 0.88)';
+    roundRectPath(ctx, midX, y1 - pillH * 0.5, midW, pillH, 15);
+    ctx.fill();
+    ctx.strokeStyle = enough ? 'rgba(140, 233, 154, 0.55)' : 'rgba(255, 212, 59, 0.38)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    const nextReqStr = nextBoss
+      ? `${hunterById(nextBoss.hunterId).short}需${nextBoss.req}蛋`
+      : `守将已破${bossesCleared}`;
+    ctx.fillStyle = enough ? '#8CE99A' : '#FFFFFF';
+    ctx.font = '800 11.5px "PingFang SC", system-ui, sans-serif';
+    ctx.fillText(`${nextReqStr} · ${score}分`, midX + midW * 0.5, y1 + 0.5, midW - 12);
+    ctx.restore();
+
+    // Row 2: Always-visible Zeigarnik Near-Goal Bar + Voluntary Anytime Cash-Out Chip!
+    const y2 = safe.top + 53;
+    const r2Right = Math.max(safe.left + 210, Math.min(safe.right, bridge.getRightSafeX(y2, 8)));
+    const avail2 = r2Right - safe.left;
+    const chipW = 74;
+    const chipCx = r2Right - chipW * 0.5;
+    const zBarW = Math.max(128, Math.min(278, avail2 - chipW - 8));
+    const zBarCx = safe.left + zBarW * 0.5;
+    drawZeigarnikBar(ctx, zBarCx, y2, endlessGoal, score, { w: zBarW, h: 21 });
+    cashOutRect = (phase === 'run' || phase === 'clash')
+      ? drawCashOutChip(ctx, chipCx, y2, '🏆结算', { w: chipW, h: 26 })
+      : null;
   }
 
   function draw(ctx, w, h) {
@@ -1350,7 +1491,12 @@ export function createDetail(progress, bridge) {
     juice.draw(ctx);
     ctx.restore();
 
-    drawHud(ctx, w);
+    if (goldFlash > 0.01) {
+      ctx.fillStyle = `rgba(253, 224, 71, ${goldFlash * 0.22})`;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    drawHud(ctx);
 
     if (phase === 'result') {
       const end = computeEnding();
@@ -1361,11 +1507,14 @@ export function createDetail(progress, bridge) {
         subtitle: end.subtitle,
         img: end.img,
         accent: end.accent,
-        btnLabel: '再来一局',
+        btnLabel: voluntaryCashOut ? '继续闯关' : '再来一局',
+        extraBtnLabel: voluntaryCashOut ? '再来一局' : '',
       });
       resultBtnRect = res.btnRect;
+      resultExtraBtnRect = res.extraRect;
     } else {
       resultBtnRect = null;
+      resultExtraBtnRect = null;
     }
   }
 

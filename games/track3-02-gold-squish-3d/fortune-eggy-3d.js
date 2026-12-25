@@ -31,8 +31,8 @@ export const SSR_FORTUNE_SLIP = {
 export const SHELL_RARITIES = {
   gold: {
     id: 'gold',
-    name: '赤金招财宝壳',
-    shortTag: '🪙 赤金宝壳',
+    name: '赤金招财神蛋',
+    shortTag: '🪙 赤金招财蛋',
     mult: 1,
     pitchBoost: 0,
     borderColor: '#FFD43B',
@@ -45,10 +45,10 @@ export const SHELL_RARITIES = {
   },
   jade: {
     id: 'jade',
-    name: '翡翠灵玉宝壳',
-    shortTag: '💚 翡翠宝壳×2',
-    mult: 2,
-    pitchBoost: 0.16,
+    name: '翡翠龙纹神蛋',
+    shortTag: '💚 翡翠龙纹蛋',
+    mult: 1.35,
+    pitchBoost: 0.12,
     borderColor: '#34D399',
     bgColor: 'rgba(6, 58, 42, 0.88)',
     textColor: '#6EE7B7',
@@ -57,12 +57,26 @@ export const SHELL_RARITIES = {
     fx2D: ['#10B981', '#6EE7B7', '#D1FAE5', '#FFD43B'],
     fx3D: [0x10b981, 0x6ee7b7, 0xa7f3d0, 0xffd43b],
   },
+  amethyst: {
+    id: 'amethyst',
+    name: '紫金星河神蛋',
+    shortTag: '🌌 紫金星河蛋',
+    mult: 1.75,
+    pitchBoost: 0.19,
+    borderColor: '#C084FC',
+    bgColor: 'rgba(59, 7, 100, 0.88)',
+    textColor: '#E9D5FF',
+    barStart: '#7E22CE',
+    barEnd: '#FDE047',
+    fx2D: ['#C084FC', '#FDE047', '#38BDF8', '#FFFBEB'],
+    fx3D: [0xc084fc, 0xfde047, 0x38bdf8, 0xfffbeb],
+  },
   prismatic: {
     id: 'prismatic',
-    name: '七彩欧皇宝壳',
-    shortTag: '🌈 七彩宝壳×3',
-    mult: 3,
-    pitchBoost: 0.26,
+    name: '九彩鸿蒙皇蛋',
+    shortTag: '🌈 九彩鸿蒙蛋',
+    mult: 2.2,
+    pitchBoost: 0.25,
     borderColor: '#F472B6',
     bgColor: 'rgba(68, 12, 74, 0.90)',
     textColor: '#FDE047',
@@ -70,6 +84,20 @@ export const SHELL_RARITIES = {
     barEnd: '#38BDF8',
     fx2D: ['#F472B6', '#38BDF8', '#FDE047', '#C084FC', '#FFFFFF'],
     fx3D: [0xf472b6, 0x38bdf8, 0xfde047, 0xc084fc],
+  },
+  celestial: {
+    id: 'celestial',
+    name: '太极鸿蒙至尊蛋',
+    shortTag: '👑 鸿蒙至尊蛋',
+    mult: 2.6,
+    pitchBoost: 0.30,
+    borderColor: '#FDE047',
+    bgColor: 'rgba(88, 12, 28, 0.92)',
+    textColor: '#FFFBEB',
+    barStart: '#EF233C',
+    barEnd: '#FEF08A',
+    fx2D: ['#FFFBEB', '#FFD43B', '#FB7185', '#38BDF8', '#FDE047'],
+    fx3D: [0xfffbeb, 0xffd43b, 0xfb7185, 0x38bdf8],
   },
 };
 
@@ -658,8 +686,25 @@ export function createFortuneEggyStage(initialEggyIndex = 0, opts = {}) {
   let layerPhase = 'shell'; // 'shell' | 'aura' | 'opened'
   let auraTaps = 0;
   let currentRarity = SHELL_RARITIES.gold;
+  let pendingDropSplash = false;
+
+  const matryoshkaHalo = new THREE.Mesh(
+    new THREE.TorusGeometry(1.74, 0.036, 10, 48),
+    new THREE.MeshBasicMaterial({
+      color: 0xfde047,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+    })
+  );
+  matryoshkaHalo.rotation.x = Math.PI * 0.5;
+  matryoshkaHalo.position.set(0, BASE_EGGY_Y - 1.32, 0);
+  matryoshkaHalo.visible = false;
+  scene.add(matryoshkaHalo);
 
   const PRISMATIC_SHADES = [0xf472b6, 0x38bdf8, 0xfde047, 0xc084fc];
+  const AMETHYST_SHADES = [0xa855f7, 0x7e22ce, 0xfde047, 0x38bdf8];
+  const CELESTIAL_SHADES = [0xfffbeb, 0xffd43b, 0xfb7185, 0x38bdf8];
   const JADE_SHADES = [0x10b981, 0x34d399, 0x6ee7b7];
   const GOLD_SHADES = [0xffd740, 0xffc107, 0xffe066];
 
@@ -668,13 +713,24 @@ export function createFortuneEggyStage(initialEggyIndex = 0, opts = {}) {
     for (let k = 0; k < shellChunks.length; k++) {
       const mat = shellChunks[k].mesh.material;
       if (currentRarity.id === 'jade') {
-        mat.color.setHex(JADE_SHADES[k % JADE_SHADES.length]);
-        mat.metalness = 0.22;
-        mat.roughness = 0.08;
-        mat.emissive.setHex(0x065f46);
+        // Emerald jade with gleaming gold dragon-vein facets!
+        const isGoldVein = k % 4 === 0;
+        mat.color.setHex(isGoldVein ? 0xffd43b : JADE_SHADES[k % JADE_SHADES.length]);
+        mat.metalness = isGoldVein ? 0.88 : 0.24;
+        mat.roughness = isGoldVein ? 0.16 : 0.08;
+        mat.emissive.setHex(isGoldVein ? 0x7a4100 : 0x065f46);
         mat.emissiveIntensity = 0.34;
+        mat.transparent = !isGoldVein;
+        mat.opacity = isGoldVein ? 1.0 : 0.91;
+      } else if (currentRarity.id === 'amethyst') {
+        const isStarGold = k % 3 === 2;
+        mat.color.setHex(AMETHYST_SHADES[k % AMETHYST_SHADES.length]);
+        mat.metalness = isStarGold ? 0.86 : 0.68;
+        mat.roughness = 0.14;
+        mat.emissive.setHex(isStarGold ? 0x92400e : 0x581c87);
+        mat.emissiveIntensity = 0.38;
         mat.transparent = true;
-        mat.opacity = 0.90;
+        mat.opacity = 0.94;
       } else if (currentRarity.id === 'prismatic') {
         mat.color.setHex(PRISMATIC_SHADES[k % PRISMATIC_SHADES.length]);
         mat.metalness = 0.72;
@@ -683,6 +739,14 @@ export function createFortuneEggyStage(initialEggyIndex = 0, opts = {}) {
         mat.emissiveIntensity = 0.36;
         mat.transparent = true;
         mat.opacity = 0.95;
+      } else if (currentRarity.id === 'celestial') {
+        mat.color.setHex(CELESTIAL_SHADES[k % CELESTIAL_SHADES.length]);
+        mat.metalness = 0.88;
+        mat.roughness = 0.12;
+        mat.emissive.setHex(k % 2 === 0 ? 0xb45309 : 0x9f1239);
+        mat.emissiveIntensity = 0.42;
+        mat.transparent = false;
+        mat.opacity = 1.0;
       } else {
         mat.color.setHex(GOLD_SHADES[k % GOLD_SHADES.length]);
         mat.metalness = 0.86;
@@ -941,7 +1005,7 @@ export function createFortuneEggyStage(initialEggyIndex = 0, opts = {}) {
     return { advancedTo: null };
   }
 
-  function wrapNewEgg(nextIndex, rarityId = 'gold') {
+  function wrapNewEgg(nextIndex, rarityId = 'gold', opts = {}) {
     eggyIndex = ((nextIndex ?? (eggyIndex + 1)) % EGGY_3D_PALETTE.length + EGGY_3D_PALETTE.length) % EGGY_3D_PALETTE.length;
     const pal = EGGY_3D_PALETTE[eggyIndex];
     bodyMat.map = getFaceTex(eggyIndex, 'happy');
@@ -950,6 +1014,15 @@ export function createFortuneEggyStage(initialEggyIndex = 0, opts = {}) {
     currentExpression = 'happy';
 
     applyShellRarity(rarityId);
+
+    const eggNum = opts.eggNumber || 1;
+    if (eggNum >= 2) {
+      matryoshkaHalo.visible = true;
+      matryoshkaHalo.material.opacity = Math.min(0.85, 0.38 + (eggNum - 2) * 0.12);
+    } else {
+      matryoshkaHalo.visible = false;
+      matryoshkaHalo.material.opacity = 0;
+    }
 
     for (const ch of shellChunks) {
       debrisGroup.remove(ch.mesh);
@@ -966,11 +1039,23 @@ export function createFortuneEggyStage(initialEggyIndex = 0, opts = {}) {
     auraTaps = 0;
     auraGroup.visible = false;
 
-    spring.vJumpY = 4.2;
-    spring.vRotY = 9.0;
-    spring.vsx = 3.5;
-    spring.vsy = -3.5;
-    spawnFirework3D(new THREE.Vector3(0, 0.2, 0.8), 24, currentRarity.fx3D);
+    if (opts.skyDrop) {
+      pendingDropSplash = true;
+      spring.jumpY = 2.25;
+      spring.vJumpY = -2.4;
+      spring.vRotY = 13.5;
+      spring.sx = 0.88;
+      spring.sy = 1.18;
+      spring.sz = 0.88;
+      spawnFirework3D(new THREE.Vector3(0, 1.85, 0.7), 24, currentRarity.fx3D);
+    } else {
+      pendingDropSplash = false;
+      spring.vJumpY = 4.2;
+      spring.vRotY = 9.0;
+      spring.vsx = 3.5;
+      spring.vsy = -3.5;
+      spawnFirework3D(new THREE.Vector3(0, 0.2, 0.8), 24, currentRarity.fx3D);
+    }
     return pal;
   }
 
@@ -989,6 +1074,12 @@ export function createFortuneEggyStage(initialEggyIndex = 0, opts = {}) {
       o.mesh.position.y += o.speed * dt;
       o.mesh.position.x = o.baseX + Math.sin(t * 1.1 + o.phase) * 0.25;
       if (o.mesh.position.y > 4.4) o.mesh.position.y = -4.4;
+    }
+
+    if (matryoshkaHalo.visible) {
+      matryoshkaHalo.rotation.z += dt * 1.8;
+      const pulse = 1 + Math.sin(t * 5.2) * 0.055;
+      matryoshkaHalo.scale.setScalar(pulse);
     }
 
     if (spring.exprTimer > 0) {
@@ -1015,8 +1106,13 @@ export function createFortuneEggyStage(initialEggyIndex = 0, opts = {}) {
       if (spring.jumpY <= 0) {
         spring.jumpY = 0;
         if (spring.vJumpY < -2.0) {
-          spring.vsx += 3.2;
-          spring.vsy -= 3.8;
+          spring.vsx += pendingDropSplash ? 5.2 : 3.2;
+          spring.vsy -= pendingDropSplash ? 6.0 : 3.8;
+          if (pendingDropSplash) {
+            pendingDropSplash = false;
+            spawnCoins3D(new THREE.Vector3(0, -1.0, 0.75), 14, 4.6);
+            spawnFirework3D(new THREE.Vector3(0, -0.85, 0.7), 20, currentRarity.fx3D);
+          }
         }
         spring.vJumpY = 0;
       }
@@ -1119,6 +1215,9 @@ export function createFortuneEggyStage(initialEggyIndex = 0, opts = {}) {
           const hue = ((t * 0.22 + idx * 0.083) % 1 + 1) % 1;
           ch.mesh.material.color.setHSL(hue, 0.88, 0.68);
           ch.mesh.material.emissive.setHSL((hue + 0.33) % 1, 0.85, 0.38);
+        } else if (currentRarity.id === 'celestial') {
+          const pulse = 0.55 + 0.45 * Math.sin(t * 4.2 + idx * 0.7);
+          ch.mesh.material.emissiveIntensity = 0.32 + pulse * 0.38;
         }
         if (ch.jitter > 0) {
           ch.jitter = Math.max(0, ch.jitter - dt * 5);

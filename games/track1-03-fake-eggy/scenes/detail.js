@@ -9,10 +9,13 @@ import {
   drawSoundButton,
   createJuice,
   drawResultCard,
+  createEndlessGoal,
+  drawZeigarnikBar,
+  drawCashOutChip,
 } from '../../../shared/canvas-ui.js';
 
 const HERO_POOL = ['yellow', 'red', 'pink', 'blue'];
-const BOSS_ROTATION = ['clown', 'eileen', 'catgirl', 'elephant'];
+const BOSS_ROTATION = ['clown', 'eileen', 'catgirl', 'elephant', 'shenzhao', 'belinda'];
 const RING_GAP = 112;
 const MAX_VISIBLE_RINGS = 4; // Active ring + 2 upcoming + 1 soft-faded horizon ring
 const MAX_HEARTS = 3;
@@ -90,6 +93,13 @@ export function createDetail(progress, bridge) {
   const assets = progress._assets || (progress._assets = createAssetBank());
   const juice = createJuice();
 
+  const endlessGoal = createEndlessGoal(
+    progress,
+    't1_tower',
+    350,
+    ['🌱破塔学徒', '⚡流星猎手', '🔥深渊破壁王', '💎千层无双', '👑坠星魔神'],
+  );
+
   assets.preload([
     ['eggies', 'yellow_pose'], ['eggies', 'yellow_std'], ['eggies', 'yellow_sit'],
     ['eggies', 'red_cheer'], ['eggies', 'red_angry'], ['eggies', 'red_sit'],
@@ -100,6 +110,8 @@ export function createDetail(progress, bridge) {
     ['hunters', 'eileen'],
     ['hunters', 'catgirl'],
     ['hunters', 'elephant'],
+    ['hunters', 'shenzhao'],
+    ['hunters', 'belinda'],
   ]);
 
   let W = 390;
@@ -122,6 +134,9 @@ export function createDetail(progress, bridge) {
   let phaseTimer = 0;
   let heroId = 'yellow';
   let hearts = MAX_HEARTS;
+  let meteorShield = 1; // 1x Meteor Flame Save Shield (recharges every 20 floors + on Boss smash!)
+  let nextShieldFloor = 20;
+  let voluntaryCashOut = false;
   let score = 0;
   let floorsCleared = 0;
   let maxStreak = 0;
@@ -158,12 +173,51 @@ export function createDetail(progress, bridge) {
   let fishSpin = 0;
 
   // Ring Queue & Flying Shatter Effects
-  const rings = []; // { floorNum, worldY, nSectors, rot, rotSpeed, gapIdx, traps, cooled, bossId, chapter }
+  const rings = []; // { floorNum, worldY, nSectors, rot, rotSpeed, gapIdx, extraGapIdx, traps, cooled, bossId, chapter }
   const wedgeDebris = [];
   const bossFlys = [];
 
   let soundRect = null;
+  let cashOutRect = null;
   let resultBtnRect = null;
+  let resultExtraBtnRect = null;
+
+  function addScore(pts) {
+    if (pts <= 0) return;
+    score += pts;
+    progress.score = Math.max(progress.score || 0, score);
+    const gRes = endlessGoal.updateScore(score);
+    const safe = bridge.getSafeRect();
+    if (gRes.justBrokeBest) {
+      audio.play('firework', 0.82, 1.15);
+      juice.floatText(cx, safe.top + 92, `🏆 破最高纪录! ${score}分!`, '#FDE047', 21);
+    } else if (gRes.leveledUp) {
+      audio.play('win', 0.76, 1.18);
+      juice.floatText(cx, safe.top + 92, `🎯 晋升 ${gRes.unlockedTitle}!`, '#38BDF8', 20);
+    }
+  }
+
+  function checkShieldMilestone() {
+    while (floorsCleared >= nextShieldFloor) {
+      const milestone = nextShieldFloor;
+      nextShieldFloor += 20;
+      if (meteorShield < 1) {
+        meteorShield = 1;
+        audio.play('win', 0.76, 1.24);
+        juice.ring(cx, anchorY, 108, '#38BDF8');
+        juice.floatText(cx, anchorY - 82, `🛡️ 砸穿${milestone}层! 烈焰护盾已充能!`, '#38BDF8', 20);
+      } else {
+        addScore(100);
+        audio.play('coin', 0.72, 1.25);
+        juice.floatText(cx, anchorY - 82, `🛡️ ${milestone}层满盾赏金 +100!`, '#38BDF8', 19);
+      }
+    }
+  }
+
+  function isRingGap(ring, sectorIdx) {
+    if (!ring || ring.bossId) return false;
+    return sectorIdx === ring.gapIdx || (ring.extraGapIdx >= 0 && sectorIdx === ring.extraGapIdx);
+  }
 
   function triggerGroundPound() {
     if (phase !== 'play' || graceTimer > 0 || poundActive || feverTimer > 0) return;
@@ -176,7 +230,7 @@ export function createDetail(progress, bridge) {
   function computeTowerMetrics() {
     const safe = bridge.getSafeRect();
     cx = W * 0.5;
-    anchorY = safe.top + Math.round(clamp((safe.bottom - safe.top) * 0.45, 250, 340));
+    anchorY = safe.top + Math.round(clamp((safe.bottom - safe.top) * 0.46, 256, 344));
     ringRx = Math.round(clamp(W * 0.39, 130, 166));
     ringRy = Math.round(ringRx * 0.34);
     colHalfW = Math.round(clamp(ringRx * 0.24, 30, 38));
@@ -199,25 +253,30 @@ export function createDetail(progress, bridge) {
 
     let bossId = null;
     if (floorNum % 15 === 0) {
-      const bossIdx = Math.min(BOSS_ROTATION.length - 1, Math.floor(floorNum / 15) - 1);
-      bossId = floorNum >= 75
-        ? BOSS_ROTATION[(Math.floor(floorNum / 15) - 1) % BOSS_ROTATION.length]
-        : BOSS_ROTATION[bossIdx];
+      const bossIdx = (Math.floor(floorNum / 15) - 1) % BOSS_ROTATION.length;
+      bossId = BOSS_ROTATION[bossIdx];
     }
 
-    const nSectors = floorNum < 16 ? 6 : (floorNum < 40 ? 7 : 8);
+    const nSectors = floorNum < 16 ? 6 : (floorNum < 46 ? 7 : 8);
     const step = (Math.PI * 2) / nSectors;
     const gapIdx = bossId ? -1 : ((floorNum * 2) % nSectors);
+    // Dynamic chapter gap patterns: dual-gap express rings on select floors in Chapters 1 & 3+ for high-speed meteor chains!
+    let extraGapIdx = -1;
+    if (!bossId && floorNum >= 16 && (chapter === 1 || chapter === 3) && (floorNum % 3 === 1)) {
+      extraGapIdx = (gapIdx + Math.floor(nSectors * 0.5)) % nSectors;
+    }
+
     const traps = new Array(nSectors).fill(false);
     const cooled = new Array(nSectors).fill(false);
 
-    // Floors 1..10 have ZERO forced auto-spin! Floors 11+ have gentle slow drift (0.35..0.65 rad/s) that pauses on touch!
+    // Floors 1..10 have ZERO forced auto-spin! Floors 11+ have gentle drift that pauses 100% on touch!
     let rotSpeed = 0;
     if (floorNum >= 11 && !bossId) {
-      const gentleSpd = clamp(0.35 + (floorNum - 11) * 0.008, 0.35, 0.65);
+      const gentleSpd = clamp(0.35 + (floorNum - 11) * 0.006, 0.35, 0.72);
       rotSpeed = (floorNum % 2 === 0 ? 1 : -1) * gentleSpd;
     }
 
+    const prevRing = rings.length > 0 ? rings[rings.length - 1] : null;
     let initRot = 0;
     if (floorNum === 1) {
       // Floor 1 starts with a Safe Tile directly under Eggy (front = PI/2), Open Gap 1 sector to the side, AND 1 visible Flame Wedge on the other side!
@@ -225,36 +284,34 @@ export function createDetail(progress, bridge) {
       initRot = normPosAngle(Math.PI * 0.5 - (safeFrontIdx + 0.5) * step);
       const demoFireIdx = (safeFrontIdx + 2) % nSectors;
       if (demoFireIdx !== gapIdx) traps[demoFireIdx] = true;
-    } else if (floorNum === 2) {
-      // Place Floor 2's gap just ~0.55 sector shifted from Floor 1's gap so players easily chain a 2-layer ☄️烈焰流星!
-      const prev = rings[rings.length - 1];
-      const prevGapWorld = prev ? (prev.rot + (prev.gapIdx + 0.5) * ((Math.PI * 2) / prev.nSectors)) : Math.PI * 0.5;
-      initRot = normPosAngle(prevGapWorld + 0.42 - (gapIdx + 0.5) * step);
+    } else if (floorNum === 2 || (chapter === 2 && prevRing && prevRing.gapIdx >= 0 && !bossId)) {
+      // Slalom staircase gap alignment (~0.42..0.52 rad shift) so players can chain rhythmic multi-layer ☄️烈焰流星!
+      const prevGapWorld = prevRing ? (prevRing.rot + (prevRing.gapIdx + 0.5) * ((Math.PI * 2) / prevRing.nSectors)) : Math.PI * 0.5;
+      const dir = floorNum % 2 === 0 ? 1 : -1;
+      initRot = normPosAngle(prevGapWorld + dir * (floorNum === 2 ? 0.42 : 0.52) - (gapIdx + 0.5) * step);
     } else {
       initRot = normPosAngle(floorNum * 1.13 + (floorNum % 3) * 0.62);
     }
 
-    // Place 1-2 Burning Fire Wedges (never on gapIdx, and never unfair-ambush directly under previous ring's open gap!)
-    const prevRing = rings.length > 0 ? rings[rings.length - 1] : null;
+    // Place 1-2 Burning Fire Wedges (never on gapIdx/extraGapIdx, and never unfair-ambush directly under previous ring's open gap!)
     let protectedIdx = -1;
     if (prevRing && prevRing.gapIdx >= 0) {
       const prevStep = (Math.PI * 2) / prevRing.nSectors;
       const prevGapCenter = prevRing.rot + (prevRing.gapIdx + 0.5) * prevStep;
       protectedIdx = sectorAtWorldAngle(initRot, nSectors, prevGapCenter);
     }
-    // On static rings (floors 1..10), also avoid spawning fire dead-center at PI/2 initial rot unless rotated
     const frontAtInit = rotSpeed === 0 ? sectorAtWorldAngle(initRot, nSectors, Math.PI * 0.5) : -1;
 
     if (floorNum >= 2 && !bossId) {
       let firstTrap = (floorNum * 5 + 1) % nSectors;
       for (let tries = 0; tries < nSectors; tries++) {
         const cand = (firstTrap + tries) % nSectors;
-        if (cand !== gapIdx && cand !== protectedIdx && (floorNum > 3 || cand !== frontAtInit)) {
+        if (cand !== gapIdx && cand !== extraGapIdx && cand !== protectedIdx && (floorNum > 3 || cand !== frontAtInit)) {
           firstTrap = cand;
           break;
         }
       }
-      if (firstTrap !== gapIdx && firstTrap !== protectedIdx) {
+      if (firstTrap !== gapIdx && firstTrap !== extraGapIdx && firstTrap !== protectedIdx) {
         traps[firstTrap] = true;
       }
 
@@ -262,7 +319,7 @@ export function createDetail(progress, bridge) {
         const half = Math.floor(nSectors * 0.5);
         for (let tries = 0; tries < nSectors; tries++) {
           const cand = (firstTrap + half + tries) % nSectors;
-          if (cand !== gapIdx && cand !== protectedIdx && !traps[cand]) {
+          if (cand !== gapIdx && cand !== extraGapIdx && cand !== protectedIdx && !traps[cand]) {
             traps[cand] = true;
             break;
           }
@@ -277,6 +334,7 @@ export function createDetail(progress, bridge) {
       rot: initRot,
       rotSpeed,
       gapIdx,
+      extraGapIdx,
       traps,
       cooled,
       bossId,
@@ -296,6 +354,9 @@ export function createDetail(progress, bridge) {
     phaseTimer = 0;
     heroId = HERO_POOL.includes(progress.selectedEggy) ? progress.selectedEggy : 'yellow';
     hearts = MAX_HEARTS;
+    meteorShield = 1;
+    nextShieldFloor = 20;
+    voluntaryCashOut = false;
     score = 0;
     floorsCleared = 0;
     maxStreak = 0;
@@ -308,6 +369,7 @@ export function createDetail(progress, bridge) {
     wedgeDebris.length = 0;
     bossFlys.length = 0;
     juice.clear();
+    endlessGoal.reset();
 
     ensureRingsAhead();
 
@@ -338,7 +400,7 @@ export function createDetail(progress, bridge) {
     const pal = CHAPTER_PALETTES[ring.chapter % CHAPTER_PALETTES.length];
     const n = ring.nSectors;
     for (let k = 0; k < n; k++) {
-      if (k === ring.gapIdx) continue;
+      if (isRingGap(ring, k)) continue;
       if (wedgeDebris.length >= 68) break;
       const midA = ring.rot + ((k + 0.5) * Math.PI * 2) / n;
       const wx = cx + Math.cos(midA) * ringRx * 0.68;
@@ -366,12 +428,12 @@ export function createDetail(progress, bridge) {
   }
 
   function isFrontSectorGap(ring) {
-    if (ring.bossId || ring.gapIdx < 0) return false;
+    if (!ring || ring.bossId || ring.gapIdx < 0) return false;
     const twoPi = Math.PI * 2;
     const step = twoPi / ring.nSectors;
     const rel = normPosAngle(Math.PI * 0.5 - ring.rot);
     const idx = Math.floor(rel / step) % ring.nSectors;
-    return idx === ring.gapIdx;
+    return isRingGap(ring, idx);
   }
 
   function getFrontTrapIndex(ring) {
@@ -380,12 +442,12 @@ export function createDetail(progress, bridge) {
     const step = twoPi / ring.nSectors;
     const rel = normPosAngle(Math.PI * 0.5 - ring.rot);
     const idx = Math.floor(rel / step) % ring.nSectors;
-    if (idx === ring.gapIdx || !ring.traps[idx]) return -1;
+    if (isRingGap(ring, idx) || !ring.traps[idx]) return -1;
 
     // Generous 0.085 rad (~4.8 deg) grazing-edge forgiveness toward adjacent safe wedges / open gap!
     const localPos = rel - idx * step;
     const prevSafe = !ring.traps[(idx - 1 + ring.nSectors) % ring.nSectors];
-    const nextSafe = !ring.traps[(idx + 1) % ring.nSectors];
+    const nextSafe = !ring.traps[(idx + 1 + ring.nSectors) % ring.nSectors];
     if (prevSafe && localPos < 0.085) return -1;
     if (nextSafe && step - localPos < 0.085) return -1;
 
@@ -413,6 +475,13 @@ export function createDetail(progress, bridge) {
   }
 
   function burnHeroOnFlame(ring, trapIdx, frontY) {
+    // 1x Meteor Flame Save Shield: brushing a spike/flame blasts the entire ring apart instead of losing HP!
+    if (meteorShield > 0) {
+      meteorShield = 0;
+      shatterSolidTopRing('shield');
+      return;
+    }
+
     hearts = Math.max(0, hearts - 1);
     redFlash = 1.0;
     smashStreak = 0;
@@ -442,6 +511,7 @@ export function createDetail(progress, bridge) {
     juice.burst(cx, frontY, 22, ['#F97316', '#EF4444', '#FDE047', '#CBD5E1'], 260, 7);
 
     if (hearts <= 0) {
+      voluntaryCashOut = false;
       phase = 'ko';
       phaseTimer = 0;
       audio.play('fail', 0.88, 0.92);
@@ -472,7 +542,7 @@ export function createDetail(progress, bridge) {
       const justIgnited = !meteorActive;
       meteorActive = true;
       const pts = 40 + gapStreak * 25;
-      score += pts;
+      addScore(pts);
       feverCharge += 1.2;
       audio.playCombo('combo', Math.min(9, gapStreak), 0.84);
       if (justIgnited) {
@@ -483,7 +553,7 @@ export function createDetail(progress, bridge) {
       juice.burst(cx, frontY, 14, ['#FDE047', '#F97316', '#FFFFFF'], 230, 6);
       juice.floatText(cx, anchorY - 56, `☄️ ${gapStreak}连穿! 破甲火球!`, '#FDE047', 22);
     } else {
-      score += 30;
+      addScore(30);
       feverCharge += 0.8;
       audio.playCombo('pop', 1, 0.66);
       juice.ring(cx, frontY, 88, pal.accent);
@@ -492,30 +562,34 @@ export function createDetail(progress, bridge) {
 
     rings.shift();
     ensureRingsAhead();
+    checkShieldMilestone();
     checkAndTriggerFever(frontY);
   }
 
   function shatterSolidTopRing(mode) {
-    // mode: 'meteor' | 'pound' | 'fever'
+    // mode: 'meteor' | 'pound' | 'fever' | 'shield'
     if (rings.length === 0) return;
     const topRing = rings[0];
     const ringScreenY = anchorY + (topRing.worldY - camWorldY);
     const frontY = ringScreenY + (ringRy + innerRy) * 0.5;
     const isMeteor = mode === 'meteor';
     const isFever = mode === 'fever';
+    const isShield = mode === 'shield';
     const hitTrap = getFrontTrapIndex(topRing) >= 0;
 
-    spawnRingShatter(topRing, ringScreenY, isMeteor || (isFever && hitTrap));
+    spawnRingShatter(topRing, ringScreenY, isMeteor || isShield || (isFever && hitTrap));
     floorsCleared = topRing.floorNum;
     smashStreak++;
     if (smashStreak > maxStreak) maxStreak = smashStreak;
 
     if (topRing.bossId) {
       bossesBlasted++;
-      score += 600;
+      const chapNum = Math.max(1, Math.round(topRing.floorNum / 15));
+      const bossBonus = 600 + (chapNum - 1) * 160;
+      addScore(bossBonus);
       if (hearts < MAX_HEARTS) hearts++;
+      meteorShield = 1; // Recharges Meteor Flame Save Shield on every Abyss Boss breakthrough!
 
-      const bName = hunterShort(topRing.bossId);
       const side = bossesBlasted % 2 === 1 ? 1 : -1;
       bossFlys.push({
         id: topRing.bossId,
@@ -535,15 +609,32 @@ export function createDetail(progress, bridge) {
       audio.play('win', 0.88, 1.08);
       audio.play('fish_slap', 0.88, 1.05);
       juice.hitStop(0.06);
-      juice.flash('#FDE047', 0.26, 0.09);
+      juice.flash('#FDE047', 0.28, 0.09);
       juice.punch(16, 0, 1, 0.034);
-      juice.slash(cx, frontY, 0.38, 120, '#FFD43B', 9);
-      juice.ring(cx, frontY, 138, '#FFD43B');
-      juice.burst(cx, frontY, 36, ['#FFD43B', '#38BDF8', '#FF7EB6', '#8CE99A'], 360, 8);
-      juice.floatText(cx, anchorY - 64, `💥 轰飞${topRing.floorNum}层${bName}! +600`, '#FFD43B', 25);
+      juice.slash(cx, frontY, 0.38, 124, '#FFD43B', 9);
+      juice.ring(cx, frontY, 144, '#FFD43B');
+      juice.burst(cx, frontY, 38, ['#FFD43B', '#38BDF8', '#FF7EB6', '#8CE99A'], 370, 8);
+      juice.floatText(
+        cx,
+        anchorY - 64,
+        `☄️ 砸穿第 ${chapNum} 重熔岩深渊! 护盾充能 · 直坠第 ${chapNum + 1} 重!`,
+        '#FFD43B',
+        18.5,
+      );
+    } else if (isShield) {
+      addScore(90);
+      audio.play('firework', 0.88, 1.12);
+      audio.play('slam', 0.88, 0.98);
+      juice.hitStop(0.05);
+      juice.flash('#38BDF8', 0.26, 0.08);
+      juice.punch(13, 0, 1, 0.026);
+      juice.slash(cx, frontY, 0.38, 108, '#38BDF8', 8);
+      juice.ring(cx, frontY, 128, '#38BDF8');
+      juice.burst(cx, frontY, 26, ['#38BDF8', '#FDE047', '#FFFFFF', '#F97316'], 310, 7);
+      juice.floatText(cx, anchorY - 60, '🛡️ 烈焰护盾救场! 整环震碎 +90!', '#38BDF8', 21);
     } else if (isMeteor) {
       const pts = 110 + gapStreak * 30 + (hitTrap ? 40 : 0);
-      score += pts;
+      addScore(pts);
       audio.play('slam', 0.92, 0.94);
       audio.play('firework', 0.86, 1.06);
       audio.play('crack', 0.86, 1.05);
@@ -556,18 +647,19 @@ export function createDetail(progress, bridge) {
       const label = hitTrap ? `☄️ 流星碾碎烈焰环! +${pts}` : `☄️ 烈焰流星炸环! +${pts}`;
       juice.floatText(cx, anchorY - 60, label, '#FFD43B', 23);
     } else if (mode === 'pound') {
-      score += 45 + Math.min(45, smashStreak * 5);
+      const pts = 45 + Math.min(45, smashStreak * 5);
+      addScore(pts);
       audio.playCombo('crack', Math.min(9, smashStreak), 0.78);
       audio.play('fish_slap', 0.78, 1.08);
       juice.hitStop(0.032);
       juice.punch(9, 0, 1, 0.018);
       juice.slash(cx, frontY, -0.35, 80, '#38BDF8', 7);
       juice.burst(cx, frontY, 14, ['#38BDF8', '#FEF08A', '#FFFFFF'], 230, 6);
-      juice.floatText(cx + 38, frontY - 16, '🐟 咔嚓! +45', '#FEF08A', 19);
+      juice.floatText(cx + 38, frontY - 16, `🐟 咔嚓! +${pts}`, '#FEF08A', 19);
     } else {
       // Fever continuous crush
       const trapBonus = hitTrap ? 40 : 0;
-      score += 35 + trapBonus;
+      addScore(35 + trapBonus);
       audio.playCombo('crack', Math.min(9, smashStreak), 0.74);
       juice.punch(7, 0, 1, 0.014);
       juice.slash(cx, frontY, (smashStreak % 2 === 0 ? 0.35 : -0.35), 76, '#FDE047', 6);
@@ -575,6 +667,7 @@ export function createDetail(progress, bridge) {
 
     rings.shift();
     ensureRingsAhead();
+    checkShieldMilestone();
 
     if (!isFever) {
       feverCharge += isMeteor ? 1.8 : 1.5;
@@ -590,35 +683,46 @@ export function createDetail(progress, bridge) {
       gapStreak = 0;
       eggyWorldY = rings[0].worldY;
       bounceCycle = 0.06;
-      graceTimer = Math.max(graceTimer, isMeteor ? 0.24 : 0.16);
+      graceTimer = Math.max(graceTimer, isShield ? 0.42 : (isMeteor ? 0.24 : 0.16));
     }
   }
 
   function computeEnding() {
+    const snap = endlessGoal.getSnapshot(score);
+    const rankLabel = snap.tier > 0 ? snap.currentRank : '🌱破塔学徒';
+    if (hearts <= 0 && !voluntaryCashOut) {
+      return {
+        title: `☄️ ${rankLabel} · 烈焰受阻`,
+        badge: `🏰 已砸穿 ${floorsCleared} 层 · 轰飞 ${bossesBlasted} 重深渊王!`,
+        subtitle: `最高纪录 ${endlessGoal.best} 分 · 差 ${snap.remain} 分晋升 ${snap.nextTitle}!`,
+        img: assets.getHunter('clown'),
+        accent: '#FF595E',
+      };
+    }
     if (floorsCleared >= 45) {
       return {
-        title: '👑 千层塔烈焰战神',
-        badge: `☄️ 突破 ${floorsCleared} 层 · 轰飞 ${bossesBlasted} 大Boss!`,
-        subtitle: `最高连击 ${maxStreak} 层 · 连穿火球+咸鱼重砸干碎惊魂塔!`,
+        title: `👑 ${rankLabel}`,
+        badge: `☄️ 已砸穿 ${floorsCleared} 层 · 连破 ${bossesBlasted} 重熔岩深渊!`,
+        subtitle: `最高纪录 ${endlessGoal.best} 分 · 再拿 ${snap.remain} 分冲击 ${snap.nextTitle}!`,
         img: assets.getEggy(heroId, 'pose'),
         accent: '#FFD43B',
       };
     }
     if (floorsCleared >= 15) {
       return {
-        title: '☄️ 流星破甲破塔王',
-        badge: `💥 突破 ${floorsCleared} 层 · 连击 ${maxStreak} 层!`,
-        subtitle: '连穿2个缺口化作破甲流星，连烈焰熔岩块也能整层炸飞!',
+        title: `☄️ ${rankLabel}`,
+        badge: `💥 已砸穿 ${floorsCleared} 层 · 最高连砸 ${maxStreak} 层!`,
+        subtitle: `再差 ${snap.remain} 分晋升 ${snap.nextTitle} · 点继续破塔直坠更深层!`,
         img: assets.getProp('prop_fish'),
         accent: '#38BDF8',
       };
     }
     return {
-      title: '🥚 惊魂电梯试炼生',
-      badge: `✨ 突破 ${floorsCleared} 层 · ${score} 分`,
-      subtitle: '左右滑屏转开烈焰对准缺口秒落，或在蓝板上往下滑屏重砸!',
-      img: assets.getHunter('clown'),
-      accent: '#FF595E',
+      title: `🥚 ${rankLabel}`,
+      badge: `✨ 已砸穿 ${floorsCleared} 层 · 每20层充能烈焰护盾!`,
+      subtitle: `差 ${snap.remain} 分晋升 ${snap.nextTitle} · 连穿2层变破甲流星!`,
+      img: assets.getEggy(heroId, 'pose'),
+      accent: '#FFD43B',
     };
   }
 
@@ -827,7 +931,9 @@ export function createDetail(progress, bridge) {
   function pointer(type, pt) {
     if (type === 'pointerdown') {
       audio.unlock();
-      if (soundRect && hitRect(pt, soundRect)) {
+      const hitSound = soundRect && hitRect(pt, soundRect);
+      const hitCash = phase === 'play' && cashOutRect && hitRect(pt, cashOutRect);
+      if (hitSound && (!hitCash || pt.y < (soundRect.y + soundRect.h * 0.5 + cashOutRect.y + cashOutRect.h * 0.5) * 0.5)) {
         audio.toggleMute();
         if (!audio.muted) audio.play('click', 0.6);
         return;
@@ -835,8 +941,28 @@ export function createDetail(progress, bridge) {
       if (phase === 'result') {
         if (resultBtnRect && hitRect(pt, resultBtnRect)) {
           audio.play('click', 0.7, 1.1);
-          restart();
+          if (voluntaryCashOut) {
+            voluntaryCashOut = false;
+            phase = 'play';
+          } else {
+            restart();
+          }
+          return;
         }
+        if (resultExtraBtnRect && hitRect(pt, resultExtraBtnRect)) {
+          audio.play('click', 0.7, 1.05);
+          restart();
+          return;
+        }
+        return;
+      }
+      if (hitCash) {
+        voluntaryCashOut = true;
+        touching = false;
+        holdPointerId = null;
+        poundActive = false;
+        phase = 'result';
+        audio.play('win', 0.72, 1.12);
         return;
       }
       if (phase === 'play') {
@@ -1010,7 +1136,7 @@ export function createDetail(progress, bridge) {
       ctx.save();
       ctx.globalAlpha = getRingDepthAlpha(i);
       for (let k = 0; k < r.nSectors; k++) {
-        if (k === r.gapIdx) continue;
+        if (isRingGap(r, k)) continue;
         const a0 = r.rot + k * step + 0.028;
         const a1 = r.rot + (k + 1) * step - 0.028;
         if (Math.sin((a0 + a1) * 0.5) < 0) {
@@ -1087,26 +1213,30 @@ export function createDetail(progress, bridge) {
       ctx.save();
       ctx.globalAlpha = getRingDepthAlpha(i);
 
-      // Subtle glowing green drop arrow inside Ring #1's Open Gap when visible in front!
+      // Subtle glowing green drop arrow inside Ring #1's Open Gap(s) when visible in front!
       if (i === 0 && r.gapIdx >= 0 && !r.bossId) {
-        const gapMid = r.rot + (r.gapIdx + 0.5) * step;
-        if (Math.sin(gapMid) > 0.05) {
-          const gx = cx + Math.cos(gapMid) * (ringRx + innerRx) * 0.52;
-          const gy = ryScreen + Math.sin(gapMid) * (ringRy + innerRy) * 0.52;
-          ctx.fillStyle = 'rgba(74, 222, 128, 0.22)';
-          ctx.beginPath();
-          ctx.ellipse(gx, gy, 20, 9, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#4ADE80';
-          ctx.font = '900 13px "PingFang SC", system-ui, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('▼缺口', gx, gy + Math.sin(t * 9) * 2.5);
+        for (let gSlot = 0; gSlot < 2; gSlot++) {
+          const gIdx = gSlot === 0 ? r.gapIdx : r.extraGapIdx;
+          if (gIdx < 0) continue;
+          const gapMid = r.rot + (gIdx + 0.5) * step;
+          if (Math.sin(gapMid) > 0.05) {
+            const gx = cx + Math.cos(gapMid) * (ringRx + innerRx) * 0.52;
+            const gy = ryScreen + Math.sin(gapMid) * (ringRy + innerRy) * 0.52;
+            ctx.fillStyle = 'rgba(74, 222, 128, 0.22)';
+            ctx.beginPath();
+            ctx.ellipse(gx, gy, 20, 9, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#4ADE80';
+            ctx.font = '900 13px "PingFang SC", system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('▼缺口', gx, gy + Math.sin(t * 9) * 2.5);
+          }
         }
       }
 
       for (let k = 0; k < r.nSectors; k++) {
-        if (k === r.gapIdx) continue;
+        if (isRingGap(r, k)) continue;
         const a0 = r.rot + k * step + 0.028;
         const a1 = r.rot + (k + 1) * step - 0.028;
         if (Math.sin((a0 + a1) * 0.5) >= 0) {
@@ -1119,13 +1249,15 @@ export function createDetail(progress, bridge) {
       }
 
       if (r.bossId) {
+        const chapNum = Math.max(1, Math.round(r.floorNum / 15));
+        const bossBonus = 600 + (chapNum - 1) * 160;
         const bossY = ryScreen + (ringRy + innerRy) * 0.5 - 26;
         const bx = cx + Math.sin(t * 4 + r.floorNum) * 28;
         drawSprite(ctx, assets.getHunter(r.bossId), bx, bossY, 88, 96, {
           rot: Math.sin(t * 7) * 0.07,
           shadow: true,
         });
-        drawBadge(ctx, bx, bossY - 52, `👑 ${r.floorNum}层·${hunterShort(r.bossId)} +600`, {
+        drawBadge(ctx, bx, bossY - 52, `👑 第${chapNum}渊·${hunterShort(r.bossId)} +${bossBonus}`, {
           bg: 'rgba(127, 29, 29, 0.92)',
           color: '#FEF08A',
           border: '#FFD43B',
@@ -1161,7 +1293,7 @@ export function createDetail(progress, bridge) {
     }
   }
 
-  function drawHeroMeteor(ctx, w, h) {
+  function drawHeroMeteor(ctx) {
     const isFever = feverTimer > 0;
     const activePlunge = (poundActive || inFreefall || isFever) && phase === 'play';
     const frontOffsetY = (ringRy + innerRy) * 0.5;
@@ -1180,10 +1312,10 @@ export function createDetail(progress, bridge) {
       const gapUnder = isFrontSectorGap(rings[0]);
       const reticleColor = (isFever || meteorActive)
         ? '#FDE047'
-        : (dangerUnder ? '#EF4444' : (gapUnder ? '#4ADE80' : '#38BDF8'));
+        : (dangerUnder ? (meteorShield > 0 ? '#38BDF8' : '#EF4444') : (gapUnder ? '#4ADE80' : '#38BDF8'));
 
       ctx.strokeStyle = dangerUnder
-        ? 'rgba(239, 68, 68, 0.55)'
+        ? (meteorShield > 0 ? 'rgba(56, 189, 248, 0.62)' : 'rgba(239, 68, 68, 0.55)')
         : (gapUnder ? 'rgba(74, 222, 128, 0.62)' : 'rgba(254, 240, 138, 0.44)');
       ctx.lineWidth = (activePlunge || gapUnder) ? 3.8 : 2.2;
       ctx.setLineDash(activePlunge ? [] : [5, 5]);
@@ -1206,10 +1338,10 @@ export function createDetail(progress, bridge) {
 
       // Live warning badge right when hovering over Fire so player sees they can simply slide left/right!
       if (dangerUnder && !activePlunge) {
-        drawBadge(ctx, cx, topRingFrontY + 26, '🔥 左右滑转开烈焰!', {
-          bg: 'rgba(153, 27, 27, 0.92)',
+        drawBadge(ctx, cx, topRingFrontY + 26, meteorShield > 0 ? '🛡️ 护盾在身 · 左右滑转开烈焰!' : '🔥 左右滑转开烈焰!', {
+          bg: meteorShield > 0 ? 'rgba(14, 116, 144, 0.92)' : 'rgba(153, 27, 27, 0.92)',
           color: '#FEF08A',
-          border: '#F97316',
+          border: meteorShield > 0 ? '#38BDF8' : '#F97316',
           fontSize: 11,
           h: 21,
           padX: 8,
@@ -1269,8 +1401,25 @@ export function createDetail(progress, bridge) {
       }
     }
 
+    // 2.5 Active 1x Meteor Flame Save Shield Halo around Eggy!
+    if (meteorShield > 0 && phase === 'play') {
+      ctx.save();
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+      ctx.beginPath();
+      ctx.arc(cx, ey, 40 + Math.sin(t * 8) * 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.78)';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.arc(cx, ey, 40 + Math.sin(t * 8) * 2, t * 2.2, t * 2.2 + Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
     // 3. Circular 🔥 黄金无敌陨石 Charge Ring around Eggy
-    const ringR = 44;
+    const ringR = 46;
     if (isFever) {
       const remFrac = clamp(feverTimer / FEVER_DURATION, 0, 1);
       ctx.fillStyle = 'rgba(250, 204, 21, 0.26)';
@@ -1379,10 +1528,11 @@ export function createDetail(progress, bridge) {
     }
   }
 
-  function drawHud(ctx, w) {
+  function drawHud(ctx) {
     const safe = bridge.getSafeRect();
-    const y = safe.top + 22;
-    const pillH = 32;
+    const y1 = safe.top + 20;
+    const pillH = 30;
+    const r1Right = Math.max(safe.left + 210, Math.min(safe.right, bridge.getRightSafeX(y1, 8)));
 
     const floorW = 86;
     const floorX = safe.left;
@@ -1390,60 +1540,77 @@ export function createDetail(progress, bridge) {
 
     ctx.save();
     ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-    roundRectPath(ctx, floorX, y - pillH * 0.5, floorW, pillH, 16);
+    roundRectPath(ctx, floorX, y1 - pillH * 0.5, floorW, pillH, 15);
     ctx.fill();
     ctx.strokeStyle = '#FFD43B';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-    roundRectPath(ctx, floorX + 10, y + pillH * 0.5 - 7, floorW - 20, 4, 2);
-    ctx.fill();
-    ctx.fillStyle = '#FFD43B';
-    roundRectPath(ctx, floorX + 10, y + pillH * 0.5 - 7, Math.max(4, (floorW - 20) * bossProg), 4, 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#FFD43B';
-    ctx.font = '900 13px "PingFang SC", system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(`🏰 ${floorsCleared}层`, floorX + floorW * 0.5, y - 3);
-
-    const soundCx = safe.right - 22;
-    soundRect = drawSoundButton(ctx, soundCx, y, audio.muted);
-
-    const spanL = floorX + floorW + 6;
-    const spanR = soundCx - 28;
-
-    const heartsW = 74;
-    const heartsX = spanR - heartsW;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
-    roundRectPath(ctx, heartsX, y - pillH * 0.5, heartsW, pillH, 16);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(244, 63, 94, 0.45)';
     ctx.lineWidth = 1.8;
     ctx.stroke();
 
-    ctx.font = '700 14px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+    roundRectPath(ctx, floorX + 9, y1 + pillH * 0.5 - 6.5, floorW - 18, 3.5, 1.8);
+    ctx.fill();
+    ctx.fillStyle = '#FFD43B';
+    roundRectPath(ctx, floorX + 9, y1 + pillH * 0.5 - 6.5, Math.max(4, (floorW - 18) * bossProg), 3.5, 1.8);
+    ctx.fill();
+
+    ctx.fillStyle = '#FFD43B';
+    ctx.font = '900 12px "PingFang SC", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`🏰已砸${floorsCleared}层`, floorX + floorW * 0.5, y1 - 2.5, floorW - 8);
+
+    const soundCx = r1Right - 22;
+    soundRect = drawSoundButton(ctx, soundCx, y1, audio.muted);
+
+    const spanL = floorX + floorW + 5;
+    const spanR = soundCx - 27;
+
+    const heartsW = meteorShield > 0 ? 86 : 68;
+    const heartsX = spanR - heartsW;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+    roundRectPath(ctx, heartsX, y1 - pillH * 0.5, heartsW, pillH, 15);
+    ctx.fill();
+    ctx.strokeStyle = meteorShield > 0 ? 'rgba(56, 189, 248, 0.65)' : 'rgba(244, 63, 94, 0.45)';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    ctx.font = '700 13px system-ui, sans-serif';
     for (let i = 0; i < MAX_HEARTS; i++) {
       ctx.globalAlpha = i < hearts ? 1 : 0.25;
-      ctx.fillText('❤️', heartsX + 15 + i * 22, y + 1);
+      ctx.fillText('❤️', heartsX + 14 + i * 19, y1 + 1);
     }
     ctx.globalAlpha = 1;
+    if (meteorShield > 0) {
+      ctx.fillText('🛡️', heartsX + 14 + MAX_HEARTS * 19, y1 + 1);
+    }
 
     const scoreX = spanL;
-    const scoreW = Math.max(78, heartsX - 6 - scoreX);
+    const scoreW = Math.max(66, heartsX - 5 - scoreX);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
-    roundRectPath(ctx, scoreX, y - pillH * 0.5, scoreW, pillH, 16);
+    roundRectPath(ctx, scoreX, y1 - pillH * 0.5, scoreW, pillH, 15);
     ctx.fill();
     ctx.strokeStyle = (feverTimer > 0 || meteorActive) ? '#FFD43B' : 'rgba(56, 189, 248, 0.45)';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.8;
     ctx.stroke();
 
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = '900 13px "PingFang SC", system-ui, sans-serif';
-    ctx.fillText(`${score}分`, scoreX + scoreW * 0.5, y + 1, scoreW - 12);
+    ctx.font = '900 12px "PingFang SC", system-ui, sans-serif';
+    const scoreLabel = smashStreak >= 2 ? `🔥${smashStreak}连·${score}分` : `${score}分`;
+    ctx.fillText(scoreLabel, scoreX + scoreW * 0.5, y1 + 1, scoreW - 10);
     ctx.restore();
+
+    // Row 2: Always-visible Zeigarnik Near-Goal Bar + Voluntary Anytime Cash-Out Chip!
+    const y2 = safe.top + 53;
+    const r2Right = Math.max(safe.left + 210, Math.min(safe.right, bridge.getRightSafeX(y2, 8)));
+    const avail2 = r2Right - safe.left;
+    const chipW = 74;
+    const chipCx = r2Right - chipW * 0.5;
+    const zBarW = Math.max(128, Math.min(278, avail2 - chipW - 8));
+    const zBarCx = safe.left + zBarW * 0.5;
+    drawZeigarnikBar(ctx, zBarCx, y2, endlessGoal, score, { w: zBarW, h: 21 });
+    cashOutRect = phase === 'play'
+      ? drawCashOutChip(ctx, chipCx, y2, '🏆结算', { w: chipW, h: 26 })
+      : null;
   }
 
   function draw(ctx, w, h) {
@@ -1452,7 +1619,7 @@ export function createDetail(progress, bridge) {
     ctx.save();
     juice.applyShake(ctx, w, h);
     drawTowerAndRings(ctx, w, h);
-    drawHeroMeteor(ctx, w, h);
+    drawHeroMeteor(ctx);
     juice.draw(ctx);
     ctx.restore();
 
@@ -1465,7 +1632,7 @@ export function createDetail(progress, bridge) {
       ctx.fillRect(0, 0, w, h);
     }
 
-    drawHud(ctx, w);
+    drawHud(ctx);
 
     if (phase === 'result') {
       const end = computeEnding();
@@ -1476,11 +1643,14 @@ export function createDetail(progress, bridge) {
         subtitle: end.subtitle,
         img: end.img,
         accent: end.accent,
-        btnLabel: '再来一局',
+        btnLabel: voluntaryCashOut ? '继续破塔' : '再来一局',
+        extraBtnLabel: voluntaryCashOut ? '再来一局' : '',
       });
       resultBtnRect = res.btnRect;
+      resultExtraBtnRect = res.extraRect;
     } else {
       resultBtnRect = null;
+      resultExtraBtnRect = null;
     }
   }
 

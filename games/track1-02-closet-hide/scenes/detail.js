@@ -9,12 +9,15 @@ import {
   drawSoundButton,
   createJuice,
   drawResultCard,
+  createEndlessGoal,
+  drawZeigarnikBar,
+  drawCashOutChip,
 } from '../../../shared/canvas-ui.js';
 
 const DEFAULT_EGGY_ORDER = ['yellow', 'red', 'pink', 'blue', 'black'];
+const BOSS_POOL = ['elephant', 'shenzhao', 'clown', 'liwen', 'belinda'];
 const GRAVITY = 370;
 const WALL_RESTITUTION = 0.82;
-const TOTAL_STAGES = 5;
 const MAX_PREVIEW_DOTS = 15; // Skillful Angry-Birds first ~55% fading arc preview!
 
 function clamp(v, lo, hi) {
@@ -197,6 +200,13 @@ export function createDetail(progress, bridge) {
   const assets = progress._assets || (progress._assets = createAssetBank());
   const juice = createJuice();
 
+  const endlessGoal = createEndlessGoal(
+    progress,
+    't1_cannon',
+    600,
+    ['🌱弹弓新秀', '⚡破城猎手', '🔥爆破宗师', '💎神射无双', '👑轰天霸主'],
+  );
+
   assets.preload([
     ['eggies', 'yellow_pose'], ['eggies', 'yellow_std'], ['eggies', 'yellow_sit'],
     ['eggies', 'red_angry'], ['eggies', 'red_cheer'], ['eggies', 'red_sit'],
@@ -209,6 +219,9 @@ export function createDetail(progress, bridge) {
     ['hunters', 'eileen'],
     ['hunters', 'stella'],
     ['hunters', 'elephant'],
+    ['hunters', 'shenzhao'],
+    ['hunters', 'liwen'],
+    ['hunters', 'belinda'],
   ]);
 
   let W = 390;
@@ -220,7 +233,7 @@ export function createDetail(progress, bridge) {
   // Dynamic responsive arena coordinates
   let arenaLeft = 20;
   let arenaRight = 370;
-  let arenaTop = 64;
+  let arenaTop = 88;
   let floorY = 470;
   let ledgeHalfW = 148;
   let slingX = 195;
@@ -228,18 +241,20 @@ export function createDetail(progress, bridge) {
 
   // Game & Stage State: 'aim' | 'flying' | 'settling' | 'stageClear' | 'gameOver' | 'result'
   let state = 'aim';
+  let resumeState = 'aim';
   let stateTimer = 0;
-  let stageIdx = 0; // 0..4
-  let stageMaxShots = 3;
-  let shotsLeft = 3;
+  let stageIdx = 0; // 0 .. ∞ endless castles!
+  let stageMaxShots = 4;
+  let shotsLeft = 4;
   let stageShotIdx = 0;
   let currentEggyId = 'yellow';
   let score = 0;
+  let bountyMult = 1.0;
   let huntersBlasted = 0;
   let tntsBlasted = 0;
   let stagesCleared = 0;
   let destroyCombo = 0;
-  let wonAll = false;
+  let voluntaryCashOut = false;
   let hasFiredEver = false;
   let hasFiredStage = false;
   let totalShotsFired = 0;
@@ -274,16 +289,35 @@ export function createDetail(progress, bridge) {
   const shards = [];
 
   let soundRect = null;
+  let cashOutRect = null;
   let resultBtnRect = null;
+  let resultExtraBtnRect = null;
+
+  function addScore(basePts) {
+    if (basePts <= 0) return 0;
+    const gained = Math.round(basePts * bountyMult);
+    score += gained;
+    progress.score = Math.max(progress.score || 0, score);
+    const gRes = endlessGoal.updateScore(score);
+    const safe = bridge.getSafeRect();
+    if (gRes.justBrokeBest) {
+      audio.play('firework', 0.82, 1.15);
+      juice.floatText(W * 0.5, safe.top + 96, `🏆 破最高纪录! ${score}分!`, '#FDE047', 21);
+    } else if (gRes.leveledUp) {
+      audio.play('win', 0.76, 1.18);
+      juice.floatText(W * 0.5, safe.top + 96, `🎯 晋升 ${gRes.unlockedTitle}!`, '#38BDF8', 20);
+    }
+    return gained;
+  }
 
   function computeArenaMetrics() {
     const safe = bridge.getSafeRect();
     arenaLeft = safe.left + 8;
     arenaRight = safe.right - 8;
-    arenaTop = safe.top + 52;
+    arenaTop = safe.top + 76;
     slingX = W * 0.5;
     slingY = safe.bottom - 140;
-    floorY = Math.round(clamp(arenaTop + (slingY - arenaTop) * 0.66, arenaTop + 210, slingY - 108));
+    floorY = Math.round(clamp(arenaTop + (slingY - arenaTop) * 0.66, arenaTop + 204, slingY - 108));
     const sx = Math.min(1.06, (arenaRight - arenaLeft) / 316);
     ledgeHalfW = 140 * sx;
   }
@@ -291,7 +325,7 @@ export function createDetail(progress, bridge) {
   function getEggyForShot(shotIdx) {
     const bp = STAGE_BLUEPRINTS[stageIdx % STAGE_BLUEPRINTS.length];
     const list = bp.lineup || DEFAULT_EGGY_ORDER;
-    return list[shotIdx % list.length];
+    return list[(shotIdx + stageIdx) % list.length];
   }
 
   function loadNextEggy() {
@@ -304,11 +338,42 @@ export function createDetail(progress, bridge) {
     aimPower = 0;
   }
 
-  function buildStage(idx) {
+  function pushBlockSpec(ox, oyBottom, bw, bh, mat, opts, sx, sy) {
+    const hp = mat === 'stone' ? 999 : (mat === 'wood' ? 2 : 1);
+    const bx = slingX + ox * sx;
+    const by = floorY - oyBottom * sy;
+    const hasOsc = !!(opts && opts.oscAmp > 0);
+    blocks.push({
+      x: bx,
+      y: by,
+      baseX: bx,
+      baseY: by,
+      sx,
+      sy,
+      w: bw * sx,
+      h: bh * sy,
+      mat,
+      hp,
+      maxHp: hp,
+      vy: 0,
+      rot: 0,
+      flash: 0,
+      pinned: !!(opts && opts.pinned) || hasOsc,
+      moveCfg: hasOsc ? opts : null,
+      frameDx: 0,
+      frameDy: 0,
+      crushedCd: 0,
+    });
+  }
+
+  function buildStage(idx, carryOver = false) {
     computeArenaMetrics();
     const bp = STAGE_BLUEPRINTS[idx % STAGE_BLUEPRINTS.length];
+    const tier = Math.floor(idx / STAGE_BLUEPRINTS.length);
+    const mirror = (tier % 2 === 1) ? -1 : 1;
     const sx = Math.min(1.06, (arenaRight - arenaLeft) / 316);
     const sy = Math.min(1.02, (floorY - arenaTop) / 262);
+    bountyMult = +(1 + idx * 0.2).toFixed(1);
 
     blocks.length = 0;
     tnts.length = 0;
@@ -321,36 +386,12 @@ export function createDetail(progress, bridge) {
 
     for (let i = 0; i < bp.blocks.length; i++) {
       const [ox, oyBottom, bw, bh, mat, opts] = bp.blocks[i];
-      const hp = mat === 'stone' ? 999 : (mat === 'wood' ? 2 : 1);
-      const bx = slingX + ox * sx;
-      const by = floorY - oyBottom * sy;
-      const hasOsc = !!(opts && opts.oscAmp > 0);
-      blocks.push({
-        x: bx,
-        y: by,
-        baseX: bx,
-        baseY: by,
-        sx,
-        sy,
-        w: bw * sx,
-        h: bh * sy,
-        mat,
-        hp,
-        maxHp: hp,
-        vy: 0,
-        rot: 0,
-        flash: 0,
-        pinned: !!(opts && opts.pinned) || hasOsc,
-        moveCfg: hasOsc ? opts : null,
-        frameDx: 0,
-        frameDy: 0,
-        crushedCd: 0,
-      });
+      pushBlockSpec(ox * mirror, oyBottom, bw, bh, mat, opts, sx, sy);
     }
 
     for (let i = 0; i < bp.tnts.length; i++) {
       const [ox, oyCenter, moveOpts] = bp.tnts[i];
-      const tx = slingX + ox * sx;
+      const tx = slingX + (ox * mirror) * sx;
       const ty = floorY - oyCenter * sy;
       tnts.push({
         x: tx,
@@ -368,34 +409,91 @@ export function createDetail(progress, bridge) {
     for (let i = 0; i < bp.springs.length; i++) {
       const [ox, oyCenter] = bp.springs[i];
       springs.push({
-        x: slingX + ox * sx,
+        x: slingX + (ox * mirror) * sx,
         y: floorY - oyCenter * sy,
         r: 22 * Math.min(1.05, sx),
         pulse: 0,
       });
     }
 
+    // Proceduralizing Endless Fortresses (Stage 6+): extra swinging TNT barrels, spring pads & moving shields!
+    if (tier >= 1) {
+      const swingSide = (idx % 2 === 0 ? 1 : -1) * 52;
+      const tx = slingX + swingSide * sx;
+      const ty = floorY - 190 * sy;
+      tnts.push({
+        x: tx,
+        y: ty,
+        baseX: tx,
+        baseY: ty,
+        sx,
+        r: 21 * Math.min(1.05, sx),
+        fuseTimer: -1,
+        exploded: false,
+        moveCfg: { oscAxis: 'x', oscAmp: 40, oscSpeed: 2.05 + Math.min(1.1, tier * 0.16), oscPhase: idx * 0.85 },
+      });
+
+      if (idx % 2 === 1) {
+        // Extra bouncy Q弹 center-sky spring pad for trick-shot bank combos!
+        springs.push({
+          x: slingX + (-swingSide * 0.55) * sx,
+          y: floorY - 212 * sy,
+          r: 21 * Math.min(1.05, sx),
+          pulse: 0,
+        });
+      } else {
+        // Extra oscillating玄铁 moving shield high over the fortress!
+        pushBlockSpec(
+          -swingSide * 0.5,
+          172,
+          56,
+          14,
+          'stone',
+          { oscAxis: 'x', oscAmp: 38, oscSpeed: 2.15 + Math.min(0.9, tier * 0.14), oscPhase: 1.2 },
+          sx,
+          sy,
+        );
+      }
+    }
+
+    const guardArmorAdd = Math.min(2, Math.floor(tier * 0.6));
+    const promoteCenterBoss = tier >= 1 && ((idx + 1) % 3 === 0);
+
     for (let i = 0; i < bp.hunters.length; i++) {
-      const [hid, ox, oyBottom, isBoss, customHp] = bp.hunters[i];
-      const hp = customHp != null ? customHp : (isBoss ? 4 : 1);
+      const [rawHid, ox, oyBottom, rawBoss, customHp] = bp.hunters[i];
+      const isBoss = !!rawBoss || (promoteCenterBoss && i === bp.hunters.length - 1);
+      const hid = isBoss
+        ? BOSS_POOL[(idx + i) % BOSS_POOL.length]
+        : rawHid;
+      const baseHp = customHp != null ? customHp : (isBoss ? 4 : 1);
+      const hp = isBoss
+        ? Math.min(6, Math.max(3, baseHp + tier))
+        : Math.min(3, baseHp + guardArmorAdd);
       hunters.push({
         id: hid,
-        x: slingX + ox * sx,
+        x: slingX + (ox * mirror) * sx,
         y: floorY - oyBottom * sy,
         r: (isBoss ? 40 : 25) * Math.min(1.05, sx),
         drawSize: (isBoss ? 114 : 70) * Math.min(1.05, sx),
         hp,
         maxHp: hp,
         vy: 0,
-        isBoss: !!isBoss,
+        isBoss,
         flash: 0,
         squash: 0,
         hitStepCd: 0,
       });
     }
 
-    stageMaxShots = bp.shots || 3;
-    shotsLeft = stageMaxShots;
+    const baseShots = bp.shots || 3;
+    if (carryOver) {
+      // Carry over unused Eggy ammo + 2 reward shells (guaranteed >= baseShots, capped generously at 7!)
+      shotsLeft = clamp(Math.max(baseShots, shotsLeft + 2), baseShots, 7);
+      stageMaxShots = Math.max(baseShots, shotsLeft);
+    } else {
+      stageMaxShots = baseShots + 1; // 4 generous starter shells on Fortress 1!
+      shotsLeft = stageMaxShots;
+    }
     stageShotIdx = 0;
     hasFiredStage = false;
     state = 'aim';
@@ -406,15 +504,17 @@ export function createDetail(progress, bridge) {
   function buildRun() {
     stageIdx = 0;
     score = 0;
+    bountyMult = 1.0;
     huntersBlasted = 0;
     tntsBlasted = 0;
     stagesCleared = 0;
-    wonAll = false;
+    voluntaryCashOut = false;
     hasFiredEver = false;
     totalShotsFired = 0;
     ragdolls.length = 0;
     juice.clear();
-    buildStage(0);
+    endlessGoal.reset();
+    buildStage(0, false);
   }
 
   function spawnBlockShards(b) {
@@ -461,7 +561,7 @@ export function createDetail(progress, bridge) {
     }
 
     destroyCombo = Math.min(9, destroyCombo + 1);
-    score += b.mat === 'stone' ? 80 : (b.mat === 'wood' ? 45 : 30);
+    addScore(b.mat === 'stone' ? 80 : (b.mat === 'wood' ? 45 : 30));
     audio.playCombo('crack', destroyCombo, 0.78);
     if (b.mat === 'stone') {
       audio.play('slam', 0.84, 0.90);
@@ -494,8 +594,8 @@ export function createDetail(progress, bridge) {
 
     huntersBlasted++;
     destroyCombo = Math.min(9, destroyCombo + 2);
-    const pts = hu.isBoss ? 1000 : (hu.maxHp >= 2 ? 380 : 280);
-    score += pts;
+    const basePts = hu.isBoss ? 1000 : (hu.maxHp >= 2 ? 380 : 280);
+    const pts = addScore(basePts);
 
     audio.play(hu.isBoss ? 'rocket' : 'fish_slap', 0.90, hu.isBoss ? 1.02 : 1.1);
     audio.play('slam', 0.86, 1.06);
@@ -530,7 +630,9 @@ export function createDetail(progress, bridge) {
     if (tntObj.exploded) return;
     tntObj.exploded = true;
     tntsBlasted++;
-    score += 160;
+    const tntPts = addScore(160);
+    const tier = Math.floor(stageIdx / STAGE_BLUEPRINTS.length);
+    const tntHunterDmg = 2 + Math.min(2, tier);
 
     const bx = tntObj.x;
     const by = tntObj.y;
@@ -545,7 +647,7 @@ export function createDetail(progress, bridge) {
     juice.ring(bx, by, blastR, '#FFD43B');
     juice.ring(bx, by, blastR * 0.72, '#FF595E');
     juice.burst(bx, by, 34, ['#FFD43B', '#F97316', '#EF4444', '#FFFFFF'], 360, 8);
-    juice.floatText(bx, by - 28, '💣 破甲大爆破! +160', '#FFD43B', 23);
+    juice.floatText(bx, by - 28, `💣 破甲大爆破! +${tntPts}`, '#FFD43B', 23);
 
     // TNT blast shatters wood, ice, AND玄铁 stone shields within blastR!
     for (let i = blocks.length - 1; i >= 0; i--) {
@@ -565,7 +667,7 @@ export function createDetail(progress, bridge) {
       const d = Math.hypot(dx, dy);
       if (d <= blastR + hu.r) {
         const ang = d > 1 ? Math.atan2(dy, dx) : -Math.PI * 0.5;
-        damageHunter(i, 2, Math.cos(ang) * 430, Math.sin(ang) * 430 - 240);
+        damageHunter(i, tntHunterDmg, Math.cos(ang) * 430, Math.sin(ang) * 430 - 240);
       }
     }
 
@@ -890,7 +992,7 @@ export function createDetail(progress, bridge) {
             const huTop = hu.y - hu.drawSize * 0.75;
             if (Math.abs(b.x - hu.x) < b.w * 0.5 + hu.r * 0.65 && b.y >= huTop && (b.y - b.h) <= hu.y) {
               b.crushedCd = 0.35;
-              score += 120;
+              addScore(120);
               const crushDmg = b.mat === 'stone' ? 2 : 1;
               damageHunter(hIdx, crushDmg, (hu.x >= b.x ? 1 : -1) * 210, -240, '🪨 巨石压顶!');
             }
@@ -1061,7 +1163,7 @@ export function createDetail(progress, bridge) {
             eg.ledgeBounces = 0;
             eg.stallTime = 0;
             sp.pulse = 1.0;
-            score += 35;
+            addScore(35);
             audio.play('boing', 0.85, 1.28);
             juice.punch(7, nx, ny, 0.014);
             juice.ring(sp.x, sp.y, 62, '#4ADE80');
@@ -1190,32 +1292,67 @@ export function createDetail(progress, bridge) {
     }
   }
 
+  function triggerCastleConquest() {
+    flyingEggies.length = 0;
+    const conquered = stageIdx + 1;
+    const nextMult = +(1 + conquered * 0.2).toFixed(1);
+    const baseClear = 320 + shotsLeft * 180;
+    addScore(baseClear);
+    stagesCleared = Math.max(stagesCleared, conquered);
+    state = 'stageClear';
+    stateTimer = 0;
+    audio.play('win', 0.88, 1.06);
+    audio.play('firework', 0.84, 1.05);
+    juice.hitStop(0.05);
+    juice.flash('#FEF08A', 0.22, 0.08);
+    juice.punch(14, 0, -1, 0.028);
+    juice.burst(W * 0.5, floorY - 76, 34, ['#FFD43B', '#38BDF8', '#FF7EB6', '#4ADE80'], 340, 7);
+    juice.floatText(
+      W * 0.5,
+      H * 0.35,
+      `🏰 轰塌第 ${conquered} 座王城! 奖励炮弹 +2 · 赏金倍率 ×${nextMult.toFixed(1)}!`,
+      '#FFD43B',
+      18.5,
+    );
+  }
+
   function computeEnding() {
-    if (wonAll) {
+    const snap = endlessGoal.getSnapshot(score);
+    const rankLabel = snap.tier > 0 ? snap.currentRank : '🌱弹弓新秀';
+    if (!voluntaryCashOut && shotsLeft <= 0 && hunters.length > 0) {
+      const survivorBoss = hunters[0].id || 'clown';
       return {
-        title: '👑 破城神射大宗师',
-        badge: `💥 5座玄铁堡全破 · 轰飞 ${huntersBlasted} 名追捕者!`,
-        subtitle: '绕盾折射+分身齐袭+咸鱼重锤俯冲 · 疯象王城被你轰上天啦!',
+        title: `🏹 ${rankLabel} · 炮弹耗尽`,
+        badge: `🏰 连破 ${stagesCleared} 座王城 · 轰飞 ${huntersBlasted} 怪!`,
+        subtitle: `最高纪录 ${endlessGoal.best} 分 · 差 ${snap.remain} 分晋升 ${snap.nextTitle}!`,
+        img: assets.getHunter(survivorBoss),
+        accent: '#FF595E',
+      };
+    }
+    if (stagesCleared >= 5) {
+      return {
+        title: `👑 ${rankLabel}`,
+        badge: `💥 连轰 ${stagesCleared} 座王城 · 赏金 ×${bountyMult.toFixed(1)} · 轰飞 ${huntersBlasted} 怪!`,
+        subtitle: `最高纪录 ${endlessGoal.best} 分 · 再拿 ${snap.remain} 分冲击 ${snap.nextTitle}!`,
         img: assets.getEggy('yellow', 'pose'),
         accent: '#FFD43B',
       };
     }
-    if (stagesCleared >= 3) {
+    if (stagesCleared >= 2) {
       return {
-        title: '💣 战术攻城爆破王',
-        badge: `🔥 攻克 ${stagesCleared}/${TOTAL_STAGES} 关 · 引爆 ${tntsBlasted} 桶火药!`,
-        subtitle: '玄铁石盾怕炸药桶与红/黑蛋【咸鱼重锤俯冲】，善用连招破第5关!',
+        title: `💣 ${rankLabel}`,
+        badge: `🔥 已破 ${stagesCleared} 座王城 · 引爆 ${tntsBlasted} 桶火药!`,
+        subtitle: `再差 ${snap.remain} 分晋升 ${snap.nextTitle} · 点继续攻城接着轰!`,
         img: assets.getEggy('red', 'cheer'),
         accent: '#38BDF8',
       };
     }
-    const survivorBoss = hunters.length > 0 ? hunters[0].id : 'clown';
     return {
-      title: '🏹 弹弓攻城新秀',
-      badge: `✨ 轰飞 ${huntersBlasted} 名追捕者 · ${score} 分`,
-      subtitle: '绕开灰色玄铁石盾，借左右弹墙或高抛砸天窗引爆 💣 炸药桶!',
-      img: assets.getHunter(survivorBoss),
-      accent: '#FF595E',
+      title: `🏹 ${rankLabel}`,
+      badge: `🏰 无尽攻城第 ${stageIdx + 1} 城 · 已轰飞 ${huntersBlasted} 怪`,
+      subtitle: `差 ${snap.remain} 分晋升 ${snap.nextTitle} · 省下的炮弹会带入下一城!`,
+      img: assets.getEggy('yellow', 'pose'),
+      accent: '#FFD43B',
     };
   }
 
@@ -1229,8 +1366,8 @@ export function createDetail(progress, bridge) {
       buildRun();
       return;
     }
-    if (!hasFiredStage && state === 'aim' && (Math.abs(w - prevW) > 1 || Math.abs(h - prevH) > 1)) {
-      buildStage(stageIdx);
+    if (!hasFiredStage && stageIdx === 0 && state === 'aim' && (Math.abs(w - prevW) > 1 || Math.abs(h - prevH) > 1)) {
+      buildStage(0, false);
       return;
     }
     computeArenaMetrics();
@@ -1300,16 +1437,7 @@ export function createDetail(progress, bridge) {
       stepFlyingEggies(simDt);
 
       if (hunters.length === 0) {
-        flyingEggies.length = 0;
-        const unusedBonus = shotsLeft * 300;
-        score += 350 + unusedBonus;
-        stagesCleared = Math.max(stagesCleared, stageIdx + 1);
-        state = 'stageClear';
-        stateTimer = 0;
-        audio.play('win', 0.88, 1.06);
-        audio.play('firework', 0.82, 1.05);
-        const bonusTxt = unusedBonus > 0 ? ` · 剩${shotsLeft}蛋+${unusedBonus}!` : '!';
-        juice.floatText(W * 0.5, H * 0.36, `🎉 第${stageIdx + 1}关【${STAGE_BLUEPRINTS[stageIdx].name}】攻破${bonusTxt}`, '#FFD43B', 22);
+        triggerCastleConquest();
         return;
       }
 
@@ -1320,15 +1448,7 @@ export function createDetail(progress, bridge) {
     } else if (state === 'settling') {
       stateTimer += simDt;
       if (hunters.length === 0) {
-        const unusedBonus = shotsLeft * 300;
-        score += 350 + unusedBonus;
-        stagesCleared = Math.max(stagesCleared, stageIdx + 1);
-        state = 'stageClear';
-        stateTimer = 0;
-        audio.play('win', 0.88, 1.06);
-        audio.play('firework', 0.82, 1.05);
-        const bonusTxt = unusedBonus > 0 ? ` · 剩${shotsLeft}蛋+${unusedBonus}!` : '!';
-        juice.floatText(W * 0.5, H * 0.36, `🎉 第${stageIdx + 1}关【${STAGE_BLUEPRINTS[stageIdx].name}】攻破${bonusTxt}`, '#FFD43B', 22);
+        triggerCastleConquest();
         return;
       }
       let anyChainFuse = false;
@@ -1346,6 +1466,7 @@ export function createDetail(progress, bridge) {
           state = 'aim';
           loadNextEggy();
         } else {
+          voluntaryCashOut = false;
           state = 'gameOver';
           stateTimer = 0;
           audio.play('fail', 0.85, 0.94);
@@ -1354,14 +1475,10 @@ export function createDetail(progress, bridge) {
       }
     } else if (state === 'stageClear') {
       stateTimer += dt;
-      if (stateTimer >= 1.2) {
-        if (stageIdx + 1 < TOTAL_STAGES) {
-          stageIdx++;
-          buildStage(stageIdx);
-        } else {
-          wonAll = true;
-          state = 'result';
-        }
+      if (stateTimer >= 1.08) {
+        // Endless Seamless Castle Conquest: NEVER stops at a Victory modal!
+        stageIdx++;
+        buildStage(stageIdx, true);
       }
     } else if (state === 'gameOver') {
       stateTimer += dt;
@@ -1374,7 +1491,10 @@ export function createDetail(progress, bridge) {
   function pointer(type, pt) {
     if (type === 'pointerdown') {
       audio.unlock();
-      if (soundRect && hitRect(pt, soundRect)) {
+      const canCash = state !== 'result' && state !== 'gameOver';
+      const hitSound = soundRect && hitRect(pt, soundRect);
+      const hitCash = canCash && cashOutRect && hitRect(pt, cashOutRect);
+      if (hitSound && (!hitCash || pt.y < (soundRect.y + soundRect.h * 0.5 + cashOutRect.y + cashOutRect.h * 0.5) * 0.5)) {
         audio.toggleMute();
         if (!audio.muted) audio.play('click', 0.6);
         return;
@@ -1382,8 +1502,31 @@ export function createDetail(progress, bridge) {
       if (state === 'result') {
         if (resultBtnRect && hitRect(pt, resultBtnRect)) {
           audio.play('click', 0.7, 1.1);
-          restart();
+          if (voluntaryCashOut) {
+            voluntaryCashOut = false;
+            state = resumeState;
+          } else {
+            restart();
+          }
+          return;
         }
+        if (resultExtraBtnRect && hitRect(pt, resultExtraBtnRect)) {
+          audio.play('click', 0.7, 1.05);
+          restart();
+          return;
+        }
+        return;
+      }
+      if (hitCash) {
+        voluntaryCashOut = true;
+        resumeState = state;
+        aiming = false;
+        aimPointerId = null;
+        pouchX = slingX;
+        pouchY = slingY;
+        previewCount = 0;
+        state = 'result';
+        audio.play('win', 0.72, 1.12);
         return;
       }
       if (state === 'flying') {
@@ -1720,7 +1863,7 @@ export function createDetail(progress, bridge) {
         ctx.fillStyle = '#FFD43B';
         ctx.font = '900 11px "PingFang SC", system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(`👑 疯象·莫比 (${hu.hp}/${hu.maxHp})`, hu.x, by - 5);
+        ctx.fillText(`👑 ${hunterShort(hu.id)} (${hu.hp}/${hu.maxHp})`, hu.x, by - 5);
       } else if (hu.maxHp >= 2) {
         // Armored elite hunter HP bar
         const bw = 40;
@@ -1766,14 +1909,25 @@ export function createDetail(progress, bridge) {
   function drawSlingshotAndEggies(ctx, w) {
     const safe = bridge.getSafeRect();
 
-    // Waiting Queue of Remaining Eggy Shots at Left of Slingshot Base
+    // Waiting Queue of Remaining Eggy Shots at Left of Slingshot Base (capped cleanly inside safe.left!)
     if (shotsLeft > 0) {
       const queueCount = state === 'aim' ? shotsLeft - 1 : shotsLeft;
-      for (let q = 0; q < queueCount; q++) {
+      const visQueue = Math.min(3, queueCount);
+      for (let q = 0; q < visQueue; q++) {
         const qId = getEggyForShot(stageShotIdx + (state === 'aim' ? 1 : 0) + q);
-        const qx = slingX - 68 - q * 34;
+        const qx = slingX - 66 - q * 32;
         const qy = slingY + 38 - Math.abs(Math.sin(t * 6 + q * 1.3)) * 6;
-        drawSprite(ctx, assets.getEggy(qId, 'pose'), qx, qy, 42, 42, { shadow: true });
+        drawSprite(ctx, assets.getEggy(qId, 'pose'), qx, qy, 40, 40, { shadow: true });
+      }
+      if (queueCount > 3) {
+        drawBadge(ctx, slingX - 66 - 2 * 32, slingY + 8, `+${queueCount - 3}🥚`, {
+          bg: 'rgba(15, 23, 42, 0.92)',
+          color: '#FFD43B',
+          border: '#FFD43B',
+          fontSize: 10.5,
+          h: 20,
+          padX: 6,
+        });
       }
     }
 
@@ -2020,30 +2174,52 @@ export function createDetail(progress, bridge) {
     }
   }
 
-  function drawHud(ctx, w) {
+  function drawHud(ctx) {
     const safe = bridge.getSafeRect();
-    const y = safe.top + 22;
+    const y1 = safe.top + 20;
+    const r1Right = Math.max(safe.left + 210, Math.min(safe.right, bridge.getRightSafeX(y1, 8)));
+    const soundCx = r1Right - 22;
+    soundRect = drawSoundButton(ctx, soundCx, y1, audio.muted);
 
-    drawBadge(ctx, safe.left + 48, y, `第${stageIdx + 1}/${TOTAL_STAGES}关`, {
-      bg: 'rgba(15, 23, 42, 0.86)',
+    const spanL = safe.left;
+    const spanR = soundCx - 27;
+    const avail1 = Math.max(170, spanR - spanL);
+
+    const leftW = Math.min(104, Math.round(avail1 * 0.36));
+    drawBadge(ctx, spanL + leftW * 0.5, y1, `🏰第${stageIdx + 1}城 ×${bountyMult.toFixed(1)}`, {
+      bg: 'rgba(15, 23, 42, 0.88)',
       color: '#FFD43B',
       border: '#FFD43B',
-      fontSize: 14,
-      h: 32,
-      padX: 11,
+      fontSize: 12.5,
+      h: 30,
+      padX: 9,
+      maxWidth: leftW,
     });
 
-    const eggyPips = '🥚'.repeat(shotsLeft) + '·'.repeat(Math.max(0, stageMaxShots - shotsLeft));
-    drawBadge(ctx, w * 0.5, y, `${eggyPips} · 剩${hunters.length}怪 · ${score}分`, {
-      bg: 'rgba(15, 23, 42, 0.86)',
+    const midL = spanL + leftW + 5;
+    const midW = Math.max(96, spanR - midL);
+    drawBadge(ctx, midL + midW * 0.5, y1, `🥚×${shotsLeft} · 剩${hunters.length}怪 · ${score}分`, {
+      bg: 'rgba(15, 23, 42, 0.88)',
       color: '#FFFFFF',
       border: 'rgba(255, 255, 255, 0.24)',
-      fontSize: 12.5,
-      h: 32,
-      padX: 10,
+      fontSize: 12,
+      h: 30,
+      padX: 9,
+      maxWidth: midW,
     });
 
-    soundRect = drawSoundButton(ctx, safe.right - 22, y, audio.muted);
+    // Row 2: Always-visible Zeigarnik Near-Goal Bar + Voluntary Anytime Cash-Out Chip!
+    const y2 = safe.top + 53;
+    const r2Right = Math.max(safe.left + 210, Math.min(safe.right, bridge.getRightSafeX(y2, 8)));
+    const avail2 = r2Right - safe.left;
+    const chipW = 74;
+    const chipCx = r2Right - chipW * 0.5;
+    const zBarW = Math.max(128, Math.min(278, avail2 - chipW - 8));
+    const zBarCx = safe.left + zBarW * 0.5;
+    drawZeigarnikBar(ctx, zBarCx, y2, endlessGoal, score, { w: zBarW, h: 21 });
+    cashOutRect = (state !== 'result' && state !== 'gameOver')
+      ? drawCashOutChip(ctx, chipCx, y2, '🏆结算', { w: chipW, h: 26 })
+      : null;
   }
 
   function draw(ctx, w, h) {
@@ -2057,7 +2233,7 @@ export function createDetail(progress, bridge) {
     juice.draw(ctx);
     ctx.restore();
 
-    drawHud(ctx, w);
+    drawHud(ctx);
 
     if (state === 'result') {
       const end = computeEnding();
@@ -2068,11 +2244,14 @@ export function createDetail(progress, bridge) {
         subtitle: end.subtitle,
         img: end.img,
         accent: end.accent,
-        btnLabel: '再来一局',
+        btnLabel: voluntaryCashOut ? '继续攻城' : '再来一局',
+        extraBtnLabel: voluntaryCashOut ? '再来一局' : '',
       });
       resultBtnRect = res.btnRect;
+      resultExtraBtnRect = res.extraRect;
     } else {
       resultBtnRect = null;
+      resultExtraBtnRect = null;
     }
   }
 

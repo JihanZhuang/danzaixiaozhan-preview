@@ -556,7 +556,7 @@ export function createFeed(progress, bridge) {
       drawFeedTrialBar(ctx, m.cx, m.trialY, taps, 3, {
         idleText: '👆 点一下拍飞熬夜刺客 · 哄睡蛋仔',
         progressPrefix: '🫧 秒睡爽感',
-        doneText: '👑 睡神觉醒! 点下方开启五重境界',
+        doneText: '👑 睡神觉醒! 点下方开启无尽梦境',
         maxWidth: Math.min(276, bridge.getSymSafeWidth(m.trialY, 16)),
       });
 

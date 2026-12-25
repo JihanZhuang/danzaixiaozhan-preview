@@ -1,12 +1,15 @@
 import { createAssetBank } from '../../../shared/assets.js';
 import { createAudio } from '../../../shared/audio.js';
 import {
+  createEndlessGoal,
   createJuice,
   drawBadge,
-  drawCachedBg,
+  drawCashOutChip,
   drawPillButton,
+  drawResultCard,
   drawSoundButton,
   drawSprite,
+  drawZeigarnikBar,
   hitRect,
   roundRectPath,
 } from '../../../shared/canvas-ui.js';
@@ -18,6 +21,15 @@ import {
   SHELL_RARITIES,
   SSR_FORTUNE_SLIP,
 } from '../fortune-eggy-3d.js';
+
+const PINATA_DURATION = 4.5;
+const MATRYOSHKA_ENDLESS_TITLES = [
+  '💚 翡翠龙纹尊',
+  '🌌 紫金星河王',
+  '🌈 九彩鸿蒙皇',
+  '👑 太极开宝仙',
+  '🐉 万界财神帝',
+];
 
 const LUCKY_WORDS = [
   '福气+88!',
@@ -192,12 +204,15 @@ export function createDetail(progress, bridge) {
 
   const stage = createFortuneEggyStage(0, { enableAuraLayer: true });
   const juice = createJuice();
+  const endlessGoal = createEndlessGoal(progress, 't3_02_matryoshka_egg', 900, MATRYOSHKA_ENDLESS_TITLES, '福气');
 
   let width = 390;
   let height = 720;
   let t = 0;
 
+  let phase = 'play'; // 'play' | 'over'
   let coins = 0;
+  let eggNumber = 1;
   let crackedEggs = 0;
   let wrapCount = 0;
   let dupStreak = 0;
@@ -214,13 +229,16 @@ export function createDetail(progress, bridge) {
   let finaleFireworkWave = 0;
   let fireworkWaveTimer = 0;
 
-  // 0.65s Slot-Rolling Fortune Reel + Bottom-Docked Fortune Scroll state
+  // 0.65s Slot-Rolling Fortune Reel + 4.5s Golden Lucky-Bag Rain Pinata -> Auto-Hatch Next Divine Egg!
   let rollTimer = 0;
   let rollTickTimer = 0;
   let rollSlotIdx = 0;
+  let pinataTimer = 0;
   let pendingFortune = null;
   let pendingCritPct = 100;
   let activeFortune = null;
+  let bestFortune = null;
+  let bestCritPct = 100;
   let activeCritPct = 100;
   let fortunePop = 0;
 
@@ -232,6 +250,10 @@ export function createDetail(progress, bridge) {
   let fishSwing = 0;
 
   let soundRect = null;
+  let cashOutRect = null;
+  let hudRow1Y = 29;
+  let hudRow2Y = 58;
+  let resultBtns = { btnRect: null, extraRect: null };
   let albumBtnRect = null;
   let albumPanelRect = null;
   let albumCloseBtnRect = null;
@@ -245,6 +267,8 @@ export function createDetail(progress, bridge) {
     height = h;
     stage.resize(w, h);
     const safe = bridge.getSafeRect();
+    hudRow1Y = safe.top + 17;
+    hudRow2Y = safe.top + 46;
     const gap = 10;
     const totalW = Math.min(safe.width - 8, 358);
     const btnY = safe.bottom - 56;
@@ -253,6 +277,53 @@ export function createDetail(progress, bridge) {
     const startX = (w - totalW) / 2;
     newEggBtn = { x: startX, y: btnY, w: leftW, h: 52 };
     fishBtn = { x: startX + leftW + gap, y: btnY, w: rightW, h: 52 };
+  }
+
+  // --- MATRYOSHKA STACKING CRIT MULTIPLIER & RARITY LADDER ---
+  function getMatryoshkaCritMult(num = eggNumber) {
+    if (num <= 1) return 1.0;
+    if (num === 2) return 1.5;
+    if (num === 3) return 2.2;
+    if (num === 4) return 3.5;
+    return +(3.5 + (num - 4) * 1.3).toFixed(1);
+  }
+
+  function getMatryoshkaEggSpec(num = eggNumber) {
+    const stackMult = getMatryoshkaCritMult(num);
+    if (num <= 1) {
+      return { rarityId: 'gold', title: '第1颗·赤金招财金蛋', shortTitle: '赤金招财蛋', stackMult };
+    }
+    if (num === 2) {
+      const rid = unlockedSet.has('green') && Math.random() < 0.45 ? 'prismatic' : 'jade';
+      return { rarityId: rid, title: '第2颗·翡翠龙纹神蛋', shortTitle: '翡翠龙纹蛋', stackMult };
+    }
+    if (num === 3) {
+      const rid = unlockedSet.has('green') && Math.random() < 0.45 ? 'prismatic' : 'amethyst';
+      return { rarityId: rid, title: '第3颗·紫金星河神蛋', shortTitle: '紫金星河蛋', stackMult };
+    }
+    if (num === 4) {
+      return { rarityId: 'prismatic', title: '第4颗·九彩鸿蒙皇蛋', shortTitle: '九彩鸿蒙皇蛋', stackMult };
+    }
+    const highCycle = unlockedSet.has('green')
+      ? ['celestial', 'prismatic', 'celestial', 'amethyst']
+      : ['celestial', 'prismatic', 'amethyst', 'jade'];
+    const rid = highCycle[(num - 5) % highCycle.length];
+    const rSpec = SHELL_RARITIES[rid] || SHELL_RARITIES.prismatic;
+    return {
+      rarityId: rid,
+      title: `第${num}颗·${rSpec.name}`,
+      shortTitle: rSpec.name,
+      stackMult,
+    };
+  }
+
+  function addCoins(amount) {
+    coins += amount;
+    progress.score = coins;
+    const gRes = endlessGoal.updateScore(coins);
+    if (gRes.justBrokeBest) {
+      juice.floatText(width * 0.5, height * 0.22, '🏆 打破历史最高福气纪录!', '#FEF08A', 20);
+    }
   }
 
   // --- PASSIVE BUFF HELPERS (ALL 6 WIRED INTO GAMEPLAY MATH!) ---
@@ -268,7 +339,7 @@ export function createDetail(progress, bridge) {
 
   function getTotalCoinMult() {
     const rarity = stage.getCurrentRarity();
-    return rarity.mult * getFinaleMult();
+    return rarity.mult * getFinaleMult() * getMatryoshkaCritMult();
   }
 
   function getRainPouchCapacity() {
@@ -281,23 +352,6 @@ export function createDetail(progress, bridge) {
     if (!unlockedSet.has('blue') || taps <= 0) return rawCrit;
     const bonus = Math.round((Math.min(AURA_MAX_TAPS, taps) / AURA_MAX_TAPS) * 220);
     return rawCrit + bonus;
-  }
-
-  function rollShellRarity() {
-    // green (翡翠欧皇星): 翡翠/七彩稀有金蛋概率翻倍!
-    if (unlockedSet.has('green')) {
-      const r = Math.random();
-      if (r < 0.48) return 'prismatic';
-      if (r < 0.94) return 'jade';
-      return 'gold';
-    }
-    if (wrapCount === 1) {
-      return Math.random() < 0.42 ? 'prismatic' : 'jade';
-    }
-    const r = Math.random();
-    if (r < 0.24) return 'prismatic';
-    if (r < 0.58) return 'jade';
-    return 'gold';
   }
 
   function pickNextEggyIndex() {
@@ -316,7 +370,7 @@ export function createDetail(progress, bridge) {
           if (!unlockedSet.has(EGGY_3D_PALETTE[i].id)) uncollected.push(i);
         }
       }
-      if (uncollected.length > 0 && (dupStreak >= 1 || Math.random() < 0.82)) {
+      if (uncollected.length > 0 && (dupStreak >= 1 || Math.random() < 0.85)) {
         dupStreak = 0;
         return uncollected[Math.floor(Math.random() * uncollected.length)];
       }
@@ -336,7 +390,7 @@ export function createDetail(progress, bridge) {
     const minX = safe.left + 32;
     const maxX = safe.right - 32;
     const spanX = Math.max(120, maxX - minX);
-    const startTop = safe.top + 96;
+    const startTop = safe.top + 102;
     const maxBottom = Math.max(startTop + 210, newEggBtn.y - 90);
     const travelDist = maxBottom - startTop;
     const count = getRainPouchCapacity(); // 8 or 11 when pink unlocked!
@@ -349,7 +403,8 @@ export function createDetail(progress, bridge) {
       const staggerX = row % 2 === 1 ? (col % 2 === 0 ? 12 : -12) : 0;
       const laneX = minX + laneFrac * spanX + staggerX;
       const initY = startTop + (col % 2) * 16;
-      const speed = Math.max(52, (travelDist + 40) / 4.2);
+      const speed = Math.max(54, (travelDist + 40) / 4.0);
+      const isGoldPinata = eggNumber >= 2 ? (i % 2 === 0) : (i % 3 === 0);
       redPackets.push({
         baseX: Math.max(minX, Math.min(maxX, laneX)),
         x: Math.max(minX, Math.min(maxX, laneX)),
@@ -357,10 +412,10 @@ export function createDetail(progress, bridge) {
         vy: speed * (0.92 + (i % 3) * 0.08),
         swayAmp: 11 + (i % 3) * 4,
         phase: i * 1.15,
-        delay: row * 0.72 + (col % 2) * 0.14,
-        life: 4.9,
+        delay: row * 0.62 + (col % 2) * 0.12,
+        life: 4.5,
         popIn: 0.05,
-        isGoldenFishPouch: false,
+        isGoldenFishPouch: isGoldPinata,
       });
     }
   }
@@ -371,9 +426,9 @@ export function createDetail(progress, bridge) {
     const minX = safe.left + 38;
     const maxX = safe.right - 38;
     const spanX = Math.max(100, maxX - minX);
-    const startY = safe.top + 106;
+    const startY = safe.top + 108;
     const maxBottom = Math.max(startY + 190, newEggBtn.y - 88);
-    const speed = Math.max(54, (maxBottom - startY) / 3.9);
+    const speed = Math.max(54, (maxBottom - startY) / 3.8);
 
     for (let i = 0; i < count; i++) {
       if (redPackets.length >= 14) redPackets.shift();
@@ -387,7 +442,7 @@ export function createDetail(progress, bridge) {
         swayAmp: 14,
         phase: t + i * 1.6,
         delay: i * 0.08,
-        life: 4.4,
+        life: 4.2,
         popIn: 0.12,
         isGoldenFishPouch: true,
       });
@@ -398,8 +453,7 @@ export function createDetail(progress, bridge) {
     grandFinaleUnlocked = true;
     finaleFireworkWave = 4;
     fireworkWaveTimer = 0.30;
-    coins += 3888;
-    progress.score = coins;
+    addCoins(3888);
 
     audio.play('win', 0.90);
     audio.play('firework', 0.90);
@@ -418,22 +472,73 @@ export function createDetail(progress, bridge) {
     juice.floatText(width * 0.5, height * 0.28, '👑 六神合体 6/6! +3888福气 · 全场永久×3!', '#FFD43B', 23);
   }
 
+  function hatchNextMatryoshkaEgg() {
+    // Auto-sweep any remaining Golden Pinata pouches into your treasury before hatching Egg N+1!
+    if (redPackets.length > 0) {
+      let sweepBonus = 0;
+      for (let i = 0; i < redPackets.length; i++) {
+        const rp = redPackets[i];
+        sweepBonus += Math.round((rp.isGoldenFishPouch ? 138 : 98) * getFinaleMult() * getYellowTapMult() * getMatryoshkaCritMult());
+        if (rp.delay <= 0) {
+          juice.burst(rp.x, rp.y, 8, ['#FFD43B', '#FFF3BF'], 210, 5);
+        }
+      }
+      redPackets.length = 0;
+      if (sweepBonus > 0) {
+        addCoins(sweepBonus);
+      }
+    }
+
+    pinataTimer = 0;
+    rollTimer = 0;
+    pendingFortune = null;
+    activeFortune = null;
+
+    eggNumber++;
+    wrapCount++;
+    const spec = getMatryoshkaEggSpec(eggNumber);
+    const nextIdx = pickNextEggyIndex();
+    stage.wrapNewEgg(nextIdx, spec.rarityId, { skyDrop: true, eggNumber });
+    const rarity = SHELL_RARITIES[spec.rarityId] || SHELL_RARITIES.jade;
+
+    audio.play('win', 0.86, 1.06 + Math.min(0.24, eggNumber * 0.03));
+    audio.play('boing', 0.84, 1.12);
+    audio.play('firework', 0.82, 1.04);
+
+    juice.flash('#FEF08A', 0.24, 0.10);
+    juice.punch(12, 0, 1, 0.025);
+    juice.slash(width * 0.5, height * 0.44, 0.36, 136, rarity.borderColor, 8, true);
+    juice.burst(width * 0.5, height * 0.44, 30, rarity.fx2D, 340, 7.5);
+    juice.ring(width * 0.5, height * 0.46, 148, rarity.borderColor);
+    juice.floatText(
+      width * 0.5,
+      height * 0.30,
+      `🥚 套娃降临【${spec.title}】· 永久暴击×${spec.stackMult}!`,
+      rarity.textColor,
+      20.5
+    );
+  }
+
   function startLayer3Ceremony(critPct = 888) {
     crackedEggs++;
     const rarity = stage.getCurrentRarity();
-    const isSSR = rarity.id === 'prismatic' || (critPct >= 888 && (crackedEggs % 2 === 0 || rarity.id === 'jade'));
+    const isSSR =
+      rarity.id === 'prismatic' ||
+      rarity.id === 'celestial' ||
+      rarity.id === 'amethyst' ||
+      (critPct >= 888 && (crackedEggs % 2 === 0 || rarity.id === 'jade'));
     pendingFortune = isSSR
       ? SSR_FORTUNE_SLIP
       : FORTUNE_SLIPS[(crackedEggs - 1) % FORTUNE_SLIPS.length];
     pendingCritPct = critPct;
     activeFortune = null;
 
-    // 0.65s Rapid Slot-Rolling Fortune Reel!
+    // 0.65s Rapid Slot-Rolling Fortune Reel + 4.5s Golden Lucky-Bag Rain Pinata!
     rollTimer = 0.65;
     rollTickTimer = 0.055;
     rollSlotIdx = 0;
+    pinataTimer = PINATA_DURATION;
 
-    // Spawn 8 (or 11 with pink buff!) drifting clickable Blessing Pouches simultaneously!
     spawnRedPacketRain();
 
     audio.play('slam', 0.86, 1.04);
@@ -444,8 +549,8 @@ export function createDetail(progress, bridge) {
     juice.slash(width * 0.5, height * 0.45, 0.42, 148, '#FFFBEB', 9, true);
     juice.burst(width * 0.5, height * 0.45, 34, rarity.fx2D.concat(['#FF595E', '#38BDF8']), 360, 8);
     juice.ring(width * 0.5, height * 0.46, 155, '#FFD43B');
-    const rainNote = unlockedSet.has('pink') ? '11连福袋雨' : '漫天福袋雨';
-    juice.floatText(width * 0.5, height * 0.30, `💥 灵丹破境! 摇神签+${rainNote}!`, '#FFD43B', 23);
+    const rainNote = unlockedSet.has('pink') ? '11连金福袋雨' : '4.5s金福袋雨';
+    juice.floatText(width * 0.5, height * 0.30, `💥 灵丹破境! 摇神签+${rainNote}!`, '#FFD43B', 22.5);
   }
 
   function lockInRolledFortune() {
@@ -454,11 +559,15 @@ export function createDetail(progress, bridge) {
     pendingFortune = null;
     fortunePop = 1.0;
 
+    if (!bestFortune || activeFortune.ssr || activeCritPct >= bestCritPct) {
+      bestFortune = activeFortune;
+      bestCritPct = Math.max(bestCritPct, activeCritPct);
+    }
+
     const mult = getTotalCoinMult() * getYellowTapMult();
     const critMult = activeCritPct / 100;
     const jackpot = Math.round(168 * mult * critMult);
-    coins += jackpot;
-    progress.score = coins;
+    addCoins(jackpot);
 
     const pal = stage.getCurrentPalette();
     const wasFull = unlockedSet.size === EGGY_3D_PALETTE.length;
@@ -481,9 +590,9 @@ export function createDetail(progress, bridge) {
       juice.floatText(
         width * 0.5,
         newEggBtn.y - 92,
-        `🎰 开出【${activeFortune.rank}】+${jackpot}福气!`,
+        `🎰 开出【${activeFortune.rank}】+${jackpot.toLocaleString()}福气!`,
         '#FDE047',
-        22
+        21.5
       );
       if (isNewUnlock && ALBUM_BY_ID[pal.id]) {
         const card = ALBUM_BY_ID[pal.id];
@@ -504,9 +613,8 @@ export function createDetail(progress, bridge) {
     redPackets.splice(index, 1);
 
     const baseVal = rp.isGoldenFishPouch ? 238 : 188;
-    const gain = Math.round(baseVal * getFinaleMult() * getYellowTapMult());
-    coins += gain;
-    progress.score = coins;
+    const gain = Math.round(baseVal * getFinaleMult() * getYellowTapMult() * getMatryoshkaCritMult());
+    addCoins(gain);
 
     audio.playCombo('pop', Math.min(9, 8 - Math.min(8, redPackets.length)), 0.82);
     audio.play('coin', 0.82, 1.20);
@@ -514,7 +622,7 @@ export function createDetail(progress, bridge) {
     juice.punch(4.5, 0, -1, 0.010);
     juice.burst(rp.x, rp.y, 18, ['#FFD43B', '#FF595E', '#FFF3BF'], 260, 6.5);
     juice.ring(rp.x, rp.y, 68, '#FFD43B');
-    juice.floatText(rp.x, rp.y - 18, `🧧 +${gain}福气 好运+1!`, '#FFD43B', 22);
+    juice.floatText(rp.x, rp.y - 18, `🧧 +${gain.toLocaleString()}福气!`, '#FFD43B', 22);
   }
 
   function emitStaggeredEggCallout(text, color, fontSize = 22, force = false) {
@@ -524,22 +632,24 @@ export function createDetail(progress, bridge) {
     calloutOffsetIdx++;
     const safe = bridge.getSafeRect();
     const cx = Math.max(72, Math.min(width - 72, width * 0.5 + off.dx));
-    const cy = Math.max(safe.top + 86, height * 0.46 + off.dy);
+    const cy = Math.max(safe.top + 96, height * 0.46 + off.dy);
     juice.floatText(cx, cy, text, color, fontSize);
   }
 
   function summonCaishenCard(card) {
     showAlbum = false;
     newlyUnlockedIds.clear();
+    pinataTimer = 0;
     rollTimer = 0;
     pendingFortune = null;
     activeFortune = null;
     redPackets.length = 0;
 
-    // Summon chosen Caishen Eggy onto the 3D stage wrapped in a celebratory rare shell!
-    const rarityId = (grandFinaleUnlocked || unlockedSet.has('green') || Math.random() < 0.55) ? 'prismatic' : 'jade';
-    stage.wrapNewEgg(card.paletteIdx, rarityId);
-    const rarity = SHELL_RARITIES[rarityId];
+    // Summon chosen Caishen Eggy onto the 3D stage wrapped in current Matryoshka rare shell!
+    const spec = getMatryoshkaEggSpec(Math.max(2, eggNumber));
+    const rarityId = grandFinaleUnlocked ? 'celestial' : spec.rarityId;
+    stage.wrapNewEgg(card.paletteIdx, rarityId, { skyDrop: true, eggNumber });
+    const rarity = SHELL_RARITIES[rarityId] || SHELL_RARITIES.prismatic;
 
     audio.play('win', 0.84, 1.10);
     audio.play('boing', 0.80, 1.16);
@@ -563,14 +673,14 @@ export function createDetail(progress, bridge) {
   function handleStageInteraction(pt, res) {
     const rarity = stage.getCurrentRarity();
     const mult = getTotalCoinMult() * getYellowTapMult();
+    const stackMult = getMatryoshkaCritMult();
 
     if (res.phase === 'shell' || res.phase === 'shell_to_aura') {
       const total = res.totalChunks || 12;
       const broken = total - (res.intactCount ?? 0);
       const crackedNow = res.extraCracked || res.cracked || 1;
       const gain = Math.round(88 * crackedNow * mult);
-      coins += gain;
-      progress.score = coins;
+      addCoins(gain);
 
       const word = LUCKY_WORDS[luckyWordIdx % LUCKY_WORDS.length];
       luckyWordIdx++;
@@ -606,8 +716,10 @@ export function createDetail(progress, bridge) {
         const maxCritCap = unlockedSet.has('blue') ? 1108 : 888;
         juice.floatText(width * 0.5, height * 0.31, `🔮 宝壳全碎! 狂点灵丹飙${maxCritCap}%欧气!`, '#7DD3FC', 22);
       } else {
-        const prefix = crackedNow >= 2 ? '💥重锤×2 ' : '✨ ';
-        emitStaggeredEggCallout(`${prefix}${word}`, rarity.textColor, 22, false);
+        const prefix = stackMult > 1
+          ? `💥×${stackMult} +${gain} `
+          : (crackedNow >= 2 ? `💥重锤 +${gain} ` : `✨ +${gain} `);
+        emitStaggeredEggCallout(`${prefix}${word}`, rarity.textColor, 21.5, false);
       }
       return;
     }
@@ -616,8 +728,7 @@ export function createDetail(progress, bridge) {
       const step = res.auraTaps || 1;
       const crit = getEffectiveCritPct(res.critPct || 168, step);
       const gain = Math.round((48 + step * 16) * mult);
-      coins += gain;
-      progress.score = coins;
+      addCoins(gain);
 
       // Rising musical pentatonic combo chimes!
       audio.playCombo('combo', step - 1, 0.84);
@@ -628,9 +739,9 @@ export function createDetail(progress, bridge) {
       juice.ring(pt.x, pt.y, 78 + step * 5, step >= 5 ? '#F472B6' : '#38BDF8');
       const firePrefix = crit >= 500 ? '🔥' : '🔮';
       emitStaggeredEggCallout(
-        `${firePrefix} 欧气暴击 ${crit}%!`,
+        `${firePrefix} 欧气 ${crit}% (+${gain})!`,
         crit >= 500 ? '#FDE047' : '#7DD3FC',
-        23,
+        22.5,
         step === 1 || step >= AURA_MAX_TAPS - 1
       );
       return;
@@ -642,17 +753,15 @@ export function createDetail(progress, bridge) {
     }
 
     if (res.freeSquish) {
-      const gain = Math.round(18 * getFinaleMult() * getYellowTapMult());
-      coins += gain;
-      progress.score = coins;
+      const gain = Math.round(26 * getFinaleMult() * getYellowTapMult() * stackMult);
+      addCoins(gain);
       audio.play('squish', 0.74, 0.92 + Math.random() * 0.28);
       if ((progress.squishes || 0) % 2 === 0) {
         audio.play('giggle', 0.56, 0.98 + Math.random() * 0.18);
       }
       juice.punch(4.5, 0, 1, 0.010);
       juice.ring(pt.x, pt.y, 58, '#FFF3BF');
-      const word = LUCKY_WORDS[luckyWordIdx++ % LUCKY_WORDS.length];
-      emitStaggeredEggCallout(`Q弹! ${word}`, '#FFF3BF', 21, false);
+      emitStaggeredEggCallout(`Q弹狂欢 +${gain}!`, '#FFF3BF', 21, false);
     }
   }
 
@@ -863,39 +972,52 @@ export function createDetail(progress, bridge) {
     ctx.restore();
   }
 
+  function resetRun() {
+    phase = 'play';
+    coins = 0;
+    eggNumber = 1;
+    crackedEggs = 0;
+    wrapCount = 0;
+    dupStreak = 0;
+    calloutOffsetIdx = 0;
+    lastLuckyFloatTime = -1;
+    unlockedSet.clear();
+    newlyUnlockedIds.clear();
+    hasUnreadAlbumUnlock = false;
+    showAlbum = false;
+    grandFinaleUnlocked = false;
+    finaleFireworkWave = 0;
+    rollTimer = 0;
+    pinataTimer = 0;
+    pendingFortune = null;
+    activeFortune = null;
+    bestFortune = null;
+    bestCritPct = 100;
+    redPackets.length = 0;
+    endlessGoal.reset();
+    stage.wrapNewEgg(0, 'gold', { skyDrop: false, eggNumber: 1 });
+    juice.clear();
+  }
+
   return {
+    fastHud: true,
     playable() { return true; },
     layout(w, h) {
       updateLayout(w, h);
     },
     restart() {
-      coins = 0;
-      crackedEggs = 0;
-      wrapCount = 0;
-      dupStreak = 0;
-      calloutOffsetIdx = 0;
-      lastLuckyFloatTime = -1;
-      unlockedSet.clear();
-      newlyUnlockedIds.clear();
-      hasUnreadAlbumUnlock = false;
-      showAlbum = false;
-      grandFinaleUnlocked = false;
-      finaleFireworkWave = 0;
-      rollTimer = 0;
-      pendingFortune = null;
-      activeFortune = null;
-      redPackets.length = 0;
-      stage.wrapNewEgg(0, 'gold');
-      juice.clear();
+      resetRun();
     },
     update(dt) {
       const simDt = juice.consumeDt(dt);
       t += simDt;
-      stage.update(simDt, false);
+      stage.update(simDt, phase === 'over');
       juice.update(dt);
 
       if (fortunePop > 0) fortunePop = Math.max(0, fortunePop - simDt * 3.4);
       if (fishSwing > 0) fishSwing = Math.max(0, fishSwing - simDt * 3.2);
+
+      if (phase !== 'play') return;
 
       // Update 0.65s Slot-Rolling Fortune Reel!
       if (rollTimer > 0) {
@@ -929,6 +1051,14 @@ export function createDetail(progress, bridge) {
         }
       }
 
+      // 4.5s Golden Lucky-Bag Rain Pinata -> Automatically hatch & drop Egg N+1 onto 3D stage!
+      if (pinataTimer > 0 && !showAlbum) {
+        pinataTimer -= simDt;
+        if (pinataTimer <= 0) {
+          hatchNextMatryoshkaEgg();
+        }
+      }
+
       // Celebratory 6/6 Grand Finale background firework waves
       if (finaleFireworkWave > 0) {
         fireworkWaveTimer -= simDt;
@@ -954,9 +1084,38 @@ export function createDetail(progress, bridge) {
     pointer(type, pt) {
       if (type === 'pointerdown') {
         audio.unlock();
-        if (soundRect && hitRect(pt, soundRect)) {
+        const hitSound = soundRect && hitRect(pt, soundRect);
+        const hitCashOut = phase === 'play' && !showAlbum && cashOutRect && hitRect(pt, cashOutRect);
+        if (hitSound && (!hitCashOut || Math.abs(pt.y - hudRow1Y) <= Math.abs(pt.y - hudRow2Y))) {
           audio.toggleMute();
           audio.play('click', 0.6);
+          return;
+        }
+
+        if (phase === 'over') {
+          if (resultBtns.btnRect && hitRect(pt, resultBtns.btnRect)) {
+            audio.play('click', 0.72);
+            resetRun();
+            return;
+          }
+          if (resultBtns.extraRect && hitRect(pt, resultBtns.extraRect)) {
+            audio.play('win', 0.72, 1.08);
+            phase = 'play';
+            return;
+          }
+          return;
+        }
+
+        if (hitCashOut) {
+          pointerDown = false;
+          if (rollTimer > 0 && pendingFortune) {
+            rollTimer = 0;
+            lockInRolledFortune();
+          }
+          endlessGoal.updateScore(coins);
+          phase = 'over';
+          audio.play('win', 0.88, 1.06);
+          audio.play('firework', 0.80);
           return;
         }
 
@@ -1011,30 +1170,22 @@ export function createDetail(progress, bridge) {
         }
 
         if (hitRect(pt, newEggBtn)) {
-          rollTimer = 0;
-          pendingFortune = null;
-          activeFortune = null;
-          redPackets.length = 0;
-          wrapCount++;
-          const rarityId = rollShellRarity();
-          const nextIdx = pickNextEggyIndex();
-          stage.wrapNewEgg(nextIdx, rarityId);
-          const rarity = SHELL_RARITIES[rarityId];
-
-          audio.play('boing', 0.78, 1.0 + rarity.pitchBoost * 0.5);
-          if (rarityId === 'prismatic') {
-            audio.play('combo', 0.78, 1.24);
-          } else if (rarityId === 'jade') {
-            audio.play('coin', 0.72, 1.18);
+          if (stage.getLayerPhase() === 'opened' || pinataTimer > 0) {
+            if (rollTimer > 0 && pendingFortune) {
+              rollTimer = 0;
+              lockInRolledFortune();
+            }
+            hatchNextMatryoshkaEgg();
+          } else {
+            // Heavy golden hammer smash right on the current nested egg!
+            progress.squishes = (progress.squishes || 0) + 1;
+            const jx = (Math.random() - 0.5) * 0.28;
+            const jy = (Math.random() - 0.5) * 0.22;
+            const res = performEggHitWithPassives(jx, jy, false);
+            if (res.hit) {
+              handleStageInteraction({ x: width * 0.5 + jx * 110, y: height * 0.46 - jy * 110 }, res);
+            }
           }
-
-          juice.punch(7, 0, 1, 0.016);
-          juice.burst(width * 0.5, height * 0.46, 24, rarity.fx2D, 310, 7);
-          juice.ring(width * 0.5, height * 0.46, 110, rarity.borderColor);
-          const callout = rarityId === 'prismatic'
-            ? '🌈 刷出七彩欧皇金蛋 ×3福气!'
-            : (rarityId === 'jade' ? '💚 刷出翡翠灵玉金蛋 ×2福气!' : '🪙 新金蛋已备好 · 层层敲出神签!');
-          juice.floatText(width * 0.5, height * 0.32, callout, rarity.textColor, 21);
           return;
         }
 
@@ -1043,8 +1194,7 @@ export function createDetail(progress, bridge) {
           const hasBlackBuff = unlockedSet.has('black');
           const fishMult = hasBlackBuff ? 2 : 1;
           const gain = Math.round(128 * fishMult * getTotalCoinMult() * getYellowTapMult());
-          coins += gain;
-          progress.score = coins;
+          addCoins(gain);
 
           let fishRes = stage.slapWithFish();
           // black (暗金咸鱼尊): 咸鱼送福威力翻倍 (double physical crack/aura power) + 必爆3枚金福袋!
@@ -1087,7 +1237,7 @@ export function createDetail(progress, bridge) {
             juice.floatText(
               width * 0.5,
               height * 0.32,
-              hasBlackBuff ? `🐟 暗金咸鱼×2+爆3金福袋! +${gain}福气` : `🐟 咸鱼送福! +${gain}福气`,
+              hasBlackBuff ? `🐟 暗金咸鱼×2+爆3金福袋! +${gain.toLocaleString()}福气` : `🐟 咸鱼送福! +${gain.toLocaleString()}福气`,
               '#FFD43B',
               22
             );
@@ -1104,7 +1254,7 @@ export function createDetail(progress, bridge) {
         if (!res.hit) {
           const safe = bridge.getSafeRect();
           if (
-            pt.y > safe.top + 82 &&
+            pt.y > safe.top + 92 &&
             pt.y < newEggBtn.y - 16 &&
             Math.hypot(pt.x - width * 0.5, pt.y - height * 0.46) < 145
           ) {
@@ -1115,7 +1265,7 @@ export function createDetail(progress, bridge) {
         }
         if (res.hit) handleStageInteraction(pt, res);
       } else if (type === 'pointermove') {
-        if (!pointerDown || showAlbum) return;
+        if (!pointerDown || showAlbum || phase !== 'play') return;
         // Swipe-pop falling blessing pouches effortlessly too!
         for (let i = redPackets.length - 1; i >= 0; i--) {
           const rp = redPackets[i];
@@ -1146,36 +1296,52 @@ export function createDetail(progress, bridge) {
       const critPct = getEffectiveCritPct();
       const pal = stage.getCurrentPalette();
       const rarity = stage.getCurrentRarity();
+      const stackMult = getMatryoshkaCritMult();
+      const eggSpec = getMatryoshkaEggSpec(eggNumber);
 
       ctx.save();
-      if (!showAlbum) {
+      if (!showAlbum && phase === 'play') {
         juice.applyShake(ctx, w, h);
       }
 
-      // 1. ULTRA-SLIM TOP HUD (Row 1 at safe.top + 18, Row 2 at safe.top + 52)
-      drawBadge(ctx, safe.left + 76, safe.top + 18, `✨ 福气 ${coins.toLocaleString()}`, {
-        bg: 'rgba(58, 5, 11, 0.84)',
+      // 1. CAPSULE-SAFE 3-STRIP ENDLESS MATRYOSHKA TOP HUD
+      const row1Y = safe.top + 17;
+      const row2Y = safe.top + 46;
+      hudRow1Y = row1Y;
+      hudRow2Y = row2Y;
+      const row1Right = Math.min(safe.right, bridge.getRightSafeX(row1Y, 6));
+      const row2Right = Math.min(safe.right, bridge.getRightSafeX(row2Y, 6));
+
+      soundRect = drawSoundButton(ctx, row1Right - 20, row1Y, audio.muted);
+
+      const availRow1W = Math.max(180, (row1Right - 46) - safe.left);
+      const coinMaxW = Math.min(144, Math.floor(availRow1W * 0.50));
+      const albumMaxW = Math.max(96, availRow1W - coinMaxW - 6);
+
+      drawBadge(ctx, safe.left + coinMaxW * 0.5, row1Y, `✨ 福气 ${coins.toLocaleString()}`, {
+        bg: 'rgba(58, 5, 11, 0.86)',
         color: '#FFD43B',
         border: '#FFD43B',
-        fontSize: 14.5,
-        padX: 11,
-        h: 30,
+        fontSize: 14,
+        padX: 10,
+        h: 28,
+        maxWidth: coinMaxW,
       });
 
       const colLabel = grandFinaleUnlocked
         ? `👑 图鉴 6/6×3 ${showAlbum ? '▴' : '▾'}`
         : `🧧 图鉴 ${unlockedSet.size}/${EGGY_3D_PALETTE.length} ${showAlbum ? '▴' : '▾'}`;
-      const rawAlbumRect = drawBadge(ctx, w * 0.5 + 26, safe.top + 18, colLabel, {
+      const rawAlbumRect = drawBadge(ctx, safe.left + coinMaxW + 6 + albumMaxW * 0.5, row1Y, colLabel, {
         bg: showAlbum
           ? 'rgba(217, 119, 6, 0.96)'
           : (grandFinaleUnlocked ? 'rgba(180, 83, 9, 0.92)' : 'rgba(127, 18, 28, 0.88)'),
         color: '#FFFBEB',
         border: hasUnreadAlbumUnlock || showAlbum ? '#FEF08A' : '#FFD43B',
-        fontSize: 13.5,
-        padX: 11,
-        h: 30,
+        fontSize: 13,
+        padX: 10,
+        h: 28,
+        maxWidth: albumMaxW,
       });
-      // Slightly padded touch target so tapping 图鉴 is effortless on mobile
       albumBtnRect = {
         x: rawAlbumRect.x - 6,
         y: rawAlbumRect.y - 5,
@@ -1210,16 +1376,37 @@ export function createDetail(progress, bridge) {
         ctx.restore();
       }
 
-      soundRect = drawSoundButton(ctx, safe.right - 22, safe.top + 18, audio.muted);
+      // Row 2: Zeigarnik Endless Goal Bar + Voluntary Cash-Out (`🏆收宝看签`)
+      const row2Span = Math.max(210, row2Right - safe.left);
+      const cashW = 88;
+      const gap = 8;
+      const zW = Math.max(118, Math.min(264, row2Span - cashW - gap));
+      const row2StartX = safe.left + (row2Span - (zW + gap + cashW)) * 0.5;
+      drawZeigarnikBar(ctx, row2StartX + zW * 0.5, row2Y, endlessGoal, coins, {
+        w: zW,
+        h: 21,
+        fill: '#FACC15',
+        fillHot: '#FB7185',
+        bg: 'rgba(38, 4, 10, 0.88)',
+      });
+      cashOutRect = drawCashOutChip(ctx, row2StartX + zW + gap + cashW * 0.5, row2Y, '🏆收宝看签', {
+        w: cashW,
+        h: 24,
+        bg: '#6B1220',
+        bgBottom: '#3D0710',
+        border: '#FDE047',
+        text: '#FEF08A',
+      });
 
-      // Row 2: Slim stage progress bar at safe.top + 52
-      const barW = Math.min(safe.width - 12, 352);
-      const barH = 24;
-      const barX = (w - barW) * 0.5;
-      const barY = safe.top + 40;
+      // Row 3: Slim Matryoshka Egg Layer & Stacking Crit Bar at safe.top + 63
+      const barY = safe.top + 63;
+      const barH = 22;
+      const barRight = Math.min(safe.right, bridge.getRightSafeX(barY + barH * 0.5, 6));
+      const barW = Math.min(barRight - safe.left, 354);
+      const barX = safe.left + ((barRight - safe.left) - barW) * 0.5;
 
-      ctx.fillStyle = 'rgba(38, 4, 10, 0.82)';
-      roundRectPath(ctx, barX, barY, barW, barH, 12);
+      ctx.fillStyle = 'rgba(38, 4, 10, 0.84)';
+      roundRectPath(ctx, barX, barY, barW, barH, 11);
       ctx.fill();
 
       let fillRatio = 0;
@@ -1227,37 +1414,37 @@ export function createDetail(progress, bridge) {
       let fillEnd = rarity.barEnd;
       let barBorder = rarity.borderColor;
       let stageText = '';
+      const multTag = stackMult > 1 ? ` · 永久暴击×${stackMult}` : '';
 
       if (layerPhase === 'shell') {
         fillRatio = broken / total;
-        const redHint = unlockedSet.has('red') ? ' · 重锤双破!' : '';
-        stageText = `${rarity.shortTag} · 第1层敲宝壳 (${broken}/${total})${redHint}`;
+        const redHint = unlockedSet.has('red') ? '·双破' : '';
+        stageText = `🥚 第${eggNumber}颗·${eggSpec.shortTitle}${multTag} · 宝壳 ${broken}/${total}${redHint}`;
       } else if (layerPhase === 'aura') {
         fillRatio = auraTaps / AURA_MAX_TAPS;
         fillStart = '#38BDF8';
         fillEnd = '#F472B6';
         barBorder = '#7DD3FC';
-        stageText = `🔮 第2层狂点聚灵丹 (${auraTaps}/${AURA_MAX_TAPS}) · 欧气暴击 ${critPct}%!`;
+        stageText = `🔮 第${eggNumber}颗·聚灵丹 (${auraTaps}/${AURA_MAX_TAPS}) · 欧气 ${critPct}%${multTag}!`;
       } else if (rollTimer > 0) {
         fillRatio = 1;
         fillStart = '#F59E0B';
         fillEnd = '#FDE047';
         barBorder = '#FFFBEB';
-        stageText = `🎰 第3层·破丹摇神签中... (暴击 ${pendingCritPct}%)`;
-      } else if (redPackets.length > 0) {
-        fillRatio = Math.min(1, redPackets.length / getRainPouchCapacity());
+        stageText = `🎰 破丹摇神签中... (暴击 ${pendingCritPct}%${multTag})`;
+      } else if (pinataTimer > 0) {
+        fillRatio = Math.max(0.05, pinataTimer / PINATA_DURATION);
         fillStart = '#DC2626';
         fillEnd = '#F59E0B';
         barBorder = '#FFD43B';
-        stageText = `🧧 戳飘落福袋接福气 (${redPackets.length}个) · 随意揉捏财神蛋!`;
+        const nextMult = getMatryoshkaCritMult(eggNumber + 1);
+        stageText = `🧧 福袋雨狂欢 ${pinataTimer.toFixed(1)}s → 即将孵化第${eggNumber + 1}颗神蛋(×${nextMult})!`;
       } else {
         fillRatio = unlockedSet.size / EGGY_3D_PALETTE.length;
         fillStart = '#D97706';
         fillEnd = '#FFD43B';
         barBorder = '#FFD43B';
-        stageText = grandFinaleUnlocked
-          ? '👑 六神合体 · 全场永久×3福气 + 点图鉴随时召唤!'
-          : `✨ ${pal.name}送福中 · 已激活 ${unlockedSet.size}/6 项图鉴神力!`;
+        stageText = `✨ 第${eggNumber}颗·${pal.name}赐福${multTag}`;
       }
 
       if (fillRatio > 0.02) {
@@ -1265,24 +1452,24 @@ export function createDetail(progress, bridge) {
         ctx.save();
         ctx.globalAlpha = 0.44;
         ctx.fillStyle = fillStart;
-        roundRectPath(ctx, barX + 2, barY + 2, fw, barH - 4, 10);
+        roundRectPath(ctx, barX + 2, barY + 2, fw, barH - 4, 9);
         ctx.fill();
         ctx.fillStyle = fillEnd;
-        roundRectPath(ctx, barX + 2, barY + 2, fw, Math.max(8, (barH - 4) * 0.56), 8);
+        roundRectPath(ctx, barX + 2, barY + 2, fw, Math.max(8, (barH - 4) * 0.56), 7);
         ctx.fill();
         ctx.restore();
       }
 
       ctx.strokeStyle = barBorder;
       ctx.lineWidth = 1.6;
-      roundRectPath(ctx, barX, barY, barW, barH, 12);
+      roundRectPath(ctx, barX, barY, barW, barH, 11);
       ctx.stroke();
 
       ctx.fillStyle = '#FFFBEB';
-      ctx.font = '800 12.2px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+      ctx.font = '800 11.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(stageText, w * 0.5, barY + barH * 0.5 + 0.5, barW - 18);
+      ctx.fillText(stageText, barX + barW * 0.5, barY + barH * 0.5 + 0.5, barW - 14);
 
       // 2. FALLING CLICKABLE BLESSING POUCHES
       for (let i = 0; i < redPackets.length; i++) {
@@ -1291,7 +1478,7 @@ export function createDetail(progress, bridge) {
       }
 
       // 2b. FRAME-1 VISUAL TAP CUE ON 3D GOLDEN EGG
-      if (!showAlbum && crackedEggs === 0 && coins === 0) {
+      if (!showAlbum && phase === 'play' && crackedEggs === 0 && coins === 0) {
         const eggCx = w * 0.5;
         const eggCy = h * 0.46;
         ctx.save();
@@ -1319,7 +1506,7 @@ export function createDetail(progress, bridge) {
         const cueScale = 1 + bounce * 0.048;
         ctx.translate(eggCx, eggCy + 46 + bounce * 4.5);
         ctx.scale(cueScale, cueScale);
-        drawBadge(ctx, 0, 0, '👆 连点敲碎金宝壳', {
+        drawBadge(ctx, 0, 0, '👆 连点敲碎套娃金蛋', {
           bg: 'rgba(138, 12, 24, 0.92)',
           color: '#FEF08A',
           border: '#FFD43B',
@@ -1377,9 +1564,9 @@ export function createDetail(progress, bridge) {
           ctx.fillText(REEL_CANDIDATES[rollSlotIdx], w * 0.5, sy + 44, scrollW - 26);
         } else if (activeFortune) {
           const titlePrefix = activeFortune.ssr ? '🌟' : '🧧';
-          const critBadge = activeCritPct > 100 ? ` · 暴击${activeCritPct}%` : '';
+          const critBadge = ` · 套娃×${stackMult}`;
           ctx.fillStyle = '#FDE047';
-          ctx.font = '900 16.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+          ctx.font = '900 16px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
           ctx.fillText(
             `${titlePrefix}【${activeFortune.rank}】${activeFortune.pun}`,
             w * 0.5,
@@ -1388,7 +1575,7 @@ export function createDetail(progress, bridge) {
           );
 
           ctx.fillStyle = '#FFF3BF';
-          ctx.font = '700 12.5px "PingFang SC", system-ui, sans-serif';
+          ctx.font = '700 12px "PingFang SC", system-ui, sans-serif';
           ctx.fillText(
             `${pal.name}赐福 · ${activeFortune.sub}${critBadge}`,
             w * 0.5,
@@ -1410,13 +1597,17 @@ export function createDetail(progress, bridge) {
       }
 
       // 5. Bottom Festive Action Buttons
-      drawPillButton(ctx, newEggBtn, '再敲一只金蛋', {
+      const inPinata = layerPhase === 'opened' || pinataTimer > 0;
+      const leftBtnLabel = inPinata
+        ? `秒孵第${eggNumber + 1}颗神蛋`
+        : `重锤敲蛋 ×${stackMult}`;
+      drawPillButton(ctx, newEggBtn, leftBtnLabel, {
         bg: '#FFD43B',
         bgBottom: '#F59E0B',
         text: '#5A0812',
         border: '#FFF3BF',
-        fontSize: 17.5,
-        icon: '🧧',
+        fontSize: 16.5,
+        icon: inPinata ? '🥚' : '🔨',
         radius: 25,
       });
 
@@ -1433,8 +1624,25 @@ export function createDetail(progress, bridge) {
       ctx.restore();
 
       // 6. Interactive 《六小只财神图鉴阁》 Drawer Modal (rendered cleanly above stage & buttons!)
-      if (showAlbum) {
+      if (showAlbum && phase === 'play') {
         drawAlbumModal(ctx, w, h, safe);
+      }
+
+      // 7. Voluntary Cash-Out SSR Fortune Scroll & Total Wealth Report Card (`🏆收宝看签`)
+      if (phase === 'over') {
+        const displaySlip = bestFortune || activeFortune || (coins >= 888 || crackedEggs >= 1 ? SSR_FORTUNE_SLIP : FORTUNE_SLIPS[0]);
+        const heroCard = ALBUM_BY_ID[pal.id] || CAISHEN_ALBUM_CARDS[0];
+        const snap = endlessGoal.getSnapshot(coins);
+        resultBtns = drawResultCard(ctx, w, h, {
+          title: '无尽套娃财神蛋 · 纳福神签总览',
+          scoreText: `${coins.toLocaleString()} 福气`,
+          badge: `${displaySlip.ssr ? '🌟' : '🧧'}【${displaySlip.rank}】${displaySlip.pun}`,
+          subtitle: `${displaySlip.sub} · 连开${crackedEggs}颗(暴击×${stackMult}) · 纪录${snap.best.toLocaleString()}`,
+          img: assets.get('eggies', heroCard.spriteSlug),
+          accent: '#FFD43B',
+          btnLabel: '再开一局套娃神蛋!',
+          extraBtnLabel: `返回继续敲第 ${eggNumber} 颗稀世神蛋 ▶`,
+        });
       }
 
       juice.draw(ctx);
