@@ -60,6 +60,18 @@ export const GAMES_CATALOG = [
     path: 'games/track1-05-jianghu-doors/index.html',
   },
   {
+    id: 'track1-06-haunted-dorm',
+    track: 1,
+    trackName: '赛道一 · 蛋仔互动影游',
+    hashtag: '#打造我的蛋仔副本 #蛋仔派对 #蛋仔百万筑梦计划',
+    title: '蛋仔猛鬼宿舍：装睡逃出生天',
+    short: '蛋仔猛鬼宿舍',
+    engine: 'Canvas 2D',
+    icon: '🛏️',
+    desc: '猛鬼宿舍潜行竞速蛋仔版！在随机有无床的多房间宿舍楼里躲避猛鬼视线冲向出口计时，被发现立刻钻进有床房间锁门装睡让猛鬼挠门离开，测测最快几秒逃出生天！',
+    path: 'games/track1-06-haunted-dorm/index.html',
+  },
+  {
     id: 'track2-01-squish-3d',
     track: 2,
     trackName: '赛道二 · 蛋仔玩法百宝箱',
