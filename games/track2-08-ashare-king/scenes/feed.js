@@ -9,6 +9,7 @@ import {
   drawSprite,
   fillFittedText,
   hitRect,
+  roundRectPath,
 } from '../../../shared/canvas-ui.js';
 
 const UP_RED = '#FF2E4D';
@@ -205,7 +206,8 @@ export function createFeed(progress, bridge) {
       juice.punch(6, 0, -1, 0.014);
       juice.ring(m.cx, (m.chartTop + m.chartBot) * 0.42, 72, UP_RED);
       juice.burst(m.cx, (m.chartTop + m.chartBot) * 0.42, 14, [UP_RED, GOLD, '#FFFFFF'], 220, 5.5);
-      juice.floatText(m.cx, m.chartTop + 26, `📈 易中天拉升 · 总资产 ¥${Math.round(targetEquity)}!`, GOLD_LIGHT, 18.5);
+      const gain = Math.round(targetEquity - 1000);
+      juice.floatText(m.cx, m.chartTop + 26, `▲ 加仓易中天 · 持仓浮盈 +¥${gain}!`, GOLD_LIGHT, 18.0);
     },
     draw(ctx, w, h) {
       viewW = w;
@@ -225,16 +227,18 @@ export function createFeed(progress, bridge) {
         minSize: 17,
       });
 
-      // Primary Hero Badge: Own Total Asset + Return %
-      const profit = displayEquity - 1000.0;
-      const retPct = (profit / 1000.0) * 100;
-      const assetStr = `总资产 ¥${formatMoney(displayEquity)}  (${retPct >= 0 ? '+' : ''}${retPct.toFixed(1)}%)`;
+      // Primary Hero Badge: Explicit 持仓 & 浮盈 (or 本金 ¥1,000 before first tap) — 1:1 with Detail!
+      const profit = Math.round(targetEquity - 1000);
+      const posVal = taps > 0 ? taps * 1000 + profit : 0;
+      const assetStr = taps > 0
+        ? `持仓 ¥${formatMoney(posVal)} · 浮盈 +¥${profit}`
+        : '初始本金 ¥1,000 · 持仓 ¥0 (空仓)';
       drawBadge(ctx, m.cx, m.assetY, assetStr, {
-        bg: 'rgba(15, 23, 42, 0.90)',
-        color: profit > 0.5 ? GOLD_LIGHT : '#FFFFFF',
-        border: profit > 0.5 ? UP_RED : GOLD,
-        fontSize: 15.5,
-        padX: 16,
+        bg: 'rgba(15, 23, 42, 0.92)',
+        color: taps > 0 ? GOLD_LIGHT : '#FFFFFF',
+        border: taps > 0 ? UP_RED : GOLD,
+        fontSize: 14.8,
+        padX: 15,
         h: 31,
         maxWidth: bridge.getSymSafeWidth(m.assetY, 14),
       });
@@ -254,17 +258,25 @@ export function createFeed(progress, bridge) {
         { weight: 800, color: brightCol },
       );
 
-      // Dual-Pane Preview: Upper = 今日分时图, Lower = 日K走势 (matches Detail!)
+      // Dual-Pane Preview: Upper = 今日分时图, Lower = 日K走势 (matches Detail tonal cards!)
       const plotSymW = bridge.getSymSafeWidth((m.chartTop + m.chartBot) * 0.5, 16);
-      const plotL = Math.round(m.cx - plotSymW * 0.5) + 6;
-      const plotR = Math.round(m.cx + plotSymW * 0.5) - 6;
+      const plotL = Math.round(m.cx - plotSymW * 0.5) + 8;
+      const plotR = Math.round(m.cx + plotSymW * 0.5) - 8;
       const plotW = Math.max(160, plotR - plotL);
       const totalH = Math.max(170, m.chartBot - m.chartTop);
       const splitY = m.chartTop + Math.round(totalH * 0.56);
 
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.40)';
+      roundRectPath(ctx, plotL - 6, m.chartTop, plotW + 12, splitY - m.chartTop - 3, 10);
+      ctx.fill();
+      roundRectPath(ctx, plotL - 6, splitY + 3, plotW + 12, m.chartBot - splitY - 1, 10);
+      ctx.fill();
+
       // === UPPER PANE: 今日分时图 ===
-      const mainT = m.chartTop + 6;
-      const mainB = splitY - 14;
+      const mainT = m.chartTop + 14;
+      const mainB = splitY - 16;
+      fillFittedText(ctx, '今日分时', plotL + 2, m.chartTop + 8, 52, 8.8, { align: 'left', color: '#94A3B8', weight: 800 });
+      fillFittedText(ctx, `均价 ${curVwap.toFixed(2)}`, plotL + 48, m.chartTop + 8, 72, 8.5, { align: 'left', color: GOLD, weight: 700 });
       const spanPct = 0.085;
       const hiP = PREV_CLOSE * (1 + spanPct);
       const loP = PREV_CLOSE * (1 - spanPct);
