@@ -3,6 +3,7 @@ import { createAudio } from '../../../shared/audio.js';
 import {
   createJuice,
   drawBadge,
+  drawCachedBg,
   drawFeedFingerCue,
   drawFeedTrialBar,
   drawPillButton,
@@ -705,7 +706,6 @@ export function createFeed(progress, bridge) {
   let cartRecoil = 0;
   let ctaRect = { x: 0, y: 0, w: 248, h: 62 };
 
-  const bgCache = { ctx: null, key: '', sky: null };
   const flyingIngots = [];
   const blessingTokens = [];
   const blooms = [];
@@ -902,25 +902,11 @@ export function createFeed(progress, bridge) {
       });
     },
     draw(ctx, w, h) {
+      // 1. Offscreen-baked Night-Festival Sky (100% immune to C2D-06, Android CanvasGradient bugs, & shake seams!)
+      drawCachedBg(ctx, w, h, '#1A0510', '#2A0610', '#4A0A18');
+
       const st = computeStageCoords(w, h);
       const { safe, eavesY, cartY, floorY, bossX, bossY, gongX, gongY, barrelX, barrelY } = st;
-
-      // 1. Opaque Night-Festival Base + Cached Sky Gradient (C2D-06 Safe!)
-      ctx.fillStyle = '#1A0510';
-      ctx.fillRect(0, 0, w, h);
-
-      const bgKey = `${w}|${h}`;
-      if (bgCache.ctx !== ctx || bgCache.key !== bgKey) {
-        bgCache.ctx = ctx;
-        bgCache.key = bgKey;
-        const g = ctx.createLinearGradient(0, 0, 0, h);
-        g.addColorStop(0, '#1A0510');
-        g.addColorStop(0.52, '#4A0A18');
-        g.addColorStop(1, '#2A0610');
-        bgCache.sky = g;
-      }
-      ctx.fillStyle = bgCache.sky;
-      ctx.fillRect(0, 0, w, h);
 
       // Subtle warm bokeh festival lights & distant temple roof silhouettes
       for (let i = 0; i < 8; i++) {

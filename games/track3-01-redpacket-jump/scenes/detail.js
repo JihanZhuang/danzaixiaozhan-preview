@@ -3,6 +3,7 @@ import { createAudio } from '../../../shared/audio.js';
 import {
   createJuice,
   drawBadge,
+  drawCachedBg,
   drawPillButton,
   drawResultCard,
   drawSoundButton,
@@ -20,66 +21,86 @@ const ITEM_SPECS = {
     label: '招财金块',
     value: 260,
     r: 20,
-    reelSpeed: 365,
+    reelSpeed: 475,
     color: '#FFD43B',
   },
   gold_giant: {
     label: '鸿运大元宝',
     value: 888,
     r: 33,
-    reelSpeed: 215,
+    reelSpeed: 280,
     color: '#FFD43B',
   },
   red_packet: {
     label: '极速大福袋',
     value: 520,
     r: 23,
-    reelSpeed: 560,
+    reelSpeed: 728,
     color: '#FF595E',
   },
   tnt_barrel: {
     label: '连环爆竹桶',
     value: 180,
     r: 24,
-    reelSpeed: 460,
+    reelSpeed: 598,
     color: '#FF922B',
   },
   blind_box: {
     label: '六小只盲盒',
     value: 388,
     r: 25,
-    reelSpeed: 315,
+    reelSpeed: 410,
     color: '#FF7EB6',
   },
   rock: {
     label: '拦路顽石',
     value: 48,
     r: 23,
-    reelSpeed: 195,
+    reelSpeed: 254,
     color: '#94A3B8',
   },
   jade_ruyi: {
     label: '翡翠玉如意',
     value: 1288,
     r: 27,
-    reelSpeed: 280,
+    reelSpeed: 364,
     color: '#34D399',
   },
   dragon_pearl: {
     label: '龙宫夜明珠',
     value: 1888,
     r: 28,
-    reelSpeed: 295,
+    reelSpeed: 384,
     color: '#38BDF8',
   },
   treasure_bowl: {
     label: '镇海聚宝盆',
     value: 2888,
     r: 35,
-    reelSpeed: 235,
+    reelSpeed: 306,
     color: '#FDE047',
   },
 };
+
+function getGrabHitRadius(it) {
+  // Generous +12% grab hit radius on treasures so near-hits lock onto loot instead of grazing past!
+  return it.type === 'rock' ? it.r + 8 : (it.r + 9) * 1.12;
+}
+
+function drawOpaqueHalo(ctx, rOuter, rInner, outerHex, innerHex, outerAlpha = 0.16, innerAlpha = 0.32) {
+  ctx.save();
+  ctx.fillStyle = outerHex;
+  ctx.globalAlpha = outerAlpha;
+  ctx.beginPath();
+  ctx.arc(0, 0, rOuter, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = innerHex;
+  ctx.globalAlpha = innerAlpha;
+  ctx.beginPath();
+  ctx.arc(0, 0, rInner, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
 
 function drawCaishenCrown(ctx, cx, cy, scale = 1) {
   ctx.save();
@@ -100,10 +121,12 @@ function drawCaishenCrown(ctx, cx, cy, scale = 1) {
   const g = ctx.createLinearGradient(0, -20, 0, 8);
   g.addColorStop(0, '#FF595E');
   g.addColorStop(1, '#9B0A1A');
-  ctx.fillStyle = g;
   ctx.beginPath();
   ctx.arc(0, 2, 20, Math.PI, 0);
   ctx.closePath();
+  ctx.fillStyle = '#9B0A1A';
+  ctx.fill();
+  ctx.fillStyle = g;
   ctx.fill();
   ctx.strokeStyle = '#FFD43B';
   ctx.lineWidth = 2.2;
@@ -130,7 +153,6 @@ function drawTreasureItem(ctx, it, t) {
     g.addColorStop(0, '#FFFDF0');
     g.addColorStop(0.45, '#FFD43B');
     g.addColorStop(1, '#B45309');
-    ctx.fillStyle = g;
     ctx.beginPath();
     ctx.moveTo(-r * 0.85, -r * 0.25);
     ctx.lineTo(-r * 0.35, -r * 0.88);
@@ -139,39 +161,40 @@ function drawTreasureItem(ctx, it, t) {
     ctx.lineTo(r * 0.58, r * 0.78);
     ctx.lineTo(-r * 0.48, r * 0.84);
     ctx.closePath();
+    ctx.fillStyle = '#D97706';
+    ctx.fill();
+    ctx.fillStyle = g;
     ctx.fill();
     ctx.strokeStyle = '#FFF9DB';
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.save();
+    ctx.globalAlpha = 0.65;
+    ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
     ctx.arc(-r * 0.24, -r * 0.3, 3.2, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
   } else if (type === 'gold_giant') {
     // Giant radiant Chinese Gold Ingot (巨型鸿运金元宝)
-    const aura = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.5);
-    aura.addColorStop(0, 'rgba(255, 224, 102, 0.52)');
-    aura.addColorStop(1, 'rgba(255, 180, 0, 0)');
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 1.5, 0, Math.PI * 2);
-    ctx.fill();
+    drawOpaqueHalo(ctx, r * 1.46, r * 1.10, '#F59E0B', '#FFE066', 0.16, 0.28);
 
     const dg = ctx.createRadialGradient(-r * 0.14, -r * 0.36, 2, 0, -r * 0.22, r * 0.56);
     dg.addColorStop(0, '#FFFDF0');
     dg.addColorStop(0.5, '#FFD43B');
     dg.addColorStop(1, '#B45309');
-    ctx.fillStyle = dg;
     ctx.beginPath();
     ctx.ellipse(0, -r * 0.24, r * 0.48, r * 0.34, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#D97706';
+    ctx.fill();
+    ctx.fillStyle = dg;
     ctx.fill();
 
     const bg = ctx.createLinearGradient(0, -r * 0.35, 0, r * 0.58);
     bg.addColorStop(0, '#FFF3BF');
     bg.addColorStop(0.45, '#FFD43B');
     bg.addColorStop(1, '#B45309');
-    ctx.fillStyle = bg;
     ctx.beginPath();
     ctx.moveTo(-r * 1.06, -r * 0.26);
     ctx.quadraticCurveTo(-r * 0.55, -r * 0.02, 0, -r * 0.04);
@@ -179,6 +202,9 @@ function drawTreasureItem(ctx, it, t) {
     ctx.quadraticCurveTo(r * 0.86, r * 0.58, 0, r * 0.58);
     ctx.quadraticCurveTo(-r * 0.86, r * 0.58, -r * 1.06, -r * 0.26);
     ctx.closePath();
+    ctx.fillStyle = '#B45309';
+    ctx.fill();
+    ctx.fillStyle = bg;
     ctx.fill();
     ctx.strokeStyle = '#FFF9DB';
     ctx.lineWidth = 2.4;
@@ -194,8 +220,10 @@ function drawTreasureItem(ctx, it, t) {
     const rg = ctx.createLinearGradient(-r, -r, r, r);
     rg.addColorStop(0, '#FF595E');
     rg.addColorStop(1, '#9B0A1A');
-    ctx.fillStyle = rg;
     roundRectPath(ctx, -r * 0.78, -r * 0.96, r * 1.56, r * 1.92, 6);
+    ctx.fillStyle = '#B91C1C';
+    ctx.fill();
+    ctx.fillStyle = rg;
     ctx.fill();
     ctx.strokeStyle = '#FFD43B';
     ctx.lineWidth = 2.2;
@@ -230,8 +258,10 @@ function drawTreasureItem(ctx, it, t) {
     tg.addColorStop(0, '#9B0A1A');
     tg.addColorStop(0.45, '#EF233C');
     tg.addColorStop(1, '#7F0A17');
-    ctx.fillStyle = tg;
     roundRectPath(ctx, -r * 0.78, -r * 0.88, r * 1.56, r * 1.76, 8);
+    ctx.fillStyle = '#9B0A1A';
+    ctx.fill();
+    ctx.fillStyle = tg;
     ctx.fill();
     ctx.strokeStyle = '#FFD43B';
     ctx.lineWidth = 2.4;
@@ -263,21 +293,17 @@ function drawTreasureItem(ctx, it, t) {
   } else if (type === 'blind_box') {
     // 六小只盲盒 (🥚)
     ctx.rotate(Math.sin(t * 4.2 + it.seed) * 0.1);
-    const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, r * 1.45);
-    aura.addColorStop(0, 'rgba(255, 126, 182, 0.55)');
-    aura.addColorStop(1, 'rgba(255, 126, 182, 0)');
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 1.45, 0, Math.PI * 2);
-    ctx.fill();
+    drawOpaqueHalo(ctx, r * 1.42, r * 1.12, '#EC4899', '#FF7EB6', 0.16, 0.30);
 
     const eg = ctx.createRadialGradient(-r * 0.25, -r * 0.3, 2, 0, 0, r * 1.05);
     eg.addColorStop(0, '#FFF9DB');
     eg.addColorStop(0.45, '#FF7EB6');
     eg.addColorStop(1, '#BE185D');
-    ctx.fillStyle = eg;
     ctx.beginPath();
     ctx.ellipse(0, 0, r * 0.86, r * 1.04, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#DB2777';
+    ctx.fill();
+    ctx.fillStyle = eg;
     ctx.fill();
     ctx.strokeStyle = '#FFD43B';
     ctx.lineWidth = 2.5;
@@ -298,7 +324,6 @@ function drawTreasureItem(ctx, it, t) {
     rg.addColorStop(0, '#94A3B8');
     rg.addColorStop(0.6, '#475569');
     rg.addColorStop(1, '#1E293B');
-    ctx.fillStyle = rg;
     ctx.beginPath();
     ctx.moveTo(-r * 0.92, -r * 0.12);
     ctx.lineTo(-r * 0.52, -r * 0.86);
@@ -307,19 +332,16 @@ function drawTreasureItem(ctx, it, t) {
     ctx.lineTo(r * 0.68, r * 0.78);
     ctx.lineTo(-r * 0.58, r * 0.82);
     ctx.closePath();
+    ctx.fillStyle = '#475569';
+    ctx.fill();
+    ctx.fillStyle = rg;
     ctx.fill();
     ctx.strokeStyle = 'rgba(203, 213, 225, 0.45)';
     ctx.lineWidth = 1.8;
     ctx.stroke();
   } else if (type === 'jade_ruyi') {
     // 💚 翡翠玉如意 (+1,288 福分)
-    const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, r * 1.55);
-    aura.addColorStop(0, 'rgba(52, 211, 153, 0.65)');
-    aura.addColorStop(1, 'rgba(16, 185, 129, 0)');
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 1.55, 0, Math.PI * 2);
-    ctx.fill();
+    drawOpaqueHalo(ctx, r * 1.50, r * 1.15, '#10B981', '#34D399', 0.18, 0.34);
 
     ctx.rotate(-0.35);
     // Curved golden-trimmed emerald scepter shaft
@@ -340,23 +362,18 @@ function drawTreasureItem(ctx, it, t) {
     jg.addColorStop(0, '#D1FAE5');
     jg.addColorStop(0.45, '#34D399');
     jg.addColorStop(1, '#065F46');
-    ctx.fillStyle = jg;
     ctx.beginPath();
     ctx.arc(r * 0.52, -2, r * 0.46, 0, Math.PI * 2);
+    ctx.fillStyle = '#059669';
+    ctx.fill();
+    ctx.fillStyle = jg;
     ctx.fill();
     ctx.strokeStyle = '#FDE047';
     ctx.lineWidth = 2;
     ctx.stroke();
   } else if (type === 'dragon_pearl') {
     // 💎 龙宫夜明珠 (+1,888 福分)
-    const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, r * 1.65);
-    aura.addColorStop(0, 'rgba(56, 189, 248, 0.78)');
-    aura.addColorStop(0.55, 'rgba(14, 165, 233, 0.28)');
-    aura.addColorStop(1, 'rgba(14, 165, 233, 0)');
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 1.65, 0, Math.PI * 2);
-    ctx.fill();
+    drawOpaqueHalo(ctx, r * 1.60, r * 1.22, '#0EA5E9', '#38BDF8', 0.18, 0.36);
 
     // Orbiting golden dragon ring
     ctx.save();
@@ -373,23 +390,18 @@ function drawTreasureItem(ctx, it, t) {
     pg.addColorStop(0.38, '#7DD3FC');
     pg.addColorStop(0.8, '#0284C7');
     pg.addColorStop(1, '#1E3A8A');
-    ctx.fillStyle = pg;
     ctx.beginPath();
     ctx.arc(0, 0, r * 0.84, 0, Math.PI * 2);
+    ctx.fillStyle = '#0284C7';
+    ctx.fill();
+    ctx.fillStyle = pg;
     ctx.fill();
     ctx.strokeStyle = '#E0F2FE';
     ctx.lineWidth = 2;
     ctx.stroke();
   } else if (type === 'treasure_bowl') {
     // 👑 镇海聚宝盆 (+2,888 福分)
-    const aura = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.75);
-    aura.addColorStop(0, 'rgba(254, 240, 138, 0.85)');
-    aura.addColorStop(0.5, 'rgba(244, 114, 182, 0.35)');
-    aura.addColorStop(1, 'rgba(255, 212, 59, 0)');
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 1.75, 0, Math.PI * 2);
-    ctx.fill();
+    drawOpaqueHalo(ctx, r * 1.68, r * 1.26, '#F472B6', '#FEF08A', 0.20, 0.38);
 
     // Overflowing gems & mini ingots on top
     const gemColors = ['#34D399', '#38BDF8', '#F472B6', '#FFD43B', '#FFFBEB'];
@@ -406,13 +418,15 @@ function drawTreasureItem(ctx, it, t) {
     bg.addColorStop(0.35, '#FFD43B');
     bg.addColorStop(0.8, '#D97706');
     bg.addColorStop(1, '#7C2D12');
-    ctx.fillStyle = bg;
     ctx.beginPath();
     ctx.moveTo(-r * 1.04, -r * 0.16);
     ctx.lineTo(r * 1.04, -r * 0.16);
     ctx.quadraticCurveTo(r * 0.88, r * 0.68, 0, r * 0.68);
     ctx.quadraticCurveTo(-r * 0.88, r * 0.68, -r * 1.04, -r * 0.16);
     ctx.closePath();
+    ctx.fillStyle = '#B45309';
+    ctx.fill();
+    ctx.fillStyle = bg;
     ctx.fill();
     ctx.strokeStyle = '#FFFBEB';
     ctx.lineWidth = 2.6;
@@ -442,13 +456,10 @@ function drawGoldenClaw(ctx, x, y, angle, openAmt, supersonic = false) {
   ctx.rotate(-angle);
 
   if (supersonic) {
-    const glow = ctx.createRadialGradient(0, 10, 4, 0, 10, 38);
-    glow.addColorStop(0, 'rgba(56, 189, 248, 0.78)');
-    glow.addColorStop(1, 'rgba(255, 212, 59, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(0, 10, 38, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.save();
+    ctx.translate(0, 10);
+    drawOpaqueHalo(ctx, 36, 22, '#0EA5E9', '#38BDF8', 0.22, 0.44);
+    ctx.restore();
   }
 
   ctx.fillStyle = supersonic ? '#38BDF8' : '#F59E0B';
@@ -525,17 +536,68 @@ export function createDetail(progress, bridge) {
 
   let heavyCatchCount = 0;
   let yankSurge = 0;
+  let yankHop = 0;
   let yankTapsOnCurrent = 0;
-  const bgCache = {
-    ctx: null,
-    key: '',
-    skyNormal: null,
-    skyFrenzy: null,
-    mineG: null,
-    coneBase: null,
-    coneRich: null,
-    beamG: null,
-  };
+
+  // Single reusable 256x512 offscreen background canvas (<=1024x1024 per C2D-15, allocated once per C2D-17!)
+  const vaultBgCanvas = typeof document !== 'undefined' && typeof document.createElement === 'function'
+    ? document.createElement('canvas')
+    : null;
+  if (vaultBgCanvas) {
+    vaultBgCanvas.width = 256;
+    vaultBgCanvas.height = 512;
+  }
+  let vaultBgKey = '';
+  let vaultBgReady = false;
+
+  function ensureVaultBg(w, h, frenzy, rich) {
+    if (!vaultBgCanvas || !(w > 0 && h > 0)) return;
+    const key = `${Math.round(w)}|${Math.round(h)}|${Math.round(deckY)}|${frenzy ? 1 : 0}|${rich ? 1 : 0}`;
+    if (vaultBgKey === key && vaultBgReady) return;
+    const octx = vaultBgCanvas.getContext('2d');
+    if (!octx) return;
+    vaultBgKey = key;
+    const ow = vaultBgCanvas.width;
+    const oh = vaultBgCanvas.height;
+    const oyDeck = Math.max(12, Math.min(oh - 32, (deckY / h) * oh));
+
+    // Prime opaque fill alpha to 1.0 before any gradient fill (C2D-06 safe!)
+    octx.fillStyle = '#160602';
+    octx.fillRect(0, 0, ow, oh);
+
+    const skyTop = frenzy ? '#690818' : '#43050F';
+    const sn = octx.createLinearGradient(0, 0, 0, oyDeck);
+    sn.addColorStop(0, skyTop);
+    sn.addColorStop(1, '#8F0E1E');
+    octx.fillStyle = skyTop;
+    octx.fillRect(0, 0, ow, oyDeck);
+    octx.fillStyle = sn;
+    octx.fillRect(0, 0, ow, oyDeck);
+
+    const mg = octx.createLinearGradient(0, oyDeck, 0, oh);
+    mg.addColorStop(0, '#4A1D05');
+    mg.addColorStop(0.38, '#2D1003');
+    mg.addColorStop(1, '#160602');
+    octx.fillStyle = '#2D1003';
+    octx.fillRect(0, oyDeck, ow, oh - oyDeck);
+    octx.fillStyle = mg;
+    octx.fillRect(0, oyDeck, ow, oh - oyDeck);
+
+    // Warm subterranean golden ore spotlight cone using opaque hex + globalAlpha (zero translucent CanvasGradient!)
+    octx.save();
+    octx.fillStyle = rich ? '#FFE066' : '#FFD43B';
+    octx.globalAlpha = rich ? 0.11 : 0.08;
+    octx.beginPath();
+    octx.ellipse(ow * 0.5, (oyDeck + oh) * 0.52, ow * 0.62, (oh - oyDeck) * 0.48, 0, 0, Math.PI * 2);
+    octx.fill();
+    octx.globalAlpha = rich ? 0.17 : 0.12;
+    octx.beginPath();
+    octx.ellipse(ow * 0.5, oyDeck + (oh - oyDeck) * 0.26, ow * 0.36, (oh - oyDeck) * 0.28, 0, 0, Math.PI * 2);
+    octx.fill();
+    octx.restore();
+
+    vaultBgReady = true;
+  }
 
   const claw = {
     state: 'swing', // 'swing' | 'shoot' | 'reel'
@@ -924,23 +986,33 @@ export function createDetail(progress, bridge) {
     if (claw.state === 'swing') {
       claw.state = 'shoot';
       claw.bufferedTap = false;
-      audio.play('jump', 0.66, 1.18);
+      audio.play('jump', 0.68, 1.22);
     } else if (claw.state === 'reel') {
       if (claw.len <= claw.minLen + 26) {
         claw.bufferedTap = true;
       } else if (claw.hooked && !claw.supersonic) {
-        // Active Tap-to-Yank boost while reeling heavy treasures: crisp pull surge + golden spark!
-        claw.len = Math.max(claw.minLen, claw.len - 28);
+        // Extra-Juicy Tap-to-Boost Reeling (狂点帮拉加速): instant 40px tug + golden spark burst + rising coin/pop pitch!
+        claw.len = Math.max(claw.minLen, claw.len - 40);
         yankSurge = 1.0;
+        yankHop = 1.0;
         yankTapsOnCurrent++;
         const hx = pivotX + Math.sin(claw.angle) * claw.len;
         const hy = pivotY + Math.cos(claw.angle) * claw.len;
-        audio.playCombo('pop', Math.min(9, yankTapsOnCurrent - 1), 0.50);
-        juice.slash(hx, hy, claw.angle + Math.PI * 0.5, 52, '#FFFBEB', 5, false);
-        juice.punch(3.5, -Math.sin(claw.angle), -Math.cos(claw.angle), 0.008);
-        juice.burst(hx, hy, 8, ['#FFD43B', '#FFFBEB', '#FDE047'], 195, 4.6);
-        juice.ring(hx, hy, 36, '#FFD43B');
-        juice.ring(pivotX, pivotY + 8, 28, '#FFD43B');
+        const pitchStep = Math.min(9, yankTapsOnCurrent - 1);
+        audio.playCombo('pop', pitchStep, 0.72);
+        audio.play('coin', 0.66, Math.min(1.78, 1.08 + pitchStep * 0.075), 18);
+        juice.slash(hx, hy, claw.angle + Math.PI * 0.5, 68, '#FFFBEB', 6.5, true);
+        juice.punch(5.5, -Math.sin(claw.angle), -Math.cos(claw.angle), 0.013);
+        juice.burst(hx, hy, 14, ['#FFD43B', '#FFFBEB', '#FDE047', '#FF922B'], 265, 5.5);
+        juice.burst(pivotX, pivotY + 6, 6, ['#FFD43B', '#FFFBEB'], 180, 4.2);
+        juice.ring(hx, hy, 48, '#FFD43B');
+        juice.ring(pivotX, pivotY + 8, 34, '#FEF08A');
+        if (yankTapsOnCurrent === 1 || yankTapsOnCurrent % 3 === 0) {
+          juice.floatText(hx, Math.max(deckY + 34, hy - 24), `⚡ 狂拉加速 ×${yankTapsOnCurrent}!`, '#FEF08A', 19);
+        }
+        if (claw.len <= claw.minLen) {
+          completeReelCapture();
+        }
       }
     }
   }
@@ -957,7 +1029,7 @@ export function createDetail(progress, bridge) {
       const proj = dx * sx + dy * sy;
       if (proj <= claw.minLen) continue;
       const perp = Math.abs(dx * sy - dy * sx);
-      const hitR = it.r + 9;
+      const hitR = getGrabHitRadius(it);
       if (perp <= hitR) {
         const entryDist = proj - Math.sqrt(Math.max(0, hitR * hitR - perp * perp));
         if (entryDist < bestDist) {
@@ -983,6 +1055,7 @@ export function createDetail(progress, bridge) {
     fishSlapAnim = 0;
     heavyCatchCount = 0;
     yankSurge = 0;
+    yankHop = 0;
     yankTapsOnCurrent = 0;
     claw.state = 'swing';
     claw.swingPhase = 0;
@@ -1020,7 +1093,8 @@ export function createDetail(progress, bridge) {
       juice.update(dt);
       if (wealthPop > 0) wealthPop = Math.max(0, wealthPop - simDt * 3.5);
       if (fishSlapAnim > 0) fishSlapAnim = Math.max(0, fishSlapAnim - simDt * 2.6);
-      if (yankSurge > 0) yankSurge = Math.max(0, yankSurge - simDt * 5.2);
+      if (yankSurge > 0) yankSurge = Math.max(0, yankSurge - simDt * 4.6);
+      if (yankHop > 0) yankHop = Math.max(0, yankHop - simDt * 6.5);
 
       // Animate spawned treasure pop-in
       for (let i = 0; i < items.length; i++) {
@@ -1061,7 +1135,7 @@ export function createDetail(progress, bridge) {
         return;
       }
 
-      // Claw state machine
+      // Claw state machine (+28% snappy launch speed & +30% high-tempo retraction speed!)
       const crewMult = getCrewMultiplier();
       if (claw.state === 'swing') {
         claw.swingPhase += simDt * 2.15;
@@ -1071,21 +1145,21 @@ export function createDetail(progress, bridge) {
           launchClaw();
         }
       } else if (claw.state === 'shoot') {
-        const shootSpd = 660 * (1 + crew.length * 0.06);
+        const shootSpd = 845 * (1 + crew.length * 0.06);
         claw.len += shootSpd * simDt;
         const cx = pivotX + Math.sin(claw.angle) * claw.len;
         const cy = pivotY + Math.cos(claw.angle) * claw.len;
 
-        // Hit check against treasures
+        // Hit check against treasures (+12% generous treasure lock-on radius; treasures prioritized over rocks)
         let hitIndex = -1;
         for (let i = 0; i < items.length; i++) {
           const it = items[i];
           const dx = cx - it.x;
           const dy = cy - it.y;
-          const hitR = it.r + 9;
+          const hitR = getGrabHitRadius(it);
           if (dx * dx + dy * dy <= hitR * hitR) {
             hitIndex = i;
-            break;
+            if (it.type !== 'rock') break;
           }
         }
 
@@ -1101,7 +1175,7 @@ export function createDetail(progress, bridge) {
             claw.state = 'reel';
             yankTapsOnCurrent = 0;
             yankSurge = 0;
-            if (caught.reelSpeed <= 300) {
+            if (caught.reelSpeed <= 420 && caught.type !== 'rock') {
               heavyCatchCount++;
             }
 
@@ -1120,26 +1194,26 @@ export function createDetail(progress, bridge) {
               juice.punch(5, dirX, dirY, 0.012);
             }
 
-            audio.play('pop', 0.74, caught.reelSpeed < 240 ? 0.86 : 1.12);
+            audio.play('pop', 0.74, caught.reelSpeed < 315 ? 0.86 : 1.12);
             juice.ring(caught.x, caught.y, caught.r * 1.9, '#FFD43B');
             if (fishArmed && fishCharge >= 3) {
               activateSupersonicYank();
             }
           }
         } else if (cx <= 16 || cx >= width - 16 || cy >= mineBottom + 6) {
-          // Missed -> fast empty retract
+          // Missed -> snappy +30% empty retract
           claw.hooked = null;
           claw.supersonic = false;
           claw.state = 'reel';
           audio.play('click', 0.45, 0.9);
         }
       } else if (claw.state === 'reel') {
-        let baseSpd = 760;
+        let baseSpd = 988;
         if (claw.hooked) {
-          baseSpd = claw.hooked.reelSpeed * crewMult + yankSurge * 250;
+          baseSpd = claw.hooked.reelSpeed * crewMult + yankSurge * 380;
         }
         if (claw.supersonic) {
-          baseSpd = 1780;
+          baseSpd = 2150;
         }
         claw.len -= baseSpd * simDt;
         if (claw.len <= claw.minLen) {
@@ -1180,77 +1254,40 @@ export function createDetail(progress, bridge) {
       const safe = bridge.getSafeRect();
       const frenzy = phase === 'play' && timeLeft <= 10;
 
+      // 0. Offscreen-baked full-bleed background clear (-28..w+28, -28..h+28) -> 100% immune to C2D-06 & shake seams!
+      drawCachedBg(ctx, w, h, frenzy ? '#690818' : '#43050F', '#160602', '#2D1003');
+
       ctx.save();
       juice.applyShake(ctx, w, h);
 
-      // 60fps Gradient Cache (keyed by w|h and layout anchors)
-      const cacheKey = `${w}|${h}|${deckY}|${mineTop}|${mineBottom}`;
-      if (bgCache.ctx !== ctx || bgCache.key !== cacheKey) {
-        bgCache.ctx = ctx;
-        bgCache.key = cacheKey;
-
-        const sn = ctx.createLinearGradient(0, 0, 0, deckY);
-        sn.addColorStop(0, '#43050F');
-        sn.addColorStop(1, '#8F0E1E');
-        bgCache.skyNormal = sn;
-
-        const sf = ctx.createLinearGradient(0, 0, 0, deckY);
-        sf.addColorStop(0, '#690818');
-        sf.addColorStop(1, '#8F0E1E');
-        bgCache.skyFrenzy = sf;
-
-        const mg = ctx.createLinearGradient(0, deckY, 0, h);
-        mg.addColorStop(0, '#4A1D05');
-        mg.addColorStop(0.38, '#2D1003');
-        mg.addColorStop(1, '#160602');
-        bgCache.mineG = mg;
-
-        const cb = ctx.createRadialGradient(pivotX, deckY + 18, 12, pivotX, (mineTop + mineBottom) * 0.5, w * 0.72);
-        cb.addColorStop(0, 'rgba(255, 212, 59, 0.20)');
-        cb.addColorStop(1, 'rgba(255, 212, 59, 0)');
-        bgCache.coneBase = cb;
-
-        const cr = ctx.createRadialGradient(pivotX, deckY + 18, 12, pivotX, (mineTop + mineBottom) * 0.5, w * 0.72);
-        cr.addColorStop(0, 'rgba(255, 224, 102, 0.28)');
-        cr.addColorStop(1, 'rgba(255, 212, 59, 0)');
-        bgCache.coneRich = cr;
-
-        const bg = ctx.createLinearGradient(0, deckY - 8, 0, deckY + 10);
-        bg.addColorStop(0, '#DC2626');
-        bg.addColorStop(1, '#7F0A17');
-        bgCache.beamG = bg;
+      // 1 & 2. Pre-baked Upper Palace Horizon Sky + Subterranean Golden Vault + Spotlight Cone (zero cross-frame CanvasGradient!)
+      ensureVaultBg(w, h, frenzy, tierUnlocked >= 2);
+      if (vaultBgReady && vaultBgCanvas) {
+        ctx.drawImage(vaultBgCanvas, -28, 0, w + 56, h);
       }
 
-      // 1. Upper Festive Palace Horizon Sky (0 .. deckY)
-      ctx.fillStyle = frenzy ? bgCache.skyFrenzy : bgCache.skyNormal;
-      ctx.fillRect(0, 0, w, deckY);
-
-      // 2. Subterranean Golden Treasure Vault Background (deckY .. h)
-      ctx.fillStyle = bgCache.mineG;
-      ctx.fillRect(0, deckY, w, h - deckY);
-
-      // Subtle geological golden ore strata & ambient gold dust
-      ctx.fillStyle = tierUnlocked >= 2 ? bgCache.coneRich : bgCache.coneBase;
-      ctx.fillRect(0, deckY, w, h - deckY);
-
+      // Ambient gold dust (opaque hex + globalAlpha -> never pollutes Native 2D fillStyle alpha!)
+      ctx.save();
+      ctx.fillStyle = '#FFE066';
       for (let i = 0; i < 16; i++) {
         const sx = (i * 79.3 + 22) % w;
         const sy = mineTop + ((i * 97.1 + 14) % Math.max(80, mineBottom - mineTop));
-        const alpha = 0.08 + 0.12 * Math.abs(Math.sin(time * 2 + i));
-        ctx.fillStyle = `rgba(255, 224, 102, ${alpha})`;
+        ctx.globalAlpha = 0.08 + 0.12 * Math.abs(Math.sin(time * 2 + i));
         ctx.beginPath();
         ctx.arc(sx, sy, 2 + (i % 3), 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.restore();
 
       // 3. Top Treasure Boat Deck & Rescued Eggy Crew
       const isReelingHeavy = claw.state === 'reel' && claw.hooked;
-      const tugPull = isReelingHeavy ? Math.sin(time * 18) * 5 : 0;
+      const heaveBoost = yankHop > 0 ? Math.sin(yankHop * Math.PI) * 9 : 0;
+      const tugPull = isReelingHeavy ? Math.sin(time * 18) * 5 + heaveBoost * 0.6 : 0;
 
       // Horizontal golden capstan tug-rope when crew helps pull!
       if (crew.length > 0) {
-        ctx.strokeStyle = 'rgba(255, 212, 59, 0.8)';
-        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = yankSurge > 0.15 ? '#FFFBEB' : 'rgba(255, 212, 59, 0.8)';
+        ctx.lineWidth = yankSurge > 0.15 ? 4.4 : 3.5;
         ctx.beginPath();
         ctx.moveTo(pivotX - 135, deckY - 16);
         ctx.lineTo(pivotX + 148, deckY - 16);
@@ -1261,8 +1298,8 @@ export function createDetail(progress, bridge) {
       for (let i = 0; i < crew.length; i++) {
         const eid = crew[i];
         const ex = Math.max(28, Math.min(w - 28, pivotX + CREW_SLOTS_X[i]));
-        const hop = isReelingHeavy ? Math.abs(Math.sin(time * 14 + i)) * 5 : Math.abs(Math.sin(time * 4 + i)) * 3;
-        const lean = isReelingHeavy ? (CREW_SLOTS_X[i] < 0 ? -0.18 : 0.18) : 0;
+        const hop = (isReelingHeavy ? Math.abs(Math.sin(time * 14 + i)) * 5 : Math.abs(Math.sin(time * 4 + i)) * 3) + heaveBoost * 0.7;
+        const lean = isReelingHeavy ? (CREW_SLOTS_X[i] < 0 ? -0.20 - yankHop * 0.10 : 0.20 + yankHop * 0.10) : 0;
         const pose = eid === 'green' ? 'happy' : 'pose';
         drawSprite(ctx, assets.getEggy(eid, pose), ex + tugPull * 0.4, deckY - 22 - hop, 48, 48, {
           rot: lean,
@@ -1272,26 +1309,30 @@ export function createDetail(progress, bridge) {
 
       // Hero Caishen Eggy operating the Golden Winch
       const heroX = pivotX - 34;
-      const heroHop = isReelingHeavy ? Math.abs(Math.sin(time * 16)) * 6 : Math.abs(Math.sin(time * 3.6)) * 4;
+      const heroHop = (isReelingHeavy ? Math.abs(Math.sin(time * 16)) * 6 : Math.abs(Math.sin(time * 3.6)) * 4) + heaveBoost;
       const heroImg = (tierUnlocked >= 2 || frenzy)
         ? assets.getEggy('red', 'pose')
         : assets.getEggy('yellow', 'pose');
       drawSprite(ctx, heroImg, heroX, deckY - 28 - heroHop, 66, 66, {
-        rot: isReelingHeavy ? -0.14 : 0,
+        rot: isReelingHeavy ? -0.14 - yankHop * 0.12 : 0,
         shadow: true,
       });
       drawCaishenCrown(ctx, heroX, deckY - 56 - heroHop, 0.56);
 
-      // Ornate Crimson-Gold Boat Deck Beam
-      ctx.fillStyle = bgCache.beamG;
+      // Ornate Crimson-Gold Boat Deck Beam (crisp layered opaque hex fills -> 100% C2D-06 immune!)
+      ctx.fillStyle = '#7F0A17';
       roundRectPath(ctx, 10, deckY - 7, w - 20, 15, 7.5);
+      ctx.fill();
+      ctx.fillStyle = '#DC2626';
+      roundRectPath(ctx, 10, deckY - 7, w - 20, 9.5, 6);
       ctx.fill();
       ctx.strokeStyle = '#FFD43B';
       ctx.lineWidth = 2.4;
+      roundRectPath(ctx, 10, deckY - 7, w - 20, 15, 7.5);
       ctx.stroke();
 
       // Golden Winch Pulley Housing at (pivotX, pivotY)
-      ctx.fillStyle = '#B45309';
+      ctx.fillStyle = yankSurge > 0.15 ? '#F59E0B' : '#B45309';
       roundRectPath(ctx, pivotX - 16, deckY - 14, 32, 22, 7);
       ctx.fill();
       ctx.strokeStyle = '#FFF9DB';
@@ -1346,10 +1387,13 @@ export function createDetail(progress, bridge) {
           const pulse = Math.sin(time * 13);
           const retR = aimed.r + 7 + pulse * 3;
 
-          ctx.fillStyle = 'rgba(253, 224, 71, 0.16)';
+          ctx.save();
+          ctx.globalAlpha = 0.16;
+          ctx.fillStyle = '#FDE047';
           ctx.beginPath();
           ctx.arc(aimed.x, aimed.y, retR + 4, 0, Math.PI * 2);
           ctx.fill();
+          ctx.restore();
 
           ctx.strokeStyle = '#FDE047';
           ctx.lineWidth = 2.6;
@@ -1395,12 +1439,12 @@ export function createDetail(progress, bridge) {
         ctx.restore();
       }
 
-      // Braided Golden Rope (brightens on tap-to-yank surge!)
+      // Braided Golden Rope (blazes white-gold on tap-to-yank surge!)
       ctx.save();
       ctx.strokeStyle = claw.supersonic
         ? '#7DD3FC'
         : (fishArmed ? '#38BDF8' : (yankSurge > 0.1 ? '#FFFBEB' : '#FFD43B'));
-      ctx.lineWidth = claw.supersonic ? 5.5 : (3.8 + yankSurge * 1.8);
+      ctx.lineWidth = claw.supersonic ? 5.5 : (3.8 + yankSurge * 2.4);
       ctx.beginPath();
       ctx.moveTo(pivotX, pivotY);
       ctx.lineTo(clawX, clawY);
@@ -1435,7 +1479,7 @@ export function createDetail(progress, bridge) {
         });
       }
 
-      // First-second intuitive tap prompt (when not already showing lock-on tag) OR heavy-reel tap-to-yank prompt near claw!
+      // First-second intuitive tap prompt OR active Tap-to-Boost Reeling (狂点帮拉加速) badge near claw!
       if (grabsCount === 0 && claw.state === 'swing' && !lockedTreasure && time < 5.5) {
         drawBadge(ctx, w * 0.5, deckY + 38, '👆 看准虚线瞄宝物 · 点屏出钩!', {
           bg: 'rgba(20, 6, 4, 0.82)',
@@ -1448,20 +1492,24 @@ export function createDetail(progress, bridge) {
         claw.state === 'reel' &&
         claw.hooked &&
         !claw.supersonic &&
-        claw.hooked.reelSpeed <= 300 &&
-        claw.len > claw.minLen + 46 &&
-        (heavyCatchCount <= 1 || yankTapsOnCurrent < 2)
+        claw.hooked.type !== 'rock' &&
+        claw.len > claw.minLen + 44 &&
+        (claw.hooked.reelSpeed <= 420 || yankTapsOnCurrent > 0)
       ) {
-        const cueScale = 1 + Math.sin(time * 11) * 0.055;
-        const cueX = Math.max(82, Math.min(w - 82, clawX));
+        const boosting = yankSurge > 0.12;
+        const cueScale = 1 + Math.sin(time * (boosting ? 18 : 11)) * (boosting ? 0.075 : 0.055);
+        const cueX = Math.max(84, Math.min(w - 84, clawX));
         const cueY = Math.max(deckY + 36, Math.min(mineBottom - 26, clawY - 30));
+        const cueLabel = yankTapsOnCurrent > 0
+          ? `⚡ 狂点帮拉加速 ×${yankTapsOnCurrent}!`
+          : '👆 狂点帮拉加速!';
         ctx.save();
         ctx.translate(cueX, cueY);
         ctx.scale(cueScale, cueScale);
-        drawBadge(ctx, 0, 0, '👆 连点加速拉回!', {
-          bg: 'rgba(153, 18, 28, 0.92)',
+        drawBadge(ctx, 0, 0, cueLabel, {
+          bg: boosting ? 'rgba(180, 83, 9, 0.94)' : 'rgba(153, 18, 28, 0.92)',
           color: '#FEF08A',
-          border: '#FFD43B',
+          border: boosting ? '#FFFBEB' : '#FFD43B',
           fontSize: 12.5,
           padX: 10,
           h: 24,

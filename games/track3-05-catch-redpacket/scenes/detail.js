@@ -3,6 +3,7 @@ import { createAudio } from '../../../shared/audio.js';
 import {
   createJuice,
   drawBadge,
+  drawCachedBg,
   drawResultCard,
   drawSoundButton,
   drawSprite,
@@ -61,10 +62,12 @@ function drawLionDanceCrown(ctx, cx, cy, scale = 1) {
   const g = ctx.createLinearGradient(0, -22, 0, 10);
   g.addColorStop(0, '#EF233C');
   g.addColorStop(1, '#991B1B');
-  ctx.fillStyle = g;
   ctx.beginPath();
   ctx.arc(0, 4, 23, Math.PI, 0);
   ctx.closePath();
+  ctx.fillStyle = '#991B1B';
+  ctx.fill();
+  ctx.fillStyle = g;
   ctx.fill();
   ctx.strokeStyle = '#FFD43B';
   ctx.lineWidth = 2.6;
@@ -127,10 +130,12 @@ function drawCaishenWingedCrown(ctx, cx, cy, scale = 1) {
   const g = ctx.createLinearGradient(0, -25, 0, 8);
   g.addColorStop(0, '#FF595E');
   g.addColorStop(1, '#8C0B17');
-  ctx.fillStyle = g;
   ctx.beginPath();
   ctx.arc(0, 4, 24, Math.PI, 0);
   ctx.closePath();
+  ctx.fillStyle = '#8C0B17';
+  ctx.fill();
+  ctx.fillStyle = g;
   ctx.fill();
   ctx.strokeStyle = '#FDE047';
   ctx.lineWidth = 2.8;
@@ -186,10 +191,13 @@ function drawTempleFoodVisual(ctx, it, time, fishImg) {
       ctx.beginPath();
       ctx.arc(k * r * 0.34, -k * r * 0.34, r * 0.33, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.save();
+      ctx.globalAlpha = 0.75;
+      ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
       ctx.arc(k * r * 0.34 - 2, -k * r * 0.34 - 2, 2.2, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
     }
   } else if (kind === 'dumpling') {
     // 🥟 金饺子
@@ -197,10 +205,12 @@ function drawTempleFoodVisual(ctx, it, time, fishImg) {
     dg.addColorStop(0, '#FFFDF0');
     dg.addColorStop(0.6, '#FDE68A');
     dg.addColorStop(1, '#D97706');
-    ctx.fillStyle = dg;
     ctx.beginPath();
     ctx.arc(0, r * 0.22, r * 0.82, Math.PI, 0);
     ctx.closePath();
+    ctx.fillStyle = '#F59E0B';
+    ctx.fill();
+    ctx.fillStyle = dg;
     ctx.fill();
     ctx.strokeStyle = '#B45309';
     ctx.lineWidth = 2;
@@ -211,9 +221,11 @@ function drawTempleFoodVisual(ctx, it, time, fishImg) {
     og.addColorStop(0, '#FDBA74');
     og.addColorStop(0.55, '#F97316');
     og.addColorStop(1, '#C2410C');
-    ctx.fillStyle = og;
     ctx.beginPath();
     ctx.arc(0, 2, r * 0.76, 0, Math.PI * 2);
+    ctx.fillStyle = '#EA580C';
+    ctx.fill();
+    ctx.fillStyle = og;
     ctx.fill();
     ctx.fillStyle = '#22C55E';
     ctx.beginPath();
@@ -245,13 +257,15 @@ function drawTempleFoodVisual(ctx, it, time, fishImg) {
     const ig = ctx.createLinearGradient(0, -r * 0.2, 0, r * 0.5);
     ig.addColorStop(0, '#FFD43B');
     ig.addColorStop(1, '#B45309');
-    ctx.fillStyle = ig;
     ctx.beginPath();
     ctx.moveTo(-r * 0.88, -r * 0.18);
     ctx.lineTo(r * 0.88, -r * 0.18);
     ctx.quadraticCurveTo(r * 0.7, r * 0.52, 0, r * 0.52);
     ctx.quadraticCurveTo(-r * 0.7, r * 0.52, -r * 0.88, -r * 0.18);
     ctx.closePath();
+    ctx.fillStyle = '#B45309';
+    ctx.fill();
+    ctx.fillStyle = ig;
     ctx.fill();
     ctx.strokeStyle = '#FFF9DB';
     ctx.lineWidth = 2;
@@ -352,8 +366,42 @@ export function createDetail(progress, bridge) {
 
   let soundRect = null;
   let resultBtns = { btnRect: null, extraRect: null };
-  let cachedFloorCtx = null;
-  let cachedFloorG = null;
+
+  // Pre-bake 1350x1350 Festive Plaza Floor onto a single 512x512 offscreen <canvas> (<=1024x1024 per C2D-15, allocated once per C2D-17!)
+  const plazaFloorCanvas = typeof document !== 'undefined' && typeof document.createElement === 'function'
+    ? document.createElement('canvas')
+    : null;
+  let plazaFloorReady = false;
+  if (plazaFloorCanvas) {
+    plazaFloorCanvas.width = 512;
+    plazaFloorCanvas.height = 512;
+    const octx = plazaFloorCanvas.getContext('2d');
+    if (octx) {
+      octx.save();
+      const s = 512 / WORLD_SIZE;
+      octx.scale(s, s);
+      // Prime opaque fill alpha to 1.0 before gradient fill (C2D-06 safe, zero clip()!)
+      roundRectPath(octx, 0, 0, WORLD_SIZE, WORLD_SIZE, 36);
+      octx.fillStyle = '#3B050C';
+      octx.fill();
+      const fg = octx.createRadialGradient(
+        WORLD_SIZE * 0.5,
+        WORLD_SIZE * 0.5,
+        60,
+        WORLD_SIZE * 0.5,
+        WORLD_SIZE * 0.5,
+        WORLD_SIZE * 0.75
+      );
+      fg.addColorStop(0, '#7F0E1B');
+      fg.addColorStop(0.6, '#580813');
+      fg.addColorStop(1, '#3B050C');
+      roundRectPath(octx, 0, 0, WORLD_SIZE, WORLD_SIZE, 36);
+      octx.fillStyle = fg;
+      octx.fill();
+      octx.restore();
+      plazaFloorReady = true;
+    }
+  }
 
   function randomWorldPos(minCenterDist = 0, avoidPlayerDist = 90) {
     const pad = 74;
@@ -962,12 +1010,11 @@ export function createDetail(progress, bridge) {
       const frenzy = phase === 'play' && started && timeLeft <= 10;
       const tier = GROWTH_TIERS[currentTierLv - 1];
 
+      // 0. Offscreen-baked outer void clear (-28..w+28, -28..h+28) -> 100% immune to C2D-06 & shake seams!
+      drawCachedBg(ctx, w, h, '#2B040A', '#1B0205', '#240308');
+
       ctx.save();
       juice.applyShake(ctx, w, h);
-
-      // Fill outer void beyond plaza boundary
-      ctx.fillStyle = '#240308';
-      ctx.fillRect(0, 0, w, h);
 
       // --- WORLD-SPACE CAMERA TRANSFORM ---
       ctx.save();
@@ -975,30 +1022,22 @@ export function createDetail(progress, bridge) {
       ctx.scale(cam.zoom, cam.zoom);
       ctx.translate(-cam.x, -cam.y);
 
-      // 1. Festive New Year Temple Fair Plaza Floor (1350 x 1350, radial gradient cached once!)
-      if (cachedFloorCtx !== ctx || !cachedFloorG) {
-        cachedFloorCtx = ctx;
-        const fg = ctx.createRadialGradient(
-          WORLD_SIZE * 0.5,
-          WORLD_SIZE * 0.5,
-          60,
-          WORLD_SIZE * 0.5,
-          WORLD_SIZE * 0.5,
-          WORLD_SIZE * 0.75
-        );
-        fg.addColorStop(0, '#7F0E1B');
-        fg.addColorStop(0.6, '#580813');
-        fg.addColorStop(1, '#3B050C');
-        cachedFloorG = fg;
+      // 1. Festive New Year Temple Fair Plaza Floor (1350 x 1350 pre-baked onto 512x512 offscreen canvas!)
+      if (plazaFloorReady && plazaFloorCanvas) {
+        ctx.drawImage(plazaFloorCanvas, 0, 0, WORLD_SIZE, WORLD_SIZE);
+      } else {
+        ctx.fillStyle = '#580813';
+        roundRectPath(ctx, 0, 0, WORLD_SIZE, WORLD_SIZE, 36);
+        ctx.fill();
       }
-      ctx.fillStyle = cachedFloorG;
-      roundRectPath(ctx, 0, 0, WORLD_SIZE, WORLD_SIZE, 36);
-      ctx.fill();
 
       // Festive Red Carpet Cross-Avenues
-      ctx.fillStyle = 'rgba(185, 28, 28, 0.42)';
+      ctx.save();
+      ctx.globalAlpha = 0.42;
+      ctx.fillStyle = '#B91C1C';
       ctx.fillRect(WORLD_SIZE * 0.5 - 78, 20, 156, WORLD_SIZE - 40);
       ctx.fillRect(20, WORLD_SIZE * 0.5 - 78, WORLD_SIZE - 40, 156);
+      ctx.restore();
 
       // Golden Courtyard Tile Grid (90px) — makes scrolling & zooming feel super crisp!
       const viewHalfW = (w * 0.55) / cam.zoom;
@@ -1097,15 +1136,19 @@ export function createDetail(progress, bridge) {
         ctx.translate(rm.x, rm.y);
 
         if (edible) {
-          // BLAZING GOLD RING (🔥 可反吞!) + Panicking Wobble!
+          // BLAZING GOLD RING (🔥 可反吞!) + Panicking Wobble (opaque hex + globalAlpha -> zero CanvasGradient!)
           const pulseR = rm.r + 8 + Math.sin(time * 12) * 4;
-          const aura = ctx.createRadialGradient(0, 0, rm.r * 0.4, 0, 0, pulseR + 12);
-          aura.addColorStop(0, 'rgba(253, 224, 71, 0.45)');
-          aura.addColorStop(1, 'rgba(253, 224, 71, 0)');
-          ctx.fillStyle = aura;
+          ctx.save();
+          ctx.fillStyle = '#FDE047';
+          ctx.globalAlpha = 0.16;
           ctx.beginPath();
-          ctx.arc(0, 0, pulseR + 12, 0, Math.PI * 2);
+          ctx.arc(0, 0, pulseR + 10, 0, Math.PI * 2);
           ctx.fill();
+          ctx.globalAlpha = 0.28;
+          ctx.beginPath();
+          ctx.arc(0, 0, pulseR - 2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
 
           ctx.strokeStyle = '#FFD43B';
           ctx.lineWidth = 4.5;
@@ -1162,15 +1205,20 @@ export function createDetail(progress, bridge) {
         ctx.arc(0, 4, vacR, 0, Math.PI * 2);
         ctx.stroke();
 
-        // Lv.4 Golden Dragon Aura + Orbiting Ingots!
+        // Lv.4 Golden Dragon Aura + Orbiting Ingots (opaque hex + globalAlpha -> zero CanvasGradient!)
         if (currentTierLv >= 4) {
-          const da = ctx.createRadialGradient(0, 0, player.r * 0.3, 0, 0, player.r * 1.45);
-          da.addColorStop(0, 'rgba(253, 224, 71, 0.45)');
-          da.addColorStop(1, 'rgba(245, 158, 11, 0)');
-          ctx.fillStyle = da;
+          ctx.save();
+          ctx.fillStyle = '#F59E0B';
+          ctx.globalAlpha = 0.16;
           ctx.beginPath();
-          ctx.arc(0, 0, player.r * 1.45, 0, Math.PI * 2);
+          ctx.arc(0, 0, player.r * 1.42, 0, Math.PI * 2);
           ctx.fill();
+          ctx.fillStyle = '#FDE047';
+          ctx.globalAlpha = 0.28;
+          ctx.beginPath();
+          ctx.arc(0, 0, player.r * 1.10, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
 
           for (let k = 0; k < 3; k++) {
             const ang = time * 2.8 + (k * Math.PI * 2) / 3;

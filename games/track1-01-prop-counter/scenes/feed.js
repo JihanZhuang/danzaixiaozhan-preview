@@ -1,6 +1,7 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank } from '../../../shared/assets.js';
 import {
+  drawCachedBg,
   hitRect,
   drawSprite,
   drawPillButton,
@@ -31,8 +32,6 @@ export function createFeed(progress, bridge) {
   let bounce = 0;
   let taps = 0;
   let ctaRect = { x: 75, y: 520, w: 240, h: 60 };
-  let bgCacheKey = '';
-  let bgGrad = null;
 
   const GEMS = [
     { a: 0.4, r: 108, gold: true },
@@ -81,16 +80,7 @@ export function createFeed(progress, bridge) {
     },
     draw(ctx, w, h) {
       const safe = bridge.getSafeRect();
-      const key = `${w}|${h}`;
-      if (key !== bgCacheKey) {
-        bgCacheKey = key;
-        bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-        bgGrad.addColorStop(0, '#090718');
-        bgGrad.addColorStop(0.52, '#171136');
-        bgGrad.addColorStop(1, '#0b081d');
-      }
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, w, h);
+      drawCachedBg(ctx, w, h, '#090718', '#0b081d', '#171136');
 
       // Subtle haunted cobblestone grid
       ctx.save();

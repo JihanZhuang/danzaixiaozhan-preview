@@ -3,6 +3,7 @@ import { createAudio } from '../../../shared/audio.js';
 import {
   createJuice,
   drawBadge,
+  drawCachedBg,
   drawFeedFingerCue,
   drawFeedTrialBar,
   drawPillButton,
@@ -32,10 +33,12 @@ function drawCaishenCrown(ctx, cx, cy, scale = 1) {
   const g = ctx.createLinearGradient(0, -22, 0, 8);
   g.addColorStop(0, '#FF595E');
   g.addColorStop(1, '#9B0A1A');
-  ctx.fillStyle = g;
   ctx.beginPath();
   ctx.arc(0, 2, 22, Math.PI, 0);
   ctx.closePath();
+  ctx.fillStyle = '#9B0A1A';
+  ctx.fill();
+  ctx.fillStyle = g;
   ctx.fill();
   ctx.strokeStyle = '#FFD43B';
   ctx.lineWidth = 2.5;
@@ -56,28 +59,34 @@ function drawGoldIngot(ctx, x, y, r, shimmer = 0) {
   ctx.save();
   ctx.translate(x, y);
 
-  const glow = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.45);
-  glow.addColorStop(0, 'rgba(255, 224, 102, 0.45)');
-  glow.addColorStop(1, 'rgba(255, 180, 0, 0)');
-  ctx.fillStyle = glow;
+  // Opaque-hex + globalAlpha golden aura (zero translucent CanvasGradient -> C2D-06 immune!)
+  ctx.save();
+  ctx.fillStyle = '#FFE066';
+  ctx.globalAlpha = 0.14;
   ctx.beginPath();
-  ctx.arc(0, 0, r * 1.45, 0, Math.PI * 2);
+  ctx.arc(0, 0, r * 1.42, 0, Math.PI * 2);
   ctx.fill();
+  ctx.globalAlpha = 0.26;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 1.08, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 
   const dg = ctx.createRadialGradient(-r * 0.15, -r * 0.38, 2, 0, -r * 0.22, r * 0.55);
   dg.addColorStop(0, '#FFFDF0');
   dg.addColorStop(0.5, '#FFD43B');
   dg.addColorStop(1, '#B45309');
-  ctx.fillStyle = dg;
   ctx.beginPath();
   ctx.ellipse(0, -r * 0.24, r * 0.48, r * 0.34, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#D97706';
+  ctx.fill();
+  ctx.fillStyle = dg;
   ctx.fill();
 
   const bg = ctx.createLinearGradient(0, -r * 0.35, 0, r * 0.56);
   bg.addColorStop(0, '#FFF3BF');
   bg.addColorStop(0.45, '#FFD43B');
   bg.addColorStop(1, '#B45309');
-  ctx.fillStyle = bg;
   ctx.beginPath();
   ctx.moveTo(-r * 1.05, -r * 0.26);
   ctx.quadraticCurveTo(-r * 0.55, -r * 0.02, 0, -r * 0.04);
@@ -85,6 +94,9 @@ function drawGoldIngot(ctx, x, y, r, shimmer = 0) {
   ctx.quadraticCurveTo(r * 0.86, r * 0.56, 0, r * 0.56);
   ctx.quadraticCurveTo(-r * 0.86, r * 0.56, -r * 1.05, -r * 0.26);
   ctx.closePath();
+  ctx.fillStyle = '#B45309';
+  ctx.fill();
+  ctx.fillStyle = bg;
   ctx.fill();
   ctx.strokeStyle = '#FFF9DB';
   ctx.lineWidth = 2.2;
@@ -97,10 +109,13 @@ function drawGoldIngot(ctx, x, y, r, shimmer = 0) {
   ctx.fillText('福', 0, r * 0.24);
 
   const tw = 0.55 + 0.45 * Math.sin(shimmer * 4);
-  ctx.fillStyle = `rgba(255,255,255,${tw})`;
+  ctx.save();
+  ctx.globalAlpha = tw;
+  ctx.fillStyle = '#FFFFFF';
   ctx.beginPath();
   ctx.arc(-r * 0.48, -r * 0.14, 3.2, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
   ctx.restore();
 }
 
@@ -117,13 +132,15 @@ function drawTreasurePot(ctx, x, y, r, t) {
   pg.addColorStop(0, '#F59E0B');
   pg.addColorStop(0.45, '#DC2626');
   pg.addColorStop(1, '#7F1D1D');
-  ctx.fillStyle = pg;
   ctx.beginPath();
   ctx.moveTo(-r * 0.95, -r * 0.18);
   ctx.lineTo(r * 0.95, -r * 0.18);
   ctx.quadraticCurveTo(r * 0.85, r * 0.62, 0, r * 0.62);
   ctx.quadraticCurveTo(-r * 0.85, r * 0.62, -r * 0.95, -r * 0.18);
   ctx.closePath();
+  ctx.fillStyle = '#991B1B';
+  ctx.fill();
+  ctx.fillStyle = pg;
   ctx.fill();
   ctx.strokeStyle = '#FFD43B';
   ctx.lineWidth = 3;
@@ -146,9 +163,11 @@ function drawBlindBoxEgg(ctx, x, y, r, t) {
   g.addColorStop(0, '#FFF9DB');
   g.addColorStop(0.45, '#FF7EB6');
   g.addColorStop(1, '#BE185D');
-  ctx.fillStyle = g;
   ctx.beginPath();
   ctx.ellipse(0, 0, r * 0.88, r * 1.05, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#DB2777';
+  ctx.fill();
+  ctx.fillStyle = g;
   ctx.fill();
   ctx.strokeStyle = '#FFD43B';
   ctx.lineWidth = 2.6;
@@ -217,6 +236,66 @@ export function createFeed(progress, bridge) {
   let ctaRect = { x: 75, y: 520, w: 240, h: 60 };
   const flyingIngots = [];
 
+  // Single reusable 256x512 offscreen background canvas (<=1024x1024 per C2D-15, allocated once per C2D-17!)
+  const stageBgCanvas = typeof document !== 'undefined' && typeof document.createElement === 'function'
+    ? document.createElement('canvas')
+    : null;
+  if (stageBgCanvas) {
+    stageBgCanvas.width = 256;
+    stageBgCanvas.height = 512;
+  }
+  let stageBgKey = '';
+  let stageBgReady = false;
+
+  function ensureStageBg(w, h, deckY, stageCx) {
+    if (!stageBgCanvas || !(w > 0 && h > 0)) return;
+    const key = `${Math.round(w)}|${Math.round(h)}|${Math.round(deckY)}|${Math.round(stageCx)}`;
+    if (stageBgKey === key && stageBgReady) return;
+    const octx = stageBgCanvas.getContext('2d');
+    if (!octx) return;
+    stageBgKey = key;
+    const ow = stageBgCanvas.width;
+    const oh = stageBgCanvas.height;
+    const oyDeck = Math.max(16, Math.min(oh - 32, (deckY / h) * oh));
+    const oxStage = (stageCx / w) * ow;
+
+    // Prime opaque fill alpha to 1.0 before any gradient fill (C2D-06 safe!)
+    octx.fillStyle = '#1A0703';
+    octx.fillRect(0, 0, ow, oh);
+
+    const skyG = octx.createLinearGradient(0, 0, 0, oyDeck);
+    skyG.addColorStop(0, '#4A0610');
+    skyG.addColorStop(1, '#8F0E1E');
+    octx.fillStyle = '#4A0610';
+    octx.fillRect(0, 0, ow, oyDeck);
+    octx.fillStyle = skyG;
+    octx.fillRect(0, 0, ow, oyDeck);
+
+    const mineG = octx.createLinearGradient(0, oyDeck, 0, oh);
+    mineG.addColorStop(0, '#451A03');
+    mineG.addColorStop(0.45, '#290E02');
+    mineG.addColorStop(1, '#1A0703');
+    octx.fillStyle = '#290E02';
+    octx.fillRect(0, oyDeck, ow, oh - oyDeck);
+    octx.fillStyle = mineG;
+    octx.fillRect(0, oyDeck, ow, oh - oyDeck);
+
+    // Warm golden ore spotlight cone using opaque hex + globalAlpha (zero translucent CanvasGradient!)
+    octx.save();
+    octx.fillStyle = '#FFD43B';
+    octx.globalAlpha = 0.08;
+    octx.beginPath();
+    octx.ellipse(oxStage, oh * 0.50, ow * 0.56, (oh - oyDeck) * 0.48, 0, 0, Math.PI * 2);
+    octx.fill();
+    octx.globalAlpha = 0.14;
+    octx.beginPath();
+    octx.ellipse(oxStage, oyDeck + (oh - oyDeck) * 0.28, ow * 0.34, (oh - oyDeck) * 0.30, 0, 0, Math.PI * 2);
+    octx.fill();
+    octx.restore();
+
+    stageBgReady = true;
+  }
+
   function spawnIngotBurst(cx, cy) {
     for (let i = 0; i < 12; i++) {
       const a = -Math.PI * (0.15 + Math.random() * 0.70);
@@ -281,6 +360,9 @@ export function createFeed(progress, bridge) {
       juice.floatText(pt.x, pt.y - 24, labels[(taps - 1) % labels.length], '#FFD43B', 24);
     },
     draw(ctx, w, h) {
+      // Offscreen-baked full-bleed background clear (-28..w+28, -28..h+28) -> 100% immune to C2D-06 & shake seams!
+      drawCachedBg(ctx, w, h, '#4A0610', '#1A0703', '#290E02');
+
       const safe = bridge.getSafeRect();
       const cx = w * 0.5;
       const deckY = safe.top + 174;
@@ -288,24 +370,10 @@ export function createFeed(progress, bridge) {
       const rightSafe = bridge.getRightSafeX(vaultMidY, 20);
       const stageCx = Math.min(cx, (20 + rightSafe) * 0.5);
 
-      const skyG = ctx.createLinearGradient(0, 0, 0, deckY);
-      skyG.addColorStop(0, '#4A0610');
-      skyG.addColorStop(1, '#8F0E1E');
-      ctx.fillStyle = skyG;
-      ctx.fillRect(0, 0, w, deckY);
-
-      const mineG = ctx.createLinearGradient(0, deckY, 0, h);
-      mineG.addColorStop(0, '#451A03');
-      mineG.addColorStop(0.45, '#290E02');
-      mineG.addColorStop(1, '#1A0703');
-      ctx.fillStyle = mineG;
-      ctx.fillRect(0, deckY, w, h - deckY);
-
-      const cone = ctx.createRadialGradient(stageCx, deckY + 20, 14, stageCx, h * 0.52, w * 0.60);
-      cone.addColorStop(0, 'rgba(255, 212, 59, 0.30)');
-      cone.addColorStop(1, 'rgba(255, 212, 59, 0)');
-      ctx.fillStyle = cone;
-      ctx.fillRect(0, deckY, w, h - deckY);
+      ensureStageBg(w, h, deckY, stageCx);
+      if (stageBgReady && stageBgCanvas) {
+        ctx.drawImage(stageBgCanvas, -28, 0, w + 56, h);
+      }
 
       ctx.save();
       juice.applyShake(ctx, w, h);

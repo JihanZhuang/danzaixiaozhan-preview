@@ -1,7 +1,7 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank, EGGY_IDS, EGGY_INFO } from '../../../shared/assets.js';
 import {
-  createJuice, drawBadge, drawResultCard, drawSoundButton,
+  drawCachedBg, createJuice, drawBadge, drawResultCard, drawSoundButton,
   drawSprite, hitRect, roundRectPath,
 } from '../../../shared/canvas-ui.js';
 
@@ -12,7 +12,7 @@ function lerpColor(hexA, hexB, t) {
   const r = Math.round(((a >> 16) & 255) * (1 - k) + ((b >> 16) & 255) * k);
   const g = Math.round(((a >> 8) & 255) * (1 - k) + ((b >> 8) & 255) * k);
   const bl = Math.round((a & 255) * (1 - k) + (b & 255) * k);
-  return `rgb(${r},${g},${bl})`;
+  return `#${((1 << 24) | (r << 16) | (g << 8) | bl).toString(16).slice(1)}`;
 }
 
 const SKY_STOPS = [
@@ -107,39 +107,18 @@ export function createDetail(progress, bridge) {
   let clouds = [];
   let stars = [];
 
-  // Input state (touch/mouse + keyboard)
+  // Input state (touch / pointer)
   let pointerActive = false;
   let pointerId = null;
   let pointerX = 0;
   let lastPointerX = 0;
   let pointerDownTime = 0;
   let dragAccum = 0;
-  const keys = { left: false, right: false };
-
-  // Cached gradients for 60fps zero-alloc rendering
-  let skyCacheKey = '';
-  let cachedSkyGrad = null;
-  let aurCacheKey = '';
-  let cachedAurGrad = null;
-  let cachedCannonGrad = null;
 
   // UI hitboxes
   let soundRect = { x: 0, y: 0, w: 0, h: 0 };
   let chipRects = [];
   let resultBtns = { btnRect: null, extraRect: null };
-
-  function onKeyDown(e) {
-    if (bridge.isDetailActive && !bridge.isDetailActive()) return;
-    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
-    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
-    if (phase === 'ready' && (keys.left || keys.right || e.key === ' ')) startRun();
-  }
-  function onKeyUp(e) {
-    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
-    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
-  }
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
 
   function initBgProps() {
     clouds = [];
@@ -306,7 +285,6 @@ export function createDetail(progress, bridge) {
     highestPlatY = py2;
     lastSafePlatY = py2;
     highestY = floorY - 38;
-    skyCacheKey = '';
 
     player.x = w * 0.5;
     player.y = floorY - 38;
@@ -370,8 +348,6 @@ export function createDetail(progress, bridge) {
       const prevW = w || width;
       w = width;
       h = height;
-      skyCacheKey = '';
-      aurCacheKey = '';
       computeChips();
       if (first || (phase === 'ready' && maxAltitude === 0)) {
         resetGame();
@@ -398,8 +374,6 @@ export function createDetail(progress, bridge) {
     cancel() {
       pointerActive = false;
       pointerId = null;
-      keys.left = false;
-      keys.right = false;
     },
     pointer(type, pt) {
       if (type === 'pointerdown') {
@@ -536,17 +510,9 @@ export function createDetail(progress, bridge) {
         return;
       }
 
-      // Horizontal steering (1:1 relative thumb delta when dragging, gentle nudge on stationary hold, or keyboard)
+      // Horizontal steering (1:1 relative thumb delta when dragging, gentle nudge on stationary hold)
       if (phase === 'playing' && !player.inCannon) {
-        let keyDir = 0;
-        if (keys.left) keyDir -= 1;
-        if (keys.right) keyDir += 1;
-
-        if (keyDir !== 0) {
-          player.vx += (keyDir * 470 - player.vx) * Math.min(1, simDt * 16);
-          player.x += player.vx * simDt;
-          player.facing = keyDir;
-        } else if (pointerActive) {
+        if (pointerActive) {
           if (dragAccum >= 6) {
             // Position already moved 1:1 in pointermove; decay residual velocity smoothly without fighting finger!
             player.vx *= Math.exp(-simDt * 15);
@@ -914,7 +880,7 @@ export function createDetail(progress, bridge) {
       ctx.save();
       juice.applyShake(ctx, width, height);
 
-      // 1. Dynamic sky gradient rising from Eggy Island blue -> sunset -> starry space -> cosmic rainbow! (Cached!)
+      // 1. Dynamic sky background rising from Eggy Island blue -> sunset -> starry space -> cosmic rainbow! (4-step quantized offscreen cache — C2D-06 safe!)
       let stopA = SKY_STOPS[0];
       let stopB = SKY_STOPS[1];
       for (let i = 0; i < SKY_STOPS.length - 1; i++) {
@@ -924,16 +890,9 @@ export function createDetail(progress, bridge) {
         }
       }
       const blend = Math.max(0, Math.min(1, (maxAltitude - stopA.m) / Math.max(1, stopB.m - stopA.m)));
-      const qBlend = Math.round(blend * 40) / 40;
-      const nextSkyKey = `${width}|${height}|${stopA.m}|${qBlend}`;
-      if (nextSkyKey !== skyCacheKey || !cachedSkyGrad) {
-        skyCacheKey = nextSkyKey;
-        cachedSkyGrad = ctx.createLinearGradient(0, 0, 0, height);
-        cachedSkyGrad.addColorStop(0, lerpColor(stopA.top, stopB.top, qBlend));
-        cachedSkyGrad.addColorStop(1, lerpColor(stopA.bot, stopB.bot, qBlend));
-      }
-      ctx.fillStyle = cachedSkyGrad;
-      ctx.fillRect(0, 0, width, height);
+      const qSteps = [0, 0.33, 0.67, 1.0];
+      const qBlend = qSteps[Math.min(3, Math.max(0, Math.round(blend * 3)))];
+      drawCachedBg(ctx, width, height, lerpColor(stopA.top, stopB.top, qBlend), lerpColor(stopA.bot, stopB.bot, qBlend));
 
       // Subtle doodle notebook grid lines (fades gently into stars in outer space)
       const gridAlpha = Math.max(0.03, 0.12 - maxAltitude / 15000);
@@ -964,19 +923,22 @@ export function createDetail(progress, bridge) {
         }
       }
 
-      // Cosmic rainbow aurora waves above 2000m!
+      // Cosmic rainbow aurora waves above 2000m! (layered translucent ribbons — zero CanvasGradient)
       if (maxAltitude > 1900) {
-        const aurAlpha = Math.round(Math.min(0.28, (maxAltitude - 1900) / 1400) * 40) / 40;
-        const nextAurKey = `${width}|${height}|${aurAlpha}`;
-        if (nextAurKey !== aurCacheKey || !cachedAurGrad) {
-          aurCacheKey = nextAurKey;
-          cachedAurGrad = ctx.createLinearGradient(0, 0, width, height * 0.65);
-          cachedAurGrad.addColorStop(0, `rgba(244,114,182,${aurAlpha})`);
-          cachedAurGrad.addColorStop(0.5, `rgba(56,189,248,${aurAlpha})`);
-          cachedAurGrad.addColorStop(1, `rgba(167,139,250,${aurAlpha})`);
-        }
-        ctx.fillStyle = cachedAurGrad;
-        ctx.fillRect(0, 0, width, height);
+        const aurAlpha = Math.min(0.20, (maxAltitude - 1900) / 1600);
+        const sway = Math.sin(t * 1.4) * 18;
+        ctx.fillStyle = `rgba(244,114,182,${aurAlpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(width * 0.25 + sway, height * 0.22, width * 0.48, height * 0.16, -0.22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(56,189,248,${aurAlpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(width * 0.55 - sway, height * 0.34, width * 0.52, height * 0.15, -0.18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(167,139,250,${aurAlpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(width * 0.78 + sway * 0.7, height * 0.48, width * 0.46, height * 0.16, -0.24, 0, Math.PI * 2);
+        ctx.fill();
       }
 
       // Soft parallax clouds in lower atmosphere
@@ -1094,25 +1056,19 @@ export function createDetail(progress, bridge) {
         ctx.restore();
       }
 
-      // 3. Official Asset Power-ups (Salted Fish & Headphones)
+      // 3. Official Asset Power-ups (Salted Fish & Headphones — concentric halos, C2D-06 safe)
       for (const it of items) {
         const sy = it.y - camY + Math.sin(t * 5 + it.bob) * 6;
         if (sy < -60 || sy > height + 60) continue;
         const rPulse = 31 + Math.sin(t * 6) * 3;
         ctx.save();
-        const rad = ctx.createRadialGradient(it.x, sy, 6, it.x, sy, rPulse);
-        if (it.kind === 'fish') {
-          rad.addColorStop(0, 'rgba(255, 243, 191, 0.85)');
-          rad.addColorStop(0.6, 'rgba(255, 212, 59, 0.35)');
-          rad.addColorStop(1, 'rgba(255, 212, 59, 0)');
-        } else {
-          rad.addColorStop(0, 'rgba(204, 242, 255, 0.85)');
-          rad.addColorStop(0.6, 'rgba(76, 201, 240, 0.35)');
-          rad.addColorStop(1, 'rgba(76, 201, 240, 0)');
-        }
-        ctx.fillStyle = rad;
+        ctx.fillStyle = it.kind === 'fish' ? 'rgba(255, 212, 59, 0.20)' : 'rgba(76, 201, 240, 0.20)';
         ctx.beginPath();
         ctx.arc(it.x, sy, rPulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = it.kind === 'fish' ? 'rgba(255, 243, 191, 0.44)' : 'rgba(204, 242, 255, 0.44)';
+        ctx.beginPath();
+        ctx.arc(it.x, sy, rPulse * 0.62, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = it.kind === 'fish' ? 'rgba(255, 212, 59, 0.72)' : 'rgba(76, 201, 240, 0.78)';
         ctx.lineWidth = 2;
@@ -1130,16 +1086,16 @@ export function createDetail(progress, bridge) {
         if (sy < -90 || sy > height + 90) continue;
         ctx.save();
 
-        // Glowing purple-gold party aura on active/loading cannons
+        // Glowing purple-gold party aura on active/loading cannons (concentric circles — C2D-06 safe)
         if (!cn.used || cn.loading) {
           const rAura = cn.loading ? 46 : 36 + Math.sin(t * 6 + cn.phase) * 4;
-          const aura = ctx.createRadialGradient(cn.x, sy - 4, 6, cn.x, sy - 4, rAura);
-          aura.addColorStop(0, cn.loading ? 'rgba(254, 240, 138, 0.92)' : 'rgba(216, 180, 254, 0.72)');
-          aura.addColorStop(0.65, 'rgba(168, 85, 247, 0.32)');
-          aura.addColorStop(1, 'rgba(168, 85, 247, 0)');
-          ctx.fillStyle = aura;
+          ctx.fillStyle = 'rgba(168, 85, 247, 0.22)';
           ctx.beginPath();
           ctx.arc(cn.x, sy - 4, rAura, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = cn.loading ? 'rgba(254, 240, 138, 0.54)' : 'rgba(216, 180, 254, 0.38)';
+          ctx.beginPath();
+          ctx.arc(cn.x, sy - 4, rAura * 0.62, 0, Math.PI * 2);
           ctx.fill();
         }
 
@@ -1159,15 +1115,34 @@ export function createDetail(progress, bridge) {
           drawSprite(ctx, peekImg, 0, -42 + loadProg * 8, 52, 52);
         }
 
-        // Main tapered purple barrel body (cached local gradient!)
-        if (!cachedCannonGrad) {
-          cachedCannonGrad = ctx.createLinearGradient(-20, 0, 20, 0);
-          cachedCannonGrad.addColorStop(0, '#581C87');
-          cachedCannonGrad.addColorStop(0.45, '#9333EA');
-          cachedCannonGrad.addColorStop(0.8, '#C084FC');
-          cachedCannonGrad.addColorStop(1, '#6B21A8');
-        }
-        ctx.fillStyle = cachedCannonGrad;
+        // Main tapered purple barrel body (opaque layered 3D shading — zero CanvasGradient!)
+        ctx.fillStyle = '#7E22CE';
+        ctx.beginPath();
+        ctx.moveTo(-15, 2);
+        ctx.lineTo(-20, -38);
+        ctx.lineTo(20, -38);
+        ctx.lineTo(15, 2);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#581C87';
+        ctx.beginPath();
+        ctx.moveTo(-15, 2);
+        ctx.lineTo(-20, -38);
+        ctx.lineTo(-9, -38);
+        ctx.lineTo(-7, 2);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#C084FC';
+        ctx.beginPath();
+        ctx.moveTo(3, 2);
+        ctx.lineTo(5, -38);
+        ctx.lineTo(14, -38);
+        ctx.lineTo(10, 2);
+        ctx.closePath();
+        ctx.fill();
+
         ctx.strokeStyle = '#FFFFFF';
         ctx.lineWidth = 2.5;
         ctx.beginPath();
@@ -1176,7 +1151,6 @@ export function createDetail(progress, bridge) {
         ctx.lineTo(20, -38);
         ctx.lineTo(15, 2);
         ctx.closePath();
-        ctx.fill();
         ctx.stroke();
 
         // Diagonal golden party stripe on barrel

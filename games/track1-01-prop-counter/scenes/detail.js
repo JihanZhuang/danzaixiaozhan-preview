@@ -1,6 +1,7 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank, HUNTERS, SURVIVORS } from '../../../shared/assets.js';
 import {
+  drawCachedBg,
   roundRectPath,
   hitRect,
   drawSprite,
@@ -138,37 +139,14 @@ export function createDetail(progress, bridge) {
   const hitTexts = []; // { x, y, spawnX, spawnY, born, vy, text, color, size, life }
   const bladePositions = Array.from({ length: 6 }, () => ({ x: 0, y: 0, ang: 0 }));
 
-  // Pointer & Keyboard controls
+  // Touch / Pointer controls
   let pointerActive = false;
   let pointerId = null;
   let dragOrigin = { x: 0, y: 0 };
   let dragCurr = { x: 0, y: 0 };
-  const keys = { up: false, down: false, left: false, right: false };
 
   let soundRect = null;
   let resultBtnRect = null;
-  let bgCacheKey = '';
-  let bgGrad = null;
-
-  function onKeyDown(e) {
-    if (!bridge.isDetailActive?.()) return;
-    if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') keys.up = true;
-    if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') keys.down = true;
-    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
-    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
-  }
-
-  function onKeyUp(e) {
-    if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') keys.up = false;
-    if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') keys.down = false;
-    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
-    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
-  }
-
-  if (typeof window !== 'undefined') {
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-  }
 
   function syncCamera(immediate = false, dt = 0.016) {
     const safe = bridge.getSafeRect();
@@ -440,10 +418,6 @@ export function createDetail(progress, bridge) {
 
     pointerActive = false;
     pointerId = null;
-    keys.up = false;
-    keys.down = false;
-    keys.left = false;
-    keys.right = false;
 
     syncCamera(true);
 
@@ -796,7 +770,6 @@ export function createDetail(progress, bridge) {
     const prevH = H;
     W = w;
     H = h;
-    bgCacheKey = '';
     if (!layoutReady) {
       layoutReady = true;
       buildRun();
@@ -882,24 +855,12 @@ export function createDetail(progress, bridge) {
 
     const cfg = WEAPON_LEVELS[level];
 
-    // --- 1-Finger Steering (Floating Joystick + Direct Finger Follow + Keyboard) ---
+    // --- 1-Finger Steering (Floating Joystick + Direct Finger Follow) ---
     let inX = 0;
     let inY = 0;
     let moving = false;
 
-    if (keys.left) inX -= 1;
-    if (keys.right) inX += 1;
-    if (keys.up) inY -= 1;
-    if (keys.down) inY += 1;
-
-    if (inX !== 0 || inY !== 0) {
-      const len = Math.hypot(inX, inY);
-      inX /= len;
-      inY /= len;
-      moving = true;
-      started = true;
-      hasMoved = true;
-    } else if (pointerActive) {
+    if (pointerActive) {
       const dx = dragCurr.x - dragOrigin.x;
       const dy = dragCurr.y - dragOrigin.y;
       const dragDist = Math.hypot(dx, dy);
@@ -1218,16 +1179,7 @@ export function createDetail(progress, bridge) {
   }
 
   function drawArena(ctx, w, h) {
-    const key = `${w}|${h}`;
-    if (key !== bgCacheKey) {
-      bgCacheKey = key;
-      bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-      bgGrad.addColorStop(0, '#0b091c');
-      bgGrad.addColorStop(0.5, '#14112d');
-      bgGrad.addColorStop(1, '#0c0a1e');
-    }
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, w, h);
+    drawCachedBg(ctx, w, h, '#0b091c', '#0c0a1e', '#14112d');
 
     ctx.save();
     ctx.translate(-camX, -camY);
@@ -2084,10 +2036,6 @@ export function createDetail(progress, bridge) {
   function cancel() {
     pointerActive = false;
     pointerId = null;
-    keys.up = false;
-    keys.down = false;
-    keys.left = false;
-    keys.right = false;
   }
 
   return {

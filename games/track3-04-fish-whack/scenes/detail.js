@@ -3,6 +3,7 @@ import { createAudio } from '../../../shared/audio.js';
 import {
   createJuice,
   drawBadge,
+  drawCachedBg,
   drawFeedFingerCue,
   drawResultCard,
   drawSoundButton,
@@ -427,40 +428,19 @@ function drawHangingPalaceLantern(ctx, x, topY, ropeLen, r, charText, swayAngle)
   ctx.restore();
 }
 
-function drawTemplePalaceStage(ctx, w, h, safe, eavesY, floorY, time, bgCache, climax) {
-  // 1. Solid Opaque Base FIRST (Prevents C2D-06 gradient alpha bleed on native iOS/Android!)
-  ctx.fillStyle = '#1A0510';
-  ctx.fillRect(0, 0, w, h);
-
-  const bgKey = `${w}|${h}`;
-  if (bgCache.ctx !== ctx || bgCache.key !== bgKey) {
-    bgCache.ctx = ctx;
-    bgCache.key = bgKey;
-
-    const gNorm = ctx.createLinearGradient(0, 0, 0, h);
-    gNorm.addColorStop(0, '#1A0510');
-    gNorm.addColorStop(0.54, '#4A0A18');
-    gNorm.addColorStop(1, '#2A0610');
-    bgCache.normal = gNorm;
-
-    const gClimax = ctx.createLinearGradient(0, 0, 0, h);
-    gClimax.addColorStop(0, '#220614');
-    gClimax.addColorStop(0.52, '#650D20');
-    gClimax.addColorStop(1, '#330612');
-    bgCache.climax = gClimax;
-  }
-  ctx.fillStyle = climax ? bgCache.climax : bgCache.normal;
-  ctx.fillRect(0, 0, w, h);
-
-  // Subtle warm bokeh festival lights in night sky
+function drawTemplePalaceStage(ctx, w, h, safe, eavesY, floorY, time) {
+  // Subtle warm bokeh festival lights in night sky (opaque hex + globalAlpha!)
+  ctx.save();
+  ctx.fillStyle = '#FDE047';
+  ctx.globalAlpha = 0.075;
   for (let i = 0; i < 8; i++) {
     const bx = ((i * 59 + 24) % (w - 32)) + 16;
     const by = eavesY + 46 + ((i * 67) % Math.max(120, floorY - eavesY - 100));
-    ctx.fillStyle = 'rgba(253, 224, 71, 0.075)';
     ctx.beginPath();
     ctx.arc(bx, by + Math.sin(time * 1.3 + i) * 6, 11 + (i % 3) * 6, 0, Math.PI * 2);
     ctx.fill();
   }
+  ctx.restore();
 
   // Subtle distant layered temple-fair pagoda roof silhouettes
   const pBaseY = floorY - 10;
@@ -1560,8 +1540,6 @@ export function createDetail(progress, bridge) {
   let gongsRung = 0;
   let barrelsPopped = 0;
   let hasMovedCart = false;
-
-  const bgCache = { ctx: null, key: '', normal: null, climax: null };
 
   const cart = {
     x: 195,
@@ -2706,11 +2684,18 @@ export function createDetail(progress, bridge) {
       const safe = bridge.getSafeRect();
       const climax = phase === 'play' && (timeLeft <= 10 || dragonFuryTimer > 0);
 
+      // 0. Offscreen-baked Night-Festival Sky (100% immune to C2D-06, Android CanvasGradient bugs, & shake seams!)
+      if (climax) {
+        drawCachedBg(ctx, w, h, '#220614', '#330612', '#650D20');
+      } else {
+        drawCachedBg(ctx, w, h, '#1A0510', '#2A0610', '#4A0A18');
+      }
+
       ctx.save();
       juice.applyShake(ctx, w, h);
 
       // 1. Rich Architectural Temple-Fair Palace Stage (Eaves, 4 Swaying Lanterns, String Lights, Wooden Stage Rail)
-      drawTemplePalaceStage(ctx, w, h, safe, eavesY, floorY, time, bgCache, climax);
+      drawTemplePalaceStage(ctx, w, h, safe, eavesY, floorY, time);
 
       // 2. Clean 52px Crimson-Gold Warning Carpet (Anti-AFK Boss Telegraph)
       if (warningLane) {

@@ -1,6 +1,7 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank, EGGY_IDS, HUNTERS } from '../../../shared/assets.js';
 import {
+  drawCachedBg,
   roundRectPath,
   hitRect,
   drawSprite,
@@ -106,32 +107,15 @@ export function createDetail(progress, bridge) {
   let bossFly = null; // { hunterId, x, y, vx, vy, rot }
   let flyingEggies = []; // [{ eggyId, x, y, vx, vy, rot, life }]
 
-  // Touch & Keyboard steering
+  // Touch / Pointer steering
   let dragging = false;
   let dragPid = null;
   let dragStartX = 0;
   let dragLastX = 0;
   let dragMoved = 0;
-  const keys = { left: false, right: false };
 
   let soundRect = null;
   let resultBtnRect = null;
-
-  function onKeyDown(e) {
-    if (!bridge.isDetailActive?.()) return;
-    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
-    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
-  }
-
-  function onKeyUp(e) {
-    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
-    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
-  }
-
-  if (typeof window !== 'undefined') {
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-  }
 
   function roadGeometry(relZ) {
     const safe = bridge.getSafeRect();
@@ -412,8 +396,6 @@ export function createDetail(progress, bridge) {
 
     dragging = false;
     dragPid = null;
-    keys.left = false;
-    keys.right = false;
     juice.clear();
 
     buildWorld();
@@ -694,15 +676,6 @@ export function createDetail(progress, bridge) {
 
     if (phase !== 'run') return;
 
-    // Keyboard horizontal steering
-    if (keys.left) {
-      targetLaneX = clamp(targetLaneX - simDt * 2.2, -0.82, 0.82);
-      hasSteered = true;
-    }
-    if (keys.right) {
-      targetLaneX = clamp(targetLaneX + simDt * 2.2, -0.82, 0.82);
-      hasSteered = true;
-    }
     squadLaneX += (targetLaneX - squadLaneX) * (1 - Math.exp(-24 * simDt));
 
     // Scroll forward up the Jianghu bridge!
@@ -856,64 +829,54 @@ export function createDetail(progress, bridge) {
     }
   }
 
-  let bgCacheKey = '';
-  let cachedSkyGrad = null;
-  let cachedSunGrad = null;
-  let cachedRiverGrad = null;
-  let cachedRoadGrad = null;
-
   function drawJianghuBridge(ctx, w, h) {
     const safe = bridge.getSafeRect();
     const horizonY = safe.top + 86;
     const squadY = safe.bottom - 108;
 
-    const key = `${w}|${h}|${horizonY}`;
-    if (key !== bgCacheKey) {
-      bgCacheKey = key;
-      cachedSkyGrad = ctx.createLinearGradient(0, 0, 0, horizonY + 90);
-      cachedSkyGrad.addColorStop(0, '#1a0e0a');
-      cachedSkyGrad.addColorStop(0.55, '#592616');
-      cachedSkyGrad.addColorStop(1, '#d98236');
+    // Sunset Jianghu sky (offscreen-baked — 100% immune to C2D-06 & Android cross-frame gradient bugs!)
+    drawCachedBg(ctx, w, h, '#1a0e0a', '#d98236', '#592616');
 
-      cachedSunGrad = ctx.createRadialGradient(w * 0.5, horizonY - 4, 8, w * 0.5, horizonY - 4, 84);
-      cachedSunGrad.addColorStop(0, 'rgba(254, 240, 138, 0.85)');
-      cachedSunGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
-
-      cachedRiverGrad = ctx.createLinearGradient(0, horizonY, 0, h);
-      cachedRiverGrad.addColorStop(0, '#1e1b38');
-      cachedRiverGrad.addColorStop(1, '#0b0a18');
-
-      cachedRoadGrad = ctx.createLinearGradient(0, horizonY, 0, h);
-      cachedRoadGrad.addColorStop(0, '#3e271b');
-      cachedRoadGrad.addColorStop(0.5, '#2b1b12');
-      cachedRoadGrad.addColorStop(1, '#1c110b');
-    }
-
-    // Sunset Jianghu sky + misty ink mountains
-    ctx.fillStyle = cachedSkyGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    // Golden sun disc at horizon
     ctx.save();
-    ctx.fillStyle = cachedSunGrad;
+    // Golden sun disc & concentric halo at horizon
+    ctx.fillStyle = 'rgba(251, 146, 60, 0.18)';
     ctx.beginPath();
     ctx.arc(w * 0.5, horizonY - 4, 84, 0, Math.PI * 2);
     ctx.fill();
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.22)';
+    ctx.beginPath();
+    ctx.arc(w * 0.5, horizonY - 4, 52, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FEF08A';
+    ctx.beginPath();
+    ctx.arc(w * 0.5, horizonY - 4, 24, 0, Math.PI * 2);
+    ctx.fill();
 
-    // River / abyss below bridge
-    ctx.fillStyle = cachedRiverGrad;
-    ctx.fillRect(0, horizonY, w, h - horizonY);
+    // Opaque river / abyss below bridge (extends past edges so camera shake never leaks!)
+    ctx.fillStyle = '#141229';
+    ctx.fillRect(-28, horizonY, w + 56, h - horizonY + 32);
+    ctx.fillStyle = '#1e1b38';
+    ctx.fillRect(-28, horizonY, w + 56, 54);
 
-    // 2.5D Wooden & Stone Jianghu Bridge Deck
+    // 2.5D Wooden & Stone Jianghu Bridge Deck (opaque #2b1b12 deck + #3e271b center planks)
     const topGeo = roadGeometry(0);
     const botGeo = roadGeometry(1.22);
 
-    ctx.fillStyle = cachedRoadGrad;
+    ctx.fillStyle = '#2b1b12';
     ctx.beginPath();
     ctx.moveTo(w * 0.5 - topGeo.halfW, horizonY);
     ctx.lineTo(w * 0.5 + topGeo.halfW, horizonY);
     ctx.lineTo(w * 0.5 + botGeo.halfW, botGeo.y);
     ctx.lineTo(w * 0.5 - botGeo.halfW, botGeo.y);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#3e271b';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5 - topGeo.halfW * 0.68, horizonY);
+    ctx.lineTo(w * 0.5 + topGeo.halfW * 0.68, horizonY);
+    ctx.lineTo(w * 0.5 + botGeo.halfW * 0.68, botGeo.y);
+    ctx.lineTo(w * 0.5 - botGeo.halfW * 0.68, botGeo.y);
     ctx.closePath();
     ctx.fill();
 
@@ -1413,8 +1376,6 @@ export function createDetail(progress, bridge) {
   function cancel() {
     dragging = false;
     dragPid = null;
-    keys.left = false;
-    keys.right = false;
   }
 
   buildRun();

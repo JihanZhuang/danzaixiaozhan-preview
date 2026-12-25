@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <link rel="icon" href="./favicon.ico">
-  <title>蛋仔派对 × 抖音小站容器 · 16款互动内容预览台</title>
+  <title>蛋仔派对 × 抖音小站容器 · 17款互动内容预览台</title>
   <style>
     :root {
       --bg: #080c18;
@@ -751,9 +751,9 @@
         模拟器和抖音真机的能力尚未完全对齐，预览结果仅供参考，实际效果以真机为准。
       </div>
       <div class="tabs" id="tabs">
-        <button class="tab active" data-track="all">全部(16)</button>
+        <button class="tab active" data-track="all">全部(17)</button>
         <button class="tab" data-track="1">赛道一(5)</button>
-        <button class="tab" data-track="2">赛道二(6)</button>
+        <button class="tab" data-track="2">赛道二(7)</button>
         <button class="tab" data-track="3">赛道三(5)</button>
       </div>
       <div class="list" id="gameList"></div>
@@ -761,7 +761,7 @@
 
     <main class="stage">
       <div class="toolbar">
-        <button class="btn-menu" id="btnOpenDrawer">☰ 16款</button>
+        <button class="btn-menu" id="btnOpenDrawer">☰ 17款</button>
         <div class="meta">
           <div class="meta-title">
             <span id="curTitle">加载中...</span>
@@ -868,6 +868,7 @@
     const brandHeading = document.getElementById('brandHeading');
 
     if (brandHeading) brandHeading.textContent = `🥚 抖音小站容器 · ${GAMES_CATALOG.length}款互动内容`;
+    if (btnOpenDrawer) btnOpenDrawer.textContent = `☰ ${GAMES_CATALOG.length}款`;
     for (const tabBtn of tabsEl.querySelectorAll('.tab')) {
       const tk = tabBtn.dataset.track;
       if (tk === 'all') {
@@ -888,7 +889,7 @@
 
     let filterTrack = 'all';
     let currentGame = GAMES_CATALOG.find(g => g.id === initialId)
-      || GAMES_CATALOG.find(g => g.id === 'track2-06-elegance-rhythm')
+      || GAMES_CATALOG.find(g => g.id === 'track2-07-sleep-method')
       || GAMES_CATALOG[0];
 
     // Active window.dy host state for the mounted iframe

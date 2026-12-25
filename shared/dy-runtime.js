@@ -172,6 +172,19 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
     };
   }
 
+  function prepareCleanFrame() {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'rgba(0,0,0,0)';
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#0B1020';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const eff = state.dpr * state.uiScale;
+    ctx.setTransform(eff, 0, 0, eff, 0, 0);
+  }
+
   function mount(scene) {
     if (state.active !== scene) {
       state.active?.cancel?.();
@@ -180,8 +193,7 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
     }
     resizeCanvas();
     if (state.visible && state.active) {
-      const eff = state.dpr * state.uiScale;
-      ctx.setTransform(eff, 0, 0, eff, 0, 0);
+      prepareCleanFrame();
       state.active.draw?.(ctx, state.width, state.height, bridge);
       if (!state.readySent && (!state.active.playable || state.active.playable())) {
         state.readySent = true;
@@ -220,8 +232,7 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
     state.lastTime = now;
     if (state.active) {
       state.active.update?.(dt, now / 1000);
-      const eff = state.dpr * state.uiScale;
-      ctx.setTransform(eff, 0, 0, eff, 0, 0);
+      prepareCleanFrame();
       state.active.draw?.(ctx, state.width, state.height, bridge);
       if (!state.readySent && (!state.active.playable || state.active.playable())) {
         state.readySent = true;

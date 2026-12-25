@@ -1,6 +1,7 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank, EGGY_INFO, HUNTERS } from '../../../shared/assets.js';
 import {
+  drawCachedBg,
   roundRectPath,
   hitRect,
   drawSprite,
@@ -274,8 +275,6 @@ export function createDetail(progress, bridge) {
 
   let soundRect = null;
   let resultBtnRect = null;
-  let bgCacheKey = '';
-  let bgGrad = null;
 
   function computeArenaMetrics() {
     const safe = bridge.getSafeRect();
@@ -1225,7 +1224,6 @@ export function createDetail(progress, bridge) {
     const prevH = H;
     W = w;
     H = h;
-    bgCacheKey = '';
     if (!layoutReady) {
       layoutReady = true;
       buildRun();
@@ -1443,16 +1441,7 @@ export function createDetail(progress, bridge) {
   }
 
   function drawPinballArena(ctx, w, h) {
-    const key = `${w}|${h}`;
-    if (key !== bgCacheKey) {
-      bgCacheKey = key;
-      bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-      bgGrad.addColorStop(0, '#0b1024');
-      bgGrad.addColorStop(0.55, '#19163c');
-      bgGrad.addColorStop(1, '#0e1328');
-    }
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, w, h);
+    drawCachedBg(ctx, w, h, '#0b1024', '#0e1328', '#19163c');
 
     ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
     for (let i = 0; i < 14; i++) {

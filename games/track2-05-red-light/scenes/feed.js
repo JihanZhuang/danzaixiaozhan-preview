@@ -1,7 +1,7 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank } from '../../../shared/assets.js';
 import {
-  hitRect, drawSprite, drawPillButton, drawBadge,
+  drawCachedBg, hitRect, drawSprite, drawPillButton, drawBadge,
   drawFeedFingerCue, drawFeedTrialBar, createJuice,
 } from '../../../shared/canvas-ui.js';
 
@@ -61,10 +61,7 @@ export function createFeed(progress, bridge) {
       const safe = bridge.getSafeRect();
       const cx = w * 0.5;
       const isScan = freezeTimer > 0.2;
-      const grad = ctx.createLinearGradient(0, 0, 0, h);
-      grad.addColorStop(0, isScan ? '#450A0A' : '#1E1B4B');
-      grad.addColorStop(0.5, '#0F172A'); grad.addColorStop(1, '#064E3B');
-      ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
+      drawCachedBg(ctx, w, h, isScan ? '#450A0A' : '#1E1B4B', '#064E3B', '#0F172A');
 
       const finishY = safe.top + 172, startY = ctaRect.y - 44;
       const rightSafe = bridge.getRightSafeX((finishY + startY) * 0.5, 16);
@@ -73,15 +70,33 @@ export function createFeed(progress, bridge) {
 
       ctx.save();
       juice.applyShake(ctx, w, h);
-      const trackG = ctx.createLinearGradient(0, finishY, 0, startY);
-      trackG.addColorStop(0, isScan ? '#991B1B' : '#D97706');
-      trackG.addColorStop(0.35, '#059669'); trackG.addColorStop(1, '#065F46');
-      ctx.fillStyle = trackG;
+      // Opaque layered perspective race track (zero CanvasGradient — C2D-06 safe!)
+      ctx.fillStyle = '#065F46';
       ctx.beginPath();
       ctx.moveTo(stageCx - topHalf, finishY); ctx.lineTo(stageCx + topHalf, finishY);
       ctx.lineTo(stageCx + botHalf, startY); ctx.lineTo(stageCx - botHalf, startY);
       ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = '#FDE047'; ctx.lineWidth = 2.6; ctx.stroke();
+
+      ctx.fillStyle = '#059669';
+      ctx.beginPath();
+      ctx.moveTo(stageCx - topHalf * 0.66, finishY); ctx.lineTo(stageCx + topHalf * 0.66, finishY);
+      ctx.lineTo(stageCx + botHalf * 0.66, startY); ctx.lineTo(stageCx - botHalf * 0.66, startY);
+      ctx.closePath(); ctx.fill();
+
+      const bandFrac = 0.28;
+      const bandY = finishY + (startY - finishY) * bandFrac;
+      const bandHalf = topHalf + (botHalf - topHalf) * bandFrac;
+      ctx.fillStyle = isScan ? '#991B1B' : '#D97706';
+      ctx.beginPath();
+      ctx.moveTo(stageCx - topHalf, finishY); ctx.lineTo(stageCx + topHalf, finishY);
+      ctx.lineTo(stageCx + bandHalf, bandY); ctx.lineTo(stageCx - bandHalf, bandY);
+      ctx.closePath(); ctx.fill();
+
+      ctx.strokeStyle = '#FDE047'; ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(stageCx - topHalf, finishY); ctx.lineTo(stageCx + topHalf, finishY);
+      ctx.lineTo(stageCx + botHalf, startY); ctx.lineTo(stageCx - botHalf, startY);
+      ctx.closePath(); ctx.stroke();
 
       for (let k = 0; k < 8; k++) {
         ctx.fillStyle = k % 2 === 0 ? '#FFFFFF' : '#111827';
@@ -89,11 +104,15 @@ export function createFeed(progress, bridge) {
       }
 
       if (isScan) {
-        const sg = ctx.createLinearGradient(stageCx, finishY, stageCx, startY);
-        sg.addColorStop(0, 'rgba(239, 68, 68, 0.46)'); sg.addColorStop(1, 'rgba(239, 68, 68, 0.04)');
-        ctx.fillStyle = sg;
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.20)';
         ctx.beginPath();
         ctx.moveTo(stageCx, finishY - 18); ctx.lineTo(stageCx + botHalf, startY); ctx.lineTo(stageCx - botHalf, startY);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.24)';
+        ctx.beginPath();
+        ctx.moveTo(stageCx, finishY - 18);
+        ctx.lineTo(stageCx + botHalf * 0.56, finishY + (startY - finishY) * 0.56);
+        ctx.lineTo(stageCx - botHalf * 0.56, finishY + (startY - finishY) * 0.56);
         ctx.closePath(); ctx.fill();
       }
 

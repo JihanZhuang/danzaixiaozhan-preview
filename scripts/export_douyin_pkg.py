@@ -135,12 +135,13 @@ def export_game(game_id: str):
         if src_mp3.is_file():
             shutil.copy2(src_mp3, sfx_dst / f"{name}.mp3")
 
-    # Trim audio.js SFX_LIST to only bundled SFX so preload never 404s
+    # Trim audio.js SFX_LIST & PRIORITY_SFX to only bundled SFX so preload never 404s
     audio_js = sh_dst / "audio.js"
     a_txt = audio_js.read_text(encoding="utf-8")
     a_txt = a_txt.replace("../../shared/sfx/", "./shared/sfx/")
     bundled_list = ", ".join(f"'{s}'" for s in sorted(used_sfx))
     a_txt = re.sub(r"const SFX_LIST = \[[\s\S]*?\];", f"const SFX_LIST = [{bundled_list}];", a_txt, count=1)
+    a_txt = re.sub(r"const PRIORITY_SFX = \[[\s\S]*?\];", f"const PRIORITY_SFX = [{bundled_list}];", a_txt, count=1)
     audio_js.write_text(a_txt, encoding="utf-8")
 
     # Copy ONLY used PNG asset categories

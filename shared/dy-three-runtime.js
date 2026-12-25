@@ -22,6 +22,7 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(1.5, Math.max(1, window.devicePixelRatio || 1)));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.setClearColor(0x120d24, 1);
   renderer.autoClear = false;
 
   // Offscreen 2D HUD canvas -> WebGL orthographic overlay (avoids h5.canvas-context-conflict & BC-05 positive near)
@@ -197,6 +198,17 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
     };
   }
 
+  function prepareCleanHud() {
+    hudCtx.setTransform(1, 0, 0, 1, 0, 0);
+    hudCtx.globalAlpha = 1;
+    hudCtx.globalCompositeOperation = 'source-over';
+    hudCtx.shadowBlur = 0;
+    hudCtx.shadowColor = 'rgba(0,0,0,0)';
+    hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
+    const eff = state.dpr * state.uiScale;
+    hudCtx.setTransform(eff, 0, 0, eff, 0, 0);
+  }
+
   function mount(scene) {
     if (state.active !== scene) {
       state.active?.cancel?.();
@@ -205,11 +217,9 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
     }
     resizeAll();
     if (state.visible && state.active) {
-      renderer.clear();
+      renderer.clear(true, true, true);
       state.active.render3D?.(renderer);
-      const eff = state.dpr * state.uiScale;
-      hudCtx.setTransform(eff, 0, 0, eff, 0, 0);
-      hudCtx.clearRect(0, 0, state.width, state.height);
+      prepareCleanHud();
       state.active.drawHUD?.(hudCtx, state.width, state.height, bridge);
       hudTex.needsUpdate = true;
       state.hudDirty = false;
@@ -251,13 +261,12 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
     state.lastTime = now;
     if (state.active) {
       state.active.update?.(dt, now / 1000);
-      renderer.clear();
+      renderer.clear(true, true, true);
       state.active.render3D?.(renderer);
 
-      if (state.hudDirty || now - state.lastHudAt >= 66) {
-        const eff = state.dpr * state.uiScale;
-        hudCtx.setTransform(eff, 0, 0, eff, 0, 0);
-        hudCtx.clearRect(0, 0, state.width, state.height);
+      const hudInterval = state.active.fastHud ? 32 : 56;
+      if (state.hudDirty || now - state.lastHudAt >= hudInterval) {
+        prepareCleanHud();
         state.active.drawHUD?.(hudCtx, state.width, state.height, bridge);
         hudTex.needsUpdate = true;
         state.hudDirty = false;

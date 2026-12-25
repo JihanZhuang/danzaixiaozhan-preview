@@ -1,6 +1,7 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank, EGGY_INFO, HUNTERS, SURVIVORS } from '../../../shared/assets.js';
 import {
+  drawCachedBg,
   roundRectPath,
   hitRect,
   drawSprite,
@@ -75,13 +76,12 @@ export function createDetail(progress, bridge) {
   let pathHistory = [];
   let snakeTail = []; // [{ id, info, pop }]
 
-  // Touch & Keyboard steering
+  // Touch / Pointer steering
   let pointerActive = false;
   let pointerId = null;
   let dragOrigin = { x: 0, y: 0 };
   let dragCurr = { x: 0, y: 0 };
   let hasSteered = false;
-  const keys = { up: false, down: false, left: false, right: false };
 
   // World entities
   let survivorDeck = [];
@@ -110,33 +110,9 @@ export function createDetail(progress, bridge) {
   let hunterKos = 0;
   const uniqueBanked = new Set();
 
-  function onKeyDown(e) {
-    if (!bridge.isDetailActive?.()) return;
-    if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') keys.up = true;
-    if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') keys.down = true;
-    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
-    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
-  }
-
-  function onKeyUp(e) {
-    if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') keys.up = false;
-    if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') keys.down = false;
-    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
-    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
-  }
-
-  if (typeof window !== 'undefined') {
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-  }
-
-  let bgCacheKey = '';
-  let bgGrad = null;
-
   function updateLayoutBounds(w, h) {
     W = w;
     H = h;
-    bgCacheKey = '';
     const safe = bridge.getSafeRect();
     const gateW = 156;
     gateRect = {
@@ -203,7 +179,7 @@ export function createDetail(progress, bridge) {
   function spawnFieldSurvivorsToQuota(quota = 5) {
     while (fieldSurvivors.length < quota) {
       const info = nextSurvivorInfo();
-      const pt = randomSafePoint(85, 65);
+      const pt = randomSafePoint(96, 65);
       fieldSurvivors.push({
         id: info.id,
         info,
@@ -318,10 +294,6 @@ export function createDetail(progress, bridge) {
     pointerActive = false;
     pointerId = null;
     hasSteered = false;
-    keys.up = false;
-    keys.down = false;
-    keys.left = false;
-    keys.right = false;
 
     survivorDeck = shuffle(SURVIVORS);
     fieldSurvivors = [];
@@ -635,18 +607,7 @@ export function createDetail(progress, bridge) {
     let inputY = 0;
     let activeInput = false;
 
-    if (keys.left) inputX -= 1;
-    if (keys.right) inputX += 1;
-    if (keys.up) inputY -= 1;
-    if (keys.down) inputY += 1;
-
-    if (inputX !== 0 || inputY !== 0) {
-      activeInput = true;
-      if (!hasSteered) {
-        hasSteered = true;
-        invulnTimer = Math.max(invulnTimer, 1.2);
-      }
-    } else if (pointerActive) {
+    if (pointerActive) {
       // Direct finger-target pursuit or 5px-deadzone floating joystick!
       const toFingerX = dragCurr.x - hero.x;
       const toFingerY = dragCurr.y - hero.y;
@@ -677,7 +638,8 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    const maxSpeed = (speedTimer > 0 ? 305 : 246) * (fishTimer > 0 ? 1.1 : 1);
+    // +14% brisker player move speed (246 -> 280, 305 -> 348)
+    const maxSpeed = (speedTimer > 0 ? 348 : 280) * (fishTimer > 0 ? 1.1 : 1);
 
     if (activeInput) {
       const targetAngle = Math.atan2(inputY, inputX);
@@ -723,14 +685,14 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // Check rescuing stranded Q-Chibi Survivors (42px rescue aura, 74px + 180px magnet during speedTimer!)
-    const magnetRadius = speedTimer > 0 ? 180 : 0;
-    const rescueRadius = speedTimer > 0 ? 74 : 42;
+    // Check rescuing stranded Q-Chibi Survivors (+30% magnetic & pickup radius: 55px aura + 86px magnet, 96px + 234px during speedTimer!)
+    const magnetRadius = speedTimer > 0 ? 234 : (hasSteered ? 86 : 0);
+    const rescueRadius = speedTimer > 0 ? 96 : 55;
     for (let i = fieldSurvivors.length - 1; i >= 0; i--) {
       const fs = fieldSurvivors[i];
       const dist = Math.hypot(fs.x - hero.x, fs.y - hero.y);
-      if (magnetRadius > 0 && dist < magnetRadius && dist > 22) {
-        const pull = 340 * simDt;
+      if (magnetRadius > 0 && dist < magnetRadius && dist > 18) {
+        const pull = (speedTimer > 0 ? 400 : 320) * simDt;
         fs.x += ((hero.x - fs.x) / dist) * pull;
         fs.y += ((hero.y - fs.y) / dist) * pull;
       }
@@ -943,17 +905,8 @@ export function createDetail(progress, bridge) {
   }
 
   function drawCourtyard(ctx, w, h) {
-    // Deep midnight haunted manor courtyard background (cached gradient — zero per-frame allocations!)
-    const key = `${w}|${h}`;
-    if (key !== bgCacheKey) {
-      bgCacheKey = key;
-      bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-      bgGrad.addColorStop(0, '#070a1c');
-      bgGrad.addColorStop(0.5, '#131a3a');
-      bgGrad.addColorStop(1, '#090c1e');
-    }
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, w, h);
+    // Deep midnight haunted manor courtyard background (offscreen-baked — C2D-06 safe!)
+    drawCachedBg(ctx, w, h, '#070a1c', '#090c1e', '#131a3a');
 
     // Inner stone courtyard floor
     ctx.save();
@@ -1078,9 +1031,9 @@ export function createDetail(progress, bridge) {
     ctx.fill();
     ctx.restore();
 
-    // Subtle glowing rescue aura ring (r = 42px) around Hero Eggy!
+    // Subtle glowing rescue aura ring (r = 55px / 96px) around Hero Eggy!
     ctx.save();
-    const auraR = speedTimer > 0 ? 74 : 42;
+    const auraR = speedTimer > 0 ? 96 : 55;
     ctx.fillStyle = speedTimer > 0 ? 'rgba(56, 189, 248, 0.11)' : 'rgba(255, 212, 59, 0.11)';
     ctx.beginPath();
     ctx.arc(hero.x, hero.y, auraR, 0, Math.PI * 2);
@@ -1497,10 +1450,6 @@ export function createDetail(progress, bridge) {
   function cancel() {
     pointerActive = false;
     pointerId = null;
-    keys.up = false;
-    keys.down = false;
-    keys.left = false;
-    keys.right = false;
   }
 
   buildRun();

@@ -1,7 +1,7 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank } from '../../../shared/assets.js';
 import {
-  createJuice, drawBadge, drawPillButton, drawResultCard,
+  createJuice, drawBadge, drawCachedBg, drawPillButton, drawResultCard,
   drawSoundButton, drawSprite, hitRect, roundRectPath,
 } from '../../../shared/canvas-ui.js';
 
@@ -19,76 +19,112 @@ const TIERS = [
   { tier: 10, cat: 'hunters', id: 'elephant', name: '巨型疯象·莫比', rBase: 91, pts: 300, fill: '#FDE68A', rim: '#EAB308' },
 ];
 
+const MAX_AIM_ANGLE = (76 * Math.PI) / 180;
+const RELOAD_COOLDOWN = 0.16;
+const DANGER_LIMIT = 1.8;
+const BUOYANCY_ACCEL_BASE = -360;
+const LAUNCH_SPEED_BASE = 920;
+
 export function createDetail(progress, bridge) {
   const audio = progress.audio || (progress.audio = createAudio('../../shared/sfx/'));
   const assets = progress.assets || (progress.assets = createAssetBank('../../shared/assets/'));
   assets.preload([
     ...TIERS.map((tr) => [tr.cat, tr.id]),
     ['props', 'prop_fish'],
-    ['hunters', 'stella'],
   ]);
 
   const juice = createJuice();
-  let w = 390, h = 844;
+  let w = 390;
+  let h = 844;
   let t = 0;
 
-  // Jar geometry computed on layout
+  // Bouncy Upper Merge Chamber & Bottom Turret geometry computed on layout()
   let initialized = false;
-  let jar = { x: 24, y: 170, w: 342, h: 490, scale: 1, dangerY: 220, spawnY: 140 };
+  let box = {
+    x: 18,
+    y: 110,
+    w: 354,
+    h: 520,
+    scale: 1,
+    launcherX: 195,
+    launcherY: 596,
+    dangerY: 528,
+  };
+
   let balls = [];
   let flyingBalls = [];
   let nextId = 1;
 
-  // Game state
-  const DROP_COOLDOWN = 0.20;
+  // Active gameplay state
   let score = 0;
-  let dropsMade = 0;
-  let highestTier = 1;
+  let shotsMade = 0;
+  let highestTier = 2;
   let curTier = 1;
   let nextTier = 0;
-  let aimX = 195;
-  let dropCooldown = 0;
-  let queuedDropX = null;
+  let aimAngle = 0;
+  let reloadCooldown = 0;
+  let queuedAimAngle = null;
   let mergeChain = 0;
   let chainTimer = 0;
   let dangerTimer = 0;
   let dangerAlarmPlayed = false;
-  let jarShakeOffset = 0;
+  let chamberJolt = 0;
+  let turretRecoil = 0;
+  let ceilingFlash = 0;
+  let wallFlashes = []; // { x, y, timer }
   let gameOver = false;
 
-  // 60fps Offscreen Ball Sprite Cache (11 tiers) & Background Gradient Cache
-  let bgCacheKey = '';
-  let cachedBgGrad = null;
+  // 60fps Offscreen Ball Sprite Cache (11 tiers, hex-primed for zero C2D-06 alpha bleed)
   const tierSpriteCache = new Array(TIERS.length).fill(null);
 
-  // Per-run powers (fishLeft recharges up to 3 on 2+ chain merges or tier >= 6 merges!)
+  // Bottom Per-Run Power Skills
   let fishLeft = 1;
-  let shakeLeft = 1;
-  let slapMode = false;
-  let fishSwingFx = null; // { x, y, timer }
-  let dropChainFishRewarded = false;
+  let gustLeft = 2;
+  let fishTorpedo = null; // { x, y, vx, vy, rot, hitsLeft, targets, trailTimer }
+  let gustWaveFx = null; // { timer, maxTimer }
+  let shotChainFishRewarded = false;
   let fishBtnPulse = 0;
+  let gustBtnPulse = 0;
 
   // Input & UI hitboxes
   let dragging = false;
   let activePtr = null;
   let soundRect = { x: 0, y: 0, w: 0, h: 0 };
-  let fishBtnRect = { x: 0, y: 0, w: 140, h: 50 };
-  let shakeBtnRect = { x: 0, y: 0, w: 140, h: 50 };
+  let fishBtnRect = { x: 0, y: 0, w: 156, h: 48 };
+  let gustBtnRect = { x: 0, y: 0, w: 156, h: 48 };
   let resultBtns = { btnRect: null, extraRect: null };
 
+  // Reusable trajectory calculation scratch buffer (zero per-frame GC churn)
+  const trajScratch = {
+    segCount: 0,
+    x0: 0, y0: 0, x1: 0, y1: 0,
+    x2: 0, y2: 0,
+    hasBounce: false,
+    bounceWallX: 0,
+    bounceY: 0,
+    impactX: 0,
+    impactY: 0,
+    hitBall: null,
+  };
+
   function tierRadius(tier) {
-    return TIERS[tier].rBase * jar.scale;
+    return TIERS[tier].rBase * box.scale;
   }
 
-  function clampAimX(rawX, tier = curTier) {
-    const r = tierRadius(tier);
-    return Math.max(jar.x + r + 3, Math.min(jar.x + jar.w - r - 3, rawX));
+  function clampAngle(rad) {
+    return Math.max(-MAX_AIM_ANGLE, Math.min(MAX_AIM_ANGLE, rad));
   }
 
-  function pickDropTier() {
-    const maxTier = score >= 120 ? 4 : score >= 35 ? 3 : 2;
-    const weights = [0.34, 0.28, 0.2, 0.12, 0.06];
+  function updateAimFromPoint(pt) {
+    const targetY = Math.min(box.launcherY - 36, pt.y);
+    const dx = pt.x - box.launcherX;
+    const dy = targetY - box.launcherY;
+    aimAngle = clampAngle(Math.atan2(dx, -dy));
+  }
+
+  function pickShotTier() {
+    const maxTier = score >= 140 ? 4 : score >= 40 ? 3 : 2;
+    const weights = [0.33, 0.29, 0.20, 0.12, 0.06];
     let total = 0;
     for (let i = 0; i <= maxTier; i++) total += weights[i];
     let r = Math.random() * total;
@@ -100,98 +136,117 @@ export function createDetail(progress, bridge) {
   }
 
   function computeLayout() {
-    const prevJar = initialized ? { ...jar } : null;
+    const prevBox = initialized ? { ...box } : null;
     const safe = bridge.getSafeRect();
-    const bottomPad = Math.min(h - 12, safe.bottom);
+    const bottomPad = Math.min(h - 10, safe.bottom);
     const btnH = 48;
     const btnY = bottomPad - btnH - 2;
-    const jarTopMin = safe.top + 122;
-    const jarBotMax = btnY - 14;
-    const availH = Math.max(280, jarBotMax - jarTopMin);
-    const maxJarW = Math.min(w - 28, 384, availH * 0.74);
-    const jarH = Math.min(availH, Math.round(maxJarW * 1.46));
-    const extraSlack = Math.max(0, availH - jarH);
-    const jarTop = jarTopMin + Math.round(extraSlack * 0.42);
-    const jx = (w - maxJarW) / 2;
 
-    jar = {
-      x: jx,
-      y: jarTop,
-      w: maxJarW,
-      h: jarH,
-      scale: maxJarW / 344,
-      dangerY: jarTop + Math.max(42, jarH * 0.13),
-      spawnY: jarTop - 12,
+    const hudBottom = safe.top + 88;
+    const boxTopMin = hudBottom + 4;
+    const boxBotMax = btnY - 12;
+    const availH = Math.max(300, boxBotMax - boxTopMin);
+    const maxBoxW = Math.min(w - 22, 388, availH * 0.75);
+    const boxH = Math.min(availH, Math.round(maxBoxW * 1.50));
+    const extraSlack = Math.max(0, availH - boxH);
+    const boxY = boxTopMin + Math.round(extraSlack * 0.35);
+    const boxX = (w - maxBoxW) * 0.5;
+    const launcherX = boxX + maxBoxW * 0.5;
+    const launcherY = boxY + boxH - 34;
+    const dangerY = launcherY - 68;
+
+    box = {
+      x: boxX,
+      y: boxY,
+      w: maxBoxW,
+      h: boxH,
+      scale: maxBoxW / 344,
+      launcherX,
+      launcherY,
+      dangerY,
     };
 
-    const btnGap = 12;
-    const bw = Math.min(174, (maxJarW - btnGap) / 2);
-    fishBtnRect = { x: w / 2 - bw - btnGap / 2, y: btnY, w: bw, h: btnH };
-    shakeBtnRect = { x: w / 2 + btnGap / 2, y: btnY, w: bw, h: btnH };
+    const btnGap = 10;
+    const btnSafeW = Math.min(maxBoxW, bridge.getSymSafeWidth(btnY + btnH * 0.5, 18));
+    const bw = Math.min(152, Math.max(120, (btnSafeW - btnGap) * 0.5));
+    fishBtnRect = { x: w * 0.5 - bw - btnGap * 0.5, y: btnY, w: bw, h: btnH };
+    gustBtnRect = { x: w * 0.5 + btnGap * 0.5, y: btnY, w: bw, h: btnH };
 
-    if (prevJar && prevJar.w > 0 && prevJar.h > 0) {
-      const scaleRatio = jar.scale / Math.max(0.1, prevJar.scale);
+    if (prevBox && prevBox.w > 0 && prevBox.h > 0) {
+      const scaleRatio = box.scale / Math.max(0.1, prevBox.scale);
       for (const b of balls) {
-        const nx = (b.x - prevJar.x) / prevJar.w;
-        const distFromFloor = (prevJar.y + prevJar.h) - b.y;
+        const nx = (b.x - prevBox.x) / prevBox.w;
+        const distFromCeil = b.y - prevBox.y;
         b.r = tierRadius(b.tier);
-        b.x = Math.max(jar.x + b.r + 1, Math.min(jar.x + jar.w - b.r - 1, jar.x + nx * jar.w));
-        b.y = Math.max(jar.y + b.r, Math.min(jar.y + jar.h - b.r - 1, (jar.y + jar.h) - distFromFloor * scaleRatio));
+        b.x = Math.max(box.x + b.r + 1, Math.min(box.x + box.w - b.r - 1, box.x + nx * box.w));
+        b.y = Math.max(box.y + b.r, Math.min(box.y + box.h - b.r - 1, box.y + distFromCeil * scaleRatio));
       }
-      const aimNorm = (aimX - prevJar.x) / prevJar.w;
-      aimX = clampAimX(jar.x + aimNorm * jar.w);
     } else {
       for (const b of balls) {
         b.r = tierRadius(b.tier);
-        b.x = Math.max(jar.x + b.r + 1, Math.min(jar.x + jar.w - b.r - 1, b.x));
-        b.y = Math.min(jar.y + jar.h - b.r - 1, b.y);
+        b.x = Math.max(box.x + b.r + 1, Math.min(box.x + box.w - b.r - 1, b.x));
+        b.y = Math.max(box.y + b.r, Math.min(box.y + box.h - b.r - 1, b.y));
       }
-      aimX = clampAimX(aimX || w * 0.5);
     }
   }
 
   function resetGame() {
     balls = [];
     flyingBalls = [];
+    wallFlashes = [];
     score = 0;
-    dropsMade = 0;
-    queuedDropX = null;
-    highestTier = 1;
+    shotsMade = 0;
+    queuedAimAngle = null;
+    highestTier = 2;
     curTier = 1;
     nextTier = 0;
-    dropCooldown = 0;
+    aimAngle = 0;
+    reloadCooldown = 0;
     mergeChain = 0;
     chainTimer = 0;
-    dropChainFishRewarded = false;
+    shotChainFishRewarded = false;
     fishBtnPulse = 0;
+    gustBtnPulse = 0;
     dangerTimer = 0;
     dangerAlarmPlayed = false;
-    jarShakeOffset = 0;
+    chamberJolt = 0;
+    turretRecoil = 0;
+    ceilingFlash = 0;
     gameOver = false;
     fishLeft = 1;
-    shakeLeft = 1;
-    slapMode = false;
-    fishSwingFx = null;
+    gustLeft = 2;
+    fishTorpedo = null;
+    gustWaveFx = null;
     juice.clear();
 
-    // Pre-seed 3 settled starter balls (tier 0 left, tier 1 center, tier 0 right)
-    // so the center tier-1 ball ALREADY glows with the golden match halo right beneath the aim line!
-    const jarCenter = jar.x + jar.w * 0.5;
-    const floorY = jar.y + jar.h;
+    // Pre-seed 4 settled starter orbs at the TOP ceiling: [tier 0, tier 1 (center), tier 2, tier 0]
+    // With curTier = 1 and aimAngle = 0, Shot #1 straight ahead immediately hits tier 1 -> merges into tier 2
+    // -> chain-merges with adjacent tier 2 into tier 3 (2-Chain explosion + Fish Torpedo recharge on Shot #1!)
+    const cx = box.launcherX;
+    const ceilY = box.y;
+    const s = box.scale;
     const r0 = tierRadius(0);
     const r1 = tierRadius(1);
-    const sideOff = Math.min(jar.w * 0.34, r1 + r0 + 28 * jar.scale);
+    const r2 = tierRadius(2);
+
+    const x1 = cx;
+    const x0Left = cx - (r1 + r0 + 4 * s);
+    const x2Right = cx + (r1 + r2 + 1 * s);
+    const x0Right = x2Right + (r2 + r0 + 3 * s);
+
     const starterSpecs = [
-      { tier: 0, x: jarCenter - sideOff, r: r0 },
-      { tier: 1, x: jarCenter, r: r1 },
-      { tier: 0, x: jarCenter + sideOff, r: r0 },
+      { tier: 0, x: x0Left, r: r0 },
+      { tier: 1, x: x1, r: r1 },
+      { tier: 2, x: x2Right, r: r2 },
+      { tier: 0, x: x0Right, r: r0 },
     ];
+
     for (const sp of starterSpecs) {
       balls.push({
         id: nextId++,
         tier: sp.tier,
-        x: Math.max(jar.x + sp.r + 2, Math.min(jar.x + jar.w - sp.r - 2, sp.x)),
-        y: floorY - sp.r,
+        x: Math.max(box.x + sp.r + 2, Math.min(box.x + box.w - sp.r - 2, sp.x)),
+        y: ceilY + sp.r,
         vx: 0,
         vy: 0,
         r: sp.r,
@@ -199,112 +254,259 @@ export function createDetail(progress, bridge) {
         omega: 0,
         age: 1.5,
         squash: 0,
+        isFlyingShot: false,
+        shotGrace: 0,
         merged: false,
       });
     }
-    aimX = clampAimX(jarCenter, curTier);
   }
 
-  function dropBall(queuedX = null) {
-    if (gameOver || slapMode) {
-      queuedDropX = null;
+  function getMuzzleOrigin(angle, r) {
+    const muzzleDist = 18 * box.scale;
+    const sx = Math.max(box.x + r + 2, Math.min(box.x + box.w - r - 2, box.launcherX + Math.sin(angle) * muzzleDist));
+    const sy = box.launcherY - Math.cos(angle) * muzzleDist;
+    return { sx, sy };
+  }
+
+  function fireShot(overrideAngle = null) {
+    if (gameOver) {
+      queuedAimAngle = null;
       return;
     }
-    const targetRawX = queuedX !== null ? queuedX : aimX;
-    if (dropCooldown > 0) {
-      // Buffer rapid taps during cooldown so they fire automatically when cooldown reaches 0!
-      queuedDropX = clampAimX(targetRawX, curTier);
+    const angle = clampAngle(overrideAngle !== null ? overrideAngle : aimAngle);
+    if (reloadCooldown > 0) {
+      queuedAimAngle = angle;
       return;
     }
-    queuedDropX = null;
-    const liveDragAim = aimX;
+    queuedAimAngle = null;
+
     const r = tierRadius(curTier);
-    const x = clampAimX(targetRawX, curTier);
-    const isFirstDrop = dropsMade === 0;
-    dropsMade++;
+    const { sx, sy } = getMuzzleOrigin(angle, r);
+    const speed = LAUNCH_SPEED_BASE * box.scale;
+    const ux = Math.sin(angle);
+    const uy = -Math.cos(angle);
+
+    shotsMade++;
     mergeChain = 0;
     chainTimer = 0;
-    dropChainFishRewarded = false;
+    shotChainFishRewarded = false;
+    turretRecoil = 1.0;
+
     balls.push({
       id: nextId++,
       tier: curTier,
-      x,
-      y: jar.spawnY,
-      vx: isFirstDrop ? 0 : (Math.random() - 0.5) * 12,
-      vy: 46,
+      x: sx,
+      y: sy,
+      vx: ux * speed,
+      vy: uy * speed,
       r,
       rot: 0,
-      omega: isFirstDrop ? 0 : (Math.random() - 0.5) * 1.1,
+      omega: ux * 3.2,
       age: 0,
-      squash: 0.22,
+      squash: -0.22,
+      isFlyingShot: true,
+      shotGrace: 0.85,
       merged: false,
     });
+
+    // Muzzle star burst + dual tactile SFX
+    juice.burst(sx, sy - 4, 8, [TIERS[curTier].rim, '#FFD43B', '#FFFFFF'], 190, 4.5);
+    audio.play('boing', 0.56, 1.24);
+    audio.play('pop', 0.68, 1.12);
+
     if (curTier > highestTier) highestTier = curTier;
     curTier = nextTier;
-    nextTier = pickDropTier();
-    aimX = clampAimX(dragging ? liveDragAim : x, curTier);
-    dropCooldown = DROP_COOLDOWN;
-    audio.play('pop', 0.65, 1.08);
+    nextTier = pickShotTier();
+    reloadCooldown = RELOAD_COOLDOWN;
   }
 
-  function triggerShakePower() {
-    if (shakeLeft <= 0 || gameOver) return;
-    shakeLeft--;
-    slapMode = false;
+  function popClutterOrbByTorpedo(target) {
+    if (!target || target.merged) return;
+    target.merged = true;
+    balls = balls.filter((b) => b !== target);
+
+    const bonus = TIERS[target.tier].pts * 2 + 6;
+    score += bonus;
+
+    flyingBalls.push({
+      ...target,
+      vx: (target.x < box.launcherX ? -1 : 1) * (420 + Math.random() * 160),
+      vy: -480 - Math.random() * 140,
+      vr: (target.x < box.launcherX ? -1 : 1) * 16,
+      life: 0.72,
+    });
+
+    audio.play('fish_slap', 0.92, 1.0 + Math.random() * 0.14);
+    audio.play('slam', 0.72, 1.08);
+    juice.hitStop(0.028);
+    juice.punch(10, target.x < box.launcherX ? -0.4 : 0.4, -1, 0.02);
+    juice.slash(target.x, target.y, -0.4 + Math.random() * 0.8, 86, '#FEF08A', 7);
+    juice.ring(target.x, target.y, target.r * 2.3, '#FFD43B');
+    juice.burst(target.x, target.y, 18, ['#FFD43B', '#FFFFFF', TIERS[target.tier].rim], 310, 6.5);
+    juice.floatText(target.x, target.y - 16, `🐟 破阵 +${bonus}!`, '#FFD43B', 22);
+  }
+
+  function triggerFishTorpedo() {
+    if (fishLeft <= 0 || gameOver || fishTorpedo) return;
+    fishLeft--;
     mergeChain = 0;
-    dropChainFishRewarded = false;
-    jarShakeOffset = 1.0;
-    audio.play('boing', 0.9, 0.9);
-    audio.play('squish', 0.7, 1.1);
-    juice.punch(14, 0, -1, 0.026);
-    juice.addShake(16);
-    juice.floatText(w / 2, jar.y + 45, '📳 强力摇罐子!!', '#4CC9F0', 26);
-    for (const b of balls) {
-      b.vy -= (280 + Math.random() * 240) * jar.scale;
-      b.vx += (Math.random() - 0.5) * 380 * jar.scale;
-      b.omega += (Math.random() - 0.5) * 10;
-      b.squash = 0.25;
-    }
+    shotChainFishRewarded = false;
+    turretRecoil = 1.25;
+
+    // Pick up to 3 lowest-tier clutter orbs on board (sorted by lowest tier first, then lowest on screen first!)
+    const candidates = balls
+      .filter((b) => !b.merged && !b.isFlyingShot)
+      .slice()
+      .sort((a, b) => (a.tier - b.tier) || (b.y - a.y));
+    const pickedTargets = candidates.slice(0, 3);
+    // Order targets from bottom-most to top-most so the upward torpedo pierces smoothly bottom -> top!
+    pickedTargets.sort((a, b) => b.y - a.y);
+
+    const speed = 1140 * box.scale;
+    fishTorpedo = {
+      x: box.launcherX,
+      y: box.launcherY - 14,
+      vx: Math.sin(aimAngle) * speed * 0.35,
+      vy: -speed,
+      speed,
+      rot: 0,
+      hitsLeft: 3,
+      targets: pickedTargets,
+      trailTimer: 0,
+    };
+
+    audio.play('rocket', 0.88, 1.08);
+    audio.play('fish_slap', 0.85, 0.96);
+    juice.punch(11, 0, -1, 0.022);
+    juice.flash('#FEF08A', 0.16, 0.07);
+    juice.burst(box.launcherX, box.launcherY - 18, 20, ['#FFD43B', '#38BDF8', '#FFFFFF'], 280, 6);
+    juice.floatText(box.launcherX, box.launcherY - 54, '🐟 咸鱼破阵炮发射!!', '#FFD43B', 25);
   }
 
-  function tryFishSlapBall(pt) {
-    let best = null;
-    let bestD = Infinity;
-    for (const b of balls) {
-      const d = Math.hypot(pt.x - b.x, pt.y - b.y);
-      if (d <= b.r + 14 && d < bestD) {
-        best = b;
-        bestD = d;
+  function updateFishTorpedo(dt) {
+    if (!fishTorpedo) return;
+    const ft = fishTorpedo;
+    ft.rot += dt * 20;
+    ft.trailTimer += dt;
+
+    // Drop stale/already-removed targets
+    while (ft.targets.length > 0 && (!balls.includes(ft.targets[0]) || ft.targets[0].merged)) {
+      ft.targets.shift();
+    }
+
+    // Steer smoothly upward through next queued low-tier clutter target, then straight into top ceiling
+    if (ft.targets.length > 0 && ft.hitsLeft > 0) {
+      const tgt = ft.targets[0];
+      const dx = tgt.x - ft.x;
+      const dy = Math.min(-24, tgt.y - ft.y);
+      const len = Math.hypot(dx, dy) || 1;
+      ft.vx = (dx / len) * ft.speed;
+      ft.vy = Math.min(-ft.speed * 0.58, (dy / len) * ft.speed);
+    } else {
+      ft.vx *= 0.88;
+      ft.vy = -ft.speed;
+    }
+
+    ft.x += ft.vx * dt;
+    ft.y += ft.vy * dt;
+    ft.x = Math.max(box.x + 22, Math.min(box.x + box.w - 22, ft.x));
+
+    if (ft.trailTimer >= 0.028) {
+      ft.trailTimer = 0;
+      juice.burst(ft.x, ft.y + 14, 4, ['#FFD43B', '#FEF08A', '#38BDF8'], 120, 4.5);
+    }
+
+    // Pierce any queued target or lowest-tier clutter orb within generous torpedo aura
+    const hitRadius = 42 * box.scale;
+    if (ft.hitsLeft > 0) {
+      for (let i = balls.length - 1; i >= 0 && ft.hitsLeft > 0; i--) {
+        const b = balls[i];
+        if (b.merged || b.isFlyingShot) continue;
+        const isQueued = ft.targets.includes(b);
+        const d = Math.hypot(b.x - ft.x, b.y - ft.y);
+        if (d <= b.r + hitRadius && (isQueued || (ft.targets.length === 0 && b.tier <= 4))) {
+          ft.hitsLeft--;
+          const idx = ft.targets.indexOf(b);
+          if (idx >= 0) ft.targets.splice(idx, 1);
+          popClutterOrbByTorpedo(b);
+        }
       }
     }
-    if (!best) return false;
-    fishLeft--;
-    slapMode = false;
+
+    // Reach top ceiling -> golden ceiling slam & upward cluster pack!
+    if (ft.y <= box.y + 24) {
+      // Ensure any remaining locked low-tier clutter target gets popped by the ceiling shockwave
+      while (ft.hitsLeft > 0 && ft.targets.length > 0) {
+        const rem = ft.targets.shift();
+        if (rem && balls.includes(rem) && !rem.merged) {
+          ft.hitsLeft--;
+          popClutterOrbByTorpedo(rem);
+        }
+      }
+      ceilingFlash = 1.0;
+      audio.play('slam', 0.85, 0.95);
+      juice.punch(12, 0, -1, 0.022);
+      juice.ring(ft.x, box.y + 16, 125 * box.scale, '#FFD43B');
+      juice.burst(ft.x, box.y + 16, 22, ['#FFD43B', '#38BDF8', '#FFFFFF'], 300, 6);
+      for (const b of balls) {
+        b.vy = Math.min(b.vy, -220 * box.scale);
+        b.squash = Math.max(b.squash, 0.22);
+      }
+      fishTorpedo = null;
+    }
+  }
+
+  function triggerUpwardGust() {
+    if (gustLeft <= 0 || gameOver) return;
+    gustLeft--;
     mergeChain = 0;
-    dropChainFishRewarded = false;
-    balls = balls.filter((b) => b !== best);
-    flyingBalls.push({
-      ...best,
-      vx: (best.x < w / 2 ? -1 : 1) * 520,
-      vy: -640,
-      vr: 16,
-      life: 0.9,
-    });
-    fishSwingFx = { x: best.x, y: best.y, timer: 0.42 };
-    audio.play('fish_slap', 0.95);
-    juice.hitStop(0.038);
-    juice.punch(12, best.x < w / 2 ? -1 : 1, -0.3, 0.024);
-    juice.slash(best.x, best.y, -0.35, 92, '#FEF08A', 7.5);
-    juice.flash('#FEF08A', 0.18, 0.07);
-    juice.ring(best.x, best.y, best.r * 2.2, '#FFD43B');
-    juice.burst(best.x, best.y, 24, ['#FFD43B', '#FFFFFF', TIERS[best.tier].rim], 340, 7);
-    juice.floatText(best.x, best.y - 26, '啪!! 咸鱼拍飞!', '#FFD43B', 26);
-    return true;
+    shotChainFishRewarded = false;
+    chamberJolt = 1.0;
+    ceilingFlash = 1.0;
+    gustWaveFx = { timer: 0.36, maxTimer: 0.36 };
+
+    audio.play('rocket', 0.78, 1.22);
+    audio.play('boing', 0.9, 0.95);
+    audio.play('squish', 0.72, 1.12);
+    juice.punch(14, 0, -1, 0.026);
+    juice.addShake(15);
+    juice.flash('#38BDF8', 0.16, 0.08);
+    juice.floatText(w * 0.5, box.y + box.h * 0.52, '🌪️ 猛推上顶 · 同款强吸!!', '#38BDF8', 25);
+
+    // Shove entire pile tightly UPWARD & magnetically pull matching neighbors toward each other!
+    for (let i = 0; i < balls.length; i++) {
+      const b = balls[i];
+      b.isFlyingShot = false;
+      b.shotGrace = 0;
+      b.vy = -(490 + Math.random() * 170) * box.scale;
+      b.vx += (Math.random() - 0.5) * 160 * box.scale;
+      b.omega += (Math.random() - 0.5) * 7;
+      b.squash = 0.28;
+
+      // Magnetic attraction toward closest same-tier orb so nearby pairs snap into auto-merges!
+      let bestMatch = null;
+      let bestDist = Infinity;
+      for (let j = 0; j < balls.length; j++) {
+        if (i === j) continue;
+        const other = balls[j];
+        if (other.tier !== b.tier) continue;
+        const d = Math.hypot(other.x - b.x, other.y - b.y);
+        if (d < bestDist && d < b.r * 5.2) {
+          bestDist = d;
+          bestMatch = other;
+        }
+      }
+      if (bestMatch && bestDist > 1) {
+        const pull = 310 * box.scale;
+        b.vx += ((bestMatch.x - b.x) / bestDist) * pull;
+        b.vy += ((bestMatch.y - b.y) / bestDist) * pull * 0.65;
+      }
+    }
   }
 
   function applyRadialMergeImpulse(cx, cy, newTier, newRadius) {
-    const pushRange = newRadius * 2.6;
-    const pushSpeed = (110 + newTier * 18) * jar.scale;
+    const pushRange = newRadius * 2.65;
+    const pushSpeed = (105 + newTier * 16) * box.scale;
     for (const nb of balls) {
       if (nb.merged) continue;
       const ndx = nb.x - cx;
@@ -315,38 +517,161 @@ export function createDetail(progress, bridge) {
         const ux = nd > 0.5 ? ndx / nd : (Math.random() < 0.5 ? -1 : 1);
         const uy = nd > 0.5 ? ndy / nd : -1;
         nb.vx += ux * pushSpeed * falloff;
-        nb.vy += (uy * pushSpeed - 22 * jar.scale) * falloff;
-        nb.omega += (Math.random() - 0.5) * 4.2 * falloff;
+        // Bias impulse UPWARD so merges pack the cluster toward the top ceiling rather than dangerY!
+        nb.vy += (Math.min(0.25, uy) * pushSpeed - 56 * box.scale) * falloff;
+        nb.omega += (Math.random() - 0.5) * 4.0 * falloff;
         nb.squash = Math.max(nb.squash, 0.25);
       }
     }
   }
 
+  function computeTrajectory(angle, shotR) {
+    const { sx, sy } = getMuzzleOrigin(angle, shotR);
+    let curX = sx;
+    let curY = sy;
+    let curUx = Math.sin(angle);
+    const curUy = -Math.cos(angle);
+
+    const minX = box.x + shotR;
+    const maxX = box.x + box.w - shotR;
+    const minY = box.y + shotR;
+
+    trajScratch.segCount = 1;
+    trajScratch.x0 = sx;
+    trajScratch.y0 = sy;
+    trajScratch.hasBounce = false;
+    trajScratch.hitBall = null;
+
+    for (let seg = 0; seg < 2; seg++) {
+      const tCeil = curUy < -1e-4 ? (minY - curY) / curUy : 9999;
+      let tWall = Infinity;
+      let wallEdgeX = 0;
+      if (curUx < -1e-4) {
+        tWall = (minX - curX) / curUx;
+        wallEdgeX = box.x;
+      } else if (curUx > 1e-4) {
+        tWall = (maxX - curX) / curUx;
+        wallEdgeX = box.x + box.w;
+      }
+
+      let bestBallT = Infinity;
+      let bestBall = null;
+      for (let i = 0; i < balls.length; i++) {
+        const b = balls[i];
+        if (b.merged || (b.isFlyingShot && b.age < 0.14)) continue;
+        const rSum = shotR + b.r;
+        const fx = b.x - curX;
+        const fy = b.y - curY;
+        const proj = fx * curUx + fy * curUy;
+        if (proj <= 0) continue;
+        const perp2 = (fx * fx + fy * fy) - proj * proj;
+        if (perp2 >= rSum * rSum) continue;
+        const thc = Math.sqrt(rSum * rSum - perp2);
+        const tHit = proj - thc;
+        if (tHit >= 0 && tHit < bestBallT) {
+          bestBallT = tHit;
+          bestBall = b;
+        }
+      }
+
+      if (bestBall && bestBallT <= tCeil && (seg === 1 || bestBallT <= tWall)) {
+        const ix = curX + curUx * bestBallT;
+        const iy = curY + curUy * bestBallT;
+        if (seg === 0) {
+          trajScratch.x1 = ix;
+          trajScratch.y1 = iy;
+        } else {
+          trajScratch.segCount = 2;
+          trajScratch.x2 = ix;
+          trajScratch.y2 = iy;
+        }
+        trajScratch.impactX = ix;
+        trajScratch.impactY = iy;
+        trajScratch.hitBall = bestBall;
+        return trajScratch;
+      }
+
+      if (seg === 0 && tWall < tCeil && tWall > 0) {
+        const wx = curX + curUx * tWall;
+        const wy = curY + curUy * tWall;
+        trajScratch.x1 = wx;
+        trajScratch.y1 = wy;
+        trajScratch.hasBounce = true;
+        trajScratch.bounceWallX = wallEdgeX;
+        trajScratch.bounceY = wy;
+        curX = wx;
+        curY = wy;
+        curUx = -curUx;
+        continue;
+      }
+
+      const tEnd = Math.max(0, Math.min(tCeil, tWall));
+      const ex = Math.max(minX, Math.min(maxX, curX + curUx * tEnd));
+      const ey = Math.max(minY, curY + curUy * tEnd);
+      if (seg === 0) {
+        trajScratch.x1 = ex;
+        trajScratch.y1 = ey;
+      } else {
+        trajScratch.segCount = 2;
+        trajScratch.x2 = ex;
+        trajScratch.y2 = ey;
+      }
+      trajScratch.impactX = ex;
+      trajScratch.impactY = ey;
+      trajScratch.hitBall = null;
+      return trajScratch;
+    }
+
+    return trajScratch;
+  }
+
+  function endFlyingShot(b, playSoftImpact = false) {
+    if (!b.isFlyingShot && b.shotGrace <= 0) return;
+    const speed = Math.hypot(b.vx, b.vy);
+    b.isFlyingShot = false;
+    b.shotGrace = 0;
+    b.vx *= 0.34;
+    b.vy *= 0.34;
+    b.squash = Math.max(b.squash, 0.28);
+    if (playSoftImpact && speed > 280 * box.scale) {
+      audio.play('squish', 0.42, 1.18);
+    }
+  }
+
   function stepPhysics(dt) {
     if (dt <= 0) return;
-    const SUBSTEPS = 8;
+    const SUBSTEPS = 10;
     const subDt = dt / SUBSTEPS;
-    const g = 1220 * jar.scale;
-    const left = jar.x;
-    const right = jar.x + jar.w;
-    const bottom = jar.y + jar.h;
+    const buoyancyY = BUOYANCY_ACCEL_BASE * box.scale;
+    const settledDamp = Math.exp(-3.8 * subDt);
+    const omegaDamp = Math.exp(-4.6 * subDt);
+
+    const left = box.x;
+    const right = box.x + box.w;
+    const top = box.y;
+    const bottomSafety = box.y + box.h - 6;
 
     const merges = [];
 
     for (let step = 0; step < SUBSTEPS; step++) {
-      // Integrate motion
+      // 1. Integrate motion (Upward Magnetic Buoyancy!)
       for (const b of balls) {
         if (b.merged) continue;
-        b.vy += g * subDt;
-        b.vx *= Math.pow(0.992, 1);
-        b.vy *= Math.pow(0.996, 1);
+        if (b.isFlyingShot && b.shotGrace > 0) {
+          // Pure laser-straight trajectory while flying upward until first ceiling/orb contact!
+          b.vy += buoyancyY * 0.08 * subDt;
+        } else {
+          b.vy += buoyancyY * subDt;
+          b.vx *= settledDamp;
+          b.vy *= settledDamp;
+        }
         b.x += b.vx * subDt;
         b.y += b.vy * subDt;
         b.rot += b.omega * subDt;
-        b.omega *= 0.992;
+        b.omega *= omegaDamp;
       }
 
-      // Circle-circle collisions + merge detection
+      // 2. Circle-circle collisions + same-tier merge detection
       const n = balls.length;
       for (let i = 0; i < n; i++) {
         const a = balls[i];
@@ -360,6 +685,8 @@ export function createDetail(progress, bridge) {
           const d2 = dx * dx + dy * dy;
           if (d2 >= minDist * minDist) continue;
 
+          const wasFlyingHit = (a.isFlyingShot && a.shotGrace > 0) || (b.isFlyingShot && b.shotGrace > 0);
+
           // Same tier -> MERGE!!
           if (a.tier === b.tier) {
             a.merged = true;
@@ -368,116 +695,160 @@ export function createDetail(progress, bridge) {
             continue;
           }
 
+          if (a.isFlyingShot) endFlyingShot(a, true);
+          if (b.isFlyingShot) endFlyingShot(b, true);
+
           const dist = Math.sqrt(d2) || 0.001;
           const nx = dx / dist;
           const ny = dy / dist;
           const overlap = minDist - dist;
 
-          // Inverse mass proportional to 1 / r^2
           const invMa = 1 / (a.r * a.r);
           const invMb = 1 / (b.r * b.r);
           const invSum = invMa + invMb;
 
-          const corr = Math.max(0, overlap - 0.15) * 0.82;
+          const corr = Math.max(0, overlap - 0.12) * 0.84;
           a.x -= nx * corr * (invMa / invSum);
           a.y -= ny * corr * (invMa / invSum);
           b.x += nx * corr * (invMb / invSum);
           b.y += ny * corr * (invMb / invSum);
 
-          // Relative velocity along normal
           const rvx = b.vx - a.vx;
           const rvy = b.vy - a.vy;
           const vn = rvx * nx + rvy * ny;
           if (vn < 0) {
-            const restitution = 0.14;
+            const restitution = wasFlyingHit ? 0.20 : 0.11;
             const jImp = -(1 + restitution) * vn / invSum;
             a.vx -= jImp * nx * invMa;
             a.vy -= jImp * ny * invMa;
             b.vx += jImp * nx * invMb;
             b.vy += jImp * ny * invMb;
 
-            // Subtle tangential friction & rolling spin
             const tx = -ny;
             const ty = nx;
             const vt = rvx * tx + rvy * ty;
-            const jt = -vt * 0.22 / invSum;
+            const jt = -vt * 0.24 / invSum;
             a.vx -= jt * tx * invMa;
             a.vy -= jt * ty * invMa;
             b.vx += jt * tx * invMb;
             b.vy += jt * ty * invMb;
-            a.omega -= (vt / Math.max(12, a.r)) * 0.04;
-            b.omega += (vt / Math.max(12, b.r)) * 0.04;
+            a.omega -= (vt / Math.max(12, a.r)) * 0.035;
+            b.omega += (vt / Math.max(12, b.r)) * 0.035;
 
-            if (vn < -260) {
-              a.squash = Math.max(a.squash, 0.16);
-              b.squash = Math.max(b.squash, 0.16);
+            if (wasFlyingHit || vn < -210) {
+              a.squash = Math.max(a.squash, 0.22);
+              b.squash = Math.max(b.squash, 0.22);
             }
           }
         }
       }
 
-      // Firm jar walls & floor containment
+      // 3. Chamber walls & Top Ceiling containment
       for (const b of balls) {
         if (b.merged) continue;
+
+        // Left & Right Neon Side Bumpers (0.78 restitution mirror bank while shotGrace > 0!)
         if (b.x - b.r < left) {
           b.x = left + b.r;
-          if (b.vx < 0) b.vx = -b.vx * 0.2;
+          if (b.vx < 0) {
+            if (b.shotGrace > 0) {
+              b.vx = -b.vx * 0.78;
+              b.vy *= 0.78;
+              b.squash = Math.max(b.squash, 0.22);
+              if (wallFlashes.length < 8) wallFlashes.push({ x: left, y: b.y, timer: 0.22 });
+              audio.play('click', 0.42, 1.35);
+            } else {
+              b.vx = -b.vx * 0.18;
+            }
+          }
         } else if (b.x + b.r > right) {
           b.x = right - b.r;
-          if (b.vx > 0) b.vx = -b.vx * 0.2;
+          if (b.vx > 0) {
+            if (b.shotGrace > 0) {
+              b.vx = -b.vx * 0.78;
+              b.vy *= 0.78;
+              b.squash = Math.max(b.squash, 0.22);
+              if (wallFlashes.length < 8) wallFlashes.push({ x: right, y: b.y, timer: 0.22 });
+              audio.play('click', 0.42, 1.35);
+            } else {
+              b.vx = -b.vx * 0.18;
+            }
+          }
         }
-        if (b.y + b.r > bottom) {
-          b.y = bottom - b.r;
-          if (b.vy > 180) b.squash = Math.max(b.squash, Math.min(0.24, b.vy / 1800));
-          if (b.vy > 0) b.vy = -b.vy * 0.16;
-          b.vx *= 0.94;
-          b.omega = b.vx / Math.max(14, b.r);
+
+        // Top Arched Ceiling (y - r < top) -> orbs settle snugly against the TOP ceiling!
+        if (b.y - b.r < top) {
+          b.y = top + b.r;
+          if (b.isFlyingShot) {
+            ceilingFlash = Math.max(ceilingFlash, 0.85);
+            endFlyingShot(b, true);
+          }
+          if (b.vy < -160) {
+            b.squash = Math.max(b.squash, Math.min(0.26, Math.abs(b.vy) / 1600));
+          }
+          if (b.vy < 0) b.vy = -b.vy * 0.14;
+          b.vx *= 0.90;
+          b.omega = -b.vx / Math.max(14, b.r);
+        }
+
+        // Bottom safety rail so no explosion can ever push an orb out below the turret
+        if (b.y + b.r > bottomSafety && !b.isFlyingShot) {
+          b.y = bottomSafety - b.r;
+          if (b.vy > 0) b.vy = -Math.abs(b.vy) * 0.32 - 45 * box.scale;
         }
       }
     }
 
-    // Apply queued merges cleanly!
+    // Gentle micro-sleep stabilization so resting orbs never micro-jitter
+    for (const b of balls) {
+      if (!b.isFlyingShot && b.shotGrace <= 0 && !b.merged) {
+        if (Math.abs(b.vx) < 2.2) b.vx *= 0.5;
+        if (Math.abs(b.omega) < 0.08) b.omega = 0;
+      }
+    }
+
+    // 4. Process Queued Chain-Merges!
     if (merges.length > 0) {
       balls = balls.filter((b) => !b.merged);
       for (const { a, b } of merges) {
         const mx = (a.x + b.x) * 0.5;
         const my = (a.y + b.y) * 0.5;
         mergeChain++;
-        chainTimer = 1.6;
-        const mergeChainStep = Math.max(0, mergeChain - 1);
+        chainTimer = 1.8;
+        const chainStep = Math.max(0, mergeChain - 1);
+        ceilingFlash = Math.max(ceilingFlash, 0.65);
 
         if (a.tier >= TIERS.length - 1) {
-          // Two Ultimate Elephants merged -> MEGA JACKPOT!!
+          // Two Max-Tier Elephants merged -> MEGA JACKPOT!!
           const maxTier = TIERS.length - 1;
           const maxRadius = tierRadius(maxTier);
           applyRadialMergeImpulse(mx, my, maxTier, maxRadius);
-          score += 500;
+          score += 600;
           audio.play('firework', 0.95);
           audio.play('win', 0.85);
-          audio.playCombo('pop', mergeChainStep, 0.9);
+          audio.playCombo('combo', chainStep, 0.9);
           juice.hitStop(0.055);
-          juice.punch(6 + maxTier * 1.2, 0, 1, 0.014 + maxTier * 0.002);
-          juice.slash(mx, my, Math.random() * Math.PI, 64 + maxTier * 8, '#FFFBEB', 7);
+          juice.punch(18, 0, -1, 0.032);
+          juice.slash(mx, my, Math.random() * Math.PI, 136, '#FFFBEB', 8);
           juice.flash('#FEF08A', 0.26, 0.10);
           juice.addShake(18);
           juice.burst(mx, my, 42, ['#FFD43B', '#FF7EB6', '#4CC9F0', '#FFFFFF'], 420, 9);
-          juice.ring(mx, my, 160, '#FFD43B');
-          juice.floatText(mx, my - 24, '👑 终极双疯象大爆 +500!', '#FFD43B', 28);
+          juice.ring(mx, my, 165, '#FFD43B');
+          juice.floatText(mx, my + 12, '👑 终极双疯象大爆 +600!', '#FFD43B', 28);
           if (fishLeft < 3) {
             fishLeft = Math.min(3, fishLeft + 1);
             fishBtnPulse = 1.0;
-            audio.play('giggle', 0.78, 1.06);
-            audio.play('coin', 0.84, 1.12);
-            juice.ring(fishBtnRect.x + fishBtnRect.w / 2, fishBtnRect.y + fishBtnRect.h / 2, 72, '#FFD43B');
-            juice.floatText(mx, Math.max(jar.y + 34, my - 56), '🐟 连合奖励 · 咸鱼+1!', '#FFD43B', 22);
+          }
+          if (gustLeft < 2) {
+            gustLeft = Math.min(2, gustLeft + 1);
+            gustBtnPulse = 1.0;
           }
         } else {
           const newTier = a.tier + 1;
           const newRadius = tierRadius(newTier);
-          const cx = Math.max(jar.x + newRadius + 2, Math.min(jar.x + jar.w - newRadius - 2, mx));
-          const cy = Math.min(jar.y + jar.h - newRadius - 1, my);
+          const cx = Math.max(box.x + newRadius + 2, Math.min(box.x + box.w - newRadius - 2, mx));
+          const cy = Math.max(box.y + newRadius, Math.min(box.y + box.h - newRadius - 8, my));
 
-          // Radial jelly shockwave pushes neighboring balls within newRadius * 2.6 outward & triggers squash wobble!
           applyRadialMergeImpulse(cx, cy, newTier, newRadius);
 
           balls.push({
@@ -485,47 +856,73 @@ export function createDetail(progress, bridge) {
             tier: newTier,
             x: cx,
             y: cy,
-            vx: (a.vx + b.vx) * 0.35,
-            vy: Math.min(-60, (a.vy + b.vy) * 0.35 - 55),
+            vx: (a.vx + b.vx) * 0.25,
+            vy: Math.min(-85 * box.scale, (a.vy + b.vy) * 0.22 - 70 * box.scale),
             r: newRadius,
             rot: 0,
-            omega: (Math.random() - 0.5) * 2,
-            age: 0.4,
+            omega: (Math.random() - 0.5) * 1.8,
+            age: 0.45,
             squash: 0.36,
+            isFlyingShot: false,
+            shotGrace: 0,
             merged: false,
           });
-          const isNewBigEggy = newTier >= 6;
+
+          const isBigEggy = newTier >= 6;
           if (newTier > highestTier) highestTier = newTier;
-          const bonus = TIERS[newTier].pts + (mergeChain > 1 ? mergeChain * 5 : 0);
+          const comboMult = 1 + (mergeChain - 1) * 0.5;
+          const bonus = Math.round(TIERS[newTier].pts * comboMult);
           score += bonus;
 
-          juice.hitStop(0.028 + Math.min(0.035, newTier * 0.004));
-          juice.punch(6 + newTier * 1.2, 0, 1, 0.014 + newTier * 0.002);
-          juice.slash(cx, cy, Math.random() * Math.PI, 64 + newTier * 8, '#FFFBEB', 6);
-          if (newTier >= 6 || mergeChain >= 3) {
-            juice.flash(TIERS[newTier].fill, 0.16, 0.07);
+          juice.hitStop(0.03 + Math.min(0.028, newTier * 0.003));
+          juice.punch(6.5 + newTier * 1.2, 0, -1, 0.015 + newTier * 0.002);
+          juice.slash(cx, cy, Math.random() * Math.PI, 66 + newTier * 8, '#FFFBEB', 6.5);
+          if (isBigEggy || mergeChain >= 2) {
+            juice.flash(TIERS[newTier].fill, 0.15, 0.07);
           }
-          audio.playCombo('pop', mergeChainStep, 0.88);
-          if (isNewBigEggy || mergeChain >= 2) {
-            audio.playCombo('combo', mergeChainStep, 0.76);
-          }
-          juice.ring(cx, cy, newRadius * 1.9, TIERS[newTier].rim);
-          juice.burst(cx, cy, 12 + newTier * 2, [TIERS[newTier].rim, TIERS[newTier].fill, '#FFFFFF', '#FFD43B'], 210 + newTier * 16, 5 + newTier * 0.3);
-          const lbl = mergeChain >= 2 ? `${mergeChain}连合! +${bonus}` : `${TIERS[newTier].name} +${bonus}`;
-          juice.floatText(cx, cy - newRadius * 0.6, lbl, newTier >= 6 ? '#FFD43B' : '#FFFFFF', newTier >= 6 ? 25 : 21);
 
-          // Dynamic Salted-Fish Recharge on 2+ chain merges OR merging into Main Six-Eggy tier (newTier >= 6)!
-          const isChainCombo = mergeChain >= 2 && !dropChainFishRewarded;
-          if (isChainCombo || isNewBigEggy) {
-            if (isChainCombo) dropChainFishRewarded = true;
+          audio.playCombo('combo', mergeChain, 0.80);
+          audio.playCombo('pop', chainStep, 0.88);
+          juice.ring(cx, cy, newRadius * 2.0, TIERS[newTier].rim);
+          juice.burst(
+            cx,
+            cy,
+            13 + newTier * 2,
+            [TIERS[newTier].rim, TIERS[newTier].fill, '#FFFFFF', '#FFD43B'],
+            215 + newTier * 16,
+            5.2 + newTier * 0.3,
+          );
+
+          const callout = mergeChain >= 2
+            ? `🔥 ${mergeChain}连合! ${TIERS[newTier].name} +${bonus}`
+            : `✨ ${TIERS[newTier].name} +${bonus}`;
+          juice.floatText(
+            cx,
+            cy + newRadius * 0.35,
+            callout,
+            isBigEggy || mergeChain >= 2 ? '#FFD43B' : '#FFFFFF',
+            isBigEggy || mergeChain >= 2 ? 24 : 21,
+          );
+
+          // Auto-recharge Salted Fish Piercing Torpedo on 2+ chain merges OR Lv.6+ merges!
+          const isChainCombo = mergeChain >= 2 && !shotChainFishRewarded;
+          if (isChainCombo || isBigEggy) {
+            if (isChainCombo) shotChainFishRewarded = true;
             if (fishLeft < 3) {
               fishLeft = Math.min(3, fishLeft + 1);
               fishBtnPulse = 1.0;
-              audio.play('giggle', 0.78, 1.06);
+              audio.play('giggle', 0.76, 1.06);
               audio.play('coin', 0.84, 1.12);
-              juice.ring(fishBtnRect.x + fishBtnRect.w / 2, fishBtnRect.y + fishBtnRect.h / 2, 72, '#FFD43B');
-              juice.floatText(cx, Math.max(jar.y + 32, cy - newRadius - 30), '🐟 连合奖励 · 咸鱼+1!', '#FFD43B', 22);
+              juice.ring(fishBtnRect.x + fishBtnRect.w * 0.5, fishBtnRect.y + fishBtnRect.h * 0.5, 74, '#FFD43B');
+              juice.floatText(cx, Math.min(box.dangerY - 24, cy + newRadius + 26), '🐟 连合充能 · 破阵炮+1!', '#FFD43B', 21);
             }
+          }
+
+          // Bonus Gust recharge on 3+ mega chain or Lv.7+ merge
+          if ((mergeChain >= 3 || newTier >= 7) && gustLeft < 2) {
+            gustLeft = Math.min(2, gustLeft + 1);
+            gustBtnPulse = 1.0;
+            juice.ring(gustBtnRect.x + gustBtnRect.w * 0.5, gustBtnRect.y + gustBtnRect.h * 0.5, 70, '#38BDF8');
           }
         }
       }
@@ -534,49 +931,64 @@ export function createDetail(progress, bridge) {
 
   function ensureTierSprite(tier) {
     let entry = tierSpriteCache[tier];
-    const tr = TIERS[tier];
+    const spec = TIERS[tier];
     if (!entry) {
-      const size = Math.max(96, Math.min(256, Math.ceil(tr.rBase * 2 * 2.2)));
+      const size = Math.max(96, Math.min(256, Math.ceil(spec.rBase * 2 * 2.2)));
       const cx = size * 0.5;
       const cy = size * 0.5;
       const R = size * 0.44;
 
-      // 1. Pre-render glossy radial-gradient candy sphere base shell once
+      // 1. Pre-render glossy candy sphere base shell (primed with opaque hex fill — zero C2D-06 alpha bleed!)
       const baseCanvas = document.createElement('canvas');
       baseCanvas.width = size;
       baseCanvas.height = size;
-      const bctx = baseCanvas.getContext('2d');
-      const g = bctx.createRadialGradient(cx - R * 0.28, cy - R * 0.28, R * 0.1, cx, cy, R);
-      g.addColorStop(0, '#FFFFFF');
-      g.addColorStop(0.28, tr.fill);
-      g.addColorStop(1, tr.rim);
-      bctx.fillStyle = g;
-      bctx.beginPath();
-      bctx.arc(cx, cy, R, 0, Math.PI * 2);
-      bctx.fill();
+      const octx = baseCanvas.getContext('2d');
+      if (octx) {
+        octx.fillStyle = spec.fill;
+        octx.beginPath();
+        octx.arc(cx, cy, R, 0, Math.PI * 2);
+        octx.fill();
 
-      // 2. Pre-render crisp colored rim + top-left glossy crescent + crown sparkle once
+        const g = octx.createRadialGradient(cx - R * 0.28, cy - R * 0.28, R * 0.08, cx, cy, R);
+        g.addColorStop(0, '#FFFFFF');
+        g.addColorStop(0.30, spec.fill);
+        g.addColorStop(1, spec.rim);
+        octx.fillStyle = g;
+        octx.beginPath();
+        octx.arc(cx, cy, R, 0, Math.PI * 2);
+        octx.fill();
+      }
+
+      // 2. Pre-render crisp colored rim + glossy jelly specular oval + crown badge once
       const rimCanvas = document.createElement('canvas');
       rimCanvas.width = size;
       rimCanvas.height = size;
       const rctx = rimCanvas.getContext('2d');
-      const lw = Math.max(2.5, R * 0.09);
-      rctx.strokeStyle = tr.rim;
-      rctx.lineWidth = lw;
-      rctx.beginPath();
-      rctx.arc(cx, cy, R - lw * 0.35, 0, Math.PI * 2);
-      rctx.stroke();
+      if (rctx) {
+        const lw = Math.max(2.6, R * 0.09);
+        rctx.strokeStyle = spec.rim;
+        rctx.lineWidth = lw;
+        rctx.beginPath();
+        rctx.arc(cx, cy, R - lw * 0.35, 0, Math.PI * 2);
+        rctx.stroke();
 
-      rctx.fillStyle = 'rgba(255,255,255,0.48)';
-      rctx.beginPath();
-      rctx.ellipse(cx - R * 0.34, cy - R * 0.36, R * 0.26, R * 0.14, -Math.PI * 0.22, 0, Math.PI * 2);
-      rctx.fill();
+        rctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+        rctx.lineWidth = Math.max(1.2, lw * 0.36);
+        rctx.beginPath();
+        rctx.arc(cx, cy, R - lw * 0.95, 0, Math.PI * 2);
+        rctx.stroke();
 
-      if (tier === TIERS.length - 1) {
-        rctx.font = `900 ${Math.round(R * 0.4)}px system-ui, sans-serif`;
-        rctx.textAlign = 'center';
-        rctx.textBaseline = 'middle';
-        rctx.fillText('👑', cx, cy - R * 0.72);
+        rctx.fillStyle = 'rgba(255, 255, 255, 0.50)';
+        rctx.beginPath();
+        rctx.ellipse(cx - R * 0.34, cy - R * 0.36, R * 0.25, R * 0.13, -Math.PI * 0.22, 0, Math.PI * 2);
+        rctx.fill();
+
+        if (tier === TIERS.length - 1) {
+          rctx.font = `900 ${Math.round(R * 0.4)}px system-ui, sans-serif`;
+          rctx.textAlign = 'center';
+          rctx.textBaseline = 'middle';
+          rctx.fillText('👑', cx, cy - R * 0.72);
+        }
       }
 
       entry = {
@@ -590,9 +1002,9 @@ export function createDetail(progress, bridge) {
       tierSpriteCache[tier] = entry;
     }
 
-    // Lazily bake clipped portrait & full static ball sprite once the image finishes loading
+    // Lazily bake character cutout portrait & static upright orb once image finishes loading
     if (!entry.portraitCanvas) {
-      const img = assets.get(tr.cat, tr.id);
+      const img = assets.get(spec.cat, spec.id);
       if (img && img.complete && img.naturalWidth > 0) {
         const { size, R } = entry;
         const cx = size * 0.5;
@@ -601,36 +1013,32 @@ export function createDetail(progress, bridge) {
         pc.width = size;
         pc.height = size;
         const pctx = pc.getContext('2d');
-        pctx.save();
-        drawSprite(pctx, img, cx, cy, R * 1.78, R * 1.78);
-        pctx.globalCompositeOperation = 'destination-in';
-        pctx.fillStyle = '#FFFFFF';
-        pctx.beginPath();
-        pctx.arc(cx, cy, R * 0.89, 0, Math.PI * 2);
-        pctx.fill();
-        pctx.restore();
-        entry.portraitCanvas = pc;
+        if (pctx) {
+          drawSprite(pctx, img, cx, cy + R * 0.02, R * 1.56, R * 1.56);
+          entry.portraitCanvas = pc;
+        }
 
         const sc = document.createElement('canvas');
         sc.width = size;
         sc.height = size;
         const sctx = sc.getContext('2d');
-        sctx.drawImage(entry.baseCanvas, 0, 0);
-        sctx.drawImage(pc, 0, 0);
-        sctx.drawImage(entry.rimCanvas, 0, 0);
-        entry.staticCanvas = sc;
+        if (sctx) {
+          sctx.drawImage(entry.baseCanvas, 0, 0);
+          if (entry.portraitCanvas) sctx.drawImage(entry.portraitCanvas, 0, 0);
+          sctx.drawImage(entry.rimCanvas, 0, 0);
+          entry.staticCanvas = sc;
+        }
       }
     }
     return entry;
   }
 
-  function drawCandyBall(ctx, x, y, r, tier, rot = 0, squash = 0, highlight = false) {
+  function drawCandyBall(ctx, x, y, r, tier, rot = 0, squash = 0) {
     const entry = ensureTierSprite(tier);
     const diam = r / 0.44;
     const half = diam * 0.5;
 
-    // Fast single-drawImage path for upright balls (HUD dots, dropper preview, settled balls)
-    if (entry.staticCanvas && Math.abs(rot) < 0.01 && !highlight) {
+    if (entry.staticCanvas && Math.abs(rot) < 0.01) {
       if (Math.abs(squash) < 0.002) {
         ctx.drawImage(entry.staticCanvas, x - half, y - half, diam, diam);
       } else {
@@ -660,14 +1068,200 @@ export function createDetail(progress, bridge) {
       }
     }
     ctx.drawImage(entry.rimCanvas, -half, -half, diam, diam);
+    ctx.restore();
+  }
 
-    if (highlight) {
-      ctx.strokeStyle = '#FFD43B';
-      ctx.lineWidth = 4.5;
+  function drawDottedRaySegment(ctx, xA, yA, xB, yB, phaseOffset, isMatch) {
+    const dx = xB - xA;
+    const dy = yB - yA;
+    const len = Math.hypot(dx, dy);
+    if (len < 8) return len;
+
+    // Subtle laser guide core
+    ctx.strokeStyle = isMatch ? 'rgba(255, 212, 59, 0.28)' : 'rgba(125, 211, 252, 0.22)';
+    ctx.lineWidth = isMatch ? 3.2 : 2.2;
+    ctx.beginPath();
+    ctx.moveTo(xA, yA);
+    ctx.lineTo(xB, yB);
+    ctx.stroke();
+
+    // Animated rising golden trajectory dots (pure arc math, zero dash offset!)
+    const spacing = 17;
+    let d = phaseOffset % spacing;
+    if (d < 4) d += spacing * 0.5;
+    for (; d < len - 4; d += spacing) {
+      const u = d / len;
+      const px = xA + dx * u;
+      const py = yA + dy * u;
+      ctx.fillStyle = isMatch ? '#FFD43B' : '#E0F2FE';
       ctx.beginPath();
-      ctx.arc(0, 0, r - 1, 0, Math.PI * 2);
+      ctx.arc(px, py, isMatch ? 3.5 : 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return len;
+  }
+
+  function drawTurretAndTrajectory(ctx) {
+    const cr = tierRadius(curTier);
+    const traj = computeTrajectory(aimAngle, cr);
+    const landsOnMatch = !!(traj.hitBall && traj.hitBall.tier === curTier);
+    const dotPhase = (t * 115) % 17;
+
+    if (!gameOver) {
+      // 1. Dotted upward trajectory line (+ 1 mirror bounce off side bumper!)
+      const seg1Len = drawDottedRaySegment(ctx, traj.x0, traj.y0, traj.x1, traj.y1, dotPhase, landsOnMatch);
+      if (traj.segCount === 2) {
+        const remPhase = (17 - (seg1Len % 17) + dotPhase) % 17;
+        drawDottedRaySegment(ctx, traj.x1, traj.y1, traj.x2, traj.y2, remPhase, landsOnMatch);
+
+        // Wall bank bounce diamond indicator
+        ctx.save();
+        ctx.translate(traj.bounceWallX, traj.bounceY);
+        ctx.fillStyle = '#38BDF8';
+        ctx.beginPath();
+        ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 9.5 + Math.sin(t * 10) * 1.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 2. Predicted impact reticle at upper cluster / ceiling
+      const pulseR = cr * (0.94 + Math.sin(t * 9) * 0.05);
+      ctx.save();
+      ctx.setLineDash([6, 5]);
+      ctx.strokeStyle = landsOnMatch ? '#FFD43B' : 'rgba(224, 242, 254, 0.72)';
+      ctx.lineWidth = landsOnMatch ? 3 : 2;
+      ctx.beginPath();
+      ctx.arc(traj.impactX, traj.impactY, pulseR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = landsOnMatch ? '#FFD43B' : '#BAE6FD';
+      ctx.beginPath();
+      ctx.arc(traj.impactX, traj.impactY, landsOnMatch ? 5.2 : 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // First-shot onboarding cue pointing straight up into the 2-chain starter combo!
+      if (shotsMade === 0) {
+        const midY = (traj.y0 + traj.impactY) * 0.5;
+        drawBadge(ctx, box.launcherX, midY - 12, '👆 点击或左右拖瞄准 · 松手往上爽射!', {
+          bg: 'rgba(15, 23, 42, 0.90)',
+          color: '#FEF08A',
+          border: '#FFD43B',
+          fontSize: 12.5,
+          h: 28,
+          padX: 11,
+          maxWidth: box.w - 20,
+        });
+        if (landsOnMatch) {
+          drawBadge(ctx, traj.impactX, traj.impactY + cr + 16, '⚡ 一发二连爆!', {
+            bg: 'rgba(245, 158, 11, 0.95)',
+            color: '#111827',
+            border: '#FFFBEB',
+            fontSize: 12,
+            h: 23,
+            padX: 9,
+          });
+        }
+      }
+    }
+
+    // 3. Bottom Neon Slingshot / Party Turret Cannon
+    const lx = box.launcherX;
+    const ly = box.launcherY;
+    const s = box.scale;
+    const recoilShift = turretRecoil * 9 * s;
+    const reloadScale = reloadCooldown > 0
+      ? Math.max(0.35, 1 - reloadCooldown / RELOAD_COOLDOWN)
+      : 1;
+
+    ctx.save();
+    // Elastic neon slingshot posts & glowing cord pulling the loaded Eggy orb!
+    const postSpan = 36 * s;
+    const postY = ly + 4 * s;
+    const orbOffsetX = -Math.sin(aimAngle) * recoilShift;
+    const orbOffsetY = Math.cos(aimAngle) * recoilShift;
+
+    ctx.strokeStyle = dragging ? '#FFD43B' : '#38BDF8';
+    ctx.lineWidth = 3.6 * s;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(lx - postSpan, postY);
+    ctx.lineTo(lx + orbOffsetX, ly + orbOffsetY + 4 * s);
+    ctx.lineTo(lx + postSpan, postY);
+    ctx.stroke();
+
+    // Pedestal base dock
+    ctx.fillStyle = '#0F172A';
+    roundRectPath(ctx, lx - 44 * s, ly + 8 * s, 88 * s, 18 * s, 9 * s);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.82)';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    // Left & right glowing anchor nodes
+    for (const dir of [-1, 1]) {
+      ctx.fillStyle = '#1E293B';
+      ctx.beginPath();
+      ctx.arc(lx + dir * postSpan, postY, 7 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FFD43B';
+      ctx.lineWidth = 2.4;
       ctx.stroke();
     }
+
+    // Rotating Turret Barrel aiming UPWARD along aimAngle
+    ctx.save();
+    ctx.translate(lx + orbOffsetX, ly + orbOffsetY);
+    ctx.rotate(aimAngle);
+
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.92)';
+    roundRectPath(ctx, -23 * s, -34 * s, 46 * s, 38 * s, 13 * s);
+    ctx.fill();
+    ctx.strokeStyle = dragging ? '#FFD43B' : '#7DD3FC';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Upward muzzle chevrons
+    ctx.strokeStyle = '#FEF08A';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-9 * s, -23 * s);
+    ctx.lineTo(0, -30 * s);
+    ctx.lineTo(9 * s, -23 * s);
+    ctx.stroke();
+    ctx.restore();
+
+    // Loaded curTier Eggy orb inside the turret cradle
+    if (!gameOver) {
+      const displayR = Math.min(26 * s, cr * 0.92) * reloadScale;
+      drawCandyBall(ctx, lx + orbOffsetX, ly - 3 * s + orbOffsetY, displayR, curTier);
+    }
+
+    // '下一发' preview badge right next to the turret!
+    const nextW = 78 * s;
+    const nextH = 34 * s;
+    const nextCx = Math.min(box.x + box.w - nextW * 0.5 - 8, lx + 92 * s);
+    const nextCy = ly + 2 * s;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+    roundRectPath(ctx, nextCx - nextW * 0.5, nextCy - nextH * 0.5, nextW, nextH, nextH * 0.5);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.30)';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    ctx.fillStyle = '#CBD5E1';
+    ctx.font = `800 ${Math.max(10.5, Math.round(11 * s))}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('下一发', nextCx - nextW * 0.5 + 9 * s, nextCy + 1);
+    drawCandyBall(ctx, nextCx + nextW * 0.5 - 16 * s, nextCy, 11.5 * s, nextTier);
+
     ctx.restore();
   }
 
@@ -676,7 +1270,6 @@ export function createDetail(progress, bridge) {
     layout(width, height) {
       w = width;
       h = height;
-      bgCacheKey = '';
       computeLayout();
       if (!initialized) {
         initialized = true;
@@ -690,7 +1283,7 @@ export function createDetail(progress, bridge) {
     cancel() {
       dragging = false;
       activePtr = null;
-      queuedDropX = null;
+      queuedAimAngle = null;
     },
     pointer(type, pt) {
       if (type === 'pointerdown') {
@@ -707,46 +1300,44 @@ export function createDetail(progress, bridge) {
           }
           return;
         }
-        // Fish Slap power button
+        // Bottom Skill 1: Salted Fish Piercing Torpedo UPWARD!
         if (hitRect(pt, fishBtnRect)) {
-          if (fishLeft > 0) {
-            slapMode = !slapMode;
-            audio.play('click', 0.65);
-            if (slapMode) juice.floatText(w / 2, jar.y + 42, '点选罐内任意蛋仔拍飞!', '#FFD43B', 20);
+          if (fishLeft > 0 && !fishTorpedo) {
+            triggerFishTorpedo();
           } else {
             audio.play('fail', 0.4, 1.3);
           }
           return;
         }
-        // Shake Jar power button
-        if (hitRect(pt, shakeBtnRect)) {
-          if (shakeLeft > 0) triggerShakePower();
-          else audio.play('fail', 0.4, 1.3);
+        // Bottom Skill 2: Upward Shockwave Gust!
+        if (hitRect(pt, gustBtnRect)) {
+          if (gustLeft > 0) {
+            triggerUpwardGust();
+          } else {
+            audio.play('fail', 0.4, 1.3);
+          }
           return;
         }
 
-        // Slap Mode: tap any ball inside the jar to slap it right out!
-        if (slapMode) {
-          if (tryFishSlapBall(pt)) return;
-          // Tap outside cancels gently
-          slapMode = false;
-          return;
-        }
-
-        // Start aiming drop
+        // Start single-finger aim inside/near chamber
         dragging = true;
         activePtr = pt.id;
-        aimX = clampAimX(pt.x);
+        updateAimFromPoint(pt);
       } else if (type === 'pointermove') {
         if (dragging && pt.id === activePtr) {
-          aimX = clampAimX(pt.x);
-        } else if (!dragging && activePtr === null && !gameOver && !slapMode) {
-          aimX = clampAimX(pt.x);
+          updateAimFromPoint(pt);
+        } else if (!dragging && activePtr === null && !gameOver) {
+          updateAimFromPoint(pt);
         }
       } else if ((type === 'pointerup' || type === 'pointercancel') && dragging && pt.id === activePtr) {
+        if (type === 'pointerup') {
+          updateAimFromPoint(pt);
+        }
         dragging = false;
         activePtr = null;
-        if (type === 'pointerup') dropBall();
+        if (type === 'pointerup') {
+          fireShot();
+        }
       }
     },
     update(dt) {
@@ -754,33 +1345,44 @@ export function createDetail(progress, bridge) {
       juice.update(dt);
       const simDt = juice.consumeDt(dt);
 
-      if (dropCooldown > 0) {
-        dropCooldown = Math.max(0, dropCooldown - dt);
-        if (dropCooldown <= 0 && queuedDropX !== null && !gameOver && !slapMode) {
-          const qx = queuedDropX;
-          queuedDropX = null;
-          dropBall(qx);
+      if (reloadCooldown > 0) {
+        reloadCooldown = Math.max(0, reloadCooldown - dt);
+        if (reloadCooldown <= 0 && queuedAimAngle !== null && !gameOver) {
+          const qa = queuedAimAngle;
+          queuedAimAngle = null;
+          fireShot(qa);
         }
       }
+
+      if (turretRecoil > 0) turretRecoil = Math.max(0, turretRecoil - dt * 8.5);
+      if (ceilingFlash > 0) ceilingFlash = Math.max(0, ceilingFlash - dt * 4.0);
       if (fishBtnPulse > 0) fishBtnPulse = Math.max(0, fishBtnPulse - dt * 2.4);
+      if (gustBtnPulse > 0) gustBtnPulse = Math.max(0, gustBtnPulse - dt * 2.4);
+      if (chamberJolt > 0) chamberJolt = Math.max(0, chamberJolt - simDt * 3.4);
+
+      if (gustWaveFx) {
+        gustWaveFx.timer -= dt;
+        if (gustWaveFx.timer <= 0) gustWaveFx = null;
+      }
+
+      for (let i = wallFlashes.length - 1; i >= 0; i--) {
+        wallFlashes[i].timer -= dt;
+        if (wallFlashes[i].timer <= 0) wallFlashes.splice(i, 1);
+      }
+
       if (chainTimer > 0) {
         chainTimer -= simDt;
         if (chainTimer <= 0) {
           mergeChain = 0;
-          dropChainFishRewarded = false;
+          shotChainFishRewarded = false;
         }
       }
-      if (jarShakeOffset > 0) jarShakeOffset = Math.max(0, jarShakeOffset - simDt * 3.2);
-      if (fishSwingFx) {
-        fishSwingFx.timer -= dt;
-        if (fishSwingFx.timer <= 0) fishSwingFx = null;
-      }
 
-      // Update slapped flying balls
+      // Popped flying clutter orbs
       for (let i = flyingBalls.length - 1; i >= 0; i--) {
         const f = flyingBalls[i];
         f.life -= dt;
-        f.vy += 1200 * dt;
+        f.vy += 1100 * dt;
         f.x += f.vx * dt;
         f.y += f.vy * dt;
         f.rot += f.vr * dt;
@@ -789,28 +1391,36 @@ export function createDetail(progress, bridge) {
 
       if (gameOver) return;
 
+      updateFishTorpedo(simDt);
+
       for (const b of balls) {
         b.age += simDt;
+        if (b.shotGrace > 0) {
+          b.shotGrace = Math.max(0, b.shotGrace - simDt);
+          if (b.shotGrace === 0) b.isFlyingShot = false;
+        }
         b.squash *= Math.exp(-simDt * 12);
       }
 
       stepPhysics(simDt);
 
-      // Danger line check (2.5s grace timer on settled balls > 1.2s old!)
-      let overLine = false;
+      // Bottom Warning / Danger Line Check:
+      // Only settled balls (b.age > 0.75 && !b.isFlyingShot && b.shotGrace <= 0) crossing BELOW dangerY trigger countdown!
+      let belowDanger = false;
       for (const b of balls) {
-        if (b.age > 1.2 && (b.y - b.r) < jar.dangerY) {
-          overLine = true;
+        if (b.age > 0.75 && !b.isFlyingShot && b.shotGrace <= 0 && (b.y + b.r) > box.dangerY) {
+          belowDanger = true;
           break;
         }
       }
-      if (overLine) {
+
+      if (belowDanger) {
         if (!dangerAlarmPlayed) {
           dangerAlarmPlayed = true;
-          audio.play('alarm', 0.55, 1.15);
+          audio.play('alarm', 0.56, 1.15);
         }
         dangerTimer += simDt;
-        if (dangerTimer >= 2.5) {
+        if (dangerTimer >= DANGER_LIMIT) {
           gameOver = true;
           progress.score = score;
           audio.play('fail', 0.85);
@@ -818,210 +1428,200 @@ export function createDetail(progress, bridge) {
           juice.flash('#FF595E', 0.22, 0.09);
         }
       } else {
-        dangerTimer = Math.max(0, dangerTimer - simDt * 2.5);
+        dangerTimer = Math.max(0, dangerTimer - simDt * 2.4);
         if (dangerTimer === 0) dangerAlarmPlayed = false;
       }
     },
     draw(ctx, width, height) {
+      // 1. VERY FIRST DRAW CALL: offscreen-baked background (zero C2D-06 ghosting!)
+      drawCachedBg(ctx, width, height, '#0B1026', '#1A113A', '#131B42');
+
       const safe = bridge.getSafeRect();
       ctx.save();
       juice.applyShake(ctx, width, height);
 
-      // 1. Cozy midnight-party gradient background (cached by width|height!)
-      const nextBgKey = `${width}|${height}`;
-      if (nextBgKey !== bgCacheKey || !cachedBgGrad) {
-        bgCacheKey = nextBgKey;
-        cachedBgGrad = ctx.createLinearGradient(0, 0, 0, height);
-        cachedBgGrad.addColorStop(0, '#1E1B4B');
-        cachedBgGrad.addColorStop(0.55, '#312E81');
-        cachedBgGrad.addColorStop(1, '#1E1B4B');
-      }
-      ctx.fillStyle = cachedBgGrad;
-      ctx.fillRect(0, 0, width, height);
-
-      // 2. Compact Single-Row Top HUD: Score + Next Preview + Sound
+      // 2. Top HUD (safe.top .. safe.top + 88): Score, Combo/Best Badge, Sound, & Evolution Strip (0..10)
       const topHudY = safe.top + 22;
-      const scoreText = `🍉 ${score}`;
+      const scoreText = `🎯 ${score}`;
       ctx.save();
-      ctx.font = '800 19px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
-      const scoreW = ctx.measureText(scoreText).width + 28;
+      ctx.font = '800 18px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+      const scoreW = Math.max(82, ctx.measureText(scoreText).width + 28);
       ctx.restore();
-      const scoreCx = Math.max(14, jar.x) + scoreW * 0.5;
+      const scoreCx = Math.max(14, box.x) + scoreW * 0.5;
       drawBadge(ctx, scoreCx, topHudY, scoreText, {
-        bg: 'rgba(15,23,42,0.72)', color: '#FFD43B', fontSize: 19, h: 38, padX: 14,
+        bg: 'rgba(15, 23, 42, 0.78)',
+        color: '#FFD43B',
+        border: 'rgba(255, 212, 59, 0.45)',
+        fontSize: 18,
+        h: 36,
+        padX: 13,
       });
 
-      // Next ball preview pill beside sound button
-      const prevX = width - 96;
-      const prevY = topHudY;
-      ctx.save();
-      ctx.fillStyle = 'rgba(15,23,42,0.65)';
-      roundRectPath(ctx, prevX - 35, prevY - 19, 70, 38, 19);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.fillStyle = '#CBD5E1';
-      ctx.font = '800 11px "PingFang SC", system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('下个', prevX - 16, prevY + 4);
-      drawCandyBall(ctx, prevX + 14, prevY, 13.5, nextTier);
-      ctx.restore();
+      // Combo badge (or highest unlocked Eggy badge when idle)
+      const midHudLeft = scoreCx + scoreW * 0.5 + 8;
+      const midHudRight = width - 66;
+      const midAvailW = Math.max(96, midHudRight - midHudLeft);
+      const midHudCx = (midHudLeft + midHudRight) * 0.5;
+      if (mergeChain >= 2) {
+        drawBadge(ctx, midHudCx, topHudY, `🔥 ${mergeChain}连合 x${(1 + (mergeChain - 1) * 0.5).toFixed(1)}`, {
+          bg: 'rgba(180, 83, 9, 0.92)',
+          color: '#FEF08A',
+          border: '#FDE047',
+          fontSize: 14,
+          h: 32,
+          padX: 11,
+          maxWidth: midAvailW,
+        });
+      } else {
+        drawBadge(ctx, midHudCx, topHudY, `👑 最高 · ${TIERS[highestTier].name}`, {
+          bg: 'rgba(15, 23, 42, 0.68)',
+          color: '#E2E8F0',
+          border: 'rgba(148, 163, 184, 0.32)',
+          fontSize: 12.5,
+          h: 30,
+          padX: 10,
+          maxWidth: midAvailW,
+        });
+      }
 
-      // Evolution ladder mini-dots harmoniously positioned between top HUD and spawn preview!
-      const ladY = Math.max(safe.top + 54, Math.round((topHudY + 20 + (jar.spawnY - 36 * jar.scale)) * 0.5));
-      const ladStep = Math.min(28 * jar.scale, (jar.w - 12) / TIERS.length);
-      const ladX0 = width / 2 - ((TIERS.length - 1) * ladStep) / 2;
-      const dotBaseR = Math.max(8.5, Math.min(11, 9.5 * jar.scale));
+      // Evolution Preview Strip (TIERS 0..10) at safe.top + 62
+      const evoY = safe.top + 62;
+      const stripW = Math.min(width - 20, box.w);
+      const stripX = (width - stripW) * 0.5;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.66)';
+      roundRectPath(ctx, stripX, evoY - 16, stripW, 32, 16);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.25)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      const ladStep = (stripW - 26) / (TIERS.length - 1);
+      const ladX0 = stripX + 13;
+      const dotBaseR = Math.max(8, Math.min(10.5, 9.2 * box.scale));
       for (let i = 0; i < TIERS.length; i++) {
         const lx = ladX0 + i * ladStep;
         const unlocked = i <= highestTier;
         ctx.save();
-        ctx.globalAlpha = unlocked ? 1 : 0.35;
-        drawCandyBall(ctx, lx, ladY, dotBaseR + (i >= 6 ? 1.4 : 0), i);
+        ctx.globalAlpha = unlocked ? 1 : 0.32;
+        drawCandyBall(ctx, lx, evoY, dotBaseR + (i >= 6 ? 1.2 : 0), i);
+        if (i === highestTier) {
+          ctx.strokeStyle = '#FFD43B';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(lx, evoY, dotBaseR + 3.2, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         ctx.restore();
       }
 
-      // 3. Glass Jar Container (with violent shake offset when Shake power triggers!)
-      const jOffX = jarShakeOffset > 0 ? Math.sin(t * 58) * 14 * jarShakeOffset : 0;
-      const jOffY = jarShakeOffset > 0 ? Math.cos(t * 48) * 8 * jarShakeOffset : 0;
+      // 3. Bouncy Upper Merge Chamber
+      const jOffX = chamberJolt > 0 ? Math.sin(t * 54) * 7 * chamberJolt : 0;
+      const jOffY = chamberJolt > 0 ? -Math.abs(Math.cos(t * 46)) * 10 * chamberJolt : 0;
       ctx.save();
       ctx.translate(jOffX, jOffY);
 
-      // Jar translucent body
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
-      roundRectPath(ctx, jar.x, jar.y, jar.w, jar.h, 22);
+      // Deep cosmic arena interior
+      ctx.fillStyle = 'rgba(11, 17, 42, 0.72)';
+      roundRectPath(ctx, box.x, box.y, box.w, box.h, 22);
       ctx.fill();
 
-      // Danger line (red dashed + circular countdown if crossed!)
-      const dangerActive = dangerTimer > 0.05;
+      // Subtle vertical upward-flow guide lanes inside chamber
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.06)';
+      ctx.lineWidth = 1.5;
+      for (let k = 1; k <= 3; k++) {
+        const gx = box.x + (box.w * k) / 4;
+        ctx.beginPath();
+        ctx.moveTo(gx, box.y + 14);
+        ctx.lineTo(gx, box.dangerY - 8);
+        ctx.stroke();
+      }
+
+      // Top Arched Ceiling / Neon Cushion Backboard (orbs pack right against here!)
+      ctx.fillStyle = ceilingFlash > 0
+        ? `rgba(253, 224, 71, ${0.32 + ceilingFlash * 0.55})`
+        : 'rgba(56, 189, 248, 0.28)';
+      roundRectPath(ctx, box.x + 10, box.y + 3, box.w - 20, 9, 4.5);
+      ctx.fill();
+
+      // Side Wall Bank-Bounce Flashes
+      for (const wf of wallFlashes) {
+        const a = Math.max(0, wf.timer / 0.22);
+        ctx.fillStyle = `rgba(56, 189, 248, ${a * 0.85})`;
+        roundRectPath(ctx, wf.x - 4, wf.y - 24 * a, 8, 48 * a, 4);
+        ctx.fill();
+      }
+
+      // Upward Shockwave Gust visual effect sweeping from bottom to top ceiling!
+      if (gustWaveFx) {
+        const prog = 1 - gustWaveFx.timer / gustWaveFx.maxTimer;
+        const wy = box.launcherY - prog * (box.launcherY - box.y);
+        const alpha = Math.sin(prog * Math.PI) * 0.85;
+        ctx.save();
+        ctx.strokeStyle = `rgba(56, 189, 248, ${alpha})`;
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(box.x + 16, wy + 18);
+        ctx.quadraticCurveTo(box.launcherX, wy - 22, box.x + box.w - 16, wy + 18);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(254, 240, 138, ${alpha * 0.75})`;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(box.x + 28, wy + 34);
+        ctx.quadraticCurveTo(box.launcherX, wy - 2, box.x + box.w - 28, wy + 34);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Bottom Warning / Danger Line (dangerY = launcherY - 68)
+      const dangerActive = dangerTimer > 0.04;
       ctx.save();
       ctx.setLineDash([8, 6]);
       ctx.strokeStyle = dangerActive
-        ? `rgba(255, 89, 94, ${0.6 + 0.4 * Math.sin(t * 16)})`
-        : 'rgba(255, 89, 94, 0.42)';
-      ctx.lineWidth = dangerActive ? 3.5 : 2;
+        ? `rgba(255, 89, 94, ${0.62 + 0.36 * Math.sin(t * 16)})`
+        : 'rgba(251, 113, 133, 0.42)';
+      ctx.lineWidth = dangerActive ? 3.4 : 2;
       ctx.beginPath();
-      ctx.moveTo(jar.x + 8, jar.dangerY);
-      ctx.lineTo(jar.x + jar.w - 8, jar.dangerY);
+      ctx.moveTo(box.x + 10, box.dangerY);
+      ctx.lineTo(box.x + box.w - 10, box.dangerY);
       ctx.stroke();
+      ctx.setLineDash([]);
       ctx.restore();
 
       if (dangerActive) {
-        const rem = Math.max(0, 2.5 - dangerTimer);
-        drawBadge(ctx, width / 2, jar.dangerY - 16, `⚠️ 溢罐倒计时 ${rem.toFixed(1)}s`, {
-          bg: 'rgba(239,68,68,0.9)', color: '#FFFFFF', fontSize: 13, h: 26,
+        const rem = Math.max(0, DANGER_LIMIT - dangerTimer);
+        drawBadge(ctx, width * 0.5, box.dangerY - 16, `⚠️ 触底警戒 ${rem.toFixed(1)}s`, {
+          bg: 'rgba(239, 68, 68, 0.92)',
+          color: '#FFFFFF',
+          border: '#FECACA',
+          fontSize: 13,
+          h: 26,
         });
+      } else {
+        ctx.fillStyle = 'rgba(251, 113, 133, 0.55)';
+        ctx.font = '700 10.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText('⚡警戒线', box.x + 12, box.dangerY - 3);
       }
 
-      // Live Finger-Tracked Drop Preview Ball & Vertical Dashed Line to Highest Ball Below aimX!
-      if (!gameOver && !slapMode) {
-        const clampedX = clampAimX(aimX, curTier);
-        const cr = tierRadius(curTier);
-        const popScale = dropCooldown > 0 ? Math.max(0.35, 1 - dropCooldown / DROP_COOLDOWN) : 1;
+      // Turret, Dotted Golden Trajectory Line, & Predicted Impact Spot
+      drawTurretAndTrajectory(ctx);
 
-        let targetY = jar.y + jar.h - 4;
-        let landsOnMatch = false;
-        for (const b of balls) {
-          if (b.age < 0.06) continue;
-          const dx = Math.abs(b.x - clampedX);
-          if (dx <= b.r) {
-            const dy = Math.sqrt(Math.max(0, b.r * b.r - dx * dx));
-            const topY = b.y - dy;
-            if (topY > jar.spawnY + cr * 0.35 && topY < targetY) {
-              targetY = topY;
-              landsOnMatch = (b.tier === curTier);
-            }
-          }
-        }
-
-        ctx.save();
-        ctx.setLineDash([5, 6]);
-        ctx.strokeStyle = landsOnMatch ? 'rgba(255, 212, 59, 0.9)' : 'rgba(255, 255, 255, 0.56)';
-        ctx.lineWidth = landsOnMatch ? 2.8 : 2;
-        ctx.beginPath();
-        ctx.moveTo(clampedX, jar.spawnY + cr * popScale);
-        ctx.lineTo(clampedX, targetY);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        // Crisp landing dot right on the highest ball below aimX (or jar floor)
-        ctx.fillStyle = landsOnMatch ? '#FFD43B' : 'rgba(255, 255, 255, 0.78)';
-        ctx.beginPath();
-        ctx.arc(clampedX, targetY, landsOnMatch ? 5.5 : 3.8, 0, Math.PI * 2);
-        ctx.fill();
-
-        // First-drop instant onboarding: downward pulsing chevrons + finger cue pointing straight to glowing match!
-        if (dropsMade === 0) {
-          const lineTop = jar.spawnY + cr + 24;
-          const lineBot = Math.max(lineTop + 40, targetY - 22);
-          const span = lineBot - lineTop;
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
-          for (let k = 0; k < 3; k++) {
-            const prog = ((t * 1.6) + k / 3) % 1;
-            const cyChev = lineTop + prog * span;
-            const alpha = Math.sin(prog * Math.PI) * 0.95;
-            ctx.strokeStyle = `rgba(255, 212, 59, ${alpha})`;
-            ctx.lineWidth = 3.2;
-            ctx.beginPath();
-            ctx.moveTo(clampedX - 8, cyChev - 6);
-            ctx.lineTo(clampedX, cyChev + 2);
-            ctx.lineTo(clampedX + 8, cyChev - 6);
-            ctx.stroke();
-          }
-
-          const cueY = Math.round(jar.y + Math.min(96, jar.h * 0.22));
-          drawBadge(ctx, jar.x + jar.w * 0.5, cueY, '◀ 👆 左右拖瞄准发光同款 · 松手合成! ▶', {
-            bg: 'rgba(15, 23, 42, 0.88)',
-            color: '#FEF08A',
-            border: '#FFD43B',
-            fontSize: 12.5,
-            h: 28,
-            padX: 10,
-          });
-
-          const fingerX = dragging ? clampedX : clampedX + Math.sin(t * 3.8) * 18;
-          ctx.font = '900 24px system-ui, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('👆', fingerX, cueY + 26);
-
-          if (landsOnMatch) {
-            const tagPop = 1 + Math.sin(t * 8) * 0.05;
-            ctx.save();
-            ctx.translate(clampedX, targetY - 22);
-            ctx.scale(tagPop, tagPop);
-            drawBadge(ctx, 0, 0, '✨ 点一下立合!', {
-              bg: 'rgba(245, 158, 11, 0.94)',
-              color: '#111827',
-              border: '#FFFBEB',
-              fontSize: 12.5,
-              h: 24,
-              padX: 10,
-            });
-            ctx.restore();
-          }
-        }
-        ctx.restore();
-
-        ctx.save();
-        ctx.globalAlpha = dropCooldown > 0 ? 0.68 : 1;
-        drawCandyBall(ctx, clampedX, jar.spawnY, cr * popScale, curTier);
-        ctx.restore();
-      }
-
-      // Balls inside jar (with soft pulsing white/gold outer halo on matching curTier targets!)
+      // Orbs inside chamber + pulsing golden '⚡可合!' halos on matching curTier orbs!
+      let labeledMatchCount = 0;
       for (const b of balls) {
-        if (!gameOver && !slapMode && b.tier === curTier && b.age > 0.08) {
-          const haloPulse = 0.52 + 0.34 * Math.sin(t * 7.5);
-          const haloR = b.r + 4.5 + Math.sin(t * 7.5) * 2;
+        const isMatchTarget = !gameOver && !b.isFlyingShot && b.tier === curTier && b.age > 0.1;
+        if (isMatchTarget) {
+          const haloPulse = 0.56 + 0.36 * Math.sin(t * 8);
+          const haloR = b.r + 4.8 + Math.sin(t * 8) * 2.2;
           ctx.save();
-          ctx.strokeStyle = `rgba(254, 240, 138, ${haloPulse})`;
+          ctx.strokeStyle = `rgba(255, 212, 59, ${haloPulse})`;
           ctx.lineWidth = 3.2;
           ctx.beginPath();
           ctx.arc(b.x, b.y, haloR, 0, Math.PI * 2);
           ctx.stroke();
+
           ctx.strokeStyle = `rgba(255, 255, 255, ${haloPulse * 0.65})`;
           ctx.lineWidth = 1.5;
           ctx.beginPath();
@@ -1029,58 +1629,101 @@ export function createDetail(progress, bridge) {
           ctx.stroke();
           ctx.restore();
         }
-        drawCandyBall(ctx, b.x, b.y, b.r, b.tier, b.rot, b.squash, slapMode);
+
+        // Motion wake on high-speed upward flying shots
+        if (b.isFlyingShot && b.shotGrace > 0) {
+          ctx.fillStyle = 'rgba(255, 212, 59, 0.24)';
+          ctx.beginPath();
+          ctx.arc(b.x - b.vx * 0.014, b.y - b.vy * 0.014, b.r * 0.78, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        drawCandyBall(ctx, b.x, b.y, b.r, b.tier, b.rot, b.squash);
+
+        if (isMatchTarget && (dragging || shotsMade <= 2) && labeledMatchCount < 3) {
+          labeledMatchCount++;
+          drawBadge(ctx, b.x, Math.max(box.y + 12, b.y - b.r - 6), '⚡可合!', {
+            bg: 'rgba(245, 158, 11, 0.94)',
+            color: '#111827',
+            border: '#FFFBEB',
+            fontSize: 10.5,
+            h: 18,
+            padX: 6,
+          });
+        }
       }
 
-      // Jar front glossy rim border
-      ctx.strokeStyle = slapMode ? '#FFD43B' : 'rgba(255,255,255,0.52)';
-      ctx.lineWidth = slapMode ? 4.5 : 3.5;
-      roundRectPath(ctx, jar.x, jar.y, jar.w, jar.h, 22);
+      // Active Giant Spinning Salted Fish Piercing Torpedo rocketing UPWARD!
+      if (fishTorpedo) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 212, 59, 0.85)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(fishTorpedo.x, fishTorpedo.y, 38 * box.scale, 0, Math.PI * 2);
+        ctx.stroke();
+        drawSprite(ctx, assets.getProp('prop_fish'), fishTorpedo.x, fishTorpedo.y, 92 * box.scale, 92 * box.scale, {
+          rot: fishTorpedo.rot,
+        });
+        ctx.restore();
+      }
+
+      // Neon Chamber Border (flashes crimson when danger countdown active!)
+      ctx.strokeStyle = dangerActive
+        ? `rgba(255, 89, 94, ${0.7 + 0.3 * Math.sin(t * 16)})`
+        : 'rgba(125, 211, 252, 0.65)';
+      ctx.lineWidth = dangerActive ? 4.2 : 3.2;
+      roundRectPath(ctx, box.x, box.y, box.w, box.h, 22);
       ctx.stroke();
       ctx.restore();
 
-      // Slapped flying balls + animated salted fish whack!
+      // Popped flying balls
       for (const f of flyingBalls) {
         ctx.save();
-        ctx.globalAlpha = Math.max(0, f.life);
-        drawCandyBall(ctx, f.x, f.y, f.r, f.tier, f.rot, 0.25);
+        ctx.globalAlpha = Math.max(0, Math.min(1, f.life * 1.4));
+        drawCandyBall(ctx, f.x, f.y, f.r, f.tier, f.rot, 0.24);
         ctx.restore();
       }
-      if (fishSwingFx) {
-        const p = 1 - fishSwingFx.timer / 0.42;
-        drawSprite(ctx, assets.getProp('prop_fish'), fishSwingFx.x + 28 - p * 40, fishSwingFx.y - 12, 92, 92, {
-          rot: -0.6 + p * 2.2,
-          alpha: Math.min(1, fishSwingFx.timer * 3),
-        });
-      }
 
-      // 4. Bottom 2 Free Per-Run Power Buttons (with celebratory pop when Salted Fish recharges!)
+      // 4. Bottom 2 Super Punchy Power Skill Buttons
       ctx.save();
       if (fishBtnPulse > 0) {
         const fpScale = 1 + Math.sin(fishBtnPulse * Math.PI) * 0.1;
-        const fcx = fishBtnRect.x + fishBtnRect.w / 2;
-        const fcy = fishBtnRect.y + fishBtnRect.h / 2;
+        const fcx = fishBtnRect.x + fishBtnRect.w * 0.5;
+        const fcy = fishBtnRect.y + fishBtnRect.h * 0.5;
         ctx.translate(fcx, fcy);
         ctx.scale(fpScale, fpScale);
         ctx.translate(-fcx, -fcy);
       }
-      drawPillButton(ctx, fishBtnRect, slapMode ? '点蛋拍飞!' : `咸鱼一拍 (${fishLeft}/3)`, {
+      drawPillButton(ctx, fishBtnRect, `咸鱼破阵炮 (x${fishLeft})`, {
         icon: '🐟',
-        bg: slapMode ? '#FFD43B' : fishLeft > 0 ? '#F59E0B' : '#475569',
-        bgBottom: slapMode ? '#EAB308' : fishLeft > 0 ? '#D97706' : '#334155',
-        text: slapMode || fishLeft > 0 ? '#111827' : '#94A3B8',
+        bg: fishLeft > 0 ? '#FFD43B' : '#475569',
+        bgBottom: fishLeft > 0 ? '#D97706' : '#334155',
+        text: fishLeft > 0 ? '#111827' : '#94A3B8',
         border: fishBtnPulse > 0 ? '#FEF08A' : '#FFFFFF',
-        fontSize: 14.5, radius: 18,
+        fontSize: 13.5,
+        radius: 18,
       });
       ctx.restore();
 
-      drawPillButton(ctx, shakeBtnRect, `摇一摇 (${shakeLeft})`, {
-        icon: '📳',
-        bg: shakeLeft > 0 ? '#38BDF8' : '#475569',
-        bgBottom: shakeLeft > 0 ? '#0284C7' : '#334155',
-        text: shakeLeft > 0 ? '#FFFFFF' : '#94A3B8',
-        fontSize: 15, radius: 18,
+      ctx.save();
+      if (gustBtnPulse > 0) {
+        const gpScale = 1 + Math.sin(gustBtnPulse * Math.PI) * 0.1;
+        const gcx = gustBtnRect.x + gustBtnRect.w * 0.5;
+        const gcy = gustBtnRect.y + gustBtnRect.h * 0.5;
+        ctx.translate(gcx, gcy);
+        ctx.scale(gpScale, gpScale);
+        ctx.translate(-gcx, -gcy);
+      }
+      drawPillButton(ctx, gustBtnRect, `猛推上顶 (x${gustLeft})`, {
+        icon: '🌪️',
+        bg: gustLeft > 0 ? '#38BDF8' : '#475569',
+        bgBottom: gustLeft > 0 ? '#0284C7' : '#334155',
+        text: gustLeft > 0 ? '#FFFFFF' : '#94A3B8',
+        border: gustBtnPulse > 0 ? '#BAE6FD' : '#FFFFFF',
+        fontSize: 14,
+        radius: 18,
       });
+      ctx.restore();
 
       juice.draw(ctx);
       ctx.restore();
@@ -1091,14 +1734,14 @@ export function createDetail(progress, bridge) {
       if (gameOver) {
         const best = TIERS[highestTier];
         resultBtns = drawResultCard(ctx, width, height, {
-          title: '🍉 Q弹合合战报',
+          title: '🎯 弹射合合战报',
           scoreText: `${score} 分`,
           badge: `最高合成 · ${best.name}`,
           subtitle: highestTier >= 10
-            ? '传说达成 · 合出巨型疯象莫比!'
+            ? '传说达成 · 弹射合出巨型疯象莫比!'
             : highestTier >= 6
               ? '已解锁主角蛋仔 · 冲刺巨型疯象!'
-              : '巧用咸鱼拍飞与摇罐 · 冲刺大蛋仔!',
+              : '善用反弹瞄准与咸鱼破阵炮冲刺高阶!',
           img: assets.get(best.cat, best.id),
           accent: '#FFD43B',
           btnLabel: '再来一局',

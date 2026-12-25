@@ -2,6 +2,7 @@ import { createAudio } from '../../../shared/audio.js';
 import {
   createJuice,
   drawBadge,
+  drawCachedBg,
   drawFeedFingerCue,
   drawFeedTrialBar,
   drawPillButton,

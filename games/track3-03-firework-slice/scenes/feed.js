@@ -3,6 +3,7 @@ import { createAudio } from '../../../shared/audio.js';
 import {
   createJuice,
   drawBadge,
+  drawCachedBg,
   drawFeedFingerCue,
   drawFeedTrialBar,
   drawPillButton,
@@ -98,15 +99,10 @@ export function createFeed(progress, bridge) {
       juice.floatText(pt.x, pt.y - 24, tier.label, '#FFD43B', 22);
     },
     draw(ctx, w, h) {
+      drawCachedBg(ctx, w, h, '#120422', '#75101F', '#3B0828');
+
       const safe = bridge.getSafeRect();
       const cx = w * 0.5;
-      const grad = ctx.createLinearGradient(0, 0, 0, h);
-      grad.addColorStop(0, '#120422');
-      grad.addColorStop(0.52, '#3B0828');
-      grad.addColorStop(1, '#75101F');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
-
       const roofY = Math.min(h * 0.65, ctaRect.y - 26);
       const midY = safe.top + 178 + Math.sin(t * 3.0) * 7;
       const rightSafe = bridge.getRightSafeX(midY + 40, 20);
@@ -116,22 +112,29 @@ export function createFeed(progress, bridge) {
       ctx.save();
       juice.applyShake(ctx, w, h);
 
-      // Subtle aurora glow + twinkling stars
-      const aurora = ctx.createRadialGradient(stageCx, h * 0.28, 20, stageCx, h * 0.28, w * 0.65);
-      aurora.addColorStop(0, 'rgba(192, 132, 252, 0.24)');
-      aurora.addColorStop(0.55, 'rgba(56, 189, 248, 0.11)');
-      aurora.addColorStop(1, 'rgba(20, 5, 31, 0)');
-      ctx.fillStyle = aurora;
-      ctx.fillRect(0, 0, w, h * 0.68);
+      // Subtle aurora glow + twinkling stars (opaque hex + globalAlpha -> zero translucent CanvasGradient!)
+      ctx.save();
+      ctx.fillStyle = '#38BDF8';
+      ctx.globalAlpha = 0.08;
+      ctx.beginPath();
+      ctx.ellipse(stageCx, h * 0.28, w * 0.58, h * 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#C084FC';
+      ctx.globalAlpha = 0.14;
+      ctx.beginPath();
+      ctx.ellipse(stageCx, h * 0.28, w * 0.36, h * 0.15, 0, 0, Math.PI * 2);
+      ctx.fill();
 
+      ctx.fillStyle = '#FFF3BF';
       for (let i = 0; i < 22; i++) {
         const sx = (i * 79 + 19) % w;
         const sy = (i * 97 + 40) % (h * 0.62);
-        ctx.fillStyle = `rgba(255,243,191,${0.25 + 0.5 * Math.abs(Math.sin(t * 2 + i))})`;
+        ctx.globalAlpha = 0.25 + 0.5 * Math.abs(Math.sin(t * 2 + i));
         ctx.beginPath();
         ctx.arc(sx, sy, 1.5 + (i % 2), 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.restore();
 
       // Rooftop silhouette + Cheering Eggies (strictly clear of right social column!)
       ctx.fillStyle = '#2B040E';
@@ -170,9 +173,11 @@ export function createFeed(progress, bridge) {
       og.addColorStop(0, '#FFFDF0');
       og.addColorStop(0.45, '#FFD43B');
       og.addColorStop(1, '#B91C1C');
-      ctx.fillStyle = og;
       ctx.beginPath();
       ctx.arc(0, 0, 40, 0, Math.PI * 2);
+      ctx.fillStyle = '#B91C1C';
+      ctx.fill();
+      ctx.fillStyle = og;
       ctx.fill();
       ctx.strokeStyle = '#FFF9DB';
       ctx.lineWidth = 3.5;

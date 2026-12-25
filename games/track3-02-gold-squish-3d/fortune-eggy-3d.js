@@ -88,6 +88,8 @@ function makeBackdropTexture() {
   c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d');
+  ctx.fillStyle = '#2B0409';
+  ctx.fillRect(0, 0, 512, 512);
   const g = ctx.createRadialGradient(256, 232, 28, 256, 256, 360);
   g.addColorStop(0, '#C91D22');
   g.addColorStop(0.46, '#7A0A17');
@@ -121,6 +123,8 @@ function makeEggyFaceTexture(palette, expression = 'happy') {
   const ctx = c.getContext('2d');
   ctx.scale(2, 2);
 
+  ctx.fillStyle = palette.body;
+  ctx.fillRect(0, 0, 512, 256);
   const bg = ctx.createLinearGradient(0, 0, 0, 256);
   bg.addColorStop(0, palette.belly);
   bg.addColorStop(0.22, palette.body);

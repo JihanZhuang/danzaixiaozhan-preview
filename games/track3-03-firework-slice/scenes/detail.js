@@ -3,6 +3,7 @@ import { createAudio } from '../../../shared/audio.js';
 import {
   createJuice,
   drawBadge,
+  drawCachedBg,
   drawResultCard,
   drawSoundButton,
   drawSprite,
@@ -130,25 +131,36 @@ function drawFirecrackerItem(ctx, x, y, r, rot) {
   ctx.restore();
 }
 
+function drawOpaqueHalo(ctx, rOuter, rInner, outerHex, innerHex, outerAlpha = 0.16, innerAlpha = 0.34) {
+  ctx.save();
+  ctx.fillStyle = outerHex;
+  ctx.globalAlpha = outerAlpha;
+  ctx.beginPath();
+  ctx.arc(0, 0, rOuter, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = innerHex;
+  ctx.globalAlpha = innerAlpha;
+  ctx.beginPath();
+  ctx.arc(0, 0, rInner, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 function drawRedLanternItem(ctx, x, y, r, rot) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(rot * 0.45);
-  const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, r * 1.45);
-  glow.addColorStop(0, 'rgba(255, 180, 70, 0.65)');
-  glow.addColorStop(1, 'rgba(239, 35, 60, 0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 1.45, 0, Math.PI * 2);
-  ctx.fill();
+  drawOpaqueHalo(ctx, r * 1.42, r * 1.12, '#EF233C', '#FFB446', 0.16, 0.32);
 
   const g = ctx.createRadialGradient(-r * 0.25, -r * 0.2, 3, 0, 0, r);
   g.addColorStop(0, '#FF8787');
   g.addColorStop(0.55, '#E03131');
   g.addColorStop(1, '#8C0B17');
-  ctx.fillStyle = g;
   ctx.beginPath();
   ctx.ellipse(0, 0, r * 1.05, r * 0.90, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#B91C1C';
+  ctx.fill();
+  ctx.fillStyle = g;
   ctx.fill();
   ctx.strokeStyle = '#FFD43B';
   ctx.lineWidth = 2.4;
@@ -174,23 +186,18 @@ function drawPeacockOrbItem(ctx, x, y, r, rot, time) {
   ctx.translate(x, y);
   ctx.rotate(rot * 0.6);
 
-  const glow = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.55);
-  glow.addColorStop(0, 'rgba(56, 189, 248, 0.68)');
-  glow.addColorStop(0.6, 'rgba(52, 211, 153, 0.25)');
-  glow.addColorStop(1, 'rgba(56, 189, 248, 0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 1.55, 0, Math.PI * 2);
-  ctx.fill();
+  drawOpaqueHalo(ctx, r * 1.52, r * 1.18, '#34D399', '#38BDF8', 0.18, 0.34);
 
   const g = ctx.createRadialGradient(-r * 0.28, -r * 0.28, 3, 0, 0, r);
   g.addColorStop(0, '#E0F2FE');
   g.addColorStop(0.38, '#06B6D4');
   g.addColorStop(0.76, '#0F766E');
   g.addColorStop(1, '#1E1B4B');
-  ctx.fillStyle = g;
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#0F766E';
+  ctx.fill();
+  ctx.fillStyle = g;
   ctx.fill();
   ctx.strokeStyle = '#FDE047';
   ctx.lineWidth = 2.8;
@@ -219,20 +226,16 @@ function drawEggyMortarItem(ctx, x, y, r, rot, eggyImg) {
   ctx.translate(x, y);
   ctx.rotate(rot * 0.35);
 
-  const glow = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.55);
-  glow.addColorStop(0, 'rgba(232, 121, 249, 0.65)');
-  glow.addColorStop(1, 'rgba(168, 85, 247, 0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 1.55, 0, Math.PI * 2);
-  ctx.fill();
+  drawOpaqueHalo(ctx, r * 1.50, r * 1.18, '#A855F7', '#E879F9', 0.18, 0.34);
 
   const tg = ctx.createLinearGradient(-r * 0.78, 0, r * 0.78, 0);
   tg.addColorStop(0, '#6B21A8');
   tg.addColorStop(0.5, '#C026D3');
   tg.addColorStop(1, '#581C87');
-  ctx.fillStyle = tg;
   roundRectPath(ctx, -r * 0.76, -r * 0.96, r * 1.52, r * 1.92, 12);
+  ctx.fillStyle = '#7E22CE';
+  ctx.fill();
+  ctx.fillStyle = tg;
   ctx.fill();
   ctx.strokeStyle = '#FFD43B';
   ctx.lineWidth = 2.8;
@@ -260,14 +263,7 @@ function drawDragonCannonItem(ctx, x, y, r, rot, time) {
   ctx.save();
   ctx.translate(x, y);
 
-  const aura = ctx.createRadialGradient(0, 0, r * 0.3, 0, 0, r * 1.75);
-  aura.addColorStop(0, 'rgba(254, 240, 138, 0.85)');
-  aura.addColorStop(0.55, 'rgba(245, 158, 11, 0.38)');
-  aura.addColorStop(1, 'rgba(245, 158, 11, 0)');
-  ctx.fillStyle = aura;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 1.75, 0, Math.PI * 2);
-  ctx.fill();
+  drawOpaqueHalo(ctx, r * 1.70, r * 1.30, '#F59E0B', '#FEF08A', 0.20, 0.38);
 
   ctx.save();
   ctx.rotate(time * 4.2);
@@ -286,9 +282,11 @@ function drawDragonCannonItem(ctx, x, y, r, rot, time) {
   dg.addColorStop(0.35, '#FDE047');
   dg.addColorStop(0.78, '#D97706');
   dg.addColorStop(1, '#991B1B');
-  ctx.fillStyle = dg;
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#D97706';
+  ctx.fill();
+  ctx.fillStyle = dg;
   ctx.fill();
   ctx.strokeStyle = '#FFFBEB';
   ctx.lineWidth = 3;
@@ -316,14 +314,7 @@ function drawFountainBoxItem(ctx, it, time) {
   ctx.translate(x, y);
   ctx.scale(pulse, pulse);
 
-  const aura = ctx.createRadialGradient(0, 0, r * 0.25, 0, 0, r * 1.9);
-  aura.addColorStop(0, 'rgba(125, 211, 252, 0.90)');
-  aura.addColorStop(0.5, 'rgba(244, 114, 182, 0.48)');
-  aura.addColorStop(1, 'rgba(56, 189, 248, 0)');
-  ctx.fillStyle = aura;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 1.9, 0, Math.PI * 2);
-  ctx.fill();
+  drawOpaqueHalo(ctx, r * 1.82, r * 1.34, '#F472B6', '#7DD3FC', 0.22, 0.40);
 
   ctx.save();
   ctx.rotate(Math.sin(rot) * 0.22);
@@ -348,8 +339,10 @@ function drawFountainBoxItem(ctx, it, time) {
   bg.addColorStop(0, '#0284C7');
   bg.addColorStop(0.5, '#EC4899');
   bg.addColorStop(1, '#F59E0B');
-  ctx.fillStyle = bg;
   roundRectPath(ctx, -r * 0.92, -r * 0.82, r * 1.84, r * 1.64, 13);
+  ctx.fillStyle = '#DB2777';
+  ctx.fill();
+  ctx.fillStyle = bg;
   ctx.fill();
   ctx.strokeStyle = '#FFFBEB';
   ctx.lineWidth = 3.2;
@@ -394,15 +387,7 @@ function drawPhoenixKingDrum(ctx, it, time, eggyImg) {
   ctx.save();
   ctx.translate(x, y);
 
-  const aura = ctx.createRadialGradient(0, 0, r * 0.35, 0, 0, r * 1.85);
-  aura.addColorStop(0, 'rgba(255, 251, 235, 0.90)');
-  aura.addColorStop(0.45, 'rgba(244, 114, 182, 0.48)');
-  aura.addColorStop(0.75, 'rgba(56, 189, 248, 0.28)');
-  aura.addColorStop(1, 'rgba(56, 189, 248, 0)');
-  ctx.fillStyle = aura;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 1.85, 0, Math.PI * 2);
-  ctx.fill();
+  drawOpaqueHalo(ctx, r * 1.80, r * 1.32, '#38BDF8', '#F472B6', 0.18, 0.36);
 
   const flap = Math.sin(time * 7) * 0.16;
   for (const s of [-1, 1]) {
@@ -413,12 +398,14 @@ function drawPhoenixKingDrum(ctx, it, time, eggyImg) {
     wg.addColorStop(0, '#FFD43B');
     wg.addColorStop(0.6, '#FB7185');
     wg.addColorStop(1, '#38BDF8');
-    ctx.fillStyle = wg;
     ctx.beginPath();
     ctx.moveTo(r * 0.72, -6);
     ctx.quadraticCurveTo(r * 1.48, -r * 0.68, r * 1.56, -r * 0.14);
     ctx.quadraticCurveTo(r * 1.28, r * 0.26, r * 0.72, 12);
     ctx.closePath();
+    ctx.fillStyle = '#FB7185';
+    ctx.fill();
+    ctx.fillStyle = wg;
     ctx.fill();
     ctx.restore();
   }
@@ -432,9 +419,11 @@ function drawPhoenixKingDrum(ctx, it, time, eggyImg) {
   dg.addColorStop(0.35, '#FFD43B');
   dg.addColorStop(0.75, '#EC4899');
   dg.addColorStop(1, '#7E22CE');
-  ctx.fillStyle = dg;
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#9333EA';
+  ctx.fill();
+  ctx.fillStyle = dg;
   ctx.fill();
 
   ctx.strokeStyle = '#FFFBEB';
@@ -503,15 +492,14 @@ function drawColossalFinaleDrum(ctx, drum, finaleHits, finaleTimer, time, eggyIm
   ctx.save();
   ctx.translate(drum.x, drum.y);
 
-  // Rotating golden-crimson god-rays behind drum
+  // Rotating golden-crimson god-rays behind drum (opaque hex + globalAlpha!)
   ctx.save();
   ctx.rotate(time * 1.15);
   const rayCount = 12;
   for (let k = 0; k < rayCount; k++) {
     ctx.rotate((Math.PI * 2) / rayCount);
-    ctx.fillStyle = k % 2 === 0
-      ? `rgba(253, 224, 71, ${0.14 + whiteGoldHeat * 0.16})`
-      : 'rgba(239, 35, 60, 0.12)';
+    ctx.fillStyle = k % 2 === 0 ? '#FDE047' : '#EF233C';
+    ctx.globalAlpha = k % 2 === 0 ? 0.14 + whiteGoldHeat * 0.16 : 0.12;
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(-14, -effR * 2.35);
@@ -521,16 +509,8 @@ function drawColossalFinaleDrum(ctx, drum, finaleHits, finaleTimer, time, eggyIm
   }
   ctx.restore();
 
-  // Blazing radial aura
-  const aura = ctx.createRadialGradient(0, 0, effR * 0.3, 0, 0, effR * 2.05);
-  aura.addColorStop(0, `rgba(255, 255, 240, ${0.75 + whiteGoldHeat * 0.22})`);
-  aura.addColorStop(0.45, 'rgba(250, 204, 21, 0.55)');
-  aura.addColorStop(0.75, 'rgba(220, 38, 38, 0.28)');
-  aura.addColorStop(1, 'rgba(220, 38, 38, 0)');
-  ctx.fillStyle = aura;
-  ctx.beginPath();
-  ctx.arc(0, 0, effR * 2.05, 0, Math.PI * 2);
-  ctx.fill();
+  // Blazing halo (zero translucent CanvasGradient!)
+  drawOpaqueHalo(ctx, effR * 1.92, effR * 1.38, '#DC2626', '#FACC15', 0.22, 0.42 + whiteGoldHeat * 0.16);
 
   // Twin orbiting golden dragon crests
   for (const s of [-1, 1]) {
@@ -541,12 +521,14 @@ function drawColossalFinaleDrum(ctx, drum, finaleHits, finaleTimer, time, eggyIm
     wg.addColorStop(0, '#FFFBEB');
     wg.addColorStop(0.5, '#FFD43B');
     wg.addColorStop(1, '#EF233C');
-    ctx.fillStyle = wg;
     ctx.beginPath();
     ctx.moveTo(effR * 0.72, -10);
     ctx.quadraticCurveTo(effR * 1.48, -effR * 0.72, effR * 1.52, -effR * 0.12);
     ctx.quadraticCurveTo(effR * 1.25, effR * 0.32, effR * 0.72, 14);
     ctx.closePath();
+    ctx.fillStyle = '#F59E0B';
+    ctx.fill();
+    ctx.fillStyle = wg;
     ctx.fill();
     ctx.restore();
   }
@@ -561,9 +543,11 @@ function drawColossalFinaleDrum(ctx, drum, finaleHits, finaleTimer, time, eggyIm
   dg.addColorStop(0.28 + whiteGoldHeat * 0.22, '#FEF08A');
   dg.addColorStop(0.68, '#F59E0B');
   dg.addColorStop(1, '#991B1B');
-  ctx.fillStyle = dg;
   ctx.beginPath();
   ctx.arc(0, 0, effR, 0, Math.PI * 2);
+  ctx.fillStyle = '#B91C1C';
+  ctx.fill();
+  ctx.fillStyle = dg;
   ctx.fill();
 
   ctx.strokeStyle = '#FFFBEB';
@@ -1657,15 +1641,6 @@ export function createDetail(progress, bridge) {
     ctx.restore();
   }
 
-  const skyCache = {
-    ctx: null,
-    key: '',
-    normal: null,
-    frenzy: null,
-    lv5: null,
-    finale: null,
-  };
-
   function spawnOpeningFireworks() {
     const specs = [
       { type: 'cracker', xFrac: 0.23, yFrac: 0.63, peakFrac: 0.30, vx: 14, r: 28, rot: -0.22, vrot: 2.1 },
@@ -2024,72 +1999,46 @@ export function createDetail(progress, bridge) {
       const frenzy = phase === 'play' && (timeLeft <= 10 || fountainFrenzyTimer > 0 || finaleDrumActive);
       const tier = EVO_TIERS[currentTierLv - 1];
 
+      // 1. Offscreen-baked Night Sky (evolves into Aurora Night at Lv.5 & Golden-Crimson during Finale — 100% immune to C2D-06 & shake seams!)
+      if (finaleSpotlightBlend > 0.5) {
+        drawCachedBg(ctx, w, h, '#220309', '#9A3412', '#6B0A1A');
+      } else if (currentTierLv >= 5) {
+        drawCachedBg(ctx, w, h, '#1E0836', '#831843', '#4C1D95');
+      } else if (frenzy) {
+        drawCachedBg(ctx, w, h, '#28052A', '#75101E', '#5A0C22');
+      } else {
+        drawCachedBg(ctx, w, h, '#11041E', '#75101E', '#380720');
+      }
+
       ctx.save();
       juice.applyShake(ctx, w, h);
 
-      // 1. Night Sky (evolves into Aurora Night at Lv.5 and Golden-Crimson Spotlight during Finale!)
-      const skyKey = `${w}|${h}`;
-      if (skyCache.ctx !== ctx || skyCache.key !== skyKey) {
-        skyCache.ctx = ctx;
-        skyCache.key = skyKey;
-
-        const gNorm = ctx.createLinearGradient(0, 0, 0, h);
-        gNorm.addColorStop(0, '#11041E');
-        gNorm.addColorStop(0.56, '#380720');
-        gNorm.addColorStop(1, '#75101E');
-        skyCache.normal = gNorm;
-
-        const gFrenzy = ctx.createLinearGradient(0, 0, 0, h);
-        gFrenzy.addColorStop(0, '#28052A');
-        gFrenzy.addColorStop(0.56, '#5A0C22');
-        gFrenzy.addColorStop(1, '#75101E');
-        skyCache.frenzy = gFrenzy;
-
-        const gLv5 = ctx.createLinearGradient(0, 0, 0, h);
-        gLv5.addColorStop(0, '#1E0836');
-        gLv5.addColorStop(0.48, '#4C1D95');
-        gLv5.addColorStop(1, '#831843');
-        skyCache.lv5 = gLv5;
-
-        const gFinale = ctx.createLinearGradient(0, 0, 0, h);
-        gFinale.addColorStop(0, '#220309');
-        gFinale.addColorStop(0.46, '#6B0A1A');
-        gFinale.addColorStop(1, '#9A3412');
-        skyCache.finale = gFinale;
-      }
-      ctx.fillStyle = finaleSpotlightBlend > 0.5
-        ? skyCache.finale
-        : (currentTierLv >= 5 ? skyCache.lv5 : (frenzy ? skyCache.frenzy : skyCache.normal));
-      ctx.fillRect(0, 0, w, h);
-
-      // Golden-Crimson Slow-Motion Spotlight Backdrop during Endgame Finale!
+      // Golden-Crimson Slow-Motion Spotlight Backdrop during Endgame Finale (opaque hex + globalAlpha -> zero CanvasGradient!)
       if (finaleSpotlightBlend > 0.02) {
         ctx.save();
-        ctx.globalAlpha = finaleSpotlightBlend;
-        const spot = ctx.createRadialGradient(
-          finaleDrum.x,
-          finaleDrum.y,
-          18,
-          finaleDrum.x,
-          finaleDrum.y,
-          Math.max(w, h) * 0.65
-        );
-        spot.addColorStop(0, 'rgba(254, 240, 138, 0.36)');
-        spot.addColorStop(0.42, 'rgba(220, 38, 38, 0.24)');
-        spot.addColorStop(1, 'rgba(10, 2, 8, 0.62)');
-        ctx.fillStyle = spot;
-        ctx.fillRect(0, 0, w, h);
+        const maxSpan = Math.max(w, h);
+        ctx.fillStyle = '#DC2626';
+        ctx.globalAlpha = finaleSpotlightBlend * 0.18;
+        ctx.beginPath();
+        ctx.arc(finaleDrum.x, finaleDrum.y, maxSpan * 0.56, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FEF08A';
+        ctx.globalAlpha = finaleSpotlightBlend * 0.24;
+        ctx.beginPath();
+        ctx.arc(finaleDrum.x, finaleDrum.y, maxSpan * 0.28, 0, Math.PI * 2);
+        ctx.fill();
         ctx.restore();
       }
 
       // Lv.5 Golden-Violet Aurora Borealis Ribbons
       if (auroraBlend > 0.02) {
         ctx.save();
-        ctx.globalAlpha = auroraBlend * 0.55;
-        const auroraCols = ['rgba(253, 224, 71, 0.35)', 'rgba(192, 132, 252, 0.40)', 'rgba(56, 189, 248, 0.30)'];
+        const auroraHex = ['#FDE047', '#C084FC', '#38BDF8'];
+        const auroraAlphas = [0.19, 0.22, 0.16];
         for (let band = 0; band < 3; band++) {
           const baseY = safe.top + 88 + band * 36;
-          ctx.fillStyle = auroraCols[band];
+          ctx.fillStyle = auroraHex[band];
+          ctx.globalAlpha = auroraBlend * auroraAlphas[band];
           ctx.beginPath();
           ctx.moveTo(0, baseY);
           for (let x = 0; x <= w; x += 32) {
@@ -2106,11 +2055,11 @@ export function createDetail(progress, bridge) {
 
       // Twinkling stars
       ctx.save();
+      ctx.fillStyle = '#FFF3BF';
       for (let i = 0; i < 26; i++) {
         const sx = (i * 83.7 + 15) % w;
         const sy = safe.top + 56 + ((i * 109.3) % Math.max(120, h * 0.55));
-        const tw = 0.22 + 0.58 * Math.abs(Math.sin(time * 2.4 + i));
-        ctx.fillStyle = `rgba(255,243,191,${tw})`;
+        ctx.globalAlpha = 0.22 + 0.58 * Math.abs(Math.sin(time * 2.4 + i));
         ctx.beginPath();
         ctx.arc(sx, sy, 1.3 + (i % 2), 0, Math.PI * 2);
         ctx.fill();
@@ -2138,14 +2087,10 @@ export function createDetail(progress, bridge) {
         ctx.save();
         for (const sideX of [16, w - 16]) {
           const dir = sideX < w * 0.5 ? 1 : -1;
-          const fg = ctx.createRadialGradient(sideX, h * 0.76, 4, sideX, h * 0.76, 72);
-          fg.addColorStop(0, 'rgba(254, 240, 138, 0.85)');
-          fg.addColorStop(0.5, 'rgba(56, 189, 248, 0.42)');
-          fg.addColorStop(1, 'rgba(56, 189, 248, 0)');
-          ctx.fillStyle = fg;
-          ctx.beginPath();
-          ctx.arc(sideX, h * 0.76, 72, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.save();
+          ctx.translate(sideX, h * 0.76);
+          drawOpaqueHalo(ctx, 70, 40, '#38BDF8', '#FEF08A', 0.22, 0.44);
+          ctx.restore();
 
           for (let sp = 0; sp < 5; sp++) {
             const p = ((time * 3.5 + sp * 0.2) % 1);
@@ -2413,14 +2358,16 @@ export function createDetail(progress, bridge) {
       ctx.fill();
 
       if (tierProg > 0.02) {
-        const eg = ctx.createLinearGradient(evoX, hudY, evoX + evoW, hudY);
-        eg.addColorStop(0, tier.barStart);
-        eg.addColorStop(1, tier.barEnd);
-        ctx.fillStyle = eg;
-        ctx.globalAlpha = 0.42;
-        roundRectPath(ctx, evoX + 2, hudY - hudH * 0.5 + 2, Math.max(16, (evoW - 4) * tierProg), hudH - 4, 14);
+        const fw = Math.max(16, (evoW - 4) * tierProg);
+        ctx.save();
+        ctx.globalAlpha = 0.44;
+        ctx.fillStyle = tier.barStart;
+        roundRectPath(ctx, evoX + 2, hudY - hudH * 0.5 + 2, fw, hudH - 4, 14);
         ctx.fill();
-        ctx.globalAlpha = 1;
+        ctx.fillStyle = tier.barEnd;
+        roundRectPath(ctx, evoX + 2, hudY - hudH * 0.5 + 2, fw, Math.max(10, (hudH - 4) * 0.54), 11);
+        ctx.fill();
+        ctx.restore();
       }
 
       ctx.strokeStyle = tier.accent;

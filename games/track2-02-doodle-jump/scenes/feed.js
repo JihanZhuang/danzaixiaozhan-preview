@@ -1,7 +1,7 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank } from '../../../shared/assets.js';
 import {
-  roundRectPath, hitRect, drawSprite, drawPillButton,
+  drawCachedBg, roundRectPath, hitRect, drawSprite, drawPillButton,
   drawBadge, drawFeedFingerCue, drawFeedTrialBar, createJuice,
 } from '../../../shared/canvas-ui.js';
 
@@ -52,12 +52,7 @@ export function createFeed(progress, bridge) {
       const safe = bridge.getSafeRect();
       const cx = w * 0.5;
       const inSpace = alt > 230;
-      const grad = ctx.createLinearGradient(0, 0, 0, h);
-      grad.addColorStop(0, inSpace ? '#0F172A' : '#0284C7');
-      grad.addColorStop(0.55, inSpace ? '#1E3A8A' : '#38BDF8');
-      grad.addColorStop(1, '#BAE6FD');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
+      drawCachedBg(ctx, w, h, inSpace ? '#0F172A' : '#0284C7', '#BAE6FD', inSpace ? '#1E3A8A' : '#38BDF8');
 
       ctx.save();
       juice.applyShake(ctx, w, h);
@@ -124,13 +119,13 @@ export function createFeed(progress, bridge) {
       roundRectPath(ctx, springX - 24, spTop - 6, 48, 11, 5);
       ctx.fill(); ctx.strokeStyle = '#FCE7F3'; ctx.lineWidth = 2; ctx.stroke();
 
-      // Eggy Yellow + Spring Rocket Boost Flame
+      // Eggy Yellow + Spring Rocket Boost Flame (layered solid/rgba cones — C2D-06 safe)
       const eggyY = spTop - 44 - Math.max(Math.abs(Math.sin(t * 5.2)) * 38, boost > 0 ? Math.sin(boost * Math.PI) * 124 : 0);
       if (boost > 0) {
-        const fg = ctx.createLinearGradient(springX, eggyY + 24, springX, eggyY + 96);
-        fg.addColorStop(0, '#FEF08A'); fg.addColorStop(0.5, '#F97316'); fg.addColorStop(1, 'rgba(239,68,68,0)');
-        ctx.fillStyle = fg;
+        ctx.fillStyle = 'rgba(249, 115, 22, 0.78)';
         ctx.beginPath(); ctx.moveTo(springX - 20, eggyY + 26); ctx.lineTo(springX + 20, eggyY + 26); ctx.lineTo(springX, eggyY + 98); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#FEF08A';
+        ctx.beginPath(); ctx.moveTo(springX - 11, eggyY + 26); ctx.lineTo(springX + 11, eggyY + 26); ctx.lineTo(springX, eggyY + 66); ctx.closePath(); ctx.fill();
       }
       drawSprite(ctx, assets.getEggy('yellow', 'pose'), springX, eggyY, 96, 96, {
         scaleX: boost > 0 ? 0.9 : 1, scaleY: boost > 0 ? 1.14 : 1,

@@ -1,6 +1,7 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank } from '../../../shared/assets.js';
 import {
+  drawCachedBg,
   roundRectPath,
   hitRect,
   drawSprite,
@@ -35,8 +36,6 @@ export function createFeed(progress, bridge) {
   let shotEggy = 'yellow';
   let taps = 0;
   let ctaRect = { x: 75, y: 520, w: 240, h: 60 };
-  let bgCacheKey = '';
-  let bgGrad = null;
 
   return {
     playable() { return true; },
@@ -86,16 +85,7 @@ export function createFeed(progress, bridge) {
     },
     draw(ctx, w, h) {
       const safe = bridge.getSafeRect();
-      const key = `${w}|${h}`;
-      if (key !== bgCacheKey) {
-        bgCacheKey = key;
-        bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-        bgGrad.addColorStop(0, '#0f172a');
-        bgGrad.addColorStop(0.55, '#1e1b4b');
-        bgGrad.addColorStop(1, '#111827');
-      }
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, w, h);
+      drawCachedBg(ctx, w, h, '#0f172a', '#111827', '#1e1b4b');
 
       const cx = w * 0.5;
       const towerY = safe.top + 188;

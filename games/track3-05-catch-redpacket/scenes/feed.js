@@ -3,6 +3,7 @@ import { createAudio } from '../../../shared/audio.js';
 import {
   createJuice,
   drawBadge,
+  drawCachedBg,
   drawFeedFingerCue,
   drawFeedTrialBar,
   drawPillButton,
@@ -32,10 +33,12 @@ function drawCaishenWingedCrown(ctx, cx, cy, scale = 1) {
   const g = ctx.createLinearGradient(0, -24, 0, 8);
   g.addColorStop(0, '#FF595E');
   g.addColorStop(1, '#9B0A1A');
-  ctx.fillStyle = g;
   ctx.beginPath();
   ctx.arc(0, 3, 24, Math.PI, 0);
   ctx.closePath();
+  ctx.fillStyle = '#9B0A1A';
+  ctx.fill();
+  ctx.fillStyle = g;
   ctx.fill();
   ctx.strokeStyle = '#FFD43B';
   ctx.lineWidth = 2.6;
@@ -174,21 +177,31 @@ export function createFeed(progress, bridge) {
       juice.floatText(pt.x, pt.y - 26, callouts[(taps - 1) % callouts.length], '#FFD43B', 24);
     },
     draw(ctx, w, h) {
+      // Offscreen-baked full-bleed background clear (-28..w+28, -28..h+28) -> 100% immune to C2D-06 & shake seams!
+      drawCachedBg(ctx, w, h, '#3B050C', '#290308', '#6B0B17');
+
       const safe = bridge.getSafeRect();
       const cx = w * 0.5;
       const centerY = safe.top + 104 + (ctaRect.y - 38 - (safe.top + 104)) * 0.52;
       const rightSafe = bridge.getRightSafeX(centerY, 20);
       const stageCx = Math.min(cx, (20 + rightSafe) * 0.5);
 
-      const bg = ctx.createRadialGradient(stageCx, centerY, 24, stageCx, centerY, h * 0.7);
-      bg.addColorStop(0, '#8F111E');
-      bg.addColorStop(0.58, '#540812');
-      bg.addColorStop(1, '#290308');
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, w, h);
-
       ctx.save();
       juice.applyShake(ctx, w, h);
+
+      // Warm imperial plaza spotlight glow (opaque hex + globalAlpha -> zero CanvasGradient!)
+      ctx.save();
+      ctx.fillStyle = '#991B1B';
+      ctx.globalAlpha = 0.34;
+      ctx.beginPath();
+      ctx.arc(stageCx, centerY, h * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#B91C1C';
+      ctx.globalAlpha = 0.24;
+      ctx.beginPath();
+      ctx.arc(stageCx, centerY, h * 0.24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
 
       // Temple plaza courtyard grid tiles
       ctx.strokeStyle = 'rgba(255, 212, 59, 0.12)';

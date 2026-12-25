@@ -1,64 +1,179 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank } from '../../../shared/assets.js';
 import {
-  roundRectPath, hitRect, drawSprite, drawPillButton,
+  drawCachedBg, roundRectPath, hitRect, drawSprite, drawPillButton,
   drawBadge, drawFeedFingerCue, drawFeedTrialBar, createJuice,
 } from '../../../shared/canvas-ui.js';
 
 const MERGE_TIERS = [
-  { lv: 1, name: '蛋小黄', r: 28, ring: '#FACC15', cat: 'eggies', id: 'yellow_pose' },
-  { lv: 2, name: '蛋小粉', r: 35, ring: '#F472B6', cat: 'eggies', id: 'pink_pose' },
-  { lv: 3, name: '爆破大师', r: 43, ring: '#38BDF8', cat: 'survivors', id: 'bomber' },
-  { lv: 4, name: '疯象王', r: 54, ring: '#C084FC', cat: 'hunters', id: 'elephant' },
+  { lv: 1, name: '蛋小黄', r: 27, fill: '#FFF3BF', rim: '#FACC15', cat: 'eggies', id: 'yellow_pose' },
+  { lv: 2, name: '蛋小粉', r: 34, fill: '#FFD6E8', rim: '#F472B6', cat: 'eggies', id: 'pink_pose' },
+  { lv: 3, name: '爆破大师', r: 42, fill: '#BAE6FD', rim: '#38BDF8', cat: 'survivors', id: 'bomber' },
+  { lv: 4, name: '巨型疯象王', r: 52, fill: '#FDE68A', rim: '#EAB308', cat: 'hunters', id: 'elephant' },
 ];
 
-function drawMergeOrb(ctx, img, x, y, r, ringColor, jiggle = 0) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(1 + jiggle, 1 - jiggle * 0.85);
-  const g = ctx.createRadialGradient(-r * 0.3, -r * 0.35, 3, 0, 0, r);
-  g.addColorStop(0, 'rgba(255, 255, 255, 0.52)');
-  g.addColorStop(0.7, 'rgba(30, 27, 75, 0.45)');
-  g.addColorStop(1, ringColor);
-  ctx.fillStyle = g;
-  ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2.4; ctx.stroke();
-  drawSprite(ctx, img, 0, 2, r * 1.58, r * 1.58);
-  ctx.restore();
-}
+const NEIGHBOR_SPECS = [
+  { key: 'doc', r: 20, fill: '#A7F3D0', rim: '#10B981', cat: 'survivors', id: 'doctor' },
+  { key: 'blue', r: 26, fill: '#CCF2FF', rim: '#0284C7', cat: 'eggies', id: 'blue_pose' },
+  { key: 'mag', r: 25, fill: '#E9D5FF', rim: '#A855F7', cat: 'survivors', id: 'magician' },
+  { key: 'green', r: 21, fill: '#D3F9D8', rim: '#40C057', cat: 'eggies', id: 'green_happy' },
+];
 
 export function createFeed(progress, bridge) {
   const audio = progress.audio || (progress.audio = createAudio('../../shared/sfx/'));
   const assets = progress.assets || (progress.assets = createAssetBank('../../shared/assets/'));
   const juice = createJuice();
+
   assets.preload([
-    ['eggies', 'yellow_pose'], ['eggies', 'pink_pose'], ['eggies', 'blue_pose'],
-    ['survivors', 'doctor'], ['survivors', 'bomber'], ['hunters', 'elephant'],
+    ...MERGE_TIERS.map((m) => [m.cat, m.id]),
+    ...NEIGHBOR_SPECS.map((n) => [n.cat, n.id]),
   ]);
 
-  let t = 0, taps = 0, tierIdx = 0, dropP = -1, jiggle = 0;
-  let ctaRect = { x: 75, y: 520, w: 240, h: 60 };
+  // Offscreen hex-primed orb cache (100% immune to C2D-06 gradient alpha bleed!)
+  const orbCache = new Map();
+
+  function ensureOrbSprite(key, spec, isCrown = false) {
+    let entry = orbCache.get(key);
+    if (!entry) {
+      const size = 144;
+      const cx = size * 0.5;
+      const cy = size * 0.5;
+      const R = size * 0.44;
+      const c = document.createElement('canvas');
+      c.width = size;
+      c.height = size;
+      const octx = c.getContext('2d');
+      if (octx) {
+        // Prime opaque hex fill first (C2D-06 safe!)
+        octx.fillStyle = spec.fill;
+        octx.beginPath();
+        octx.arc(cx, cy, R, 0, Math.PI * 2);
+        octx.fill();
+
+        const g = octx.createRadialGradient(cx - R * 0.28, cy - R * 0.28, R * 0.08, cx, cy, R);
+        g.addColorStop(0, '#FFFFFF');
+        g.addColorStop(0.32, spec.fill);
+        g.addColorStop(1, spec.rim);
+        octx.fillStyle = g;
+        octx.beginPath();
+        octx.arc(cx, cy, R, 0, Math.PI * 2);
+        octx.fill();
+
+        octx.strokeStyle = spec.rim;
+        octx.lineWidth = 4.5;
+        octx.beginPath();
+        octx.arc(cx, cy, R - 2, 0, Math.PI * 2);
+        octx.stroke();
+
+        octx.fillStyle = 'rgba(255, 255, 255, 0.48)';
+        octx.beginPath();
+        octx.ellipse(cx - R * 0.34, cy - R * 0.36, R * 0.24, R * 0.13, -Math.PI * 0.22, 0, Math.PI * 2);
+        octx.fill();
+      }
+      entry = { size, R, baseCanvas: c, fullCanvas: null, isCrown };
+      orbCache.set(key, entry);
+    }
+
+    if (!entry.fullCanvas) {
+      const img = assets.get(spec.cat, spec.id);
+      if (img && img.complete && img.naturalWidth > 0) {
+        const { size, R } = entry;
+        const cx = size * 0.5;
+        const cy = size * 0.5;
+        const fc = document.createElement('canvas');
+        fc.width = size;
+        fc.height = size;
+        const fctx = fc.getContext('2d');
+        if (fctx) {
+          fctx.drawImage(entry.baseCanvas, 0, 0);
+          drawSprite(fctx, img, cx, cy + 2, R * 1.56, R * 1.56);
+          fctx.strokeStyle = '#FFFFFF';
+          fctx.lineWidth = 2.4;
+          fctx.beginPath();
+          fctx.arc(cx, cy, R - 1.5, 0, Math.PI * 2);
+          fctx.stroke();
+          if (entry.isCrown) {
+            fctx.font = `900 ${Math.round(R * 0.42)}px system-ui, sans-serif`;
+            fctx.textAlign = 'center';
+            fctx.textBaseline = 'middle';
+            fctx.fillText('👑', cx, cy - R * 0.72);
+          }
+          entry.fullCanvas = fc;
+        }
+      }
+    }
+    return entry;
+  }
+
+  function drawFeedOrb(ctx, key, spec, x, y, r, jiggle = 0, isCrown = false) {
+    const entry = ensureOrbSprite(key, spec, isCrown);
+    const src = entry.fullCanvas || entry.baseCanvas;
+    const diam = r / 0.44;
+    const half = diam * 0.5;
+    ctx.save();
+    ctx.translate(x, y);
+    if (Math.abs(jiggle) > 0.002) {
+      ctx.scale(1 + jiggle, 1 - jiggle * 0.82);
+    }
+    ctx.drawImage(src, -half, -half, diam, diam);
+    ctx.restore();
+  }
+
+  let t = 0;
+  let taps = 0;
+  let tierIdx = 0;
+  let shotP = -1;
+  let shotTierIdx = 0;
+  let jiggle = 0;
+  let turretRecoil = 0;
+  let ceilingFlash = 0;
+  let ctaRect = { x: 75, y: 520, w: 244, h: 60 };
+
+  function resolveShotImpact(stageCx, targetY) {
+    const prevIdx = shotTierIdx;
+    const nextIdx = prevIdx >= MERGE_TIERS.length - 1 ? 1 : prevIdx + 1;
+    tierIdx = nextIdx;
+    const evolved = MERGE_TIERS[tierIdx];
+    jiggle = 0.28;
+    ceilingFlash = 1;
+    audio.playCombo('pop', taps, 0.86);
+    audio.playCombo('combo', taps, 0.82);
+    if (evolved.lv === 4) audio.play('firework', 0.82);
+
+    juice.hitStop(0.026);
+    juice.punch(9, 0, -1, 0.02);
+    juice.slash(stageCx, targetY, -0.35, 78, '#FFFBEB', 6.5);
+    juice.ring(stageCx, targetY, evolved.r * 2.1, evolved.rim);
+    juice.burst(stageCx, targetY, 20, [evolved.rim, evolved.fill, '#FFD43B', '#FFFFFF'], 250, 6.5);
+    const callout = evolved.lv === 4
+      ? '👑 Q弹升阶! 巨型疯象王!'
+      : `⚡ Q弹升阶! ${evolved.name}`;
+    juice.floatText(stageCx, targetY + evolved.r * 0.25, callout, '#FEF08A', 23);
+  }
+
+  let lastStageCx = 195;
+  let lastTargetY = 230;
 
   return {
     playable() { return true; },
     layout(w, h) {
       const safe = bridge.getSafeRect();
       const ctaY = Math.min(safe.bottom - 68, h * 0.74);
-      const safeW = bridge.getSymSafeWidth(ctaY + 31, 20);
-      const bw = Math.min(264, Math.max(180, safeW - 12));
+      const safeW = bridge.getSymSafeWidth(ctaY + 30, 18);
+      const bw = Math.min(268, Math.max(184, safeW - 12));
       ctaRect = { x: w * 0.5 - bw * 0.5, y: ctaY, w: bw, h: 60 };
     },
     update(dt) {
       t += dt;
-      jiggle = Math.max(0, jiggle - dt * 3.6);
-      if (dropP >= 0) {
-        dropP += dt * 5.8;
-        if (dropP >= 1) {
-          dropP = -1;
-          tierIdx = taps > 3 ? (taps % 3) + 1 : Math.min(MERGE_TIERS.length - 1, tierIdx + 1);
-          jiggle = 0.24;
-          audio.playCombo('combo', taps, 0.82);
-          if (MERGE_TIERS[tierIdx].lv === 4) audio.play('coin', 0.72, 1.12);
+      jiggle = Math.max(0, jiggle - dt * 3.4);
+      turretRecoil = Math.max(0, turretRecoil - dt * 6.5);
+      ceilingFlash = Math.max(0, ceilingFlash - dt * 4.2);
+
+      if (shotP >= 0) {
+        shotP += dt * 7.2;
+        if (shotP >= 1) {
+          shotP = -1;
+          resolveShotImpact(lastStageCx, lastTargetY);
         }
       }
       juice.update(dt);
@@ -66,81 +181,233 @@ export function createFeed(progress, bridge) {
     pointer(type, pt) {
       if (type !== 'pointerdown') return;
       audio.unlock();
-      if (hitRect(pt, ctaRect)) { audio.play('win', 0.68); bridge.enterDetail(); return; }
-      if (dropP >= 0) tierIdx = Math.min(MERGE_TIERS.length - 1, tierIdx + 1);
+      if (hitRect(pt, ctaRect)) {
+        audio.play('win', 0.72);
+        bridge.enterDetail();
+        return;
+      }
+      // If a previous shot was mid-air, complete its evolution first so rapid taps stay crisp
+      if (shotP >= 0) {
+        shotP = -1;
+        resolveShotImpact(lastStageCx, lastTargetY);
+      }
       taps++;
       progress.feedTaps = taps;
-      dropP = 0;
-      const nextLv = Math.min(4, taps <= 3 ? taps + 1 : (taps % 3) + 2);
-      const nextSpec = MERGE_TIERS[nextLv - 1];
-      audio.play('pop', 0.80, 1.06);
-      juice.punch(7, 0, 1, 0.018);
-      juice.burst(pt.x, pt.y, 16, [nextSpec.ring, '#FFD43B', '#FFFFFF', '#38BDF8']);
-      juice.ring(pt.x, pt.y, 86, nextSpec.ring);
-      const msg = nextLv === 4 ? '🍉 合出巨型疯象王 Lv.MAX!' : `✨ 合成进阶 Lv.${nextLv} ${nextSpec.name}!`;
-      juice.floatText(pt.x, pt.y - 24, msg, '#FEF08A', 23);
+      shotTierIdx = tierIdx;
+      shotP = 0;
+      turretRecoil = 1;
+      audio.play('boing', 0.78, 1.16);
+      juice.burst(lastStageCx, ctaRect.y - 84, 10, ['#FFD43B', '#38BDF8', '#FFFFFF'], 170, 4.5);
     },
     draw(ctx, w, h) {
+      // 1. VERY FIRST draw call: offscreen-baked background (zero C2D-06 ghosting!)
+      drawCachedBg(ctx, w, h, '#0B1026', '#1A113A', '#131B42');
+
       const safe = bridge.getSafeRect();
       const cx = w * 0.5;
-      const grad = ctx.createLinearGradient(0, 0, 0, h);
-      grad.addColorStop(0, '#0F172A'); grad.addColorStop(0.55, '#1E1B4B'); grad.addColorStop(1, '#171136');
-      ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
 
-      const boxTop = safe.top + 128, boxBot = ctaRect.y - 46;
+      const boxTop = safe.top + 104;
+      const boxBot = ctaRect.y - 44;
+      const boxH = Math.max(210, boxBot - boxTop);
       const rightSafe = bridge.getRightSafeX((boxTop + boxBot) * 0.5, 16);
       const stageCx = Math.min(cx, (20 + rightSafe) * 0.5);
-      const boxW = Math.min(252, rightSafe - 24), boxX = stageCx - boxW * 0.5;
+      const boxW = Math.min(264, rightSafe - 24);
+      const boxX = stageCx - boxW * 0.5;
+
+      const cur = MERGE_TIERS[tierIdx];
+      const topCeilY = boxTop + 10;
+      const targetY = topCeilY + cur.r + 4;
+      const launcherY = boxTop + boxH - 28;
+      lastStageCx = stageCx;
+      lastTargetY = targetY;
 
       ctx.save();
       juice.applyShake(ctx, w, h);
-      ctx.fillStyle = 'rgba(30, 41, 59, 0.52)';
-      roundRectPath(ctx, boxX, boxTop, boxW, Math.max(190, boxBot - boxTop), 20);
-      ctx.fill(); ctx.strokeStyle = 'rgba(125, 211, 252, 0.72)'; ctx.lineWidth = 3; ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(251, 113, 133, 0.55)'; ctx.lineWidth = 1.8; ctx.setLineDash([7, 6]);
-      ctx.beginPath(); ctx.moveTo(boxX + 12, boxTop + 44); ctx.lineTo(boxX + boxW - 12, boxTop + 44); ctx.stroke();
+      // 2. Bouncy Upper Merge Chamber
+      ctx.fillStyle = 'rgba(13, 20, 48, 0.72)';
+      roundRectPath(ctx, boxX, boxTop, boxW, boxH, 22);
+      ctx.fill();
+
+      // Top Arched Ceiling Bumper Bar
+      ctx.fillStyle = ceilingFlash > 0
+        ? `rgba(253, 224, 71, ${0.35 + ceilingFlash * 0.5})`
+        : 'rgba(56, 189, 248, 0.28)';
+      roundRectPath(ctx, boxX + 8, boxTop + 4, boxW - 16, 10, 5);
+      ctx.fill();
+
+      // Left & Right Neon Side Bumpers
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.78)';
+      ctx.lineWidth = 3.2;
+      roundRectPath(ctx, boxX, boxTop, boxW, boxH, 22);
+      ctx.stroke();
+
+      // Bottom Danger Line above turret
+      const dangerY = launcherY - 46;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(251, 113, 133, 0.45)';
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([7, 6]);
+      ctx.beginPath();
+      ctx.moveTo(boxX + 12, dangerY);
+      ctx.lineTo(boxX + boxW - 12, dangerY);
+      ctx.stroke();
       ctx.setLineDash([]);
-
-      const cur = MERGE_TIERS[tierIdx];
-      const previewX = stageCx + Math.sin(t * 2.4) * 14, previewY = boxTop + 20;
-      const targetY = boxBot - cur.r - 10;
-
-      ctx.strokeStyle = 'rgba(253, 224, 71, 0.45)'; ctx.lineWidth = 2; ctx.setLineDash([5, 5]);
-      ctx.beginPath(); ctx.moveTo(previewX, previewY + 18); ctx.lineTo(previewX, targetY - cur.r); ctx.stroke();
-      ctx.setLineDash([]);
-
-      const dropY = dropP >= 0 ? previewY + (targetY - previewY) * dropP : previewY;
-      const dropX = dropP >= 0 ? previewX + (stageCx - previewX) * dropP : previewX;
-      drawMergeOrb(ctx, assets.get(cur.cat, cur.id), dropX, dropY, Math.min(26, cur.r * 0.82), cur.ring, 0);
-
-      const jig = Math.sin(jiggle * Math.PI * 3) * jiggle + Math.sin(t * 4.2) * 0.03;
-      drawMergeOrb(ctx, assets.get('eggies', 'blue_pose'), boxX + 42, boxBot - 34, 27, '#38BDF8', -jig * 0.6);
-      drawMergeOrb(ctx, assets.get('survivors', 'doctor'), boxX + boxW - 42, boxBot - 36, 29, '#34D399', -jig * 0.6);
-      drawMergeOrb(ctx, assets.get(cur.cat, cur.id), stageCx, targetY, cur.r, cur.ring, jig);
-      if (taps === 0) drawFeedFingerCue(ctx, stageCx, targetY - 6, t, '点一下落球合成');
       ctx.restore();
 
-      ctx.save();
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.font = '900 28px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
-      ctx.lineWidth = 7; ctx.strokeStyle = 'rgba(15, 23, 42, 0.90)';
-      ctx.strokeText('惊魂夜 24 蛋：Q弹合合乐', cx, safe.top + 32, w - 24);
-      ctx.fillStyle = '#FFFFFF'; ctx.fillText('惊魂夜 24 蛋：Q弹合合乐', cx, safe.top + 32, w - 24);
+      // 3. Upper Eggy Cluster Hugging the Top Ceiling!
+      const jig = Math.sin(jiggle * Math.PI * 3) * jiggle + Math.sin(t * 4.4) * 0.028;
+      const n0 = NEIGHBOR_SPECS[0];
+      const n1 = NEIGHBOR_SPECS[1];
+      const n2 = NEIGHBOR_SPECS[2];
+      const n3 = NEIGHBOR_SPECS[3];
+      drawFeedOrb(ctx, n0.key, n0, boxX + 28, topCeilY + n0.r + 34, n0.r, -jig * 0.5);
+      drawFeedOrb(ctx, n3.key, n3, boxX + boxW - 28, topCeilY + n3.r + 34, n3.r, -jig * 0.5);
+      drawFeedOrb(ctx, n1.key, n1, stageCx - cur.r - n1.r + 4, topCeilY + n1.r + 3, n1.r, -jig * 0.65);
+      drawFeedOrb(ctx, n2.key, n2, stageCx + cur.r + n2.r - 4, topCeilY + n2.r + 3, n2.r, -jig * 0.65);
 
-      drawBadge(ctx, cx, safe.top + 72, '🍉 一路合出巨型疯象王! 点一下试合大蛋仔', {
-        bg: 'rgba(15, 23, 42, 0.84)', color: '#FFD43B', border: 'rgba(255, 212, 59, 0.58)',
-        fontSize: 13.5, h: 31, maxWidth: bridge.getSymSafeWidth(safe.top + 72, 14),
+      // Pulsing golden match halo around the center target Eggy orb
+      const haloPulse = 0.55 + 0.35 * Math.sin(t * 7.5);
+      const haloR = cur.r + 5 + Math.sin(t * 7.5) * 2.2;
+      ctx.strokeStyle = `rgba(255, 212, 59, ${haloPulse})`;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(stageCx, targetY, haloR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      drawFeedOrb(ctx, `tier_${tierIdx}`, cur, stageCx, targetY, cur.r, jig, cur.lv === 4);
+
+      // Mini '⚡可合!' tag on matching top orb
+      drawBadge(ctx, stageCx, targetY - cur.r - 8, '⚡同款可合!', {
+        bg: 'rgba(245, 158, 11, 0.94)',
+        color: '#111827',
+        border: '#FFFBEB',
+        fontSize: 11.5,
+        h: 20,
+        padX: 8,
       });
+
+      // 4. Dotted Golden Laser Trajectory Line Aiming UPWARD from Bottom Cannon
+      const swayAngle = shotP >= 0 ? 0 : Math.sin(t * 2.6) * 0.07;
+      const aimStartX = stageCx + Math.sin(swayAngle) * 18;
+      const aimStartY = launcherY - 20;
+      const aimEndX = stageCx;
+      const aimEndY = targetY + cur.r + 4;
+      const segDx = aimEndX - aimStartX;
+      const segDy = aimEndY - aimStartY;
+      const segLen = Math.hypot(segDx, segDy);
+
+      if (segLen > 14) {
+        const step = 16;
+        const phase = (t * 96) % step;
+        for (let d = phase; d < segLen - 6; d += step) {
+          const u = d / segLen;
+          const px = aimStartX + segDx * u;
+          const py = aimStartY + segDy * u;
+          const dotAlpha = 0.45 + 0.5 * (1 - Math.abs(u - 0.5));
+          ctx.fillStyle = `rgba(255, 212, 59, ${dotAlpha})`;
+          ctx.beginPath();
+          ctx.arc(px, py, 3.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 5. Bottom Party Slingshot / Neon Cannon Turret Aiming UPWARD
+      const recoilY = turretRecoil * 7;
+      ctx.save();
+      ctx.translate(stageCx, launcherY + recoilY);
+      // Neon base pedestal
+      ctx.fillStyle = '#1E293B';
+      roundRectPath(ctx, -34, 4, 68, 16, 8);
+      ctx.fill();
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      // Rotating upward cannon barrel
+      ctx.save();
+      ctx.rotate(swayAngle);
+      ctx.fillStyle = '#334155';
+      roundRectPath(ctx, -20, -28, 40, 32, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#FFD43B';
+      ctx.lineWidth = 2.8;
+      ctx.stroke();
+
+      // Upward chevron accent on barrel
+      ctx.strokeStyle = '#FEF08A';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-8, -18);
+      ctx.lineTo(0, -25);
+      ctx.lineTo(8, -18);
+      ctx.stroke();
+      ctx.restore();
+      ctx.restore();
+
+      // 6. Loaded Orb inside Turret OR Flying Shot Orb Rocketing UPWARD!
+      if (shotP >= 0) {
+        const shotSpec = MERGE_TIERS[shotTierIdx];
+        const ease = 1 - (1 - shotP) * (1 - shotP);
+        const sy = launcherY - 8 + (targetY - (launcherY - 8)) * ease;
+        const shotR = Math.min(24, shotSpec.r * 0.78);
+        // Upward speed trail
+        ctx.fillStyle = 'rgba(255, 212, 59, 0.28)';
+        ctx.beginPath();
+        ctx.ellipse(stageCx, sy + shotR * 0.9, shotR * 0.55, shotR * 1.15, 0, 0, Math.PI * 2);
+        ctx.fill();
+        drawFeedOrb(ctx, `tier_${shotTierIdx}`, shotSpec, stageCx, sy, shotR, -0.14, shotSpec.lv === 4);
+      } else {
+        const loadR = Math.min(22, cur.r * 0.74);
+        drawFeedOrb(ctx, `tier_${tierIdx}`, cur, stageCx, launcherY - 4 + recoilY, loadR, 0, cur.lv === 4);
+      }
+
+      if (taps === 0) {
+        drawFeedFingerCue(ctx, stageCx, launcherY - 14, t, '点一下往上发射合成!');
+      }
+      ctx.restore();
+
+      // 7. Headline, Sub-badge, Trial Progress Bar & CTA Button
+      ctx.save();
+      const headMaxW = bridge.getSymSafeWidth(safe.top + 30, 14);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '900 26px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = 'rgba(11, 16, 38, 0.92)';
+      ctx.strokeText('往上发射 · Q弹合出巨无霸!', cx, safe.top + 30, headMaxW);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText('往上发射 · Q弹合出巨无霸!', cx, safe.top + 30, headMaxW);
+
+      drawBadge(ctx, cx, safe.top + 68, '🎯 弹射冲顶连环爆 · 一发爽合24蛋仔', {
+        bg: 'rgba(15, 23, 42, 0.86)',
+        color: '#FFD43B',
+        border: 'rgba(255, 212, 59, 0.62)',
+        fontSize: 13.5,
+        h: 30,
+        maxWidth: bridge.getSymSafeWidth(safe.top + 68, 14),
+      });
+
       drawFeedTrialBar(ctx, cx, ctaRect.y - 20, taps, 3, {
-        idleText: '👆 点玻璃罐落球试合成', progressPrefix: '🍉 合成进阶',
-        doneText: '👑 疯象王已解锁! 点下方爽合24角色', maxWidth: Math.min(268, bridge.getSymSafeWidth(ctaRect.y - 20, 16)),
+        idleText: '👆 点画面往上发射试合成',
+        progressPrefix: '🚀 Q弹升阶',
+        doneText: '👑 巨无霸已觉醒! 点下方全屏爽射',
+        maxWidth: Math.min(274, bridge.getSymSafeWidth(ctaRect.y - 20, 16)),
       });
 
       const pulse = 1 + Math.sin(t * 5.2) * 0.028;
-      ctx.translate(cx, ctaRect.y + ctaRect.h * 0.5); ctx.scale(pulse, pulse); ctx.translate(-cx, -(ctaRect.y + ctaRect.h * 0.5));
-      drawPillButton(ctx, ctaRect, '进场爽合大蛋 ▶', { bg: '#FFD43B', bgBottom: '#F59E0B', text: '#111827', fontSize: 21, shimmer: t });
+      ctx.translate(cx, ctaRect.y + ctaRect.h * 0.5);
+      ctx.scale(pulse, pulse);
+      ctx.translate(-cx, -(ctaRect.y + ctaRect.h * 0.5));
+      drawPillButton(ctx, ctaRect, '进全屏爽射合合乐', {
+        bg: '#FFD43B',
+        bgBottom: '#F59E0B',
+        text: '#111827',
+        fontSize: 20,
+        shimmer: t,
+      });
       ctx.restore();
+
       juice.draw(ctx);
     },
     cancel() {},

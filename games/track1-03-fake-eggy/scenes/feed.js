@@ -1,6 +1,7 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank } from '../../../shared/assets.js';
 import {
+  drawCachedBg,
   hitRect,
   drawSprite,
   drawPillButton,
@@ -51,8 +52,6 @@ export function createFeed(progress, bridge) {
   let floorDepth = 0;
   let taps = 0;
   let ctaRect = { x: 75, y: 520, w: 240, h: 60 };
-  let bgCacheKey = '';
-  let bgGrad = null;
 
   const RING_COLORS = [
     { top: '#38BDF8', side: '#0369A1' },
@@ -101,16 +100,7 @@ export function createFeed(progress, bridge) {
     },
     draw(ctx, w, h) {
       const safe = bridge.getSafeRect();
-      const key = `${w}|${h}`;
-      if (key !== bgCacheKey) {
-        bgCacheKey = key;
-        bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-        bgGrad.addColorStop(0, '#090d1f');
-        bgGrad.addColorStop(0.5, '#1b1440');
-        bgGrad.addColorStop(1, '#260d18');
-      }
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, w, h);
+      drawCachedBg(ctx, w, h, '#090d1f', '#260d18', '#1b1440');
 
       const cx = w * 0.5;
       const topRingY = safe.top + 236;
@@ -190,16 +180,20 @@ export function createFeed(progress, bridge) {
       const ey = topRingY + ry * 0.65 - 30 - hop;
       const heroId = HERO_CYCLE[taps % HERO_CYCLE.length];
 
-      // Blazing fiery meteor tail + golden aura
-      const flameGrad = ctx.createLinearGradient(stageCx, ey - 74, stageCx, ey + 28);
-      flameGrad.addColorStop(0, 'rgba(249, 115, 22, 0)');
-      flameGrad.addColorStop(0.55, 'rgba(251, 146, 60, 0.36)');
-      flameGrad.addColorStop(1, 'rgba(250, 204, 21, 0.58)');
-      ctx.fillStyle = flameGrad;
+      // Blazing fiery meteor tail + golden aura (layered rgba shapes — zero CanvasGradient / C2D-06 safe)
+      ctx.fillStyle = 'rgba(251, 146, 60, 0.32)';
       ctx.beginPath();
       ctx.moveTo(stageCx - 38, ey + 6);
       ctx.quadraticCurveTo(stageCx, ey - 86, stageCx + 38, ey + 6);
       ctx.arc(stageCx, ey + 4, 42, 0, Math.PI);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.48)';
+      ctx.beginPath();
+      ctx.moveTo(stageCx - 26, ey + 6);
+      ctx.quadraticCurveTo(stageCx, ey - 52, stageCx + 26, ey + 6);
+      ctx.arc(stageCx, ey + 4, 30, 0, Math.PI);
       ctx.closePath();
       ctx.fill();
 

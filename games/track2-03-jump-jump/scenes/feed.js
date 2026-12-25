@@ -1,7 +1,7 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank } from '../../../shared/assets.js';
 import {
-  roundRectPath, hitRect, drawSprite, drawPillButton,
+  drawCachedBg, roundRectPath, hitRect, drawSprite, drawPillButton,
   drawBadge, drawFeedFingerCue, drawFeedTrialBar, createJuice,
 } from '../../../shared/canvas-ui.js';
 
@@ -89,9 +89,7 @@ export function createFeed(progress, bridge) {
     draw(ctx, w, h) {
       const safe = bridge.getSafeRect();
       const cx = w * 0.5;
-      const grad = ctx.createLinearGradient(0, 0, 0, h);
-      grad.addColorStop(0, '#1E1B4B'); grad.addColorStop(0.55, '#4338CA'); grad.addColorStop(1, '#312E81');
-      ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
+      drawCachedBg(ctx, w, h, '#1E1B4B', '#312E81', '#4338CA');
 
       const baseY = Math.min(ctaRect.y - 92, safe.top + 318);
       const rightSafe = bridge.getRightSafeX(baseY - 70, 22);

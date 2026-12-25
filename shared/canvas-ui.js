@@ -2,6 +2,51 @@
  * Canvas 2D UI, Game-Feel (Hitstop / Recoil / Camera Punch / Slash Sparks), & Result Card helpers.
  * Everything renders onto the single <canvas> (no HTML DOM overlays inside games).
  */
+const _bgCanvasCache = new Map();
+
+/**
+ * Offscreen-baked vertical background painter (immune to Douyin Native 2D C2D-06
+ * gradient-alpha-bleed AND Android cross-frame CanvasGradient caching issues).
+ * Extends 28px beyond viewport edges so camera shake never exposes border seams.
+ */
+export function drawCachedBg(ctx, w, h, topColor = '#0F172A', bottomColor = '#1E1B4B', midColor = null) {
+  const key = `${topColor}|${midColor || ''}|${bottomColor}`;
+  let off = _bgCanvasCache.get(key);
+  if (!off && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+    if (_bgCanvasCache.size >= 24) {
+      const firstKey = _bgCanvasCache.keys().next().value;
+      _bgCanvasCache.delete(firstKey);
+    }
+    const c = document.createElement('canvas');
+    c.width = 16;
+    c.height = 256;
+    const octx = c.getContext('2d');
+    if (octx) {
+      // Prime actual fill alpha to 1.0 before gradient fill (C2D-06 safe!)
+      octx.fillStyle = topColor;
+      octx.fillRect(0, 0, 16, 256);
+      const g = octx.createLinearGradient(0, 0, 0, 256);
+      g.addColorStop(0, topColor);
+      if (midColor) g.addColorStop(0.52, midColor);
+      g.addColorStop(1, bottomColor);
+      octx.fillStyle = g;
+      octx.fillRect(0, 0, 16, 256);
+      off = c;
+      _bgCanvasCache.set(key, off);
+    }
+  }
+  ctx.save();
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  if (off) {
+    ctx.drawImage(off, -28, -28, w + 56, h + 56);
+  } else {
+    ctx.fillStyle = topColor;
+    ctx.fillRect(-28, -28, w + 56, h + 56);
+  }
+  ctx.restore();
+}
+
 export function roundRectPath(ctx, x, y, w, h, r) {
   const rr = Math.max(0, Math.min(r, w / 2, h / 2));
   ctx.beginPath();
@@ -56,15 +101,18 @@ export function drawPillButton(ctx, rect, label, opts = {}) {
     roundRectPath(ctx, rect.x, rect.y + 6, rect.w, rect.h, radius);
     ctx.fill();
   }
-  const grad = ctx.createLinearGradient(rect.x, rect.y + dy, rect.x, rect.y + rect.h + dy);
-  grad.addColorStop(0, bg);
-  grad.addColorStop(1, bgBottom);
-  ctx.fillStyle = grad;
+  // Layered opaque 3D toy-pill fill (zero CanvasGradient -> 100% immune to C2D-06 alpha bleed on iOS/Android!)
+  ctx.fillStyle = bgBottom;
   roundRectPath(ctx, rect.x, rect.y + dy, rect.w, rect.h, radius);
   ctx.fill();
 
-  ctx.fillStyle = 'rgba(255,255,255,0.28)';
-  roundRectPath(ctx, rect.x + 8, rect.y + dy + 4, rect.w - 16, rect.h * 0.38, radius);
+  const upperH = Math.max(Math.min(rect.h, radius * 1.15), rect.h - 5);
+  ctx.fillStyle = bg;
+  roundRectPath(ctx, rect.x, rect.y + dy, rect.w, upperH, radius);
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(255,255,255,0.26)';
+  roundRectPath(ctx, rect.x + 8, rect.y + dy + 4, Math.max(8, rect.w - 16), rect.h * 0.36, radius);
   ctx.fill();
 
   // Animated diagonal specular light-sweep (clamped strictly inside straight pill interior — zero ctx.clip()!)
@@ -663,14 +711,15 @@ export function drawResultCard(ctx, w, h, cfg) {
   const cx = (w - cw) / 2;
   const cy = (h - ch) / 2;
 
-  const grad = ctx.createLinearGradient(cx, cy, cx, cy + ch);
-  grad.addColorStop(0, '#1E293B');
-  grad.addColorStop(1, '#0F172A');
-  ctx.fillStyle = grad;
+  ctx.fillStyle = '#0F172A';
   roundRectPath(ctx, cx, cy, cw, ch, 28);
+  ctx.fill();
+  ctx.fillStyle = '#1E293B';
+  roundRectPath(ctx, cx + 4, cy + 4, cw - 8, Math.round(ch * 0.56), 24);
   ctx.fill();
   ctx.strokeStyle = accent;
   ctx.lineWidth = 4;
+  roundRectPath(ctx, cx, cy, cw, ch, 28);
   ctx.stroke();
 
   // Top banner (strictly fitted within card top)
@@ -742,8 +791,6 @@ export function createStandardFeed({ title, tagline, cta = '点击开玩', bgTop
     let bounce = 0;
     let ctaRect = { x: 0, y: 0, w: 220, h: 64 };
     let taps = 0;
-    let cachedFeedH = 0;
-    let cachedFeedGrad = null;
 
     return {
       playable() { return true; },
@@ -776,14 +823,7 @@ export function createStandardFeed({ title, tagline, cta = '点击开玩', bgTop
         juice.floatText(pt.x, pt.y - 24, 'Q弹!', accent, 24);
       },
       draw(ctx, w, h) {
-        if (!cachedFeedGrad || cachedFeedH !== h) {
-          cachedFeedH = h;
-          cachedFeedGrad = ctx.createLinearGradient(0, 0, 0, h);
-          cachedFeedGrad.addColorStop(0, bgTop);
-          cachedFeedGrad.addColorStop(1, bgBottom);
-        }
-        ctx.fillStyle = cachedFeedGrad;
-        ctx.fillRect(0, 0, w, h);
+        drawCachedBg(ctx, w, h, bgTop, bgBottom);
 
         ctx.save();
         for (let i = 0; i < 16; i++) {

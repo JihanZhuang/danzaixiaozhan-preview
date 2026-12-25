@@ -1,6 +1,7 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank, HUNTERS } from '../../../shared/assets.js';
 import {
+  drawCachedBg,
   roundRectPath,
   hitRect,
   drawSprite,
@@ -135,7 +136,6 @@ export function createDetail(progress, bridge) {
   let bounceCycle = 0.25; // 0..1 parabolic hop (touchdown at 1.0 -> 0.0)
   let touching = false;
   let holdPointerId = null;
-  let keySpinDir = 0;
   let lastPtX = 195;
   let lastPtY = 420;
   let swipeAnchorX = 195;
@@ -164,9 +164,6 @@ export function createDetail(progress, bridge) {
 
   let soundRect = null;
   let resultBtnRect = null;
-  let bgCacheKey = '';
-  let bgGrad = null;
-  let colFadeGrad = null;
 
   function triggerGroundPound() {
     if (phase !== 'play' || graceTimer > 0 || poundActive || feverTimer > 0) return;
@@ -174,30 +171,6 @@ export function createDetail(progress, bridge) {
     hasInteracted = true;
     fishSpin = 0;
     audio.play('rocket', 0.55, 1.32);
-  }
-
-  function onKeyDown(e) {
-    if (!bridge.isDetailActive?.()) return;
-    if (e.key === ' ' || e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
-      triggerGroundPound();
-    } else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
-      keySpinDir = 1;
-      hasInteracted = true;
-    } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
-      keySpinDir = -1;
-      hasInteracted = true;
-    }
-  }
-
-  function onKeyUp(e) {
-    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A' || e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
-      keySpinDir = 0;
-    }
-  }
-
-  if (typeof window !== 'undefined') {
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
   }
 
   function computeTowerMetrics() {
@@ -330,7 +303,6 @@ export function createDetail(progress, bridge) {
     feversTriggered = 0;
     nextFloorToGen = 1;
     activeChapter = 0;
-    bgCacheKey = '';
 
     rings.length = 0;
     wedgeDebris.length = 0;
@@ -344,7 +316,6 @@ export function createDetail(progress, bridge) {
     bounceCycle = 0.18;
     touching = false;
     holdPointerId = null;
-    keySpinDir = 0;
     touchX = cx;
     manualSpinVel = 0;
     hasInteracted = false;
@@ -558,7 +529,6 @@ export function createDetail(progress, bridge) {
       });
 
       activeChapter = (activeChapter + 1) % CHAPTER_PALETTES.length;
-      bgCacheKey = '';
       goldFlash = 1.0;
 
       audio.play('firework', 0.92, 1.02);
@@ -655,7 +625,6 @@ export function createDetail(progress, bridge) {
   function layout(w, h) {
     W = w;
     H = h;
-    bgCacheKey = '';
     computeTowerMetrics();
     if (!layoutReady) {
       layoutReady = true;
@@ -708,15 +677,12 @@ export function createDetail(progress, bridge) {
     }
 
     // 1:1 Horizontal Tower Rotation + Flick Momentum
-    if (keySpinDir !== 0) {
-      rotateVisibleRings(keySpinDir * 3.1 * simDt);
-    }
     if (!touching && Math.abs(manualSpinVel) > 0.02) {
       rotateVisibleRings(manualSpinVel * simDt);
       manualSpinVel *= Math.exp(-10.5 * simDt);
     }
     // Auto-spin is 0 on Floors 1..10, and pauses 100% (0.0) whenever player's finger is touching the screen!
-    if (!touching && keySpinDir === 0) {
+    if (!touching) {
       const rotCount = Math.min(rings.length, MAX_VISIBLE_RINGS + 3);
       for (let i = 0; i < rotCount; i++) {
         if (rings[i].rotSpeed !== 0) {
@@ -1019,20 +985,7 @@ export function createDetail(progress, bridge) {
 
   function drawTowerAndRings(ctx, w, h) {
     const pal = CHAPTER_PALETTES[activeChapter % CHAPTER_PALETTES.length];
-    const key = `${w}|${h}|${activeChapter}`;
-    if (key !== bgCacheKey) {
-      bgCacheKey = key;
-      bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-      bgGrad.addColorStop(0, pal.bgTop);
-      bgGrad.addColorStop(0.5, pal.bgMid);
-      bgGrad.addColorStop(1, pal.bgBot);
-
-      colFadeGrad = ctx.createLinearGradient(0, 0, 0, 78);
-      colFadeGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-      colFadeGrad.addColorStop(1, pal.bgBot);
-    }
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, w, h);
+    drawCachedBg(ctx, w, h, pal.bgTop, pal.bgBot, pal.bgMid);
 
     let maxVisIdx = -1;
     const cap = Math.min(rings.length, MAX_VISIBLE_RINGS);
@@ -1108,11 +1061,17 @@ export function createDetail(progress, bridge) {
     ctx.lineTo(cx + colHalfW, lastRingY);
     ctx.stroke();
 
-    if (lastRingY < h && colFadeGrad) {
+    if (lastRingY < h) {
       ctx.save();
-      ctx.translate(0, lastRingY - 70);
-      ctx.fillStyle = colFadeGrad;
-      ctx.fillRect(cx - colHalfW - 4, 0, colHalfW * 2 + 8, 80);
+      ctx.fillStyle = pal.bgBot;
+      const fx = cx - colHalfW - 4;
+      const fw = colHalfW * 2 + 8;
+      const fy = lastRingY - 70;
+      const alphas = [0.22, 0.48, 0.76, 1.0];
+      for (let s = 0; s < 4; s++) {
+        ctx.globalAlpha = alphas[s];
+        ctx.fillRect(fx, fy + s * 20, fw, 21);
+      }
       ctx.restore();
     }
     ctx.restore();
@@ -1533,7 +1492,6 @@ export function createDetail(progress, bridge) {
     touching = false;
     poundActive = false;
     holdPointerId = null;
-    keySpinDir = 0;
   }
 
   return {

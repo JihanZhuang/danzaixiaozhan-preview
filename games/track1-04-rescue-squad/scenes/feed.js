@@ -1,6 +1,7 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank } from '../../../shared/assets.js';
 import {
+  drawCachedBg,
   roundRectPath,
   hitRect,
   drawSprite,
@@ -33,8 +34,6 @@ export function createFeed(progress, bridge) {
   let hop = 0;
   let taps = 0;
   let ctaRect = { x: 75, y: 520, w: 240, h: 60 };
-  let bgCacheKey = '';
-  let bgGrad = null;
 
   return {
     playable() { return true; },
@@ -72,16 +71,7 @@ export function createFeed(progress, bridge) {
     },
     draw(ctx, w, h) {
       const safe = bridge.getSafeRect();
-      const key = `${w}|${h}`;
-      if (key !== bgCacheKey) {
-        bgCacheKey = key;
-        bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-        bgGrad.addColorStop(0, '#090d24');
-        bgGrad.addColorStop(0.55, '#1b143b');
-        bgGrad.addColorStop(1, '#100a26');
-      }
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, w, h);
+      drawCachedBg(ctx, w, h, '#090d24', '#100a26', '#1b143b');
 
       ctx.save();
       juice.applyShake(ctx, w, h);
@@ -103,17 +93,21 @@ export function createFeed(progress, bridge) {
         ctx.stroke();
       }
 
-      // Shadowy Clown lurking at upper-left with crimson vision cone
+      // Shadowy Clown lurking at upper-left with crimson vision cone (layered rgba — C2D-06 safe)
       const hx = Math.max(54, w * 0.21);
       const hy = safe.top + 148 + Math.sin(t * 2.4) * 5;
-      const redCone = ctx.createLinearGradient(hx, hy, hx + 92, hy + 76);
-      redCone.addColorStop(0, 'rgba(239, 68, 68, 0.34)');
-      redCone.addColorStop(1, 'rgba(239, 68, 68, 0)');
-      ctx.fillStyle = redCone;
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.16)';
       ctx.beginPath();
       ctx.moveTo(hx, hy);
       ctx.lineTo(hx + 108, hy + 38);
       ctx.lineTo(hx + 56, hy + 102);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.20)';
+      ctx.beginPath();
+      ctx.moveTo(hx, hy);
+      ctx.lineTo(hx + 68, hy + 24);
+      ctx.lineTo(hx + 35, hy + 64);
       ctx.closePath();
       ctx.fill();
       drawSprite(ctx, assets.getHunter('clown'), hx, hy, 92, 100, { alpha: 0.84, shadow: true });
@@ -142,25 +136,36 @@ export function createFeed(progress, bridge) {
       ctx.save();
       ctx.translate(heroX, heroY - 4);
       ctx.rotate(beamAng);
-      const coneGrad = ctx.createLinearGradient(0, 0, 148, 0);
-      coneGrad.addColorStop(0, 'rgba(254, 240, 138, 0.64)');
-      coneGrad.addColorStop(0.6, 'rgba(250, 204, 21, 0.22)');
-      coneGrad.addColorStop(1, 'rgba(250, 204, 21, 0)');
-      ctx.fillStyle = coneGrad;
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.16)';
       ctx.beginPath();
       ctx.moveTo(0, 0);
       ctx.lineTo(150, -54);
       ctx.lineTo(150, 54);
       ctx.closePath();
       ctx.fill();
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.22)';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(102, -36);
+      ctx.lineTo(102, 36);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(254, 249, 195, 0.26)';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(56, -20);
+      ctx.lineTo(56, 20);
+      ctx.closePath();
+      ctx.fill();
       ctx.restore();
 
-      const halo = ctx.createRadialGradient(heroX, heroY, 10, heroX, heroY, 76);
-      halo.addColorStop(0, 'rgba(255, 212, 59, 0.30)');
-      halo.addColorStop(1, 'rgba(255, 212, 59, 0)');
-      ctx.fillStyle = halo;
+      ctx.fillStyle = 'rgba(255, 212, 59, 0.12)';
       ctx.beginPath();
-      ctx.arc(heroX, heroY, 76, 0, Math.PI * 2);
+      ctx.arc(heroX, heroY, 74, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 212, 59, 0.18)';
+      ctx.beginPath();
+      ctx.arc(heroX, heroY, 44, 0, Math.PI * 2);
       ctx.fill();
 
       // Active rescued Q-Chibi Survivors curving in a snake queue behind Hero Eggy!

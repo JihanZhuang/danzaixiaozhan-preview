@@ -1,7 +1,7 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank, EGGY_IDS, EGGY_INFO, HUNTERS } from '../../../shared/assets.js';
 import {
-  createJuice, drawBadge, drawResultCard, drawSoundButton,
+  drawCachedBg, createJuice, drawBadge, drawResultCard, drawSoundButton,
   drawSprite, hitRect, roundRectPath,
 } from '../../../shared/canvas-ui.js';
 
@@ -20,6 +20,7 @@ export function createDetail(progress, bridge) {
       ['eggies', EGGY_INFO[id].poses.sit],
     ]),
     ['eggies', 'green_sleep'],
+    ['props', 'prop_fish'],
   ]);
 
   const juice = createJuice();
@@ -40,6 +41,9 @@ export function createDetail(progress, bridge) {
   let clutchCount = 0;
   let clutchTagTimer = 0;
   let warnClutchClaimed = false;
+  let nitroQueued = false; // Armed by Near-Miss Slipstream Fever (<= 0.42s before Red Light!)
+  let nitroTimer = 0; // 1.1s of 1.45x 金光氮气起跑 on next Green Light!
+  let redCycleCount = 0;
 
   // Hunter Light State Machine: 'green' | 'warn' | 'red'
   let light = 'green';
@@ -49,6 +53,7 @@ export function createDetail(progress, bridge) {
   let isFakeoutWarn = false;
   let hunterFlipAnim = 0; // 0 = facing away, 1 = facing player!
   let laserZap = null; // { targetX, targetY, timer }
+  let fishBonks = []; // [{ startX, startY, hitX, hitY, dirX, timer, dur }]
   let noteTimer = 0;
   let fakeoutBanner = 0;
 
@@ -59,9 +64,6 @@ export function createDetail(progress, bridge) {
   let activePtr = null;
   let sprintTime = 0;
   let skidPuffs = [];
-
-  // Cached background gradients for 60fps zero-alloc rendering
-  const bgGradCache = { key: '', green: null, warn: null, red: null };
 
   // UI hitboxes
   let soundRect = { x: 0, y: 0, w: 0, h: 0 };
@@ -102,10 +104,13 @@ export function createDetail(progress, bridge) {
       { id: shuffled[1], isPlayer: false, lane: 2 },
       { id: shuffled[2], isPlayer: false, lane: 3 },
     ];
+    const aiLanes = [0, 2, 3];
+    const clumsyFirstLane = aiLanes[Math.floor(Math.random() * aiLanes.length)];
     racers = lanes.map((spec) => ({
       ...spec,
       progress: 0,
-      speed: spec.isPlayer ? 0.235 : 0.155 + Math.random() * 0.055,
+      // +18% Brisker Sprint (0.235 * 1.18 = 0.2773) so every green light surges forward excitingly!
+      speed: spec.isPlayer ? 0.2773 : 0.168 + Math.random() * 0.06,
       running: false,
       stride: Math.random() * 10,
       alive: true,
@@ -122,8 +127,10 @@ export function createDetail(progress, bridge) {
       blastVx: 0,
       blastVy: 0,
       blastRot: 0,
+      blastSpin: 14,
+      blastGrav: 1100,
       aiReactDelay: 0.14 + Math.random() * 0.34,
-      aiClumsy: Math.random() < 0.36, // Some AI buddies hilariously panic & get caught!
+      aiClumsyCycle: spec.lane === clumsyFirstLane ? 1 : (Math.random() < 0.45 ? 2 : 0),
       aiStopCountdown: 0,
       dustTimer: 0,
     }));
@@ -150,10 +157,20 @@ export function createDetail(progress, bridge) {
 
   function scheduleGreen() {
     light = 'green';
-    const pr = playerRacer()?.progress || 0;
+    const pr = playerRacer();
+    const prog = pr?.progress || 0;
     // Slightly tighter green windows near finish for maximum excitement!
-    lightTimer = Math.max(1.05, 1.55 + Math.random() * 1.45 - pr * 0.45);
+    lightTimer = Math.max(1.15, 1.55 + Math.random() * 1.45 - prog * 0.45);
     isFakeoutWarn = false;
+    if (nitroQueued && pr && pr.alive && !pr.finished) {
+      nitroQueued = false;
+      nitroTimer = 1.1;
+      const sp = racerScreenPos(pr);
+      audio.play('rocket', 0.65, 1.24);
+      juice.ring(sp.x, sp.y - 18, 76, '#FFD43B');
+      juice.burst(sp.x, sp.y - 8, 16, ['#FFD43B', '#FEF08A', '#FFFFFF'], 240, 6);
+      juice.floatText(sp.x, sp.y - 62, '🔥 1.45x 金光氮气起跑!', '#FFD43B', 23);
+    }
   }
 
   function resetGame() {
@@ -168,10 +185,14 @@ export function createDetail(progress, bridge) {
     clutchCount = 0;
     clutchTagTimer = 0;
     warnClutchClaimed = false;
+    nitroQueued = false;
+    nitroTimer = 0;
+    redCycleCount = 0;
     holding = false;
     activePtr = null;
     sprintTime = 0;
     skidPuffs = [];
+    fishBonks = [];
     light = 'green';
     lightTimer = 1.9;
     redElapsed = 0;
@@ -188,14 +209,19 @@ export function createDetail(progress, bridge) {
     r.alive = false;
     r.running = false;
     const sp = racerScreenPos(r);
-    r.blastVx = (r.lane < 1.5 ? -1 : 1) * (320 + Math.random() * 180);
-    r.blastVy = -440;
-    laserZap = { targetX: sp.x, targetY: sp.y - 22, timer: 0.48 };
+    const dirX = r.lane < 1.5 ? -1 : 1;
 
     if (r.isPlayer) {
+      r.blastVx = dirX * (320 + Math.random() * 180);
+      r.blastVy = -440;
+      r.blastSpin = 14 * dirX;
+      r.blastGrav = 1100;
+      laserZap = { targetX: sp.x, targetY: sp.y - 22, timer: 0.48 };
       phase = 'caught';
       resultDelay = 0.88;
       holding = false;
+      nitroQueued = false;
+      nitroTimer = 0;
       sprintTime = 0;
       sprintZoom = 0;
       progress.score = Math.round(r.progress * 1000) + clutchScore;
@@ -210,10 +236,28 @@ export function createDetail(progress, bridge) {
       juice.burst(sp.x, sp.y - 20, 28, ['#FF595E', '#FFD43B', '#FFFFFF'], 360, 8);
       juice.floatText(sp.x, sp.y - 56, '抓现行啦!! 💥', '#FF595E', 30);
     } else {
-      audio.play('fish_slap', 0.55, 1.12);
-      juice.punch(5, 0, 1, 0.011);
-      juice.burst(sp.x, sp.y - 20, 16, ['#FF595E', '#FFD43B', '#FFFFFF'], 240, 6);
-      juice.floatText(sp.x, sp.y - 46, '队友被拍飞!', '#FDA4AF', 20);
+      // Hilarious Salted-Fish Rival Bonk: giant spinning golden Salted Fish smacks NPC rival diagonally off-screen!
+      r.blastVx = dirX * (560 + Math.random() * 140);
+      r.blastVy = -580;
+      r.blastSpin = 22 * dirX;
+      r.blastGrav = 260;
+      fishBonks.push({
+        startX: sp.x - dirX * 96,
+        startY: sp.y - 72,
+        hitX: sp.x,
+        hitY: sp.y - 24,
+        dirX,
+        timer: 0,
+        dur: 0.72,
+      });
+      audio.play('fish_slap', 0.82, 1.08);
+      audio.play('pop', 0.84, 1.22);
+      audio.play('boing', 0.56, 1.26);
+      juice.punch(6, dirX * 0.6, -0.8, 0.014);
+      juice.slash(sp.x, sp.y - 24, dirX * 0.42, 84, '#FFD43B', 7);
+      juice.ring(sp.x, sp.y - 24, 82, '#FFD43B');
+      juice.burst(sp.x, sp.y - 22, 20, ['#FFD43B', '#FEF08A', '#FF595E', '#FFFFFF'], 280, 6.5);
+      juice.floatText(sp.x, sp.y - 52, '🐟 咸鱼拍飞! 啪!!', '#FFD43B', 21);
     }
   }
 
@@ -228,7 +272,7 @@ export function createDetail(progress, bridge) {
       pr.skidTimer = 0;
       pr.skidLagPx = 0;
       pr.skidTilt = 0;
-      audio.play('jump', 0.34, 1.28);
+      audio.play('jump', 0.34, nitroTimer > 0 ? 1.42 : 1.28);
     }
   }
 
@@ -244,6 +288,7 @@ export function createDetail(progress, bridge) {
       pr.frozen = true;
       const oldSp = racerScreenPos(pr);
       const isClutchWarn = light === 'warn' && wasHolding && !warnClutchClaimed;
+      const isSlipstreamFever = isClutchWarn && lightTimer <= 0.42;
 
       if (isClutchWarn || wasSprint >= 0.45) {
         // Purely visual/comedic 0.1s brake-skid micro-slide (never penalizes running=false freeze state!)
@@ -283,8 +328,26 @@ export function createDetail(progress, bridge) {
         audio.play('squish', 0.45, 1.15);
       }
 
-      if (isClutchWarn) {
-        // Clutch Brake Reward (⚡ 极限急刹 +88!) on yellow-warning stop right before Red Light snaps!
+      if (isSlipstreamFever) {
+        // Near-Miss Slipstream Fever (<= 0.42s before Red Light): +180 极限急刹! + 1.45x 金光氮气起跑 on next Green Light!
+        warnClutchClaimed = true;
+        nitroQueued = true;
+        clutchCount++;
+        clutchScore += 180;
+        clutchTagTimer = 1.35;
+        const px = oldSp.x;
+        const py = oldSp.y - 14;
+        juice.hitStop(0.036);
+        juice.flash('#FEF08A', 0.16, 0.07);
+        juice.slash(px, py + 18, 0, 84, '#FFD43B', 7, false);
+        juice.punch(9, 0, -1, 0.020);
+        audio.playCombo('combo', clutchCount, 0.88);
+        audio.play('coin', 0.82, 1.18);
+        juice.ring(px, oldSp.y - 14, 88, '#FFD43B');
+        juice.burst(px, oldSp.y + 4, 20, ['#FFD43B', '#FEF08A', '#FFFFFF', '#FB923C'], 260, 6.5);
+        juice.floatText(px, oldSp.y - 58, '+180 极限急刹!', '#FFD43B', 26);
+      } else if (isClutchWarn) {
+        // Early yellow-warning stop reward (+88)
         warnClutchClaimed = true;
         clutchCount++;
         clutchScore += 88;
@@ -305,21 +368,6 @@ export function createDetail(progress, bridge) {
     }
   }
 
-  function onKeyDown(e) {
-    if (bridge.isDetailActive && !bridge.isDetailActive()) return;
-    if (e.code === 'Space' && !e.repeat) {
-      audio.unlock();
-      if (phase === 'ready') phase = 'playing';
-      if (phase === 'playing') handlePlayerStart();
-    }
-  }
-  function onKeyUp(e) {
-    if (bridge.isDetailActive && !bridge.isDetailActive()) return;
-    if (e.code === 'Space') handlePlayerStop();
-  }
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
-
   function getWinRank(sec) {
     if (sec <= 10.5) return { badge: '⚡ 极速影帝蛋', sub: '手速逆天 · 追捕者回头全扑空!' };
     if (sec <= 16.5) return { badge: '🧊 冰雕木头王', sub: '黄灯急刹定身 · 演技直接拉满!' };
@@ -332,7 +380,6 @@ export function createDetail(progress, bridge) {
       const first = racers.length === 0;
       w = width;
       h = height;
-      bgGradCache.key = '';
       computeDots();
       if (first) resetGame();
     },
@@ -407,12 +454,17 @@ export function createDetail(progress, bridge) {
         laserZap.timer -= dt;
         if (laserZap.timer <= 0) laserZap = null;
       }
+      for (let i = fishBonks.length - 1; i >= 0; i--) {
+        fishBonks[i].timer += dt;
+        if (fishBonks[i].timer >= fishBonks[i].dur) fishBonks.splice(i, 1);
+      }
       if (fakeoutBanner > 0) fakeoutBanner = Math.max(0, fakeoutBanner - dt);
 
       const pr = playerRacer();
-      // Subtle forward camera sprint-zoom (1.0 -> 1.025) while holding & sprinting during green/warn!
+      // Subtle forward camera sprint-zoom (1.0 -> 1.032 with nitro!) while holding & sprinting during green/warn!
       const sprintingNow = phase === 'playing' && holding && pr && pr.alive && !pr.finished && (light === 'green' || light === 'warn');
-      const targetSprintZoom = sprintingNow ? Math.min(0.025, 0.008 + sprintTime * 0.028) : 0;
+      const zoomCap = nitroTimer > 0 ? 0.034 : 0.025;
+      const targetSprintZoom = sprintingNow ? Math.min(zoomCap, 0.008 + sprintTime * 0.028) : 0;
       sprintZoom += (targetSprintZoom - sprintZoom) * Math.min(1, dt * (sprintingNow ? 5.5 : 14));
 
       // Smooth hunter turn animation (keep full shoulder silhouette during warn, snap fast on red!)
@@ -426,14 +478,23 @@ export function createDetail(progress, bridge) {
         r.sy += (1 - r.sy) * Math.min(1, simDt * 12);
         if (r.skidTimer > 0) r.skidTimer = Math.max(0, r.skidTimer - simDt);
         if (!r.alive) {
-          r.blastVy += 1100 * simDt;
+          r.blastVy += (r.blastGrav || 1100) * simDt;
           r.blastX += r.blastVx * simDt;
           r.blastY += r.blastVy * simDt;
-          r.blastRot += simDt * 14;
+          r.blastRot += simDt * (r.blastSpin || 14);
         }
       }
 
       if (phase !== 'playing') return;
+
+      // Tick 1.1s 1.45x 金光氮气起跑 window during Green Light!
+      if (nitroTimer > 0) {
+        if (light === 'green') {
+          nitroTimer = Math.max(0, nitroTimer - simDt);
+        } else {
+          nitroTimer = 0;
+        }
+      }
 
       // Countdown clock
       elapsed += simDt;
@@ -441,6 +502,8 @@ export function createDetail(progress, bridge) {
       if (timeLeft <= 0) {
         phase = 'timeout';
         holding = false;
+        nitroQueued = false;
+        nitroTimer = 0;
         sprintTime = 0;
         sprintZoom = 0;
         resultDelay = 0.25;
@@ -468,11 +531,16 @@ export function createDetail(progress, bridge) {
           isFakeoutWarn = prog >= 0.45 && Math.random() < 0.28;
           warnDur = isFakeoutWarn ? 0.28 : Math.max(0.38, 0.68 - prog * 0.26);
           lightTimer = warnDur;
+          if (!isFakeoutWarn) redCycleCount++;
           audio.play('alarm', 0.72, 1.0 + prog * 0.25);
           // Notify AI buddies of incoming warning
           for (const r of racers) {
             if (!r.isPlayer && r.alive) {
-              r.aiStopCountdown = r.aiClumsy ? warnDur + 0.14 + Math.random() * 0.16 : r.aiReactDelay * warnDur;
+              const panicThisCycle = !isFakeoutWarn && (
+                (r.aiClumsyCycle > 0 && r.aiClumsyCycle === redCycleCount) ||
+                (redCycleCount >= 3 && Math.random() < 0.25)
+              );
+              r.aiStopCountdown = panicThisCycle ? warnDur + 0.22 + Math.random() * 0.16 : r.aiReactDelay * warnDur;
             }
           }
         }
@@ -534,18 +602,21 @@ export function createDetail(progress, bridge) {
         r.frozen = !r.running;
 
         if (r.running) {
-          r.progress += r.speed * simDt;
-          r.stride += simDt * 19;
+          const boostMult = (r.isPlayer && nitroTimer > 0 && light === 'green') ? 1.45 : 1.0;
+          r.progress += r.speed * boostMult * simDt;
+          r.stride += simDt * (boostMult > 1 ? 26 : 21);
           r.dustTimer -= simDt;
           if (r.dustTimer <= 0) {
-            r.dustTimer = r.isPlayer ? 0.095 : 0.14;
+            r.dustTimer = r.isPlayer ? (boostMult > 1 ? 0.065 : 0.095) : 0.14;
             const sp = racerScreenPos(r);
             if (r.isPlayer) {
               const footSide = Math.sin(r.stride) >= 0 ? 7 : -7;
-              const sparkCols = light === 'warn'
-                ? ['#FDE047', '#38BDF8', '#FFFFFF']
-                : ['#86EFAC', '#FEF08A', '#FFFFFF'];
-              juice.burst(sp.x + footSide, sp.y + 5, 3, sparkCols, 108, 4.6);
+              const sparkCols = boostMult > 1
+                ? ['#FFD43B', '#FEF08A', '#FB923C', '#FFFFFF']
+                : light === 'warn'
+                  ? ['#FDE047', '#38BDF8', '#FFFFFF']
+                  : ['#86EFAC', '#FEF08A', '#FFFFFF'];
+              juice.burst(sp.x + footSide, sp.y + 5, boostMult > 1 ? 5 : 3, sparkCols, boostMult > 1 ? 155 : 108, 5.0);
               skidPuffs.push({
                 x: sp.x + footSide,
                 y: sp.y + 5,
@@ -608,30 +679,14 @@ export function createDetail(progress, bridge) {
         ctx.translate(-fx, -fy);
       }
 
-      // 1. Dramatic Theater & Track Backdrop (Cached static linear gradients!)
-      const bgKey = `${width}|${height}`;
-      if (bgKey !== bgGradCache.key) {
-        bgGradCache.key = bgKey;
-        const gRed = ctx.createLinearGradient(0, 0, 0, height);
-        gRed.addColorStop(0, '#450A0A');
-        gRed.addColorStop(0.35, '#2A0A18');
-        gRed.addColorStop(1, '#1E1B2E');
-        bgGradCache.red = gRed;
-
-        const gWarn = ctx.createLinearGradient(0, 0, 0, height);
-        gWarn.addColorStop(0, '#451A03');
-        gWarn.addColorStop(0.35, '#2E1810');
-        gWarn.addColorStop(1, '#1E1B2E');
-        bgGradCache.warn = gWarn;
-
-        const gGreen = ctx.createLinearGradient(0, 0, 0, height);
-        gGreen.addColorStop(0, '#064E3B');
-        gGreen.addColorStop(0.35, '#132A2E');
-        gGreen.addColorStop(1, '#1E1B4B');
-        bgGradCache.green = gGreen;
+      // 1. Dramatic Theater & Track Backdrop (offscreen-baked — 100% immune to C2D-06 & Android cross-frame gradient bugs!)
+      if (light === 'red') {
+        drawCachedBg(ctx, width, height, '#450A0A', '#1E1B2E', '#2A0A18');
+      } else if (light === 'warn') {
+        drawCachedBg(ctx, width, height, '#451A03', '#1E1B2E', '#2E1810');
+      } else {
+        drawCachedBg(ctx, width, height, '#064E3B', '#1E1B4B', '#132A2E');
       }
-      ctx.fillStyle = light === 'red' ? bgGradCache.red : light === 'warn' ? bgGradCache.warn : bgGradCache.green;
-      ctx.fillRect(0, 0, width, height);
 
       // 2. Perspective Race Track + Bold Traffic-Light Track-Border Signal Glow!
       ctx.save();
@@ -645,25 +700,32 @@ export function createDetail(progress, bridge) {
       ctx.fill();
 
       const warnFlash = 0.55 + 0.45 * Math.abs(Math.sin(t * 24));
+      const nitroActive = nitroTimer > 0 && light === 'green';
       const borderCol = light === 'red'
         ? 'rgba(239, 68, 68, 0.86)'
         : light === 'warn'
           ? `rgba(250, 204, 21, ${warnFlash})`
-          : (pr?.running ? 'rgba(74, 222, 128, 0.90)' : 'rgba(52, 211, 153, 0.42)');
+          : nitroActive
+            ? 'rgba(253, 224, 71, 0.96)'
+            : (pr?.running ? 'rgba(74, 222, 128, 0.90)' : 'rgba(52, 211, 153, 0.42)');
       ctx.strokeStyle = borderCol;
-      ctx.lineWidth = light === 'warn' ? 4.5 : (light === 'red' || pr?.running ? 3.8 : 2.2);
+      ctx.lineWidth = (light === 'warn' || nitroActive) ? 4.6 : (light === 'red' || pr?.running ? 3.8 : 2.2);
       ctx.stroke();
 
       // Exciting kinetic sprint speed lines streaking along track while Player Eggy sprints!
       if (phase === 'playing' && pr && pr.alive && pr.running) {
-        ctx.strokeStyle = light === 'warn' ? 'rgba(253, 224, 71, 0.45)' : 'rgba(134, 239, 172, 0.42)';
-        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = nitroActive
+          ? 'rgba(253, 224, 71, 0.72)'
+          : light === 'warn'
+            ? 'rgba(253, 224, 71, 0.45)'
+            : 'rgba(134, 239, 172, 0.42)';
+        ctx.lineWidth = nitroActive ? 3.0 : 2.2;
         ctx.lineCap = 'round';
         ctx.beginPath();
         for (let i = 0; i < 10; i++) {
           const side = i % 2 === 0 ? -1 : 1;
           const laneFrac = 0.72 + (i % 3) * 0.11;
-          const cycle = ((t * 3.8) + i * 0.19) % 1;
+          const cycle = ((t * (nitroActive ? 5.6 : 3.8)) + i * 0.19) % 1;
           const y0 = finishY + cycle * (startY - finishY);
           const y1 = Math.min(startY + 22, y0 + 28 + cycle * 22);
           const hw0 = topHalfW + (botHalfW - topHalfW) * cycle;
@@ -719,32 +781,38 @@ export function createDetail(progress, bridge) {
       const hunterSize = Math.min(138, balconyH * 0.80);
       const hunterCy = stageTop + hunterSize * 0.48 + 2;
 
-      // Sweeping red laser eyes cones when RED LIGHT is active!
+      // Sweeping red laser eyes cones when RED LIGHT is active! (layered rgba — zero CanvasGradient!)
       if (light === 'red') {
         const sweep = Math.sin(t * 7.5) * (width * 0.34);
         ctx.save();
-        const beamGrad = ctx.createLinearGradient(hunterCx, hunterCy - 16, hunterCx + sweep, startY);
-        beamGrad.addColorStop(0, 'rgba(239, 68, 68, 0.65)');
-        beamGrad.addColorStop(1, 'rgba(239, 68, 68, 0.04)');
-        ctx.fillStyle = beamGrad;
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
         ctx.beginPath();
         ctx.moveTo(hunterCx, hunterCy - 18);
         ctx.lineTo(hunterCx + sweep - 95, startY + 20);
         ctx.lineTo(hunterCx + sweep + 95, startY + 20);
         ctx.closePath();
         ctx.fill();
+
+        const midY = hunterCy - 18 + (startY + 20 - (hunterCy - 18)) * 0.56;
+        ctx.fillStyle = 'rgba(248, 113, 113, 0.28)';
+        ctx.beginPath();
+        ctx.moveTo(hunterCx, hunterCy - 18);
+        ctx.lineTo(hunterCx + sweep * 0.56 - 54, midY);
+        ctx.lineTo(hunterCx + sweep * 0.56 + 54, midY);
+        ctx.closePath();
+        ctx.fill();
         ctx.restore();
       }
 
-      // Spotlight glow behind Hunter
+      // Spotlight glow behind Hunter (concentric circles — zero CanvasGradient!)
       ctx.save();
-      const spotCol = light === 'red' ? 'rgba(239,68,68,0.48)' : light === 'warn' ? 'rgba(249,115,22,0.52)' : 'rgba(52,211,153,0.3)';
-      const spot = ctx.createRadialGradient(hunterCx, hunterCy, 12, hunterCx, hunterCy, hunterSize * 0.76);
-      spot.addColorStop(0, spotCol);
-      spot.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = spot;
+      ctx.fillStyle = light === 'red' ? 'rgba(239,68,68,0.20)' : light === 'warn' ? 'rgba(249,115,22,0.22)' : 'rgba(52,211,153,0.14)';
       ctx.beginPath();
       ctx.arc(hunterCx, hunterCy, hunterSize * 0.76, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = light === 'red' ? 'rgba(239,68,68,0.26)' : light === 'warn' ? 'rgba(249,115,22,0.28)' : 'rgba(52,211,153,0.18)';
+      ctx.beginPath();
+      ctx.arc(hunterCx, hunterCy, hunterSize * 0.46, 0, Math.PI * 2);
       ctx.fill();
 
       // Physical Hunter Shoulder-Shudder Telegraph & Pulsing Yellow-Orange Warning Ring!
@@ -782,16 +850,26 @@ export function createDetail(progress, bridge) {
         alpha: light === 'green' ? 0.45 : light === 'warn' ? (0.88 + warnProg * 0.12) : 1.0,
       });
 
-      // Glowing red eyes overlay during RED LIGHT!
+      // Crisp glowing red eyes overlay during RED LIGHT (zero shadowBlur for 60fps mobile GPU!)
       if (light === 'red') {
-        ctx.fillStyle = '#FF2A4B';
-        ctx.shadowColor = '#FF2A4B';
-        ctx.shadowBlur = 14;
+        const eyeY = hunterCy - hunterSize * 0.14;
+        ctx.fillStyle = 'rgba(255, 42, 75, 0.34)';
         ctx.beginPath();
-        ctx.arc(hunterCx - 10, hunterCy - hunterSize * 0.14, 4, 0, Math.PI * 2);
-        ctx.arc(hunterCx + 10, hunterCy - hunterSize * 0.14, 4, 0, Math.PI * 2);
+        ctx.arc(hunterCx - 10, eyeY, 9, 0, Math.PI * 2);
+        ctx.arc(hunterCx + 10, eyeY, 9, 0, Math.PI * 2);
         ctx.fill();
-        ctx.shadowBlur = 0;
+
+        ctx.fillStyle = '#FF2A4B';
+        ctx.strokeStyle = '#FECDD3';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(hunterCx - 10, eyeY, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(hunterCx + 10, eyeY, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
       }
 
       // Pulsing "!" Warning icon beside Hunter's upper shoulder (never overlaps Top HUD!)
@@ -814,11 +892,19 @@ export function createDetail(progress, bridge) {
         ? `🔴 ${hunterInfo.short}回头了! 别动!`
         : light === 'warn'
           ? '🟡 要回头了!! 快松手!'
-          : `🟢 ${hunterInfo.short}背过身 · 按住狂奔!`;
-      const statusBg = light === 'red' ? 'rgba(220,38,38,0.92)' : light === 'warn' ? 'rgba(234,179,8,0.94)' : 'rgba(16,185,129,0.88)';
+          : nitroActive
+            ? '🔥 1.45x 金光氮气起跑!! 按住狂飙!'
+            : `🟢 ${hunterInfo.short}背过身 · 按住狂奔!`;
+      const statusBg = light === 'red'
+        ? 'rgba(220,38,38,0.92)'
+        : light === 'warn'
+          ? 'rgba(234,179,8,0.94)'
+          : nitroActive
+            ? 'rgba(245,158,11,0.95)'
+            : 'rgba(16,185,129,0.88)';
       drawBadge(ctx, width / 2, finishY - 24, statusText, {
         bg: statusBg,
-        color: light === 'warn' ? '#111827' : '#FFFFFF',
+        color: (light === 'warn' || nitroActive) ? '#111827' : '#FFFFFF',
         fontSize: 14, h: 29, padX: 14,
       });
 
@@ -875,21 +961,44 @@ export function createDetail(progress, bridge) {
             ctx.setLineDash([]);
           } else if (light === 'red') {
             // Crisp Ice-Shield Ring when safely frozen during Red Light!
-            ctx.fillStyle = 'rgba(56, 189, 248, 0.20)';
+            ctx.fillStyle = nitroQueued ? 'rgba(253, 224, 71, 0.24)' : 'rgba(56, 189, 248, 0.20)';
             ctx.beginPath();
             ctx.arc(sp.x, bodyCy, auraR, 0, Math.PI * 2);
             ctx.fill();
-            ctx.strokeStyle = '#38BDF8';
+            ctx.strokeStyle = nitroQueued ? '#FFD43B' : '#38BDF8';
             ctx.lineWidth = 3.5;
             ctx.stroke();
 
-            ctx.strokeStyle = '#BAE6FD';
+            ctx.strokeStyle = nitroQueued ? '#FEF08A' : '#BAE6FD';
             ctx.lineWidth = 2;
             ctx.setLineDash([6, 4]);
             ctx.beginPath();
-            ctx.arc(sp.x, bodyCy, auraR + 5, t * 1.2, t * 1.2 + Math.PI * 2);
+            ctx.arc(sp.x, bodyCy, auraR + 5, t * 1.6, t * 1.6 + Math.PI * 2);
             ctx.stroke();
             ctx.setLineDash([]);
+          } else if (nitroActive) {
+            // 1.45x Golden Nitro Slipstream Aura!
+            const nPulse = 1 + Math.sin(t * 28) * 0.10;
+            ctx.fillStyle = 'rgba(253, 224, 71, 0.34)';
+            ctx.beginPath();
+            ctx.arc(sp.x, bodyCy, (auraR + 4) * nPulse, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#FFD43B';
+            ctx.lineWidth = 4.2;
+            ctx.stroke();
+
+            if (r.running) {
+              ctx.strokeStyle = '#FEF08A';
+              ctx.lineWidth = 3;
+              for (const side of [-1, 1]) {
+                const lx = sp.x + side * (36 * sp.scale);
+                const off = ((t * 180 + (side > 0 ? 18 : 0)) % 24);
+                ctx.beginPath();
+                ctx.moveTo(lx, bodyCy - 20 + off);
+                ctx.lineTo(lx, bodyCy + 8 + off);
+                ctx.stroke();
+              }
+            }
           } else {
             // Emerald Green Sprint Aura while Green!
             const gPulse = r.running ? 1 + Math.sin(t * 18) * 0.06 : 1;
@@ -917,7 +1026,7 @@ export function createDetail(progress, bridge) {
           }
 
           // Foot ground ring
-          ctx.strokeStyle = light === 'warn' ? '#FACC15' : light === 'red' ? '#38BDF8' : '#4ADE80';
+          ctx.strokeStyle = light === 'warn' ? '#FACC15' : light === 'red' ? (nitroQueued ? '#FFD43B' : '#38BDF8') : (nitroActive ? '#FFD43B' : '#4ADE80');
           ctx.lineWidth = 3;
           ctx.beginPath();
           ctx.ellipse(sp.x, sp.y + 4, 25 * sp.scale, 10 * sp.scale, 0, 0, Math.PI * 2);
@@ -952,14 +1061,26 @@ export function createDetail(progress, bridge) {
           ctx.save();
           const tagX = Math.max(64, Math.min(width - 64, sp.x));
           const tagY = sp.y - 76 * sp.scale;
-          if (phase === 'playing' && !r.running && clutchTagTimer > 0 && (light === 'warn' || light === 'red')) {
+          if (phase === 'playing' && nitroActive) {
+            const pop = 1 + Math.sin(t * 26) * 0.07;
+            ctx.translate(tagX, tagY);
+            ctx.scale(pop, pop);
+            drawBadge(ctx, 0, 0, r.running ? '🔥 1.45x 金光氮气!' : '🔥 氮气就绪·按住!', {
+              bg: 'rgba(245, 158, 11, 0.96)',
+              color: '#111827',
+              border: '#FEF08A',
+              fontSize: 13.5,
+              h: 26,
+              padX: 10,
+            });
+          } else if (phase === 'playing' && !r.running && clutchTagTimer > 0 && (light === 'warn' || light === 'red')) {
             const pop = 1 + Math.sin(t * 24) * 0.06;
             ctx.translate(tagX, tagY);
             ctx.scale(pop, pop);
-            drawBadge(ctx, 0, 0, '⚡ 极限急刹!', {
-              bg: 'rgba(14, 165, 233, 0.96)',
-              color: '#FEF08A',
-              border: '#38BDF8',
+            drawBadge(ctx, 0, 0, nitroQueued ? '⚡ 极限急刹暴击!' : '⚡ 极限急刹!', {
+              bg: nitroQueued ? 'rgba(245, 158, 11, 0.96)' : 'rgba(14, 165, 233, 0.96)',
+              color: nitroQueued ? '#111827' : '#FEF08A',
+              border: nitroQueued ? '#FEF08A' : '#38BDF8',
               fontSize: 13.5,
               h: 26,
               padX: 10,
@@ -977,10 +1098,10 @@ export function createDetail(progress, bridge) {
               padX: 10,
             });
           } else if (phase === 'playing' && light === 'red' && r.frozen) {
-            drawBadge(ctx, tagX, tagY, '🧊 安全定身', {
-              bg: 'rgba(14, 116, 144, 0.9)',
-              color: '#E0F2FE',
-              border: '#7DD3FC',
+            drawBadge(ctx, tagX, tagY, nitroQueued ? '🔥 蓄满金光氮气' : '🧊 安全定身', {
+              bg: nitroQueued ? 'rgba(180, 83, 9, 0.92)' : 'rgba(14, 116, 144, 0.9)',
+              color: nitroQueued ? '#FEF08A' : '#E0F2FE',
+              border: nitroQueued ? '#FFD43B' : '#7DD3FC',
               fontSize: 12.5,
               h: 24,
               padX: 9,
@@ -1015,6 +1136,41 @@ export function createDetail(progress, bridge) {
           ctx.fillText(r.freezePose === 'sleep' ? 'Zzz' : '❄️', sp.x + 20, sp.y - 54 * sp.scale);
           ctx.restore();
         }
+      }
+
+      // 4a. Hilarious Spinning Golden Salted-Fish Rival Bonk FX!
+      for (const fb of fishBonks) {
+        const p = fb.timer / fb.dur;
+        const swingIn = Math.min(1, fb.timer / 0.13);
+        const followP = Math.max(0, (fb.timer - 0.13) / (fb.dur - 0.13));
+        const fx = swingIn < 1
+          ? fb.startX + (fb.hitX - fb.startX) * swingIn
+          : fb.hitX + fb.dirX * followP * 115;
+        const fy = swingIn < 1
+          ? fb.startY + (fb.hitY - fb.startY) * swingIn
+          : fb.hitY - Math.sin(followP * Math.PI) * 58;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - followP * 0.85);
+        // Comic impact star pop at bonk point!
+        if (fb.timer >= 0.08 && fb.timer <= 0.42) {
+          const popP = (fb.timer - 0.08) / 0.34;
+          ctx.strokeStyle = '#FEF08A';
+          ctx.lineWidth = 3.5 * (1 - popP);
+          ctx.beginPath();
+          ctx.arc(fb.hitX, fb.hitY, 18 + popP * 38, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        // Golden aura behind spinning Salted Fish
+        ctx.fillStyle = 'rgba(253, 224, 71, 0.32)';
+        ctx.beginPath();
+        ctx.arc(fx, fy, 34, 0, Math.PI * 2);
+        ctx.fill();
+        drawSprite(ctx, assets.getProp('prop_fish'), fx, fy, 84, 84, {
+          rot: fb.timer * 24 * fb.dirX,
+          scaleX: 1 + (1 - p) * 0.18,
+          scaleY: 1 + (1 - p) * 0.18,
+        });
+        ctx.restore();
       }
 
       // 4b. Frame-1 Bold Animated Press-and-Hold Finger Emblem in Center of Track (phase === 'ready')!
@@ -1157,19 +1313,24 @@ export function createDetail(progress, bridge) {
           ctx.stroke();
         }
       } else if (phase === 'playing') {
+        const nitroLive = nitroTimer > 0 && light === 'green';
         const cueText = light === 'warn'
-          ? (holding ? '⚠️ 要回头了!! 快松手!!' : '⚡ 极限急刹 +88! 等追捕者转回!')
+          ? (holding ? '⚠️ 要回头了!! 快松手!!' : (nitroQueued ? '⚡ 极限急刹暴击 +180! 下轮氮气起跑!' : '⚡ 极限急刹 +88! 等追捕者转回!'))
           : light === 'red'
-            ? '🔴 追捕者扫视中 · 千万别按!'
-            : (holding ? '🏃 极速狂奔中!! 变黄就松手!' : '🟢 安全绿灯 · 按住继续狂奔!');
+            ? (nitroQueued ? '🔴 金光氮气已就绪 · 绿灯立刻按住!' : '🔴 追捕者扫视中 · 千万别按!')
+            : nitroLive
+              ? '🔥 1.45x 金光氮气狂飙中!! 变黄快松手!'
+              : (holding ? '🏃 极速狂奔中!! 变黄就松手!' : '🟢 安全绿灯 · 按住继续狂奔!');
         const cueBg = light === 'warn'
           ? 'rgba(234,179,8,0.94)'
           : light === 'red'
             ? 'rgba(220,38,38,0.88)'
-            : (holding ? 'rgba(34,197,94,0.90)' : 'rgba(16,185,129,0.84)');
+            : nitroLive
+              ? 'rgba(245,158,11,0.95)'
+              : (holding ? 'rgba(34,197,94,0.90)' : 'rgba(16,185,129,0.84)');
         drawBadge(ctx, width / 2, Math.min(height - 32, safe.bottom - 14), cueText, {
           bg: cueBg,
-          color: light === 'warn' ? '#111827' : '#FFFFFF',
+          color: (light === 'warn' || nitroLive) ? '#111827' : '#FFFFFF',
           fontSize: 14.5,
           h: 35,
           padX: 18,

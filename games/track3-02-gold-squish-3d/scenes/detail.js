@@ -3,6 +3,7 @@ import { createAudio } from '../../../shared/audio.js';
 import {
   createJuice,
   drawBadge,
+  drawCachedBg,
   drawPillButton,
   drawSoundButton,
   drawSprite,
@@ -52,8 +53,8 @@ const CAISHEN_ALBUM_CARDS = [
     spriteSlug: 'yellow_pose',
     title: '招财金蛋神',
     accent: '#FFD43B',
-    cardBgTop: 'rgba(146, 64, 14, 0.92)',
-    cardBgBot: 'rgba(69, 26, 3, 0.95)',
+    cardBgTop: '#92400E',
+    cardBgBot: '#451A03',
     buffLines: ['敲击基础福气', '永久 +30%!'],
     shortBuff: '敲击福气+30%',
   },
@@ -62,8 +63,8 @@ const CAISHEN_ALBUM_CARDS = [
     spriteSlug: 'pink_pose',
     title: '桃花福袋仙',
     accent: '#FF85B3',
-    cardBgTop: 'rgba(157, 23, 77, 0.92)',
-    cardBgBot: 'rgba(76, 5, 25, 0.95)',
+    cardBgTop: '#9D174D',
+    cardBgBot: '#4C0519',
     buffLines: ['破丹福袋雨', '数量+3 (共11个)'],
     shortBuff: '福袋雨+3个',
   },
@@ -72,8 +73,8 @@ const CAISHEN_ALBUM_CARDS = [
     spriteSlug: 'blue_pose',
     title: '灵丹聚气官',
     accent: '#38BDF8',
-    cardBgTop: 'rgba(3, 105, 161, 0.92)',
-    cardBgBot: 'rgba(12, 45, 72, 0.95)',
+    cardBgTop: '#0369A1',
+    cardBgBot: '#0C2D48',
     buffLines: ['第2层灵丹暴击', '上限 +220%!'],
     shortBuff: '灵丹暴击+220%',
   },
@@ -82,8 +83,8 @@ const CAISHEN_ALBUM_CARDS = [
     spriteSlug: 'green_happy',
     title: '翡翠欧皇星',
     accent: '#34D399',
-    cardBgTop: 'rgba(6, 95, 70, 0.92)',
-    cardBgBot: 'rgba(4, 47, 36, 0.95)',
+    cardBgTop: '#065F46',
+    cardBgBot: '#042F24',
     buffLines: ['翡翠/七彩稀有', '金蛋概率翻倍!'],
     shortBuff: '稀有金蛋率翻倍',
   },
@@ -92,8 +93,8 @@ const CAISHEN_ALBUM_CARDS = [
     spriteSlug: 'red_cheer',
     title: '爆竹破壳王',
     accent: '#FF595E',
-    cardBgTop: 'rgba(185, 28, 28, 0.92)',
-    cardBgBot: 'rgba(79, 10, 23, 0.95)',
+    cardBgTop: '#B91C1C',
+    cardBgBot: '#4F0A17',
     buffLines: ['重锤暴击! 每次', '额外震碎相邻壳'],
     shortBuff: '重锤双倍破壳',
   },
@@ -102,8 +103,8 @@ const CAISHEN_ALBUM_CARDS = [
     spriteSlug: 'black_pose',
     title: '暗金咸鱼尊',
     accent: '#FDE047',
-    cardBgTop: 'rgba(51, 65, 85, 0.94)',
-    cardBgBot: 'rgba(15, 23, 42, 0.96)',
+    cardBgTop: '#334155',
+    cardBgBot: '#0F172A',
     buffLines: ['咸鱼威力翻倍', '+必爆3枚金福袋'],
     shortBuff: '咸鱼翻倍+3金福袋',
   },
@@ -114,10 +115,6 @@ const CAISHEN_ALBUM_CARDS = [
 
 const ALBUM_BY_ID = Object.fromEntries(CAISHEN_ALBUM_CARDS.map((c) => [c.id, c]));
 
-let cachedPacketEnvGrad = null;
-let cachedGoldenEnvGrad = null;
-let cachedPacketCtx = null;
-
 function drawFloatingRedPacket(ctx, rp, t) {
   ctx.save();
   ctx.translate(rp.x, rp.y);
@@ -127,32 +124,31 @@ function drawFloatingRedPacket(ctx, rp, t) {
 
   const isGold = !!rp.isGoldenFishPouch;
 
-  // Soft golden aura
-  ctx.fillStyle = isGold ? 'rgba(253, 224, 71, 0.42)' : 'rgba(255, 212, 59, 0.28)';
+  // Soft golden aura (opaque hex + globalAlpha -> never pollutes Native 2D fillStyle alpha!)
+  ctx.save();
+  ctx.globalAlpha = isGold ? 0.42 : 0.28;
+  ctx.fillStyle = isGold ? '#FDE047' : '#FFD43B';
   ctx.beginPath();
   ctx.arc(0, 0, isGold ? 32 : 29, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
 
-  // Envelope body (cached local gradients)
-  if (cachedPacketCtx !== ctx || !cachedPacketEnvGrad || !cachedGoldenEnvGrad) {
-    cachedPacketCtx = ctx;
-    const g = ctx.createLinearGradient(-20, -25, 20, 25);
-    g.addColorStop(0, '#FF595E');
-    g.addColorStop(0.55, '#DC2626');
-    g.addColorStop(1, '#8C0B17');
-    cachedPacketEnvGrad = g;
-
-    const gg = ctx.createLinearGradient(-20, -25, 20, 25);
-    gg.addColorStop(0, '#FFFBEB');
-    gg.addColorStop(0.45, '#FACC15');
-    gg.addColorStop(1, '#B45309');
-    cachedGoldenEnvGrad = gg;
-  }
-  ctx.fillStyle = isGold ? cachedGoldenEnvGrad : cachedPacketEnvGrad;
+  // Layered opaque 3D envelope body (zero cross-frame CanvasGradient -> 100% immune to C2D-06!)
+  ctx.fillStyle = isGold ? '#B45309' : '#8C0B17';
   roundRectPath(ctx, -19, -24, 38, 48, 8);
   ctx.fill();
+
+  ctx.fillStyle = isGold ? '#FACC15' : '#DC2626';
+  roundRectPath(ctx, -19, -24, 38, 42, 8);
+  ctx.fill();
+
+  ctx.fillStyle = isGold ? '#FEF08A' : '#FF595E';
+  roundRectPath(ctx, -17, -22, 34, 15, 6);
+  ctx.fill();
+
   ctx.strokeStyle = isGold ? '#FFFBEB' : '#FFD43B';
   ctx.lineWidth = 2.4;
+  roundRectPath(ctx, -19, -24, 38, 48, 8);
   ctx.stroke();
 
   // Flap curve
@@ -692,17 +688,17 @@ export function createDetail(progress, bridge) {
     const my = safe.top + Math.max(6, (availH - mh) * 0.5 + 4);
     albumPanelRect = { x: mx, y: my, w: mw, h: mh };
 
-    // Palace modal body
-    const pg = ctx.createLinearGradient(mx, my, mx, my + mh);
-    pg.addColorStop(0, '#580814');
-    pg.addColorStop(0.5, '#38050D');
-    pg.addColorStop(1, '#1E0308');
-    ctx.fillStyle = pg;
+    // Palace modal body (layered opaque hex fills -> 100% C2D-06 immune!)
+    ctx.fillStyle = '#240309';
     roundRectPath(ctx, mx, my, mw, mh, 24);
+    ctx.fill();
+    ctx.fillStyle = '#4A0611';
+    roundRectPath(ctx, mx + 3, my + 3, mw - 6, Math.round(mh * 0.54), 21);
     ctx.fill();
 
     ctx.strokeStyle = '#FFD43B';
     ctx.lineWidth = 3;
+    roundRectPath(ctx, mx, my, mw, mh, 24);
     ctx.stroke();
 
     ctx.strokeStyle = 'rgba(255, 243, 191, 0.25)';
@@ -764,22 +760,18 @@ export function createDetail(progress, bridge) {
       const isCurrentStage = stage.getCurrentPalette().id === card.id;
 
       ctx.save();
-      const cg = ctx.createLinearGradient(cx, cy, cx, cy + cardH);
-      if (unlocked) {
-        cg.addColorStop(0, card.cardBgTop);
-        cg.addColorStop(1, card.cardBgBot);
-      } else {
-        cg.addColorStop(0, 'rgba(30, 20, 28, 0.88)');
-        cg.addColorStop(1, 'rgba(15, 10, 16, 0.94)');
-      }
-      ctx.fillStyle = cg;
+      ctx.fillStyle = unlocked ? card.cardBgBot : '#110C14';
       roundRectPath(ctx, cx, cy, cardW, cardH, 14);
+      ctx.fill();
+      ctx.fillStyle = unlocked ? card.cardBgTop : '#1F1622';
+      roundRectPath(ctx, cx + 1.5, cy + 1.5, cardW - 3, Math.round(cardH * 0.58), 12.5);
       ctx.fill();
 
       ctx.strokeStyle = unlocked
         ? (isCurrentStage ? '#FFFFFF' : card.accent)
         : 'rgba(148, 163, 184, 0.35)';
       ctx.lineWidth = unlocked ? (isCurrentStage ? 2.6 : 2.0) : 1.4;
+      roundRectPath(ctx, cx, cy, cardW, cardH, 14);
       ctx.stroke();
 
       const midX = cx + cardW * 0.5;
@@ -1269,14 +1261,16 @@ export function createDetail(progress, bridge) {
       }
 
       if (fillRatio > 0.02) {
-        const fg = ctx.createLinearGradient(barX, barY, barX + barW, barY);
-        fg.addColorStop(0, fillStart);
-        fg.addColorStop(1, fillEnd);
-        ctx.fillStyle = fg;
-        ctx.globalAlpha = 0.42;
-        roundRectPath(ctx, barX + 2, barY + 2, Math.max(16, (barW - 4) * Math.min(1, fillRatio)), barH - 4, 10);
+        const fw = Math.max(16, (barW - 4) * Math.min(1, fillRatio));
+        ctx.save();
+        ctx.globalAlpha = 0.44;
+        ctx.fillStyle = fillStart;
+        roundRectPath(ctx, barX + 2, barY + 2, fw, barH - 4, 10);
         ctx.fill();
-        ctx.globalAlpha = 1;
+        ctx.fillStyle = fillEnd;
+        roundRectPath(ctx, barX + 2, barY + 2, fw, Math.max(8, (barH - 4) * 0.56), 8);
+        ctx.fill();
+        ctx.restore();
       }
 
       ctx.strokeStyle = barBorder;
@@ -1352,18 +1346,11 @@ export function createDetail(progress, bridge) {
         ctx.translate(-w * 0.5, -(sy + scrollH * 0.5));
 
         const isSSR = activeFortune && activeFortune.ssr;
-        const sg = ctx.createLinearGradient(sx, sy, sx + scrollW, sy + scrollH);
-        if (isSSR) {
-          sg.addColorStop(0, 'rgba(112, 26, 117, 0.95)');
-          sg.addColorStop(0.5, 'rgba(190, 24, 93, 0.95)');
-          sg.addColorStop(1, 'rgba(124, 45, 18, 0.95)');
-        } else {
-          sg.addColorStop(0, 'rgba(153, 18, 28, 0.94)');
-          sg.addColorStop(0.5, 'rgba(185, 28, 28, 0.94)');
-          sg.addColorStop(1, 'rgba(105, 8, 20, 0.94)');
-        }
-        ctx.fillStyle = sg;
+        ctx.fillStyle = isSSR ? '#581C87' : '#690814';
         roundRectPath(ctx, sx, sy, scrollW, scrollH, 14);
+        ctx.fill();
+        ctx.fillStyle = isSSR ? '#9D174D' : '#B91C1C';
+        roundRectPath(ctx, sx + 2, sy + 2, scrollW - 4, Math.round(scrollH * 0.58), 12);
         ctx.fill();
 
         ctx.fillStyle = '#F59E0B';

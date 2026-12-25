@@ -1,7 +1,7 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank, EGGY_IDS, EGGY_INFO } from '../../../shared/assets.js';
 import {
-  createJuice, drawBadge, drawResultCard, drawSoundButton,
+  drawCachedBg, createJuice, drawBadge, drawResultCard, drawSoundButton,
   drawSprite, hitRect,
 } from '../../../shared/canvas-ui.js';
 
@@ -118,27 +118,13 @@ export function createDetail(progress, bridge) {
   let avatarRect = { x: 14, y: 60, w: 48, h: 48 };
   let resultBtns = { btnRect: null, extraRect: null };
   let pointerDownHeld = false;
-  let spaceDownHeld = false;
   let bufferedCharge = false;
   let activePtrId = null;
 
-  // 60fps Zero-Alloc gradient caches
-  let bgCacheKey = '';
-  let cachedBgGrad = null;
-  const cylGradCache = new Map();
-
-  function getCylinderSideGrad(ctx, th) {
-    const key = `${th.left}|${th.right}`;
-    let g = cylGradCache.get(key);
-    if (!g) {
-      g = ctx.createLinearGradient(-100, 0, 100, 0);
-      g.addColorStop(0, th.left);
-      g.addColorStop(0.55, th.left);
-      g.addColorStop(1, th.right);
-      cylGradCache.set(key, g);
-    }
-    return g;
-  }
+  // 1x Salted-Fish Spring Shield per run + First-10-jumps sweet-spot pulse chime tracker
+  let fishSaveLeft = 1;
+  let fishSaveFx = null; // { wx, wy, wz, timer }
+  let sweetSpotChimed = false;
 
   function worldScale() {
     return Math.min(1.12, Math.max(0.76, Math.min(w / 390, h / 750)));
@@ -237,7 +223,9 @@ export function createDetail(progress, bridge) {
     rot = 0;
     sx = 1;
     sy = 1;
-    bgCacheKey = '';
+    fishSaveLeft = 1;
+    fishSaveFx = null;
+    sweetSpotChimed = false;
     juice.clear();
 
     blocks = [{
@@ -260,6 +248,7 @@ export function createDetail(progress, bridge) {
     if (state !== 'idle') return;
     state = 'charging';
     charge = 0;
+    sweetSpotChimed = false;
     specialHoldTimer = 0;
     specialChimeStep = 0;
     audio.play('squish', 0.45, 0.9);
@@ -300,33 +289,6 @@ export function createDetail(progress, bridge) {
     sy = 1.28;
     audio.play('jump', 0.78, 0.95 + Math.min(0.3, dist / 900));
   }
-
-  function onKeyDown(e) {
-    if (bridge.isDetailActive && !bridge.isDetailActive()) return;
-    if (e.code === 'Space' && !e.repeat) {
-      audio.unlock();
-      if (state === 'gameover') {
-        resetGame();
-      } else {
-        spaceDownHeld = true;
-        if (state === 'idle') {
-          beginCharge();
-        } else if (state === 'jumping' && (jumpTime / Math.max(0.01, jumpDur)) >= 0.70) {
-          bufferedCharge = true;
-        }
-      }
-    }
-  }
-  function onKeyUp(e) {
-    if (bridge.isDetailActive && !bridge.isDetailActive()) return;
-    if (e.code === 'Space') {
-      spaceDownHeld = false;
-      bufferedCharge = false;
-      releaseJump();
-    }
-  }
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
 
   function evaluateLanding() {
     jumpAfterimages = [];
@@ -411,6 +373,34 @@ export function createDetail(progress, bridge) {
       state = 'idle';
       specialHoldTimer = 0;
       specialChimeStep = 0;
+      return;
+    }
+
+    // 2b. 1x Salted-Fish Spring Shield (🐟 咸鱼弹簧神救场!) rescues first missed jump!
+    if (fishSaveLeft > 0) {
+      fishSaveLeft = 0;
+      fishSaveFx = { wx: px, wy: py, wz: nxt.bh, timer: 0.95 };
+      const missScreen = project(px, py, nxt.bh);
+      audio.play('boing', 0.92, 1.12);
+      audio.play('fish_slap', 0.88, 1.06);
+      juice.hitStop(0.04);
+      juice.punch(11, 0, -1, 0.024);
+      juice.flash('#FEF08A', 0.20, 0.08);
+      juice.ring(missScreen.x, missScreen.y, 112, '#FFD43B');
+      juice.burst(missScreen.x, missScreen.y, 26, ['#FFD43B', '#FEF08A', '#FFFFFF', '#FB923C', '#38BDF8'], 300, 7);
+      juice.floatText(missScreen.x, Math.max(82, missScreen.y - 58), '🐟 咸鱼弹簧神救场!', '#FFD43B', 25);
+
+      jumpStart = { x: px, y: py, z: nxt.bh };
+      jumpEnd = { x: nxt.wx, y: nxt.wy };
+      jumpTime = 0;
+      jumpDur = 0.34;
+      jumpPeak = 118;
+      jumpDirAxis = nxt.dirFromPrev;
+      state = 'jumping';
+      poseOverride = 'pose';
+      poseTimer = 0.7;
+      sx = 0.76;
+      sy = 1.30;
       return;
     }
 
@@ -521,18 +511,24 @@ export function createDetail(progress, bridge) {
     if (b.shape === 'cylinder') {
       const rx = hr * 1.25;
       const ry = hr * 0.72;
-      // Side wrap gradient (zero per-frame gradient allocation via cached unit gradient!)
-      ctx.save();
-      ctx.translate(cx, 0);
-      ctx.scale(rx / 100, 1);
-      ctx.fillStyle = getCylinderSideGrad(ctx, th);
+      // Opaque 3D two-tone cylinder wrap (zero CanvasGradient — 100% immune to C2D-06 alpha bleed!)
+      ctx.fillStyle = th.left;
       ctx.beginPath();
-      ctx.ellipse(0, cy, 100, ry, 0, 0, Math.PI);
-      ctx.lineTo(-100, cy - bhPx);
-      ctx.ellipse(0, cy - bhPx, 100, ry, 0, Math.PI, 0, true);
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI);
+      ctx.lineTo(cx - rx, cy - bhPx);
+      ctx.ellipse(cx, cy - bhPx, rx, ry, 0, Math.PI, 0, true);
       ctx.closePath();
       ctx.fill();
-      ctx.restore();
+
+      const splitA = Math.PI * 0.42;
+      const splitX = cx + Math.cos(splitA) * rx;
+      ctx.fillStyle = th.right;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, splitA);
+      ctx.lineTo(splitX, cy - bhPx + Math.sin(splitA) * ry);
+      ctx.ellipse(cx, cy - bhPx, rx, ry, 0, splitA, 0, true);
+      ctx.closePath();
+      ctx.fill();
 
       // Top glossy cap
       ctx.fillStyle = th.top;
@@ -660,7 +656,6 @@ export function createDetail(progress, bridge) {
       const first = blocks.length === 0;
       w = width;
       h = height;
-      bgCacheKey = '';
       const safe = bridge.getSafeRect();
       avatarRect = { x: 14, y: safe.top + 2, w: 44, h: 44 };
       if (first) {
@@ -677,7 +672,6 @@ export function createDetail(progress, bridge) {
     },
     cancel() {
       pointerDownHeld = false;
-      spaceDownHeld = false;
       bufferedCharge = false;
       activePtrId = null;
       if (state === 'charging') {
@@ -754,6 +748,11 @@ export function createDetail(progress, bridge) {
         if (bonusFx.timer <= 0) bonusFx = null;
       }
 
+      if (fishSaveFx) {
+        fishSaveFx.timer -= simDt;
+        if (fishSaveFx.timer <= 0) fishSaveFx = null;
+      }
+
       if (state === 'idle') {
         sx += (1 - sx) * Math.min(1, simDt * 12);
         sy += (1 - sy) * Math.min(1, simDt * 12);
@@ -780,6 +779,22 @@ export function createDetail(progress, bridge) {
         const p = Math.min(1, charge / 1.15);
         if (curStep > prevStep && charge < 1.40) {
           audio.play('click', 0.28 + p * 0.16, 0.85 + p * 0.72);
+        }
+        // Subtle sweet-spot chime on first 10 jumps when charge enters ±10% of optimal jump distance!
+        if (jumpsMade < 10 && !sweetSpotChimed) {
+          const curB = blocks[curIdx];
+          const nxtB = blocks[curIdx + 1];
+          if (curB && nxtB) {
+            const dx = nxtB.wx - curB.wx;
+            const dy = nxtB.wy - curB.wy;
+            const len = Math.max(1, Math.hypot(dx, dy));
+            const optDist = Math.max(40, (nxtB.wx - px) * (dx / len) + (nxtB.wy - py) * (dy / len));
+            const predDist = 38 + charge * 255;
+            if (Math.abs(predDist - optDist) <= optDist * 0.10) {
+              sweetSpotChimed = true;
+              audio.play('coin', 0.28, 1.35);
+            }
+          }
         }
         sy = 1 - p * 0.45; // down to 0.55!
         sx = 1 + p * 0.32; // up to 1.32!
@@ -837,7 +852,7 @@ export function createDetail(progress, bridge) {
 
         if (p >= 1) {
           evaluateLanding();
-          if (state === 'idle' && bufferedCharge && (pointerDownHeld || spaceDownHeld)) {
+          if (state === 'idle' && bufferedCharge && pointerDownHeld) {
             bufferedCharge = false;
             beginCharge();
           } else {
@@ -870,18 +885,10 @@ export function createDetail(progress, bridge) {
       ctx.save();
       juice.applyShake(ctx, width, height);
 
-      // 1. Pastel studio gradient shifting gently every 8 jumps (cached by w|h|tierIdx!)
+      // 1. Pastel studio background shifting gently every 8 jumps (offscreen-baked — C2D-06 safe!)
       const tierIdx = Math.floor(jumpsMade / 8) % BG_THEMES.length;
-      const nextBgKey = `${width}|${height}|${tierIdx}`;
-      if (nextBgKey !== bgCacheKey || !cachedBgGrad) {
-        bgCacheKey = nextBgKey;
-        const pal = BG_THEMES[tierIdx];
-        cachedBgGrad = ctx.createLinearGradient(0, 0, 0, height);
-        cachedBgGrad.addColorStop(0, pal[0]);
-        cachedBgGrad.addColorStop(1, pal[1]);
-      }
-      ctx.fillStyle = cachedBgGrad;
-      ctx.fillRect(0, 0, width, height);
+      const pal = BG_THEMES[tierIdx];
+      drawCachedBg(ctx, width, height, pal[0], pal[1]);
 
       // Subtle floating pastel geometric accents in studio background
       ctx.fillStyle = 'rgba(255,255,255,0.34)';
@@ -1018,6 +1025,69 @@ export function createDetail(progress, bridge) {
         drawIsoBlock(ctx, b);
       }
       if (!eggyDrawn) drawEggy();
+
+      // 2a. Aim Sweet-Spot Golden Bullseye Pulse on first 10 jumps (±10% of optimal jump distance)!
+      if (jumpsMade < 10 && state === 'charging') {
+        const curB = blocks[curIdx];
+        const nxtB = blocks[curIdx + 1];
+        if (curB && nxtB) {
+          const sc = worldScale();
+          const dx = nxtB.wx - curB.wx;
+          const dy = nxtB.wy - curB.wy;
+          const len = Math.max(1, Math.hypot(dx, dy));
+          const optDist = Math.max(40, (nxtB.wx - px) * (dx / len) + (nxtB.wy - py) * (dy / len));
+          const predDist = 38 + charge * 255;
+          const errFrac = Math.abs(predDist - optDist) / Math.max(1, optDist);
+          if (errFrac <= 0.10) {
+            const sweetness = 1 - errFrac / 0.10;
+            const nxtTopZ = Math.max(18, nxtB.bh - nxtB.depress) + nxtB.dropIn * nxtB.dropIn * 140;
+            const bullPos = project(nxtB.wx, nxtB.wy, nxtTopZ);
+            const pulse = 1 + Math.sin(t * 26) * 0.14;
+            ctx.save();
+            ctx.fillStyle = `rgba(253, 224, 71, ${(0.28 + sweetness * 0.28).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.ellipse(bullPos.x, bullPos.y, 20 * sc * pulse, 11.8 * sc * pulse, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = '#FFD43B';
+            ctx.lineWidth = 3.4;
+            ctx.beginPath();
+            ctx.ellipse(bullPos.x, bullPos.y, 24 * sc * pulse, 14 * sc * pulse, 0, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.strokeStyle = '#FFFBEB';
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.ellipse(bullPos.x, bullPos.y, 12 * sc, 7 * sc, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+      }
+
+      // 2a-2. Salted-Fish Spring Shield Rescue FX (spinning golden fish bouncing Eggy up!)
+      if (fishSaveFx) {
+        const sc = worldScale();
+        const pFx = 1 - fishSaveFx.timer / 0.95;
+        const fxPos = project(fishSaveFx.wx, fishSaveFx.wy, fishSaveFx.wz);
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, fishSaveFx.timer * 2.2);
+        ctx.strokeStyle = '#FFD43B';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(fxPos.x, fxPos.y + 6 * sc, (22 + pFx * 20) * sc, (12 + pFx * 11) * sc, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        drawSprite(
+          ctx,
+          assets.getProp('prop_fish'),
+          fxPos.x,
+          fxPos.y - Math.sin(Math.min(1, pFx * 1.4) * Math.PI) * 52 * sc,
+          68 * sc,
+          68 * sc,
+          { rot: pFx * 9.5 - 0.6 },
+        );
+        ctx.restore();
+      }
 
       // 2b. First-2-Jumps Guided Aiming Arc (jumpsMade < 2 ONLY) + Frame-1 Press-and-Hold Ring!
       if (jumpsMade < 2 && (state === 'idle' || state === 'charging')) {
@@ -1300,6 +1370,17 @@ export function createDetail(progress, bridge) {
         ctx.fillText(scoreStr, width / 2, topHudY + 2);
       }
       ctx.restore();
+
+      if (fishSaveLeft > 0) {
+        drawBadge(ctx, width / 2, topHudY + 34, `🐟免死护盾×${fishSaveLeft}`, {
+          bg: 'rgba(15, 23, 42, 0.80)',
+          color: '#FEF08A',
+          border: '#FFD43B',
+          fontSize: 12.5,
+          h: 24,
+          padX: 10,
+        });
+      }
 
       if (jumpsMade === 0 && (state === 'idle' || state === 'charging')) {
         const botMsg = state === 'charging' ? '🟢 光圈变绿对准盲盒 · 立刻松手!' : '👆 按住屏幕蓄力 · 光圈变绿松手!';

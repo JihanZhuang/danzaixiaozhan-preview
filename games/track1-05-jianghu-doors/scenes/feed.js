@@ -1,6 +1,7 @@
 import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank } from '../../../shared/assets.js';
 import {
+  drawCachedBg,
   roundRectPath,
   hitRect,
   drawSprite,
@@ -32,8 +33,6 @@ export function createFeed(progress, bridge) {
   let armedFish = false;
   let armyCount = 24;
   let ctaRect = { x: 75, y: 520, w: 240, h: 60 };
-  let bgCacheKey = '';
-  let bgGrad = null;
 
   const miniSquad = [
     { id: 'pink', ox: -56, oy: -20 },
@@ -92,16 +91,7 @@ export function createFeed(progress, bridge) {
     },
     draw(ctx, w, h) {
       const safe = bridge.getSafeRect();
-      const key = `${w}|${h}`;
-      if (key !== bgCacheKey) {
-        bgCacheKey = key;
-        bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-        bgGrad.addColorStop(0, '#1e100b');
-        bgGrad.addColorStop(0.5, '#4d2213');
-        bgGrad.addColorStop(1, '#22120c');
-      }
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, w, h);
+      drawCachedBg(ctx, w, h, '#1e100b', '#22120c', '#4d2213');
 
       const cx = w * 0.5;
       const gy = safe.top + 168;
