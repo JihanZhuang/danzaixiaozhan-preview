@@ -1,142 +1,155 @@
-// Waveform-onset-locked One-Handed 2-Key 《节奏大师》(Rhythm Master) charts for 【优雅永不过时】 (0.00s - 34.80s)
-// Every note timestamp is aligned to the exact 10ms PCM attack transient of elegance_bgm.mp3
-// (including the source clip transition at 24.70s -> 24.953s downbeat).
-// CRITICAL SINGLE-THUMB GUARANTEE: Zero simultaneous 2-finger chords, zero overlapping holds,
-// and every golden 'slide' brick sweeps naturally across screen center (Lane 0 -> Lane 1 ▶▶ or Lane 1 -> Lane 0 ◀◀).
-export const ELEGANCE_BPM = 83.84;
-export const ELEGANCE_BEAT_SEC = 0.715649;
-export const ELEGANCE_HALF_BEAT_SEC = 0.357824;
-export const ELEGANCE_PHASE_T0 = 0.379;
-export const ELEGANCE_DURATION = 34.8;
+// 0.0ms Exact MIDI-Locked 3-Key Piano Charts for 《克罗地亚狂想曲》(Croatian Rhapsody)
+export const CROATIAN_BPM = 98.0;
+export const CROATIAN_BEAT_SEC = 0.612245;
+export const CROATIAN_HALF_BEAT_SEC = 0.306122;
+export const CROATIAN_PHASE_T0 = 0.0;
+export const CROATIAN_DURATION = 45.67;
+export const CROATIAN_ENERGY = [61,68,73,79,88,86,76,65,58,54,52,49,49,47,47,46,52,49,46,67,69,62,54,55,48,49,53,50,76,68,67,66,57,60,67,64,58,51,49,44,56,58,56,70,76,70,63,48,45,81,64,70,73,75,82,67,67,63,67,54,54,80,56,51,51,53,48,54,54,38,40,66,55,76,91,79,83,67,58,56,52,55,48,45,34,47,62,50,56,74,46,55,64,59,53,68,57,63,74,59,57,65,70,63,65,53,61,73,61,44,70,52,54,56,60,56,57,64,50,43,51,47,67,86,80,81,64,59,61,59,59,59,72,58,61,71,72,74,75,71,71,68,64,59,62,62,53,74,84,71,72,72,65,71,75,66,63,54,48,77,66,68,61,58,57,69,81,76,80,76,73,79,78,63,65,59,56,44,55,60,53,67,59,68,67,72,64,61,62,53,61,69,67,61,58,56,67,71,71,79,88,80,68,64,66,55,54,57,73,71,73,64,63,58,54,54,62,63,63,67,73,94,78,66,64,68,65,69,66,57,45,41,51,59,70,71,74,75,73,57,58,65,73,69,58,78,81,82,89,90,80,70,73,79,79,68,67,74,62,59,59,71,66,63,74,70,65,76,67,82,82,78,77,60,60,61,62,61,57,57,54,69,68,62,70,92,67,70,64,60,62,77,70,82,79,68,59,67,67,66,62,57,63,75,60,44,72,52,58,57,63,55,60,60,50,45,52,43,77,81,80,78,55,63,58,62,55,61,73,56,63,66,67,70,79,70,74,72,54,56,62,59,53,78,81,72,82,70,65,68,62,62,57,45,43,80,64,57,55,60,55,71,75,76,83,80,74,85,86,71,70,50,49,48,46,51,49,46,42,56,74,72,77,76,70,70,71,62,63,62,57,51,83,77,82,78,72,68,74,76,75,69,57,49,65,49,44,43,42,43,59,66,71,67,65,57,79,100,100,80,61,73,77,74,73,71,74,73,72,76,75,78,71,69,70,62,67,67,67,54,52,68,64,66,67,72,75,65,61,55,68,58,51,74,57,54,52,59,61,71,52,47,49,47,55,69,66,62,52,82,78,71,60,62,64,78,61,83,61,62,63,67,66,78,75,64,63,68,54,66,70,82,85,83,81,84,85,81,86,97,96,71,88,71,74,67,71,57,64,62,52,55,53,66,80,81,70,64,58,51,46,45,58,70,70,64,67,53,54,56,47,66,59,27,35,41,52,56,57,88,84,80,81,79,72,78,79,73,74,61,63,75,58,59,56,54,44,69,70,60,62,62,60,76,68,57,48,46,49,52,60,65,56,60,44,67,66,64,56,59,56,53,70,65,61,47,48,48,74,60,66,73,78,73,69,70,73,80,74,67,83,78,74,87,93,84,91,74,71,70,64,68,81,65,66,79,73,67,69,63,64,74,65,55,73,57,55,58,66,62,69,65,61,54,59,61,53,75,69,75,76,77,79,77,81,71,85,71,62,81,70,70,70,75,71,81,81,75,74,74,75,80,67,75,69,70,57,68,80,76,78,75,74,73,53,70,68,71,66,70,74,67,74,69,67,73,79,61,61,62,61,55,57,66,65,75,53,48,70,61,66,72,56,40,63,55,51,56,63,63,72,67,64,62,48,51,49,53,51,63,60,48,59,55,50,51,61,56,48,60,63,55,58,53,52,80,71,62,69,62,59,58,56,61,58,58,55,72,67,59,56,64,72,72,73,73,76,58,57,75,82,70,73,60,60,55,49,50,63,67,65,75,70,71,70,59,47,51,60,65,64,60,50,48,68,71,81,80,76,81,72,71,69,76,60,51,79,59,66,67,67,52,56,64,68,74,78,74,81,80,83,70,54,61,62,65,63,63,68,57,62,64,69,79,73,55,67,70,74,74,72,77,74,81,69,61,65,65,61,67,70,67,60,60,64,79,80,82,71,72,74,63,65,60,56,50,46,72,80,84,84,82,81,80,78,81,84,85,84,73,86,87,84,79,69,72,63,52,55,59,71,68,65,69,65,65,37,41,48,49,45,49,37,43,35,50,64,60,50,39,31,31,29,29,22,19,14,10,11,5,3,1,0,0];
 
-// 20Hz real audio RMS envelope (0..100) for ballroom stage spotlights & equalizer reactivity
-export const ELEGANCE_ENERGY = [0,0,13,11,11,9,8,49,93,90,80,79,51,42,50,43,46,38,33,27,26,45,78,78,64,54,46,41,40,34,22,20,19,19,22,15,75,88,84,79,64,61,59,59,52,50,50,49,46,44,54,72,73,60,52,38,29,30,27,25,22,18,15,11,36,47,54,46,36,32,27,34,69,64,59,56,43,40,66,80,79,66,59,45,42,48,55,57,53,47,34,23,23,49,44,50,50,49,44,45,46,48,48,49,52,57,52,54,41,32,35,33,28,33,31,48,31,25,33,32,21,23,49,40,39,37,33,32,27,38,42,45,38,49,40,28,63,71,66,56,51,43,40,41,23,33,25,27,34,39,49,69,66,72,80,71,66,55,86,82,59,54,43,43,54,49,46,45,29,28,28,27,30,38,38,36,32,23,22,50,45,48,46,44,42,42,39,26,24,36,28,18,17,55,29,24,22,20,16,13,20,12,9,30,23,28,22,20,21,44,56,41,36,32,33,25,29,32,24,35,37,23,16,16,30,12,8,26,39,39,12,20,13,12,10,9,9,99,100,92,82,66,49,45,47,46,43,40,34,31,27,61,79,73,63,56,45,44,42,30,20,20,18,23,14,47,77,80,86,73,65,59,69,55,55,49,52,54,51,50,64,81,70,61,49,40,29,38,28,22,19,17,16,9,51,49,54,47,35,34,28,44,52,40,33,40,28,26,34,74,77,64,55,46,41,36,38,21,19,19,18,22,14,65,85,83,78,62,60,58,58,49,50,48,47,45,44,49,67,73,58,52,40,29,29,27,25,21,19,15,12,26,48,52,47,36,31,28,25,65,63,58,56,44,37,51,83,77,65,62,44,42,47,52,56,52,47,36,23,22,43,44,46,49,49,41,45,42,49,46,49,50,56,50,52,43,34,34,32,27,32,28,46,32,24,32,33,23,16,45,41,36,36,34,31,25,36,40,43,39,45,43,27,54,70,63,59,50,43,39,40,24,27,30,23,26,44,42,65,65,68,77,70,65,56,78,80,63,52,44,40,51,51,41,46,30,28,27,26,29,34,39,36,30,24,24,44,45,46,44,44,38,43,39,25,23,35,28,16,17,51,32,24,22,19,16,13,19,12,10,3,0,0,5,13,12,11,9,8,75,91,83,80,63,43,45,45,45,40,36,30,26,24,59,81,70,57,50,42,38,41,24,19,20,17,22,16,45,81,84,81,67,63,56,60,51,52,47,47,47,45,45,57,76,63,57,43,33,25,31,24,24,20,17,14,9,46,48,52,41,31,30,23,53,66,59,58,47,39,37,79,78,72,63,50,43,44,49,56,53,49,42,27,22,33,46,45,48,47,47,42,45,47,45,48,48,55,52,49,51,35,31,34,29,29,29,41,41,22,31,27,32,16,38,42,38,36,36,33,28,30,39,41,42,39,48,31,35,71,66,61,52,46,40,42,31,20,36,14,33,43,28,61,67,64,76,73,66,61,64,85,72,52,48,40,43,55,43,49,34,28,28,25,27,32,39,37,32,27,25,32,47,42,47,44,38,43,41,32,24,22,38,19,17,39,43,28,22,22,17,14,10,12,4,2,0];
-
-/**
- * Default Easy/Relaxed One-Thumb 2-Key Chart (`🌱 单手轻松` — 40 notes across 34.8s):
- * - Spacious 1-beat / 2-beat cadence (~0.71s - 1.03s apart) on real bass/piano/brass attacks
- * - Intuitive Left (Lane 0 `左拍 💼`) <-> Right (Lane 1 `右拍 🌹`) single-thumb alternation
- * - Golden cross-swipe bricks (`▶▶ 右划` / `◀◀ 左划`) sweep naturally across screen center AND accept direct taps!
- */
-export const ELEGANCE_EASY_2K = [
-  // === Act 1: 雨夜初遇 · 单手双键轻松入门 (0.0s - 11.5s) ===
-  { id: 0, time: 1.796, lane: 0, type: 'tap', dur: 0, dir: '', act: 1, cue: '👍 音符落到发光线 · 单手点左/右大键!' },
-  { id: 1, time: 2.574, lane: 1, type: 'tap', dur: 0, dir: '', act: 1, cue: '' },
-  { id: 2, time: 3.233, lane: 0, type: 'tap', dur: 0, dir: '', act: 1, cue: '' },
-  { id: 3, time: 3.931, lane: 1, type: 'hold', dur: 1.08, dir: '', act: 1, cue: '💚 绿长条单指按住 · 连击自动涨!' },
-  { id: 4, time: 5.976, lane: 0, type: 'tap', dur: 0, dir: '', act: 1, cue: '' },
-  { id: 5, time: 6.814, lane: 1, type: 'tap', dur: 0, dir: '', act: 1, cue: '' },
-  { id: 6, time: 7.443, lane: 0, type: 'tap', dur: 0, dir: '', act: 1, cue: '💛 金色滑块 · 拇指顺势跨中线右划!' },
-  { id: 7, time: 8.231, lane: 1, type: 'slide', dur: 0, dir: 'right', act: 1, cue: '' },
-  { id: 8, time: 8.950, lane: 0, type: 'tap', dur: 0, dir: '', act: 1, cue: '' },
-  { id: 9, time: 9.658, lane: 1, type: 'tap', dur: 0, dir: '', act: 1, cue: '' },
-  { id: 10, time: 10.486, lane: 0, type: 'hold', dur: 0.94, dir: '', act: 1, cue: '' },
-
-  // === Act 2: 双人斗舞 · 左右大键华尔兹 (11.85s - 24.5s) ===
-  { id: 11, time: 11.853, lane: 1, type: 'tap', dur: 0, dir: '', act: 2, cue: '🌹 副歌降临 · 左右交替优雅卡点!' },
-  { id: 12, time: 12.561, lane: 0, type: 'tap', dur: 0, dir: '', act: 2, cue: '' },
-  { id: 13, time: 13.280, lane: 0, type: 'tap', dur: 0, dir: '', act: 2, cue: '' },
-  { id: 14, time: 13.998, lane: 1, type: 'slide', dur: 0, dir: 'right', act: 2, cue: '' },
-  { id: 15, time: 14.707, lane: 1, type: 'tap', dur: 0, dir: '', act: 2, cue: '' },
-  { id: 16, time: 15.445, lane: 0, type: 'slide', dur: 0, dir: 'left', act: 2, cue: '' },
-  { id: 17, time: 16.163, lane: 1, type: 'hold', dur: 0.72, dir: '', act: 2, cue: '' },
-  { id: 18, time: 17.590, lane: 0, type: 'tap', dur: 0, dir: '', act: 2, cue: '' },
-  { id: 19, time: 18.288, lane: 1, type: 'tap', dur: 0, dir: '', act: 2, cue: '' },
-  { id: 20, time: 19.017, lane: 0, type: 'hold', dur: 0.92, dir: '', act: 2, cue: '🕶️ 单指长按 · 聚光灯绅士滑步!' },
-  { id: 21, time: 20.449, lane: 1, type: 'tap', dur: 0, dir: '', act: 2, cue: '' },
-  { id: 22, time: 21.182, lane: 0, type: 'tap', dur: 0, dir: '', act: 2, cue: '' },
-  { id: 23, time: 21.800, lane: 0, type: 'tap', dur: 0, dir: '', act: 2, cue: '' },
-  { id: 24, time: 22.579, lane: 1, type: 'slide', dur: 0, dir: 'right', act: 2, cue: '' },
-  { id: 25, time: 23.307, lane: 0, type: 'tap', dur: 0, dir: '', act: 2, cue: '' },
-  { id: 26, time: 24.015, lane: 1, type: 'hold', dur: 0.60, dir: '', act: 2, cue: '' },
-
-  // === Act 3: 终章高潮 · 鎏金单手滑步盛宴 (24.95s - 34.6s, aligned to 24.953s downbeat) ===
-  { id: 27, time: 24.953, lane: 0, type: 'tap', dur: 0, dir: '', act: 3, cue: '🔥 终章FEVER · 单手鎏金滑步!' },
-  { id: 28, time: 25.662, lane: 1, type: 'tap', dur: 0, dir: '', act: 3, cue: '' },
-  { id: 29, time: 26.380, lane: 0, type: 'tap', dur: 0, dir: '', act: 3, cue: '' },
-  { id: 30, time: 27.158, lane: 1, type: 'slide', dur: 0, dir: 'right', act: 3, cue: '' },
-  { id: 31, time: 27.807, lane: 1, type: 'tap', dur: 0, dir: '', act: 3, cue: '' },
-  { id: 32, time: 28.515, lane: 0, type: 'slide', dur: 0, dir: 'left', act: 3, cue: '' },
-  { id: 33, time: 29.234, lane: 1, type: 'slide', dur: 0, dir: 'right', act: 3, cue: '' },
-  { id: 34, time: 30.311, lane: 0, type: 'tap', dur: 0, dir: '', act: 3, cue: '' },
-  { id: 35, time: 31.020, lane: 1, type: 'tap', dur: 0, dir: '', act: 3, cue: '' },
-  { id: 36, time: 32.017, lane: 0, type: 'tap', dur: 0, dir: '', act: 3, cue: '👑 终章钟摆横划 · 优雅全连!' },
-  { id: 37, time: 32.795, lane: 1, type: 'slide', dur: 0, dir: 'right', act: 3, cue: '' },
-  { id: 38, time: 33.524, lane: 0, type: 'slide', dur: 0, dir: 'left', act: 3, cue: '' },
-  { id: 39, time: 34.232, lane: 1, type: 'slide', dur: 0, dir: 'right', act: 3, cue: '🎩 完美谢幕 · 优雅永不过时!' },
+export const CROATIAN_EASY_3K = [
+  {"time": 1.224, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "🎹《克罗地亚狂想曲》· 音符落线点琴键!", "id": 0},
+  {"time": 2.449, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 1},
+  {"time": 3.673, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 2},
+  {"time": 4.898, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "🎵 主旋律爆发 · 三键钢琴畅弹!", "id": 3},
+  {"time": 5.816, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 4},
+  {"time": 6.735, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 5},
+  {"time": 7.347, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 6},
+  {"time": 8.265, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 7},
+  {"time": 9.184, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 8},
+  {"time": 9.796, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 9},
+  {"time": 10.714, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 10},
+  {"time": 11.633, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 11},
+  {"time": 12.245, "lane": 0, "type": "gliss", "dur": 0, "slideTo": 2, "act": 1, "cue": "✨ 黄金滑音阶 · 按住从左划到右!", "id": 12},
+  {"time": 13.622, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 13},
+  {"time": 14.694, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 14},
+  {"time": 15.612, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 15},
+  {"time": 16.071, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 16},
+  {"time": 16.531, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 17},
+  {"time": 17.143, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 18},
+  {"time": 18.061, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 19},
+  {"time": 18.98, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 20},
+  {"time": 19.592, "lane": 2, "type": "gliss", "dur": 0, "slideTo": 0, "act": 1, "cue": "", "id": 21},
+  {"time": 20.969, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 22},
+  {"time": 22.041, "lane": 0, "type": "hold", "dur": 0.918, "slideTo": -1, "act": 1, "cue": "💚 延音长条 · 按住别松手!", "id": 23},
+  {"time": 23.265, "lane": 0, "type": "gliss", "dur": 0, "slideTo": 2, "act": 1, "cue": "", "id": 24},
+  {"time": 24.49, "lane": 2, "type": "hold", "dur": 0.827, "slideTo": -1, "act": 2, "cue": "🎻 第二乐章·抒情风暴 · 长按感受琴音!", "id": 25},
+  {"time": 25.408, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "", "id": 26},
+  {"time": 26.327, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "", "id": 27},
+  {"time": 26.939, "lane": 1, "type": "hold", "dur": 0.827, "slideTo": -1, "act": 2, "cue": "", "id": 28},
+  {"time": 27.857, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "", "id": 29},
+  {"time": 28.776, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "", "id": 30},
+  {"time": 29.388, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "", "id": 31},
+  {"time": 30.0, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "", "id": 32},
+  {"time": 30.612, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "", "id": 33},
+  {"time": 31.224, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "", "id": 34},
+  {"time": 31.837, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "⚡ 准备升调 · 狂想终章即将爆发!", "id": 35},
+  {"time": 32.449, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "", "id": 36},
+  {"time": 33.061, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "", "id": 37},
+  {"time": 33.673, "lane": 0, "type": "gliss", "dur": 0, "slideTo": 2, "act": 2, "cue": "", "id": 38},
+  {"time": 34.286, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "🔥 升C#小调狂想高潮 · 全场沸腾!", "id": 39},
+  {"time": 34.745, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 40},
+  {"time": 35.204, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 41},
+  {"time": 36.122, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 42},
+  {"time": 36.735, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 43},
+  {"time": 37.194, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 44},
+  {"time": 37.653, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 45},
+  {"time": 38.571, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 46},
+  {"time": 39.184, "lane": 0, "type": "gliss", "dur": 0, "slideTo": 2, "act": 3, "cue": "👑 终章黄金连刮 · 冲刺SSS!", "id": 47},
+  {"time": 40.408, "lane": 2, "type": "gliss", "dur": 0, "slideTo": 0, "act": 3, "cue": "", "id": 48},
+  {"time": 41.633, "lane": 0, "type": "gliss", "dur": 0, "slideTo": 2, "act": 3, "cue": "", "id": 49},
+  {"time": 42.857, "lane": 1, "type": "hold", "dur": 1.102, "slideTo": -1, "act": 3, "cue": "🏆 终章华彩收官音 · 完美谢幕!", "id": 50},
 ];
 
-/**
- * Master One-Thumb 2-Key Chart (`🔥 单手大师` — 56 notes across 34.8s):
- * - 100% single-thumb playable (ZERO simultaneous 2-finger chords!)
- * - Adds groovy 8th-note syncopated Left-Right-Left drum/piano/brass hits
- * - Features rhythmic back-and-forth `▶▶ / ◀◀` single-thumb pendulum sweeps in the climax!
- */
-export const ELEGANCE_MASTER_2K = [
-  // === Act 1: 雨夜初遇 · 切分律动热身 (0.0s - 11.5s) ===
-  { id: 0, time: 1.088, lane: 0, type: 'tap', dur: 0, dir: '', act: 1, cue: '🔥 单手大师 · 全旋律律动卡点!' },
-  { id: 1, time: 1.796, lane: 1, type: 'tap', dur: 0, dir: '', act: 1, cue: '' },
-  { id: 2, time: 2.574, lane: 0, type: 'tap', dur: 0, dir: '', act: 1, cue: '' },
-  { id: 3, time: 3.233, lane: 1, type: 'tap', dur: 0, dir: '', act: 1, cue: '' },
-  { id: 4, time: 3.931, lane: 0, type: 'hold', dur: 1.08, dir: '', act: 1, cue: '' },
-  { id: 5, time: 5.976, lane: 1, type: 'tap', dur: 0, dir: '', act: 1, cue: '' },
-  { id: 6, time: 6.445, lane: 0, type: 'tap', dur: 0, dir: '', act: 1, cue: '' },
-  { id: 7, time: 6.814, lane: 1, type: 'tap', dur: 0, dir: '', act: 1, cue: '' },
-  { id: 8, time: 7.443, lane: 0, type: 'tap', dur: 0, dir: '', act: 1, cue: '💛 单指钟摆横划 · 左右连舞!' },
-  { id: 9, time: 7.902, lane: 1, type: 'slide', dur: 0, dir: 'right', act: 1, cue: '' },
-  { id: 10, time: 8.231, lane: 0, type: 'slide', dur: 0, dir: 'left', act: 1, cue: '' },
-  { id: 11, time: 8.580, lane: 1, type: 'slide', dur: 0, dir: 'right', act: 1, cue: '' },
-  { id: 12, time: 8.950, lane: 0, type: 'tap', dur: 0, dir: '', act: 1, cue: '' },
-  { id: 13, time: 9.658, lane: 1, type: 'tap', dur: 0, dir: '', act: 1, cue: '' },
-  { id: 14, time: 10.486, lane: 0, type: 'hold', dur: 0.94, dir: '', act: 1, cue: '' },
-
-  // === Act 2: 双人斗舞 · 单手切分连击 (11.85s - 24.5s) ===
-  { id: 15, time: 11.853, lane: 1, type: 'tap', dur: 0, dir: '', act: 2, cue: '🌹 副歌爆发 · 单手八分切分!' },
-  { id: 16, time: 12.561, lane: 0, type: 'tap', dur: 0, dir: '', act: 2, cue: '' },
-  { id: 17, time: 13.280, lane: 1, type: 'tap', dur: 0, dir: '', act: 2, cue: '' },
-  { id: 18, time: 13.619, lane: 0, type: 'tap', dur: 0, dir: '', act: 2, cue: '' },
-  { id: 19, time: 13.998, lane: 1, type: 'slide', dur: 0, dir: 'right', act: 2, cue: '' },
-  { id: 20, time: 14.707, lane: 0, type: 'tap', dur: 0, dir: '', act: 2, cue: '' },
-  { id: 21, time: 15.066, lane: 1, type: 'tap', dur: 0, dir: '', act: 2, cue: '' },
-  { id: 22, time: 15.445, lane: 0, type: 'slide', dur: 0, dir: 'left', act: 2, cue: '' },
-  { id: 23, time: 16.163, lane: 1, type: 'hold', dur: 0.72, dir: '', act: 2, cue: '' },
-  { id: 24, time: 17.590, lane: 0, type: 'tap', dur: 0, dir: '', act: 2, cue: '' },
-  { id: 25, time: 17.939, lane: 1, type: 'tap', dur: 0, dir: '', act: 2, cue: '' },
-  { id: 26, time: 18.288, lane: 0, type: 'tap', dur: 0, dir: '', act: 2, cue: '' },
-  { id: 27, time: 18.658, lane: 1, type: 'slide', dur: 0, dir: 'right', act: 2, cue: '' },
-  { id: 28, time: 19.017, lane: 0, type: 'hold', dur: 0.92, dir: '', act: 2, cue: '' },
-  { id: 29, time: 20.449, lane: 1, type: 'tap', dur: 0, dir: '', act: 2, cue: '' },
-  { id: 30, time: 21.182, lane: 0, type: 'tap', dur: 0, dir: '', act: 2, cue: '' },
-  { id: 31, time: 21.800, lane: 0, type: 'tap', dur: 0, dir: '', act: 2, cue: '' },
-  { id: 32, time: 22.279, lane: 1, type: 'slide', dur: 0, dir: 'right', act: 2, cue: '' },
-  { id: 33, time: 22.579, lane: 0, type: 'slide', dur: 0, dir: 'left', act: 2, cue: '' },
-  { id: 34, time: 23.307, lane: 1, type: 'tap', dur: 0, dir: '', act: 2, cue: '' },
-  { id: 35, time: 24.015, lane: 0, type: 'hold', dur: 0.60, dir: '', act: 2, cue: '' },
-
-  // === Act 3: 终章高潮 · 单手钟摆鎏金华彩 (24.95s - 34.6s, aligned to 24.953s downbeat) ===
-  { id: 36, time: 24.953, lane: 1, type: 'tap', dur: 0, dir: '', act: 3, cue: '🔥 终章FEVER · 单手钟摆全开!' },
-  { id: 37, time: 25.662, lane: 0, type: 'tap', dur: 0, dir: '', act: 3, cue: '' },
-  { id: 38, time: 26.021, lane: 1, type: 'tap', dur: 0, dir: '', act: 3, cue: '' },
-  { id: 39, time: 26.380, lane: 0, type: 'tap', dur: 0, dir: '', act: 3, cue: '' },
-  { id: 40, time: 26.739, lane: 1, type: 'slide', dur: 0, dir: 'right', act: 3, cue: '' },
-  { id: 41, time: 27.158, lane: 0, type: 'slide', dur: 0, dir: 'left', act: 3, cue: '' },
-  { id: 42, time: 27.807, lane: 1, type: 'tap', dur: 0, dir: '', act: 3, cue: '' },
-  { id: 43, time: 28.166, lane: 0, type: 'tap', dur: 0, dir: '', act: 3, cue: '' },
-  { id: 44, time: 28.515, lane: 1, type: 'slide', dur: 0, dir: 'right', act: 3, cue: '' },
-  { id: 45, time: 28.904, lane: 0, type: 'slide', dur: 0, dir: 'left', act: 3, cue: '' },
-  { id: 46, time: 29.234, lane: 1, type: 'slide', dur: 0, dir: 'right', act: 3, cue: '' },
-  { id: 47, time: 30.311, lane: 0, type: 'tap', dur: 0, dir: '', act: 3, cue: '' },
-  { id: 48, time: 31.020, lane: 1, type: 'tap', dur: 0, dir: '', act: 3, cue: '' },
-  { id: 49, time: 31.399, lane: 0, type: 'slide', dur: 0, dir: 'left', act: 3, cue: '' },
-  { id: 50, time: 32.017, lane: 0, type: 'tap', dur: 0, dir: '', act: 3, cue: '👑 终章钟摆连滑 · 华丽冲刺!' },
-  { id: 51, time: 32.476, lane: 1, type: 'slide', dur: 0, dir: 'right', act: 3, cue: '' },
-  { id: 52, time: 32.795, lane: 0, type: 'slide', dur: 0, dir: 'left', act: 3, cue: '' },
-  { id: 53, time: 33.166, lane: 1, type: 'slide', dur: 0, dir: 'right', act: 3, cue: '' },
-  { id: 54, time: 33.524, lane: 0, type: 'tap', dur: 0, dir: '', act: 3, cue: '' },
-  { id: 55, time: 34.232, lane: 1, type: 'slide', dur: 0, dir: 'right', act: 3, cue: '🎩 完美谢幕 · 优雅永不过时!' },
+export const CROATIAN_MASTER_3K = [
+  {"time": 1.224, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "🔥 狂想大师 · 跟随钢琴主旋律卡点!", "id": 0},
+  {"time": 1.837, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 1},
+  {"time": 2.449, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 2},
+  {"time": 3.061, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 3},
+  {"time": 3.673, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 4},
+  {"time": 4.286, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 5},
+  {"time": 4.898, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "🎵 经典三连切分!", "id": 6},
+  {"time": 5.357, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 7},
+  {"time": 5.816, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 8},
+  {"time": 6.276, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 9},
+  {"time": 6.735, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 10},
+  {"time": 7.041, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 11},
+  {"time": 7.347, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 12},
+  {"time": 7.806, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 13},
+  {"time": 8.265, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 14},
+  {"time": 8.724, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 15},
+  {"time": 9.184, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 16},
+  {"time": 9.49, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 17},
+  {"time": 9.796, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 18},
+  {"time": 10.255, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 19},
+  {"time": 10.714, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 20},
+  {"time": 11.173, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 21},
+  {"time": 11.633, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 22},
+  {"time": 11.939, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 23},
+  {"time": 12.245, "lane": 0, "type": "gliss", "dur": 0, "slideTo": 2, "act": 1, "cue": "✨ 黄金三键刮奏 · 左➔中➔右!", "id": 24},
+  {"time": 13.622, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 25},
+  {"time": 14.082, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 26},
+  {"time": 14.388, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 27},
+  {"time": 14.694, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 28},
+  {"time": 15.153, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 29},
+  {"time": 15.612, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 30},
+  {"time": 16.071, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 31},
+  {"time": 16.531, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 32},
+  {"time": 16.837, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 33},
+  {"time": 17.143, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 34},
+  {"time": 17.602, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 35},
+  {"time": 18.061, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 36},
+  {"time": 18.52, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 37},
+  {"time": 18.98, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 38},
+  {"time": 19.286, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 39},
+  {"time": 19.592, "lane": 2, "type": "gliss", "dur": 0, "slideTo": 0, "act": 1, "cue": "", "id": 40},
+  {"time": 20.969, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 41},
+  {"time": 21.429, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 42},
+  {"time": 21.735, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 1, "cue": "", "id": 43},
+  {"time": 22.041, "lane": 0, "type": "hold", "dur": 0.765, "slideTo": -1, "act": 1, "cue": "", "id": 44},
+  {"time": 23.265, "lane": 0, "type": "gliss", "dur": 0, "slideTo": 2, "act": 1, "cue": "", "id": 45},
+  {"time": 24.49, "lane": 2, "type": "hold", "dur": 0.765, "slideTo": -1, "act": 2, "cue": "🎻 第二乐章 · 八度抒情连奏!", "id": 46},
+  {"time": 25.408, "lane": 1, "type": "hold", "dur": 0.765, "slideTo": -1, "act": 2, "cue": "", "id": 47},
+  {"time": 26.327, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "", "id": 48},
+  {"time": 26.939, "lane": 1, "type": "hold", "dur": 0.765, "slideTo": -1, "act": 2, "cue": "", "id": 49},
+  {"time": 27.857, "lane": 2, "type": "hold", "dur": 0.765, "slideTo": -1, "act": 2, "cue": "", "id": 50},
+  {"time": 28.776, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "", "id": 51},
+  {"time": 29.388, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "", "id": 52},
+  {"time": 29.694, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "", "id": 53},
+  {"time": 30.0, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "", "id": 54},
+  {"time": 30.306, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "", "id": 55},
+  {"time": 30.612, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "", "id": 56},
+  {"time": 31.224, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "", "id": 57},
+  {"time": 31.837, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "⚡ 升调蓄力 · 冲刺终章!", "id": 58},
+  {"time": 32.449, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "", "id": 59},
+  {"time": 33.061, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 2, "cue": "", "id": 60},
+  {"time": 33.673, "lane": 0, "type": "gliss", "dur": 0, "slideTo": 2, "act": 2, "cue": "", "id": 61},
+  {"time": 34.286, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "🔥 升调狂想全开 · 钢琴风暴!", "id": 62},
+  {"time": 34.745, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 63},
+  {"time": 35.204, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 64},
+  {"time": 35.663, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 65},
+  {"time": 36.122, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 66},
+  {"time": 36.429, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 67},
+  {"time": 36.735, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 68},
+  {"time": 37.194, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 69},
+  {"time": 37.653, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 70},
+  {"time": 38.112, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 71},
+  {"time": 38.571, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 72},
+  {"time": 38.878, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 73},
+  {"time": 39.184, "lane": 0, "type": "gliss", "dur": 0, "slideTo": 2, "act": 3, "cue": "👑 终章双连刮奏!", "id": 74},
+  {"time": 40.102, "lane": 2, "type": "gliss", "dur": 0, "slideTo": 0, "act": 3, "cue": "", "id": 75},
+  {"time": 41.02, "lane": 1, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 76},
+  {"time": 41.327, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 77},
+  {"time": 41.633, "lane": 0, "type": "gliss", "dur": 0, "slideTo": 2, "act": 3, "cue": "", "id": 78},
+  {"time": 42.245, "lane": 2, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 79},
+  {"time": 42.551, "lane": 0, "type": "tap", "dur": 0, "slideTo": -1, "act": 3, "cue": "", "id": 80},
+  {"time": 42.857, "lane": 1, "type": "hold", "dur": 1.102, "slideTo": -1, "act": 3, "cue": "🏆 终章华彩收官音 · 完美谢幕!", "id": 81},
 ];
 
-// Backward-compatible aliases so no existing import can ever break
-export const ELEGANCE_EASY_4K = ELEGANCE_EASY_2K;
-export const ELEGANCE_MASTER_4K = ELEGANCE_MASTER_2K;
-export const ELEGANCE_BEATMAP = ELEGANCE_EASY_2K;
+export const ELEGANCE_BPM = CROATIAN_BPM;
+export const ELEGANCE_BEAT_SEC = CROATIAN_BEAT_SEC;
+export const ELEGANCE_HALF_BEAT_SEC = CROATIAN_HALF_BEAT_SEC;
+export const ELEGANCE_PHASE_T0 = CROATIAN_PHASE_T0;
+export const ELEGANCE_DURATION = CROATIAN_DURATION;
+export const ELEGANCE_ENERGY = CROATIAN_ENERGY;
+export const ELEGANCE_EASY_2K = CROATIAN_EASY_3K;
+export const ELEGANCE_MASTER_2K = CROATIAN_MASTER_3K;

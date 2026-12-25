@@ -54,8 +54,12 @@ export function createFeed(progress, bridge) {
 
   assets.preload([
     ['eggies', 'yellow_pose'],
+    ['eggies', 'yellow_look'],
     ['eggies', 'red_cheer'],
-    ['eggies', 'red_wave'],
+    ['eggies', 'red_run1'],
+    ['eggies', 'red_run2'],
+    ['eggies', 'green_happy'],
+    ['eggies', 'pink_pose'],
   ]);
 
   let viewW = 390;
@@ -122,7 +126,7 @@ export function createFeed(progress, bridge) {
       points.push({ min: dayMin, price: curPrice, vwap: curVwap });
     }
     const dipPt = points[22];
-    if (dipPt) pins.push({ min: dipPt.min, price: dipPt.price });
+    if (dipPt) pins.push({ min: dipPt.min, price: dipPt.price, type: 'B', tag: '' });
   }
   seedIntraday();
 
@@ -195,19 +199,31 @@ export function createFeed(progress, bridge) {
 
       taps++;
       progress.feedTaps = taps;
-      targetEquity += 288 + taps * 120;
+      const deltaGain = 188 + taps * 96;
+      targetEquity += deltaGain;
       boostImpulse = 1.0;
       eggyBounce = 1.0;
-      pins.push({ min: dayMin, price: curPrice });
+      const isSellCash = taps % 2 === 0;
+      pins.push({
+        min: dayMin,
+        price: curPrice,
+        type: isSellCash ? 'S' : 'B',
+        tag: isSellCash ? `+¥${deltaGain}` : '',
+      });
       if (pins.length > 8) pins.shift();
 
       try { if (typeof dy !== 'undefined' && typeof dy.vibrateShort === 'function') dy.vibrateShort({}); } catch (_) {}
-      audio.play('coin', 0.82, 1.08);
+      audio.play(isSellCash ? 'win' : 'coin', 0.82, 1.08);
       juice.punch(6, 0, -1, 0.014);
-      juice.ring(m.cx, (m.chartTop + m.chartBot) * 0.42, 72, UP_RED);
+      juice.ring(m.cx, (m.chartTop + m.chartBot) * 0.42, 72, isSellCash ? GOLD : UP_RED);
       juice.burst(m.cx, (m.chartTop + m.chartBot) * 0.42, 14, [UP_RED, GOLD, '#FFFFFF'], 220, 5.5);
-      const gain = Math.round(targetEquity - 1000);
-      juice.floatText(m.cx, m.chartTop + 26, `▲ 加仓易中天 · 持仓浮盈 +¥${gain}!`, GOLD_LIGHT, 18.0);
+      juice.floatText(
+        m.cx,
+        m.chartTop + 26,
+        isSellCash ? `💰 卖出赚钱落袋 +¥${deltaGain}!` : `🚀 买入加仓易中天 · 正赚 +¥${Math.round(targetEquity - 1000)}!`,
+        GOLD_LIGHT,
+        17.5,
+      );
     },
     draw(ctx, w, h) {
       viewW = w;
@@ -333,14 +349,23 @@ export function createFeed(progress, bridge) {
         for (let i = 0; i < pins.length; i++) {
           const px = minToX(pins[i].min);
           const py = priceToY(pins[i].price);
-          ctx.fillStyle = UP_RED;
+          const isSell = pins[i].type === 'S';
+          ctx.fillStyle = isSell ? '#B45309' : UP_RED;
           ctx.beginPath();
-          ctx.arc(px, py, 5.6, 0, Math.PI * 2);
+          ctx.arc(px, py, 5.8, 0, Math.PI * 2);
           ctx.fill();
           ctx.strokeStyle = GOLD_LIGHT;
           ctx.lineWidth = 1.3;
           ctx.stroke();
-          fillFittedText(ctx, 'B', px, py + 0.5, 9, 7.8, { weight: 900, color: '#FFFFFF' });
+          fillFittedText(ctx, isSell ? 'S' : 'B', px, py + 0.5, 9, 7.8, { weight: 900, color: '#FFFFFF' });
+          if (pins[i].tag) {
+            fillFittedText(ctx, pins[i].tag, px, py - 12, 48, 8.5, {
+              weight: 900,
+              color: GOLD_LIGHT,
+              strokeColor: 'rgba(6, 9, 19, 0.94)',
+              strokeWidth: 2.6,
+            });
+          }
         }
 
         ctx.fillStyle = col;
@@ -348,9 +373,49 @@ export function createFeed(progress, bridge) {
         ctx.arc(liveX, liveY, 4.0, 0, Math.PI * 2);
         ctx.fill();
 
-        const eggImg = taps > 0 ? assets.getEggy('red', 'cheer') : assets.getEggy('yellow', 'pose');
-        const bob = Math.sin(t * 5.0) * 2.4 - Math.sin(eggyBounce * Math.PI) * 7;
-        drawSprite(ctx, eggImg, clamp(liveX, plotL + 20, plotR - 20), liveY - 21 + bob, 36, 36, { shadow: true });
+        const eggVariants = [
+          assets.getEggy('red', Math.floor(t * 10) % 2 === 0 ? 'walk' : 'run2'),
+          assets.getEggy('pink', 'pose'),
+          assets.getEggy('green', 'happy'),
+          assets.getEggy('red', 'cheer'),
+        ];
+        const eggImg = taps > 0 ? eggVariants[taps % eggVariants.length] : eggVariants[0];
+        const bob = Math.sin(t * 5.6) * 2.4 - Math.sin(eggyBounce * Math.PI) * 11;
+        const ex = clamp(liveX, plotL + 24, plotR - 24);
+        const ey = liveY - 22 + bob;
+
+        // Surfboard + Sticker Rim
+        ctx.save();
+        ctx.translate(ex, ey + 15);
+        ctx.rotate(clamp(-vel * 160, -0.32, 0.32));
+        ctx.fillStyle = taps > 0 ? GOLD : col;
+        roundRectPath(ctx, -15, -3, 30, 6, 3);
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
+        ctx.beginPath();
+        ctx.arc(ex, ey + 1, 18, 0, Math.PI * 2);
+        ctx.fill();
+
+        drawSprite(ctx, eggImg, ex, ey, 40, 40, {
+          shadow: true,
+          rot: clamp(-vel * 140, -0.25, 0.25),
+        });
+
+        drawBadge(ctx, clamp(ex, plotL + 42, plotR - 42), Math.max(mainT + 14, ey - 24), taps > 0 ? `赚钱+${profit}!` : '冲高盯盘!', {
+          bg: 'rgba(8, 13, 28, 0.90)',
+          color: GOLD_LIGHT,
+          border: GOLD,
+          fontSize: 8.6,
+          padX: 5.5,
+          h: 15.5,
+          maxWidth: 82,
+          noClamp: true,
+        });
 
         fillFittedText(ctx, '09:30', plotL, splitY - 4, 38, 8.8, { align: 'left', color: '#64748B', weight: 700 });
         fillFittedText(ctx, '11:30/13:00', (plotL + plotR) * 0.5, splitY - 4, 68, 8.8, { color: '#64748B', weight: 700 });
