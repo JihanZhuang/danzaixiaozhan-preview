@@ -270,9 +270,10 @@ export function createDetail(progress, bridge) {
     hudRow1Y = safe.top + 17;
     hudRow2Y = safe.top + 46;
     const gap = 10;
-    const totalW = Math.min(safe.width - 8, 358);
     const btnY = safe.bottom - 56;
-    const leftW = Math.round(totalW * 0.57);
+    const symW = bridge.getSymSafeWidth ? bridge.getSymSafeWidth(btnY + 26, 48) : (safe.width - 64);
+    const totalW = Math.min(288, Math.max(230, symW));
+    const leftW = Math.round(totalW * 0.56);
     const rightW = totalW - leftW - gap;
     const startX = (w - totalW) / 2;
     newEggBtn = { x: startX, y: btnY, w: leftW, h: 52 };

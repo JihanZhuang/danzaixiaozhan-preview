@@ -31,15 +31,17 @@ export function createFeed(progress, bridge) {
   let t = 0;
   let taps = 0;
   let ctaRect = { x: 75, y: 520, w: 240, h: 60 };
+  let ctaHitRect = { x: 75, y: 506, w: 240, h: 88 };
 
   return {
     playable() { return true; },
     layout(w, h) {
       const safe = bridge.getSafeRect();
-      const ctaY = Math.min(safe.bottom - 68, h * 0.74);
+      const ctaY = Math.min(safe.bottom - 76, h * 0.735);
       const safeW = bridge.getSymSafeWidth(ctaY + 31, 20);
       const bw = Math.min(264, Math.max(180, safeW - 12));
       ctaRect = { x: w * 0.5 - bw * 0.5, y: ctaY, w: bw, h: 60 };
+      ctaHitRect = { x: ctaRect.x, y: ctaRect.y - 14, w: ctaRect.w, h: 88 };
 
       stage.resize(w, h);
       stage.camera.position.z *= 1.18;
@@ -58,7 +60,7 @@ export function createFeed(progress, bridge) {
     pointer(type, pt) {
       if (type !== 'pointerdown') return;
       audio.unlock();
-      if (hitRect(pt, ctaRect)) {
+      if (hitRect(pt, ctaHitRect)) {
         audio.play('firework', 0.75);
         bridge.enterDetail();
         return;

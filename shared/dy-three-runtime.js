@@ -95,7 +95,10 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
         const left = (sa.left ?? sa.x ?? 12) * inv;
         const top = (sa.top ?? sa.y ?? 56) * inv;
         const right = sa.right != null ? sa.right * inv : (left + (sa.width != null ? sa.width * inv : (w - 24)));
-        const bottom = sa.bottom != null ? sa.bottom * inv : (top + (sa.height != null ? sa.height * inv : (h - 90)));
+        const rawBottom = sa.bottom != null ? sa.bottom * inv : (top + (sa.height != null ? sa.height * inv : (h - 90)));
+        const bottom = state.sceneName === 'feed'
+          ? Math.min(rawBottom, h - Math.max(92, h * 0.12))
+          : Math.min(rawBottom, h - 10);
         return { left, top, right, bottom, width: right - left, height: bottom - top };
       }
       const padTop = state.sceneName === 'feed' ? Math.max(58, h * 0.078) : 12;
@@ -164,6 +167,12 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
     state.dpr = Math.min(1.5, Math.max(1, window.devicePixelRatio || 1));
     renderer.setPixelRatio(state.dpr);
     renderer.setSize(rw, rh, false);
+    if (canvas && canvas.style) {
+      try {
+        canvas.style.width = `${rw}px`;
+        canvas.style.height = `${rh}px`;
+      } catch (_) {}
+    }
     renderer.setViewport(0, 0, rw, rh);
     const nextW = Math.round(rw * state.dpr);
     const nextH = Math.round(rh * state.dpr);
@@ -391,6 +400,9 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
       state.visible = !!lc.visible;
       state.sceneName = lc.scene || 'feed';
       if (!state.visible) { state.active?.cancel?.(); stopLoop(); return; }
+      if (typeof window.dy.refreshSafeArea === 'function') {
+        try { state.snapshot = window.dy.refreshSafeArea(); } catch (_) {}
+      }
       syncScene();
       startLoop();
     });

@@ -77,7 +77,10 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
         const left = (sa.left ?? sa.x ?? 12) * inv;
         const top = (sa.top ?? sa.y ?? 56) * inv;
         const right = (sa.right != null ? sa.right * inv : (left + ((sa.width != null ? sa.width * inv : (w - 24)))));
-        const bottom = (sa.bottom != null ? sa.bottom * inv : (top + ((sa.height != null ? sa.height * inv : (h - 90)))));
+        const rawBottom = (sa.bottom != null ? sa.bottom * inv : (top + ((sa.height != null ? sa.height * inv : (h - 90)))));
+        const bottom = state.sceneName === 'feed'
+          ? Math.min(rawBottom, h - Math.max(92, h * 0.12))
+          : Math.min(rawBottom, h - 10);
         return { left, top, right, bottom, width: right - left, height: bottom - top };
       }
       const padTop = state.sceneName === 'feed' ? Math.max(58, h * 0.078) : 12;
@@ -360,6 +363,9 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
         state.active?.cancel?.();
         stopLoop();
         return;
+      }
+      if (typeof window.dy.refreshSafeArea === 'function') {
+        try { state.snapshot = window.dy.refreshSafeArea(); } catch (_) {}
       }
       syncScene();
       startLoop();

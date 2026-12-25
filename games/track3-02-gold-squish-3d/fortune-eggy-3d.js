@@ -141,6 +141,7 @@ function makeBackdropTexture() {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
   return tex;
 }
 
@@ -265,6 +266,7 @@ function makeEggyFaceTexture(palette, expression = 'happy') {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
   return tex;
 }
 
