@@ -19,19 +19,19 @@ const SUITS = [
 ];
 
 const RANKS = [
-  { label: 'A', pt: 1 },
-  { label: '2', pt: 2 },
-  { label: '3', pt: 3 },
-  { label: '4', pt: 4 },
-  { label: '5', pt: 5 },
-  { label: '6', pt: 6 },
-  { label: '7', pt: 7 },
-  { label: '8', pt: 8 },
-  { label: '9', pt: 0 },
-  { label: '10', pt: 0 },
-  { label: 'J', pt: 0 },
-  { label: 'Q', pt: 0 },
-  { label: 'K', pt: 0 },
+  { label: 'A', pt: 1, court: false },
+  { label: '2', pt: 2, court: false },
+  { label: '3', pt: 3, court: false },
+  { label: '4', pt: 4, court: false },
+  { label: '5', pt: 5, court: false },
+  { label: '6', pt: 6, court: false },
+  { label: '7', pt: 7, court: false },
+  { label: '8', pt: 8, court: false },
+  { label: '9', pt: 0, court: false },
+  { label: '10', pt: 0, court: false },
+  { label: 'J', pt: 0, court: true },
+  { label: 'Q', pt: 0, court: true },
+  { label: 'K', pt: 0, court: true },
 ];
 
 const CHIP_DENOMS = [
@@ -66,6 +66,7 @@ function buildShuffledDeck() {
         isRed: SUITS[s].red,
         rank: RANKS[r].label,
         pt: RANKS[r].pt,
+        court: RANKS[r].court,
       });
     }
   }
@@ -79,33 +80,53 @@ function buildShuffledDeck() {
 }
 
 function evalHandPoints(cards, revealedCount) {
-  if (revealedCount <= 0) {
+  if (revealedCount <= 0 || !cards[0]) {
     return { ready: false, sum: 0, bust: false, isEight: false, text: '待翻牌' };
   }
   if (revealedCount === 1) {
     const p1 = cards[0].pt;
-    return { ready: false, sum: p1, bust: false, isEight: p1 === 8, text: `${p1} 点…` };
+    return { ready: false, sum: p1, bust: false, isEight: false, text: `${p1} 点…` };
   }
   const sum = cards[0].pt + cards[1].pt;
   if (sum > 8) {
-    return { ready: true, sum, bust: true, isEight: false, scoreRank: -1, text: `💥 ${sum}点·超8爆` };
+    return { ready: true, sum, bust: true, isEight: false, scoreRank: -1, text: '💥 超8爆牌' };
   }
   if (sum === 8) {
-    return { ready: true, sum: 8, bust: false, isEight: true, scoreRank: 8, text: '👑 天牌 8 点!' };
+    return { ready: true, sum: 8, bust: false, isEight: true, scoreRank: 8, text: '👑 天牌8点' };
   }
   return { ready: true, sum, bust: false, isEight: false, scoreRank: sum, text: `${sum} 点` };
 }
 
-function drawPokerCard(ctx, cx, cy, w, h, card, flipProg, highlightGold = false) {
-  // flipProg: 0 = face-down back, 0.5 = edge-on, 1 = face-up front
+/**
+ * Crisp luxury Poker card face — NO bottom-right point tag ("不需要牌的右下角还有点数"),
+ * clean corner rank+suit, bold centerpiece suit, slide-in & pop animation!
+ */
+function drawPokerCard(ctx, cx, cy, w, h, card, flipProg, opts = {}) {
+  const {
+    highlightGold = false,
+    isBust = false,
+    slideProg = 1,
+    shoeX = cx,
+    shoeY = cy - 60,
+    popScale = 1,
+    tilt = 0,
+  } = opts;
+
+  const sp = clamp(slideProg, 0, 1);
+  const easeSlide = 1 - Math.pow(1 - sp, 3);
+  const drawX = shoeX + (cx - shoeX) * easeSlide;
+  const drawY = shoeY + (cy - shoeY) * easeSlide;
+
   const p = clamp(flipProg, 0, 1);
-  const scaleX = Math.max(0.06, Math.abs(p * 2 - 1));
+  const scaleX = Math.max(0.06, Math.abs(p * 2 - 1)) * popScale;
+  const scaleY = popScale;
   const showFront = p >= 0.5 && card != null;
   const r = Math.max(7, Math.round(w * 0.13));
 
   ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(scaleX, 1);
+  ctx.translate(drawX, drawY);
+  if (tilt !== 0) ctx.rotate(tilt);
+  ctx.scale(scaleX, scaleY);
 
   // Drop shadow
   ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
@@ -113,66 +134,82 @@ function drawPokerCard(ctx, cx, cy, w, h, card, flipProg, highlightGold = false)
   ctx.fill();
 
   if (!showFront) {
-    // Royal Crimson & Gold Poker Back
+    // Royal Crimson & Gold Casino Back
     ctx.fillStyle = '#9F1239';
     roundRectPath(ctx, -w * 0.5, -h * 0.5, w, h, r);
     ctx.fill();
     ctx.strokeStyle = '#FDE047';
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 2.2;
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(254, 240, 138, 0.48)';
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = 'rgba(254, 240, 138, 0.45)';
+    ctx.lineWidth = 1.2;
     roundRectPath(ctx, -w * 0.5 + 5, -h * 0.5 + 5, w - 10, h - 10, Math.max(4, r - 3));
     ctx.stroke();
 
-    fillFittedText(ctx, '8', 0, 1, w - 16, Math.round(h * 0.34), {
+    fillFittedText(ctx, '♠', 0, 1, w - 18, Math.round(h * 0.30), {
       weight: 900,
-      family: '"Arial Black", system-ui, sans-serif',
-      color: 'rgba(254, 240, 138, 0.85)',
+      color: 'rgba(254, 240, 138, 0.78)',
     });
   } else {
-    // Crisp Ivory Poker Front
-    ctx.fillStyle = highlightGold ? '#FFFBEB' : '#FFFFFF';
+    // Clean Classic Ivory Poker Front (No bottom-right point pill!)
+    ctx.fillStyle = highlightGold ? '#FFFBEB' : (isBust ? '#FFF1F2' : '#FFFFFF');
     roundRectPath(ctx, -w * 0.5, -h * 0.5, w, h, r);
     ctx.fill();
-    ctx.strokeStyle = highlightGold ? GOLD : '#CBD5E1';
-    ctx.lineWidth = highlightGold ? 3 : 1.8;
+    ctx.strokeStyle = highlightGold ? GOLD : (isBust ? '#FB7185' : '#CBD5E1');
+    ctx.lineWidth = highlightGold ? 3 : (isBust ? 2.2 : 1.6);
     ctx.stroke();
 
+    if (card.court || highlightGold) {
+      ctx.strokeStyle = highlightGold ? 'rgba(250, 204, 21, 0.45)' : 'rgba(203, 213, 225, 0.55)';
+      ctx.lineWidth = 1;
+      roundRectPath(ctx, -w * 0.5 + 4, -h * 0.5 + 4, w - 8, h - 8, Math.max(4, r - 3));
+      ctx.stroke();
+    }
+
     const col = card.isRed ? '#E11D48' : '#0F172A';
-    // Top-left rank & suit
-    fillFittedText(ctx, card.rank, -w * 0.5 + 13, -h * 0.5 + 14, 24, Math.round(h * 0.21), {
+    // Top-left rank & small suit pip
+    fillFittedText(ctx, card.rank, -w * 0.5 + 13, -h * 0.5 + 13, 24, Math.round(h * 0.21), {
       weight: 900,
       family: '"Arial Black", system-ui, sans-serif',
       color: col,
       minSize: 10,
     });
-    fillFittedText(ctx, card.suit, -w * 0.5 + 13, -h * 0.5 + 30, 20, Math.round(h * 0.17), {
+    fillFittedText(ctx, card.suit, -w * 0.5 + 13, -h * 0.5 + 28, 18, Math.round(h * 0.16), {
       weight: 800,
       color: col,
-      minSize: 9,
+      minSize: 8.5,
     });
 
-    // Center big suit emblem
-    fillFittedText(ctx, card.suit, 2, 4, w * 0.65, Math.round(h * 0.42), {
+    // Crisp Centerpiece Suit Emblem (slightly lower-right offset for classic balance)
+    fillFittedText(ctx, card.suit, 2, 7, w * 0.68, Math.round(h * 0.45), {
       weight: 800,
       color: col,
-      minSize: 16,
-    });
-
-    // Bottom-right point value helper pill (e.g. "8点" or "0点")
-    ctx.fillStyle = card.pt === 8 ? 'rgba(250, 204, 21, 0.28)' : 'rgba(15, 23, 42, 0.08)';
-    const tagW = Math.min(w - 10, 34);
-    roundRectPath(ctx, w * 0.5 - tagW - 4, h * 0.5 - 18, tagW, 14, 6);
-    ctx.fill();
-    fillFittedText(ctx, `${card.pt}点`, w * 0.5 - tagW * 0.5 - 4, h * 0.5 - 10.5, tagW - 4, 9.5, {
-      weight: 800,
-      color: card.pt === 8 ? '#B45309' : '#475569',
-      minSize: 8,
+      minSize: 18,
     });
   }
 
+  ctx.restore();
+}
+
+function drawChipStack(ctx, cx, cy, amount, mainColor) {
+  const discs = amount >= 5000 ? 5 : (amount >= 1500 ? 4 : (amount >= 500 ? 3 : 2));
+  ctx.save();
+  for (let i = 0; i < discs; i++) {
+    const dy = cy - i * 3.2;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+    ctx.beginPath();
+    ctx.ellipse(cx, dy + 2, 11, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = mainColor;
+    ctx.beginPath();
+    ctx.ellipse(cx, dy, 11, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -183,8 +220,11 @@ export function createDetail(progress, bridge) {
 
   assets.preload([
     ['eggies', 'black_pose'],
-    ['eggies', 'yellow_pose'],
+    ['eggies', 'black_sit'],
     ['eggies', 'blue_pose'],
+    ['eggies', 'blue_sit'],
+    ['eggies', 'yellow_pose'],
+    ['eggies', 'red_cheer'],
     ['eggies', 'red_angry'],
   ]);
 
@@ -194,7 +234,7 @@ export function createDetail(progress, bridge) {
 
   // Player Chips, Borrowed Debt & Stats
   let chips = INITIAL_CHIPS;
-  let borrowed = 0; // 已借筹码总额
+  let borrowed = 0;
   let denomIdx = 0; // Default 100 chip selected
   let roundCount = 0;
   let winRounds = 0;
@@ -208,22 +248,29 @@ export function createDetail(progress, bridge) {
   let betAmount = 0;
   let playerCards = [null, null];
   let bankerCards = [null, null];
-  // 4 flip progress values [P0, B0, P1, B1] in 0..1
+
+  // 4 card slide-in & flip progress values [P0, B0, P1, B1]
+  let slides = [1, 1, 1, 1];
   let flips = [0, 0, 0, 0];
+  let cardPops = [0, 0, 0, 0];
   let dealClock = 0;
-  let outcomeBanner = '买定离手 · 选择压闲或压庄即刻发牌!';
+  let settleAnim = 0;
+  let pEightCelebrated = false;
+  let bEightCelebrated = false;
+
+  let outcomeBanner = '买定离手 · 点下方压闲或压庄即刻发牌!';
   let outcomeColor = GOLD_LIGHT;
   let outcomeSide = null; // 'player' | 'banker' | 'tie'
   let borrowPulse = 0;
   let shareOpen = false;
 
-  // Flying chip particles { x, y, tx, ty, prog, color }
   let flyingChips = [];
 
   // Interactive Hitboxes
   let shareBtnRect = { x: 0, y: 0, w: 72, h: 30 };
   let borrowBtnRect = { x: 0, y: 0, w: 110, h: 32 };
   let repayBtnRect = null;
+  let tableHitRect = { x: 0, y: 0, w: 320, h: 320 };
   let denomRects = [];
   let betPlayerRect = { x: 20, y: 720, w: 165, h: 56 };
   let betBankerRect = { x: 205, y: 720, w: 165, h: 56 };
@@ -250,7 +297,7 @@ export function createDetail(progress, bridge) {
         sy: fy + (Math.random() - 0.5) * 14,
         tx: tx + (Math.random() - 0.5) * 28,
         ty: ty + (Math.random() - 0.5) * 14,
-        prog: -i * 0.08,
+        prog: -i * 0.07,
         color,
       });
     }
@@ -262,7 +309,7 @@ export function createDetail(progress, bridge) {
     const safe = bridge.getSafeRect();
     const cx = w * 0.5;
 
-    // Row 1: Chips & Debt on left, Share on right (clear of Douyin top-right capsule)
+    // Row 1: Chips on left, Share on right (clear of Douyin top-right capsule)
     const row1Y = safe.top + 20;
     const rightSafe = bridge.getRightSafeX(row1Y, 12);
     const shareW = 72;
@@ -280,10 +327,10 @@ export function createDetail(progress, bridge) {
     const barW = Math.min(344, row2SymW);
     const barL = Math.round(cx - barW * 0.5);
     const hasRepay = borrowed > 0 && chips > 0;
-    const borrowW = hasRepay ? 116 : 132;
+    const borrowW = hasRepay ? 114 : 132;
     borrowBtnRect = { x: barL, y: Math.round(row2Y - 15), w: borrowW, h: 30 };
     repayBtnRect = hasRepay
-      ? { x: barL + borrowW + 8, y: Math.round(row2Y - 15), w: 94, h: 30 }
+      ? { x: barL + borrowW + 8, y: Math.round(row2Y - 15), w: 96, h: 30 }
       : null;
 
     // Bottom Controls: Chip Denomination Pills + 压闲 / 压庄 Buttons (clear of bottom-right native audio icon!)
@@ -299,12 +346,10 @@ export function createDetail(progress, bridge) {
     betBankerRect = { x: startX + singleBetW + betGap, y: betY, w: singleBetW, h: betH };
 
     const denomY = betY - 38;
-    const denomTotalW = totalW;
-    const denomStartX = startX;
     const dGap = 6;
-    const dW = Math.floor((denomTotalW - dGap * (CHIP_DENOMS.length - 1)) / CHIP_DENOMS.length);
+    const dW = Math.floor((totalW - dGap * (CHIP_DENOMS.length - 1)) / CHIP_DENOMS.length);
     denomRects = CHIP_DENOMS.map((d, idx) => ({
-      x: denomStartX + idx * (dW + dGap),
+      x: startX + idx * (dW + dGap),
       y: denomY,
       w: dW,
       h: 30,
@@ -312,8 +357,8 @@ export function createDetail(progress, bridge) {
       idx,
     }));
 
-    // Middle Emerald Poker Felt Table (strictly non-overlapping between Row 2 and Denom Pills!)
-    const tableTop = row2Y + 24;
+    // Middle Emerald Poker Felt Table
+    const tableTop = row2Y + 23;
     const tableBot = denomY - 10;
     const tableSymW = bridge.getSymSafeWidth((tableTop + tableBot) * 0.5, 12);
     const tableW = Math.min(356, Math.max(250, tableSymW));
@@ -323,6 +368,7 @@ export function createDetail(progress, bridge) {
       w: tableW,
       h: Math.max(220, tableBot - tableTop),
     };
+    tableHitRect = tableRect;
 
     return { safe, cx, row1Y, row2Y, barL, barW, tableRect };
   }
@@ -345,19 +391,23 @@ export function createDetail(progress, bridge) {
     const pay = Math.min(chips, borrowed);
     chips -= pay;
     borrowed -= pay;
-    audio.play('win', 0.68, 1.1);
-    juice.ring(viewW * 0.5, borrowBtnRect.y + 15, 64, '#34D399');
+    audio.play('win', 0.72, 1.12);
+    juice.ring(viewW * 0.5, borrowBtnRect.y + 15, 68, '#34D399');
+    if (borrowed === 0) {
+      juice.burst(viewW * 0.5, borrowBtnRect.y + 18, 12, ['#34D399', GOLD_LIGHT, '#FFFFFF'], 180, 5);
+    }
     juice.floatText(
       viewW * 0.5,
       borrowBtnRect.y + 34,
-      borrowed === 0 ? `✨ 欠款全部还清 (-${formatInt(pay)})!` : `✨ 归还 ${formatInt(pay)} 筹码`,
+      borrowed === 0 ? `🎉 欠款全部还清! 净剩 ${formatInt(chips)} 筹码` : `✨ 归还 ${formatInt(pay)} 筹码`,
       '#6EE7B7',
-      18,
+      17.5,
     );
   }
 
   function settleShowdown() {
     phase = 'settled';
+    settleAnim = 1.0;
     roundCount++;
 
     const pEval = evalHandPoints(playerCards, 2);
@@ -374,39 +424,42 @@ export function createDetail(progress, bridge) {
     const m = computeLayout(viewW, viewH);
     const tr = m.tableRect;
     const tableMidX = tr.x + tr.w * 0.5;
-    const tableMidY = tr.y + tr.h * 0.5;
+    const winZoneY = winner === 'banker' ? tr.y + tr.h * 0.25 : (winner === 'player' ? tr.y + tr.h * 0.75 : tr.y + tr.h * 0.5);
 
     if (winner === 'tie') {
       chips += betAmount;
       audio.play('boing', 0.72, 1.06);
-      outcomeBanner = `🤝 平局和牌 (${pEval.bust ? '双爆' : `${pEval.sum}点`}) · 退回 ${formatInt(betAmount)} 筹码`;
+      outcomeBanner = `🤝 平局和牌 (${pEval.bust ? '庄闲双爆' : `同为${pEval.sum}点`}) · 原数退回 ${formatInt(betAmount)}`;
       outcomeColor = '#6EE7B7';
-      spawnChipFlight(tableMidX, tableMidY, m.safe.left + 64, m.row1Y, 6, TIE_GREEN);
+      spawnChipFlight(tableMidX, winZoneY, m.safe.left + 64, m.row1Y, 6, TIE_GREEN);
     } else if (winner === betSide) {
       const payout = betAmount * 2;
       chips += payout;
       winRounds++;
       streak++;
       const hitEight = (winner === 'player' ? pEval.isEight : bEval.isEight);
-      outcomeBanner = `${hitEight ? '👑 天牌8点绝杀! ' : '🎉 押中! '}${winner === 'banker' ? '庄赢' : '闲赢'} +${formatInt(betAmount)} 筹码!`;
+      const streakStr = streak >= 2 ? ` (${streak}连胜🔥)` : '';
+      outcomeBanner = `${hitEight ? '👑 天牌8点绝杀! ' : '🎉 押中! '}${winner === 'banker' ? '庄赢' : '闲赢'} +${formatInt(betAmount)}${streakStr}`;
       outcomeColor = GOLD_LIGHT;
 
       audio.play('coin', 0.90, 1.08);
-      if (hitEight || betAmount >= 1000) audio.play('win', 0.78, 1.06);
+      if (hitEight || betAmount >= 1000 || streak >= 3) audio.play('win', 0.78, 1.06 + Math.min(0.18, streak * 0.03));
       juice.punch(hitEight ? 11 : 7, 0, -1, hitEight ? 0.024 : 0.015);
-      juice.ring(tableMidX, tableMidY, hitEight ? 115 : 84, GOLD);
-      juice.burst(tableMidX, tableMidY, hitEight ? 24 : 14, [GOLD, GOLD_LIGHT, '#FB7185', '#FFFFFF'], 250, 6.5);
-      spawnChipFlight(tableMidX, tableMidY, m.safe.left + 64, m.row1Y, 10, GOLD);
-      juice.floatText(tableMidX, tableMidY - 12, `+${formatInt(betAmount)}!`, GOLD_LIGHT, 23);
+      juice.ring(tableMidX, winZoneY, hitEight ? 115 : 84, GOLD);
+      juice.burst(tableMidX, winZoneY, hitEight ? 24 : 14, [GOLD, GOLD_LIGHT, '#FB7185', '#FFFFFF'], 250, 6.5);
+      spawnChipFlight(tableMidX, winZoneY, m.safe.left + 64, m.row1Y, 11, GOLD);
+      juice.floatText(tableMidX, winZoneY - 12, `+${formatInt(betAmount)}!`, GOLD_LIGHT, 23);
     } else {
       streak = 0;
-      const winLabel = winner === 'banker' ? `庄 ${bEval.isEight ? '8点绝杀' : `${bEval.sum}点`} 赢` : `闲 ${pEval.isEight ? '8点绝杀' : `${pEval.sum}点`} 赢`;
+      const winLabel = winner === 'banker'
+        ? `庄 ${bEval.isEight ? '8点绝杀' : `${bEval.sum}点`} 赢`
+        : `闲 ${pEval.isEight ? '8点绝杀' : `${pEval.sum}点`} 赢`;
       outcomeBanner = `💸 ${winLabel} · 输掉 ${formatInt(betAmount)} 筹码`;
       outcomeColor = '#FDA4AF';
       audio.play('crack', 0.70, 0.98);
       juice.punch(7, 0, 1, 0.014);
       if (chips === 0) {
-        borrowPulse = 1.4;
+        borrowPulse = 1.5;
       }
     }
 
@@ -417,20 +470,25 @@ export function createDetail(progress, bridge) {
     progress.score = Math.max(progress.score || 0, chips);
   }
 
+  function fastForwardShowdown() {
+    slides = [1, 1, 1, 1];
+    flips = [1, 1, 1, 1];
+    cardPops = [0, 0, 0, 0];
+    settleShowdown();
+  }
+
   function startBetAndDeal(side) {
     if (phase === 'dealing') {
-      // Tapping during card reveal fast-forwards cleanly to instant showdown!
-      flips = [1, 1, 1, 1];
-      settleShowdown();
+      fastForwardShowdown();
       return;
     }
 
     const stake = getEffectiveBetAmount();
     if (stake <= 0) {
-      borrowPulse = 1.5;
+      borrowPulse = 1.6;
       audio.play('alarm', 0.55, 1.15);
       juice.punch(6, 1, 0, 0.012);
-      juice.floatText(viewW * 0.5, borrowBtnRect.y + 38, '筹码为0! 点上方【借筹码】继续玩!', GOLD_LIGHT, 17);
+      juice.floatText(viewW * 0.5, borrowBtnRect.y + 38, '筹码为0! 点上方【借 +1,000】立马翻本!', GOLD_LIGHT, 16.5);
       return;
     }
 
@@ -439,15 +497,20 @@ export function createDetail(progress, bridge) {
     betAmount = stake;
     phase = 'dealing';
     dealClock = 0;
+    settleAnim = 0;
     outcomeSide = null;
+    pEightCelebrated = false;
+    bEightCelebrated = false;
+    slides = [0, 0, 0, 0];
     flips = [0, 0, 0, 0];
+    cardPops = [0, 0, 0, 0];
 
     // Pure fresh random 52-card deal every single hand!
     const deck = buildShuffledDeck();
     playerCards = [deck[0], deck[2]];
     bankerCards = [deck[1], deck[3]];
 
-    outcomeBanner = `${side === 'banker' ? '🔴 已压庄' : '🔵 已压闲'} ${formatInt(stake)} · 正在随机发牌开点…`;
+    outcomeBanner = `${side === 'banker' ? '🔴 已压庄' : '🔵 已压闲'} ${formatInt(stake)} · 正在发牌开点…`;
     outcomeColor = '#E2E8F0';
 
     const btn = side === 'banker' ? betBankerRect : betPlayerRect;
@@ -455,7 +518,7 @@ export function createDetail(progress, bridge) {
     const targetY = side === 'banker'
       ? m.tableRect.y + m.tableRect.h * 0.25
       : m.tableRect.y + m.tableRect.h * 0.75;
-    spawnChipFlight(btn.x + btn.w * 0.5, btn.y + 12, m.cx, targetY, 7, side === 'banker' ? BANKER_RED : PLAYER_BLUE);
+    spawnChipFlight(btn.x + btn.w * 0.5, btn.y + 12, m.tableRect.x + 48, targetY + 26, 7, side === 'banker' ? BANKER_RED : PLAYER_BLUE);
     audio.play('click', 0.80, 1.15);
   }
 
@@ -473,8 +536,11 @@ export function createDetail(progress, bridge) {
     betAmount = 0;
     playerCards = [null, null];
     bankerCards = [null, null];
+    slides = [1, 1, 1, 1];
     flips = [0, 0, 0, 0];
-    outcomeBanner = '买定离手 · 选择压闲或压庄即刻发牌!';
+    cardPops = [0, 0, 0, 0];
+    settleAnim = 0;
+    outcomeBanner = '买定离手 · 点下方压闲或压庄即刻发牌!';
     outcomeColor = GOLD_LIGHT;
     outcomeSide = null;
     shareOpen = false;
@@ -484,9 +550,12 @@ export function createDetail(progress, bridge) {
 
   function update(dt) {
     t += dt;
-    if (borrowPulse > 0) borrowPulse = Math.max(0, borrowPulse - dt * 1.4);
+    if (borrowPulse > 0) borrowPulse = Math.max(0, borrowPulse - dt * 1.3);
+    if (settleAnim > 0) settleAnim = Math.max(0, settleAnim - dt * 2.4);
+    for (let i = 0; i < 4; i++) {
+      if (cardPops[i] > 0) cardPops[i] = Math.max(0, cardPops[i] - dt * 4.5);
+    }
 
-    // Update flying chips
     for (let i = flyingChips.length - 1; i >= 0; i--) {
       const fc = flyingChips[i];
       fc.prog += dt * 3.4;
@@ -498,17 +567,38 @@ export function createDetail(progress, bridge) {
     if (phase === 'dealing') {
       const prevClock = dealClock;
       dealClock += dt;
-      // Sequential 4-card flip schedule: P0 (0.05..0.27), B0 (0.30..0.52), P1 (0.56..0.78), B1 (0.82..1.04)
-      const starts = [0.05, 0.30, 0.56, 0.82];
+
+      // Swift physical slide from dealer shoe: [0..0.14], [0.04..0.18], [0.08..0.22], [0.12..0.26]
       for (let i = 0; i < 4; i++) {
-        if (prevClock < starts[i] && dealClock >= starts[i]) {
-          audio.play('pop', 0.55, 1.05 + i * 0.07);
-        }
-        flips[i] = clamp((dealClock - starts[i]) / 0.22, 0, 1);
+        slides[i] = clamp((dealClock - i * 0.04) / 0.16, 0, 1);
       }
-      if (dealClock >= 1.10) {
-        flips = [1, 1, 1, 1];
-        settleShowdown();
+
+      // Suspenseful 4-card flip cadence:
+      // P0 (0.14..0.34) -> B0 (0.38..0.58) -> P1 (0.70..0.94, decisive!) -> B1 (1.02..1.26, climax!)
+      const flipStarts = [0.14, 0.38, 0.70, 1.02];
+      const flipDurs = [0.20, 0.20, 0.24, 0.24];
+      for (let i = 0; i < 4; i++) {
+        if (prevClock < flipStarts[i] && dealClock >= flipStarts[i]) {
+          audio.play('pop', i >= 2 ? 0.72 : 0.54, i >= 2 ? 1.18 : (1.04 + i * 0.06));
+          cardPops[i] = i >= 2 ? 1.0 : 0.5;
+        }
+        flips[i] = clamp((dealClock - flipStarts[i]) / flipDurs[i], 0, 1);
+      }
+
+      // Instant Natural-8 chime right as 2nd card crosses face-up!
+      if (!pEightCelebrated && flips[2] >= 0.65) {
+        pEightCelebrated = true;
+        const pEv = evalHandPoints(playerCards, 2);
+        if (pEv.isEight) audio.play('combo', 0.68, 1.15);
+      }
+      if (!bEightCelebrated && flips[3] >= 0.65) {
+        bEightCelebrated = true;
+        const bEv = evalHandPoints(bankerCards, 2);
+        if (bEv.isEight) audio.play('combo', 0.68, 1.22);
+      }
+
+      if (dealClock >= 1.30) {
+        fastForwardShowdown();
       }
     }
 
@@ -519,13 +609,14 @@ export function createDetail(progress, bridge) {
     const { safe, row1Y, barL, barW } = m;
     const netWorth = chips - borrowed;
 
-    // Row 1 Left: Current Chips
+    // Row 1 Left: Current Chips + Optional Hot Streak Flame
     const maxLeftW = Math.max(120, shareBtnRect.x - (safe.left + 12) - 8);
-    fillFittedText(ctx, `🪙 筹码 ${formatInt(chips)}`, safe.left + 12, row1Y, maxLeftW, 21, {
+    const streakSuffix = streak >= 2 ? `  🔥${streak}连胜` : '';
+    fillFittedText(ctx, `🪙 筹码 ${formatInt(chips)}${streakSuffix}`, safe.left + 12, row1Y, maxLeftW, 20.5, {
       weight: 900,
       align: 'left',
       color: chips > 0 ? GOLD_LIGHT : '#FB7185',
-      minSize: 14,
+      minSize: 13.5,
     });
 
     // Row 1 Right: Share Stats Button
@@ -558,12 +649,13 @@ export function createDetail(progress, bridge) {
       const canClearAll = chips >= borrowed;
       drawPillButton(ctx, repayBtnRect, canClearAll ? '还清欠款' : '还筹码', {
         icon: '✨',
-        bg: '#065F46',
+        bg: canClearAll ? '#059669' : '#065F46',
         bgBottom: '#064E3B',
-        border: '#34D399',
+        border: canClearAll ? GOLD_LIGHT : '#34D399',
         text: '#ECFDF5',
         fontSize: 12,
         radius: 15,
+        shimmer: canClearAll ? t + 0.4 : null,
       });
       infoLeft = repayBtnRect.x + repayBtnRect.w + 8;
     }
@@ -585,6 +677,8 @@ export function createDetail(progress, bridge) {
     const tr = m.tableRect;
     const midX = tr.x + tr.w * 0.5;
     const midY = tr.y + tr.h * 0.5;
+    const shoeX = midX;
+    const shoeY = tr.y + 12;
 
     ctx.save();
     // Rich Emerald Casino Felt Table with Gold Trim
@@ -595,169 +689,268 @@ export function createDetail(progress, bridge) {
     ctx.lineWidth = 3.2;
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(254, 240, 138, 0.22)';
+    ctx.strokeStyle = 'rgba(254, 240, 138, 0.20)';
     ctx.lineWidth = 1.2;
     roundRectPath(ctx, tr.x + 7, tr.y + 7, tr.w - 14, tr.h - 14, 18);
     ctx.stroke();
 
-    // Adaptive Card Dimensions to fit compact or tall screens with zero crowding
-    const zoneH = (tr.h - 52) * 0.5;
-    const cardH = clamp(Math.round(zoneH * 0.66), 68, 96);
+    const zoneH = (tr.h - 62) * 0.5;
+    const cardH = clamp(Math.round(zoneH * 0.66), 66, 94);
     const cardW = Math.round(cardH * 0.71);
+    const cardsCenterX = tr.x + tr.w * 0.54;
+    const cardGap = 10;
+    const avatarX = tr.x + 46;
+    const scoreX = tr.x + tr.w - 46;
 
     // === UPPER ZONE: 🔴 庄 (BANKER) ===
-    const bankerCy = tr.y + 18 + zoneH * 0.52;
-    const bWinGlow = phase === 'settled' && outcomeSide === 'banker';
-    if (bWinGlow) {
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.14)';
-      roundRectPath(ctx, tr.x + 12, tr.y + 12, tr.w - 24, zoneH - 4, 16);
+    const bankerCy = tr.y + 16 + zoneH * 0.50;
+    const bRevCount = (flips[1] >= 0.5 ? 1 : 0) + (flips[3] >= 0.5 ? 1 : 0);
+    const bEval = evalHandPoints(bankerCards, bRevCount);
+    const bWon = phase === 'settled' && outcomeSide === 'banker';
+    const bLost = phase === 'settled' && outcomeSide === 'player';
+
+    if (bWon) {
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.15)';
+      roundRectPath(ctx, tr.x + 12, tr.y + 11, tr.w - 24, zoneH - 2, 16);
       ctx.fill();
     }
 
-    // Banker Label & Avatar on Left
-    const avatarX = tr.x + 48;
-    drawSprite(ctx, assets.getEggy('black', 'pose'), avatarX, bankerCy + 6, 56, 56, { shadow: true });
-    drawBadge(ctx, avatarX, bankerCy - 30, '🔴 庄家', {
-      bg: '#881337',
-      color: '#FFE4E6',
-      border: '#FB7185',
+    const bEggImg = bLost || (bEval.bust && bRevCount === 2)
+      ? assets.getEggy('black', 'sit')
+      : assets.getEggy('black', 'pose');
+    const bBounce = bWon ? -Math.sin(settleAnim * Math.PI) * 10 : Math.sin(t * 3.8) * 1.8;
+    const bShake = (bEval.bust && bRevCount === 2 && settleAnim > 0) ? Math.sin(t * 42) * 3 : 0;
+    drawSprite(ctx, bEggImg, avatarX + bShake, bankerCy + 6 + bBounce, 54, 54, { shadow: true });
+
+    drawBadge(ctx, avatarX, bankerCy - 29, bWon ? '👑 庄赢' : '🔴 庄家', {
+      bg: bWon ? GOLD : '#881337',
+      color: bWon ? '#111827' : '#FFE4E6',
+      border: bWon ? '#FFFFFF' : '#FB7185',
       fontSize: 11.5,
-      padX: 9,
+      padX: 8,
       h: 21,
       maxWidth: 74,
       noClamp: true,
     });
+
     if (betSide === 'banker' && phase !== 'betting') {
-      drawBadge(ctx, avatarX, bankerCy + 35, `押 ${formatInt(betAmount)}`, {
+      drawChipStack(ctx, avatarX - 24, bankerCy + 34, betAmount, BANKER_RED);
+      drawBadge(ctx, avatarX + 6, bankerCy + 35, `押 ${formatInt(betAmount)}`, {
         bg: GOLD,
         color: '#111827',
         border: '#FFFFFF',
-        fontSize: 10.5,
-        padX: 7,
-        h: 19,
-        maxWidth: 78,
+        fontSize: 10,
+        padX: 6,
+        h: 18,
+        maxWidth: 72,
         noClamp: true,
       });
     }
 
-    // Banker 2 Cards + Live Score Badge
-    const cardsCenterX = tr.x + tr.w * 0.55;
-    const cardGap = 10;
-    const bRevCount = (flips[1] >= 0.5 ? 1 : 0) + (flips[3] >= 0.5 ? 1 : 0);
-    const bEval = evalHandPoints(bankerCards, bRevCount);
+    const bGold = bEval.isEight && bRevCount === 2;
+    const bBust = bEval.bust && bRevCount === 2;
+    drawPokerCard(
+      ctx,
+      cardsCenterX - (cardW + cardGap) * 0.5,
+      bankerCy + 2,
+      cardW,
+      cardH,
+      bankerCards[0],
+      flips[1],
+      {
+        highlightGold: bGold,
+        isBust: bBust,
+        slideProg: slides[1],
+        shoeX,
+        shoeY,
+        popScale: 1 + Math.sin(cardPops[1] * Math.PI) * 0.06,
+        tilt: bBust ? -0.04 : 0,
+      },
+    );
+    drawPokerCard(
+      ctx,
+      cardsCenterX + (cardW + cardGap) * 0.5,
+      bankerCy + 2,
+      cardW,
+      cardH,
+      bankerCards[1],
+      flips[3],
+      {
+        highlightGold: bGold,
+        isBust: bBust,
+        slideProg: slides[3],
+        shoeX,
+        shoeY,
+        popScale: 1 + Math.sin(cardPops[3] * Math.PI) * 0.09,
+        tilt: bBust ? 0.05 : 0,
+      },
+    );
 
-    drawPokerCard(ctx, cardsCenterX - (cardW + cardGap) * 0.5, bankerCy + 2, cardW, cardH, bankerCards[0], flips[1], bEval.isEight && bRevCount === 2);
-    drawPokerCard(ctx, cardsCenterX + (cardW + cardGap) * 0.5, bankerCy + 2, cardW, cardH, bankerCards[1], flips[3], bEval.isEight && bRevCount === 2);
-
-    const scoreX = tr.x + tr.w - 46;
     drawBadge(ctx, scoreX, bankerCy + 2, phase === 'betting' && roundCount === 0 ? '? 点' : bEval.text, {
-      bg: bEval.isEight ? GOLD : (bEval.bust ? 'rgba(127, 29, 29, 0.92)' : 'rgba(15, 23, 42, 0.86)'),
+      bg: bEval.isEight ? GOLD : (bEval.bust ? 'rgba(127, 29, 29, 0.94)' : 'rgba(15, 23, 42, 0.88)'),
       color: bEval.isEight ? '#111827' : (bEval.bust ? '#FECDD3' : '#F8FAFC'),
       border: bEval.isEight ? '#FFFFFF' : (bEval.bust ? '#FB7185' : 'rgba(255,255,255,0.28)'),
-      fontSize: 12,
-      padX: 8,
-      h: 26,
+      fontSize: 11.5,
+      padX: 7,
+      h: 25,
       maxWidth: 82,
       noClamp: true,
     });
 
-    // === CENTER DIVIDER: ROAD-MAP BEADS + 8-POINT RULE + OUTCOME BANNER ===
+    // === CENTER DIVIDER: OUTCOME BANNER + 10-ROUND ROAD-MAP BEADS ===
+    const stripCy = midY - 4;
     ctx.strokeStyle = 'rgba(254, 240, 138, 0.18)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(tr.x + 16, midY - 22);
-    ctx.lineTo(tr.x + tr.w - 16, midY - 22);
-    ctx.moveTo(tr.x + 16, midY + 22);
-    ctx.lineTo(tr.x + tr.w - 16, midY + 22);
+    ctx.moveTo(tr.x + 16, stripCy - 21);
+    ctx.lineTo(tr.x + tr.w - 16, stripCy - 21);
+    ctx.moveTo(tr.x + 16, stripCy + 21);
+    ctx.lineTo(tr.x + tr.w - 16, stripCy + 21);
     ctx.stroke();
 
-    // Outcome / Action Banner on Center Strip
-    fillFittedText(ctx, outcomeBanner, midX, midY - 7, tr.w - 28, 13, {
+    fillFittedText(ctx, outcomeBanner, midX, stripCy - 7, tr.w - 26, 12.8, {
       weight: 900,
       color: outcomeColor,
-      minSize: 10,
+      minSize: 9.5,
     });
 
-    // Road-map streak dots OR crisp 1-line 8-point rule legend
     if (roadHistory.length === 0) {
-      fillFittedText(ctx, '规则：A~8计面值 · 9/10/J/Q/K计0点 · 8点最大(超8爆牌)', midX, midY + 11, tr.w - 28, 10.5, {
+      fillFittedText(ctx, '每局52张随机洗牌 · 压闲或压庄 · 1赔1秒结算', midX, stripCy + 10, tr.w - 28, 10.5, {
         weight: 700,
         color: 'rgba(167, 243, 208, 0.82)',
         minSize: 8.5,
       });
     } else {
-      const beadR = 7.5;
-      const stepB = 19;
+      const beadR = 7.2;
+      const stepB = 18.5;
       const totalBeadW = (roadHistory.length - 1) * stepB;
-      const startBx = midX - totalBeadW * 0.5 + 20;
-      fillFittedText(ctx, '路单', startBx - 26, midY + 11, 32, 10, {
+      const startBx = midX - totalBeadW * 0.5 + 18;
+      fillFittedText(ctx, '路单', startBx - 24, stripCy + 10, 30, 9.8, {
         weight: 800,
         color: '#A7F3D0',
       });
       for (let i = 0; i < roadHistory.length; i++) {
         const hItem = roadHistory[i];
         const bx = startBx + i * stepB;
-        const by = midY + 11;
+        const by = stripCy + 10;
+        const isLatest = i === roadHistory.length - 1;
         ctx.fillStyle = hItem === 'B' ? BANKER_RED : (hItem === 'P' ? PLAYER_BLUE : TIE_GREEN);
         ctx.beginPath();
         ctx.arc(bx, by, beadR, 0, Math.PI * 2);
         ctx.fill();
-        fillFittedText(ctx, hItem === 'B' ? '庄' : (hItem === 'P' ? '闲' : '和'), bx, by + 0.5, 13, 8.5, {
+        if (isLatest) {
+          ctx.strokeStyle = GOLD_LIGHT;
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+        fillFittedText(ctx, hItem === 'B' ? '庄' : (hItem === 'P' ? '闲' : '和'), bx, by + 0.5, 13, 8.2, {
           weight: 900,
           color: '#FFFFFF',
-          minSize: 7.5,
+          minSize: 7.2,
         });
       }
     }
 
     // === LOWER ZONE: 🔵 闲 (PLAYER) ===
-    const playerCy = tr.y + tr.h - 18 - zoneH * 0.52;
-    const pWinGlow = phase === 'settled' && outcomeSide === 'player';
-    if (pWinGlow) {
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.14)';
-      roundRectPath(ctx, tr.x + 12, midY + 26, tr.w - 24, zoneH - 4, 16);
+    const playerCy = tr.y + tr.h - 24 - zoneH * 0.50;
+    const pRevCount = (flips[0] >= 0.5 ? 1 : 0) + (flips[2] >= 0.5 ? 1 : 0);
+    const pEval = evalHandPoints(playerCards, pRevCount);
+    const pWon = phase === 'settled' && outcomeSide === 'player';
+    const pLost = phase === 'settled' && outcomeSide === 'banker';
+
+    if (pWon) {
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.15)';
+      roundRectPath(ctx, tr.x + 12, stripCy + 24, tr.w - 24, zoneH - 2, 16);
       ctx.fill();
     }
 
-    drawSprite(ctx, assets.getEggy('blue', 'pose'), avatarX, playerCy + 6, 56, 56, { shadow: true });
-    drawBadge(ctx, avatarX, playerCy - 30, '🔵 闲家', {
-      bg: '#1E3A8A',
-      color: '#DBEAFE',
-      border: '#60A5FA',
+    const pEggImg = pLost || (pEval.bust && pRevCount === 2)
+      ? assets.getEggy('blue', 'sit')
+      : assets.getEggy('blue', 'pose');
+    const pBounce = pWon ? -Math.sin(settleAnim * Math.PI) * 10 : Math.sin(t * 3.8 + 1.4) * 1.8;
+    const pShake = (pEval.bust && pRevCount === 2 && settleAnim > 0) ? Math.sin(t * 42) * 3 : 0;
+    drawSprite(ctx, pEggImg, avatarX + pShake, playerCy + 6 + pBounce, 54, 54, { shadow: true });
+
+    drawBadge(ctx, avatarX, playerCy - 29, pWon ? '👑 闲赢' : '🔵 闲家', {
+      bg: pWon ? GOLD : '#1E3A8A',
+      color: pWon ? '#111827' : '#DBEAFE',
+      border: pWon ? '#FFFFFF' : '#60A5FA',
       fontSize: 11.5,
-      padX: 9,
+      padX: 8,
       h: 21,
       maxWidth: 74,
       noClamp: true,
     });
+
     if (betSide === 'player' && phase !== 'betting') {
-      drawBadge(ctx, avatarX, playerCy + 35, `押 ${formatInt(betAmount)}`, {
+      drawChipStack(ctx, avatarX - 24, playerCy + 34, betAmount, PLAYER_BLUE);
+      drawBadge(ctx, avatarX + 6, playerCy + 35, `押 ${formatInt(betAmount)}`, {
         bg: GOLD,
         color: '#111827',
         border: '#FFFFFF',
-        fontSize: 10.5,
-        padX: 7,
-        h: 19,
-        maxWidth: 78,
+        fontSize: 10,
+        padX: 6,
+        h: 18,
+        maxWidth: 72,
         noClamp: true,
       });
     }
 
-    const pRevCount = (flips[0] >= 0.5 ? 1 : 0) + (flips[2] >= 0.5 ? 1 : 0);
-    const pEval = evalHandPoints(playerCards, pRevCount);
-
-    drawPokerCard(ctx, cardsCenterX - (cardW + cardGap) * 0.5, playerCy + 2, cardW, cardH, playerCards[0], flips[0], pEval.isEight && pRevCount === 2);
-    drawPokerCard(ctx, cardsCenterX + (cardW + cardGap) * 0.5, playerCy + 2, cardW, cardH, playerCards[1], flips[2], pEval.isEight && pRevCount === 2);
+    const pGold = pEval.isEight && pRevCount === 2;
+    const pBust = pEval.bust && pRevCount === 2;
+    drawPokerCard(
+      ctx,
+      cardsCenterX - (cardW + cardGap) * 0.5,
+      playerCy + 2,
+      cardW,
+      cardH,
+      playerCards[0],
+      flips[0],
+      {
+        highlightGold: pGold,
+        isBust: pBust,
+        slideProg: slides[0],
+        shoeX,
+        shoeY,
+        popScale: 1 + Math.sin(cardPops[0] * Math.PI) * 0.06,
+        tilt: pBust ? -0.04 : 0,
+      },
+    );
+    drawPokerCard(
+      ctx,
+      cardsCenterX + (cardW + cardGap) * 0.5,
+      playerCy + 2,
+      cardW,
+      cardH,
+      playerCards[1],
+      flips[2],
+      {
+        highlightGold: pGold,
+        isBust: pBust,
+        slideProg: slides[2],
+        shoeX,
+        shoeY,
+        popScale: 1 + Math.sin(cardPops[2] * Math.PI) * 0.09,
+        tilt: pBust ? 0.05 : 0,
+      },
+    );
 
     drawBadge(ctx, scoreX, playerCy + 2, phase === 'betting' && roundCount === 0 ? '? 点' : pEval.text, {
-      bg: pEval.isEight ? GOLD : (pEval.bust ? 'rgba(127, 29, 29, 0.92)' : 'rgba(15, 23, 42, 0.86)'),
+      bg: pEval.isEight ? GOLD : (pEval.bust ? 'rgba(127, 29, 29, 0.94)' : 'rgba(15, 23, 42, 0.88)'),
       color: pEval.isEight ? '#111827' : (pEval.bust ? '#FECDD3' : '#F8FAFC'),
       border: pEval.isEight ? '#FFFFFF' : (pEval.bust ? '#FB7185' : 'rgba(255,255,255,0.28)'),
-      fontSize: 12,
-      padX: 8,
-      h: 26,
+      fontSize: 11.5,
+      padX: 7,
+      h: 25,
       maxWidth: 82,
       noClamp: true,
+    });
+
+    // Always-present subtle 1-line rule legend on the inner bottom rim (since card corners have no point labels!)
+    fillFittedText(ctx, 'A~8按牌面计点 · 9/10/J/Q/K计0点 · 8点最大 · 超8爆牌', midX, tr.y + tr.h - 13, tr.w - 30, 9.5, {
+      weight: 700,
+      color: 'rgba(167, 243, 208, 0.62)',
+      minSize: 8,
     });
 
     ctx.restore();
@@ -768,7 +961,9 @@ export function createDetail(progress, bridge) {
     for (let i = 0; i < denomRects.length; i++) {
       const dr = denomRects[i];
       const active = i === denomIdx;
+      const underFunded = dr.spec.val > 0 && chips > 0 && chips < dr.spec.val;
       ctx.save();
+      ctx.globalAlpha = (!active && underFunded) ? 0.62 : 1.0;
       ctx.fillStyle = active ? dr.spec.color : 'rgba(15, 23, 42, 0.82)';
       roundRectPath(ctx, dr.x, dr.y, dr.w, dr.h, 15);
       ctx.fill();
@@ -783,11 +978,11 @@ export function createDetail(progress, bridge) {
       ctx.restore();
     }
 
-    // 2. Giant Side-by-Side 压闲 / 压庄 Buttons
+    // 2. Side-by-Side 压闲 / 压庄 Buttons
     const effStake = getEffectiveBetAmount();
     const subStr = phase === 'dealing'
-      ? '点击立即秒开牌'
-      : (effStake > 0 ? `押 ${formatInt(effStake)} 筹码` : '请先借筹码');
+      ? '点此秒开牌'
+      : (effStake > 0 ? `押 ${formatInt(effStake)} 筹码` : '点上方借筹码');
 
     drawPillButton(ctx, betPlayerRect, '压闲', {
       icon: '🔵',
@@ -842,7 +1037,7 @@ export function createDetail(progress, bridge) {
     }
 
     ctx.save();
-    ctx.fillStyle = 'rgba(4, 12, 9, 0.86)';
+    ctx.fillStyle = 'rgba(4, 12, 9, 0.88)';
     ctx.fillRect(0, 0, w, h);
 
     const topSafe = Math.max(74, Math.round(h * 0.115));
@@ -876,7 +1071,9 @@ export function createDetail(progress, bridge) {
     });
     curY += Math.round(32 * k);
 
-    const eggImg = netGain >= 0 ? assets.getEggy('yellow', 'pose') : assets.getEggy('red', 'angry');
+    const eggImg = netGain >= 1000
+      ? assets.getEggy('red', 'cheer')
+      : (netGain >= 0 ? assets.getEggy('yellow', 'pose') : assets.getEggy('red', 'angry'));
     const imgH = Math.round(72 * k);
     drawSprite(ctx, eggImg, midX, curY + imgH * 0.5, imgH, imgH, { shadow: true });
     curY += imgH + Math.round(10 * k);
@@ -993,6 +1190,13 @@ export function createDetail(progress, bridge) {
     if (hitRect(pt, shareBtnRect)) {
       audio.play('win', 0.68);
       shareOpen = true;
+      return;
+    }
+
+    // Tapping anywhere on the felt table while dealing fast-forwards to instant showdown!
+    if (phase === 'dealing' && hitRect(pt, tableHitRect)) {
+      audio.play('pop', 0.65, 1.2);
+      fastForwardShowdown();
       return;
     }
 

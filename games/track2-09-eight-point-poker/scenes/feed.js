@@ -16,7 +16,7 @@ import {
 const GOLD = '#FACC15';
 const GOLD_LIGHT = '#FEF08A';
 
-function drawMiniPokerCard(ctx, cx, cy, w, h, rank, suit, isRed, highlightGold = false) {
+function drawMiniPokerCard(ctx, cx, cy, w, h, rank, suit, isRed, highlightGold = false, isBust = false) {
   const r = 10;
   ctx.save();
   ctx.translate(cx, cy);
@@ -24,20 +24,24 @@ function drawMiniPokerCard(ctx, cx, cy, w, h, rank, suit, isRed, highlightGold =
   roundRectPath(ctx, -w * 0.5 + 2, -h * 0.5 + 4, w, h, r);
   ctx.fill();
 
-  ctx.fillStyle = highlightGold ? '#FFFBEB' : '#FFFFFF';
+  ctx.fillStyle = highlightGold ? '#FFFBEB' : (isBust ? '#FFF1F2' : '#FFFFFF');
   roundRectPath(ctx, -w * 0.5, -h * 0.5, w, h, r);
   ctx.fill();
-  ctx.strokeStyle = highlightGold ? GOLD : '#CBD5E1';
+  ctx.strokeStyle = highlightGold ? GOLD : (isBust ? '#FB7185' : '#CBD5E1');
   ctx.lineWidth = highlightGold ? 2.8 : 1.6;
   ctx.stroke();
 
   const col = isRed ? '#E11D48' : '#0F172A';
-  fillFittedText(ctx, rank, -w * 0.5 + 13, -h * 0.5 + 14, 22, 16, {
+  fillFittedText(ctx, rank, -w * 0.5 + 13, -h * 0.5 + 13, 22, 15, {
     weight: 900,
     family: '"Arial Black", system-ui, sans-serif',
     color: col,
   });
-  fillFittedText(ctx, suit, 2, 5, w * 0.65, 32, {
+  fillFittedText(ctx, suit, -w * 0.5 + 13, -h * 0.5 + 27, 16, 11, {
+    weight: 800,
+    color: col,
+  });
+  fillFittedText(ctx, suit, 2, 7, w * 0.65, 31, {
     weight: 800,
     color: col,
   });
@@ -61,10 +65,37 @@ export function createFeed(progress, bridge) {
   let taps = 0;
   let entering = false;
   let demoChips = 1000;
-  let demoHands = [
-    { b: [['6', '♦', true], ['K', '♠', false]], bText: '庄 6 点', p: [['3', '♥', true], ['5', '♠', false]], pText: '👑 闲 8 点绝杀!' },
-    { b: [['8', '♠', false], ['Q', '♥', true]], bText: '👑 庄 8 点绝杀!', p: [['4', '♣', false], ['3', '♦', true]], pText: '闲 7 点' },
-    { b: [['7', '♥', true], ['5', '♣', false]], bText: '💥 庄 12点爆牌', p: [['4', '♦', true], ['4', '♠', false]], pText: '👑 闲 双4天牌8点!' },
+  const demoHands = [
+    {
+      b: [['6', '♦', true], ['K', '♠', false]],
+      bBadge: '6点',
+      bGold: false,
+      bBust: false,
+      p: [['3', '♥', true], ['5', '♠', false]],
+      pBadge: '👑8点',
+      pGold: true,
+      pBust: false,
+    },
+    {
+      b: [['8', '♠', false], ['Q', '♥', true]],
+      bBadge: '👑8点',
+      bGold: true,
+      bBust: false,
+      p: [['4', '♣', false], ['3', '♦', true]],
+      pBadge: '7点',
+      pGold: false,
+      pBust: false,
+    },
+    {
+      b: [['7', '♥', true], ['5', '♣', false]],
+      bBadge: '💥爆牌',
+      bGold: false,
+      bBust: true,
+      p: [['4', '♦', true], ['4', '♠', false]],
+      pBadge: '👑8点',
+      pGold: true,
+      pBust: false,
+    },
   ];
   let ctaRect = { x: 65, y: 610, w: 260, h: 62 };
 
@@ -145,7 +176,6 @@ export function createFeed(progress, bridge) {
       ctx.save();
       juice.applyShake(ctx, w, h);
 
-      // Headline & Sub-badge
       const headMaxW = bridge.getSymSafeWidth(m.titleY, 14);
       fillFittedText(ctx, '蛋仔决战8点：庄闲扑克王', cx, m.titleY, headMaxW, 25, {
         weight: 900,
@@ -176,7 +206,8 @@ export function createFeed(progress, bridge) {
       const lowerY = box.y + box.h * 0.73;
 
       // Banker Row
-      drawSprite(ctx, assets.getEggy('black', 'pose'), box.x + 40, upperY + 4, 48, 48, { shadow: true });
+      const bBob = Math.sin(t * 4.2) * 2;
+      drawSprite(ctx, assets.getEggy('black', 'pose'), box.x + 40, upperY + 4 + bBob, 48, 48, { shadow: true });
       drawBadge(ctx, box.x + 40, upperY - 26, '🔴 庄', {
         bg: '#881337',
         color: '#FFE4E6',
@@ -186,12 +217,12 @@ export function createFeed(progress, bridge) {
         h: 20,
         noClamp: true,
       });
-      drawMiniPokerCard(ctx, box.x + box.w * 0.42, upperY, 48, 68, hand.b[0][0], hand.b[0][1], hand.b[0][2], hand.bText.includes('8'));
-      drawMiniPokerCard(ctx, box.x + box.w * 0.63, upperY, 48, 68, hand.b[1][0], hand.b[1][1], hand.b[1][2], hand.bText.includes('8'));
-      drawBadge(ctx, box.x + box.w - 34, upperY, hand.bText.includes('8') ? '👑8点' : '6点', {
-        bg: hand.bText.includes('8') ? GOLD : 'rgba(15,23,42,0.85)',
-        color: hand.bText.includes('8') ? '#111827' : '#FFFFFF',
-        border: GOLD,
+      drawMiniPokerCard(ctx, box.x + box.w * 0.42, upperY, 48, 68, hand.b[0][0], hand.b[0][1], hand.b[0][2], hand.bGold, hand.bBust);
+      drawMiniPokerCard(ctx, box.x + box.w * 0.63, upperY, 48, 68, hand.b[1][0], hand.b[1][1], hand.b[1][2], hand.bGold, hand.bBust);
+      drawBadge(ctx, box.x + box.w - 34, upperY, hand.bBadge, {
+        bg: hand.bGold ? GOLD : (hand.bBust ? 'rgba(127,29,29,0.92)' : 'rgba(15,23,42,0.85)'),
+        color: hand.bGold ? '#111827' : (hand.bBust ? '#FECDD3' : '#FFFFFF'),
+        border: hand.bBust ? '#FB7185' : GOLD,
         fontSize: 10.5,
         padX: 6,
         h: 22,
@@ -217,7 +248,8 @@ export function createFeed(progress, bridge) {
       });
 
       // Player Row
-      drawSprite(ctx, assets.getEggy('blue', 'pose'), box.x + 40, lowerY + 4, 48, 48, { shadow: true });
+      const pBob = Math.sin(t * 4.2 + 1.5) * 2;
+      drawSprite(ctx, assets.getEggy('blue', 'pose'), box.x + 40, lowerY + 4 + pBob, 48, 48, { shadow: true });
       drawBadge(ctx, box.x + 40, lowerY - 26, '🔵 闲', {
         bg: '#1E3A8A',
         color: '#DBEAFE',
@@ -227,11 +259,11 @@ export function createFeed(progress, bridge) {
         h: 20,
         noClamp: true,
       });
-      drawMiniPokerCard(ctx, box.x + box.w * 0.42, lowerY, 48, 68, hand.p[0][0], hand.p[0][1], hand.p[0][2], hand.pText.includes('8'));
-      drawMiniPokerCard(ctx, box.x + box.w * 0.63, lowerY, 48, 68, hand.p[1][0], hand.p[1][1], hand.p[1][2], hand.pText.includes('8'));
-      drawBadge(ctx, box.x + box.w - 34, lowerY, hand.pText.includes('8') ? '👑8点' : '7点', {
-        bg: hand.pText.includes('8') ? GOLD : 'rgba(15,23,42,0.85)',
-        color: hand.pText.includes('8') ? '#111827' : '#FFFFFF',
+      drawMiniPokerCard(ctx, box.x + box.w * 0.42, lowerY, 48, 68, hand.p[0][0], hand.p[0][1], hand.p[0][2], hand.pGold, hand.pBust);
+      drawMiniPokerCard(ctx, box.x + box.w * 0.63, lowerY, 48, 68, hand.p[1][0], hand.p[1][1], hand.p[1][2], hand.pGold, hand.pBust);
+      drawBadge(ctx, box.x + box.w - 34, lowerY, hand.pBadge, {
+        bg: hand.pGold ? GOLD : 'rgba(15,23,42,0.85)',
+        color: hand.pGold ? '#111827' : '#FFFFFF',
         border: GOLD,
         fontSize: 10.5,
         padX: 6,

@@ -14,18 +14,18 @@ import {
 // Authentic Chinese A-Share Color System (红涨绿跌)
 const UP_RED = '#FF2E4D';
 const UP_RED_BRIGHT = '#FF758F';
-const UP_RED_DARK = '#4C0519';
+const UP_RED_DEEP = '#BE123C';
 const DOWN_GREEN = '#00E676';
 const DOWN_GREEN_BRIGHT = '#6EE7B7';
-const DOWN_GREEN_DARK = '#064E3B';
+const DOWN_GREEN_DEEP = '#059669';
 const GOLD = '#FACC15';
 const GOLD_LIGHT = '#FEF08A';
 
-const INITIAL_CASH = 1000.0;
-const BUST_THRESHOLD = 1.0;
-const CANDLE_DURATION = 1 / 5.2; // Continuous smooth random K-line (~5.2 candles/sec)
-const VISIBLE_CANDLES = 38;
-const MAX_CANDLES = 56;
+const INITIAL_CAPITAL = 1000.0;
+const LOT_AMOUNT = 1000.0;
+const DAY_MINUTES = 240; // 09:30 -> 11:30 (120m) + 13:00 -> 15:00 (120m)
+const MINUTES_PER_SEC = 7.5; // ~32s per full trading day — smooth, unhurried intraday feel!
+const SAMPLE_STEP_MIN = 0.5; // 480 smooth sample points across a trading day
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -35,10 +35,10 @@ function randn() {
   return ((Math.random() + Math.random() + Math.random()) - 1.5) * 1.633;
 }
 
-function formatMoney(val) {
-  const safeVal = Math.max(0, Number.isFinite(val) ? val : 0);
+function formatAbsMoney(val) {
+  const safeVal = Math.max(0, Number.isFinite(val) ? Math.abs(val) : 0);
   if (safeVal >= 10000000) {
-    return `${(safeVal / 10000).toFixed(1)}万`;
+    return `${(safeVal / 10000).toFixed(2)}万`;
   }
   const fixed = safeVal.toFixed(2);
   const parts = fixed.split('.');
@@ -46,18 +46,45 @@ function formatMoney(val) {
   return `${parts[0]}.${parts[1]}`;
 }
 
+function formatAssetMoney(val) {
+  const num = Number.isFinite(val) ? val : 0;
+  return num < -0.004 ? `-¥${formatAbsMoney(num)}` : `¥${formatAbsMoney(num)}`;
+}
+
+function formatSignedMoney(diff) {
+  const num = Number.isFinite(diff) ? diff : 0;
+  const sign = num >= -0.004 ? '+' : '-';
+  return `${sign}¥${formatAbsMoney(num)}`;
+}
+
+function formatCompactYuan(val) {
+  const a = Math.abs(val);
+  if (a >= 100000) return `${(val / 10000).toFixed(1)}万`;
+  return Math.round(val).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
 function formatPrice(p) {
   return p >= 10 ? p.toFixed(2) : p.toFixed(3);
 }
 
-function formatSignedMoney(diff) {
-  const sign = diff >= -0.004 ? '+' : '-';
-  return `${sign}¥${formatMoney(Math.abs(diff))}`;
+function formatSignedPct(pct) {
+  const num = Number.isFinite(pct) ? pct : 0;
+  const sign = num >= -0.004 ? '+' : '';
+  return `${sign}${num.toFixed(2)}%`;
 }
 
-function formatSignedPct(pct) {
-  const sign = pct >= -0.004 ? '+' : '';
-  return `${sign}${pct.toFixed(2)}%`;
+function minuteToClock(min) {
+  const m = clamp(Math.floor(min), 0, DAY_MINUTES);
+  if (m <= 120) {
+    const total = 9 * 60 + 30 + m;
+    const hh = String(Math.floor(total / 60)).padStart(2, '0');
+    const mm = String(total % 60).padStart(2, '0');
+    return `${hh}:${mm}`;
+  }
+  const total = 13 * 60 + (m - 120);
+  const hh = String(Math.floor(total / 60)).padStart(2, '0');
+  const mm = String(total % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
 }
 
 function drawDashedSegment(ctx, x0, y0, x1, y1, dash = 5, gap = 4) {
@@ -82,236 +109,354 @@ export function createDetail(progress, bridge) {
   const juice = createJuice();
 
   assets.preload([
-    ['eggies', 'red_angry'],
-    ['eggies', 'blue_look'],
     ['eggies', 'yellow_pose'],
+    ['eggies', 'yellow_look'],
+    ['eggies', 'red_cheer'],
+    ['eggies', 'red_wave'],
+    ['eggies', 'red_angry'],
+    ['eggies', 'blue_sit'],
+    ['eggies', 'green_sleep'],
+    ['eggies', 'green_happy'],
   ]);
 
   let viewW = 390;
   let viewH = 844;
   let t = 0;
 
-  // Trading & Portfolio State (Initial ¥1,000, unlimited time, positive or negative profit)
-  let currentCash = INITIAL_CASH;
-  let isHolding = false;
-  let entryPrice = 20.0;
-  let entrySeq = 0;
-  let cashAtEntry = INITIAL_CASH;
-  let opCount = 0; // 操作次数 (each valid Buy or Sell increments by 1)
+  // Portfolio State:
+  // - Starts with ¥1,000.00 cash, 0 shares
+  // - 买入 1k can ALWAYS be tapped repeatedly (cash goes negative = margin debt; if stock drops, netEquity goes negative!)
+  // - 全仓买入 invests all positive cash > 1, or if netEquity <= 0 / cash <= 1, buys +¥1,000 ("如果资产为负，全仓买入就是只能再多买1k")
+  // - 卖出 1k sells ¥1,000 of held position; 全仓卖出 liquidates entire held position
+  let cash = INITIAL_CAPITAL;
+  let shares = 0;
+  let costBasisTotal = 0;
+  let opCount = 0;
   let shareOpen = false;
-  let busted = false;
+  let eggyBounce = 0;
+  let shockTimer = 0;
 
-  // Live Random Candlestick Market State
-  const candles = [];
-  const tradeMarkers = []; // { entrySeq, entryPrice, exitSeq, exitPrice, diff }
-  let candleSeq = 0;
-  let candleTimer = 0;
+  // Intraday Time-Sharing Market State (分时走势)
+  let dayIndex = 1;
+  let dayMinute = 0; // 0 .. 240
+  let closeHoldTimer = 0;
+  let prevClose = 20.0;
+  let limitUp = 22.0;
+  let limitDown = 18.0;
   let currentPrice = 20.0;
-  let tickMomentum = 0;
-  let waveDrift = 0;
-  let waveVol = 0.13;
-  let waveTimer = 0;
+  let currentVwap = 20.0;
+  let cumPV = 0;
+  let cumVol = 0;
 
-  let displayMinP = 18.0;
-  let displayMaxP = 22.0;
-  let lastCometX = 300;
-  let lastCometY = 380;
+  // Smooth intraday order-flow generator (no frantic candle-jumping!)
+  let flowVel = 0; // % return per trading minute
+  let regimeTargetVel = 0;
+  let regimeNoise = 0.0011;
+  let regimeMinutesLeft = 0;
+  let sampleAccumMin = 0;
+  let displaySpanPct = 0.035; // Symmetric +/- % around prevClose
+
+  // Intraday series for current day
+  // points: [{ min, price, vwap }]
+  const intradayPoints = [];
+  // 60 volume buckets (4 minutes each) -> { vol, up }
+  const volBuckets = [];
+  // Today's stamped B / S markers -> { min, price, type: 'B'|'BB'|'S'|'SS' }
+  const dayPins = [];
+
+  let liveHeadX = 220;
+  let liveHeadY = 380;
 
   // Interactive Hitboxes
-  let buyBtnRect = { x: 20, y: 730, w: 165, h: 58 };
-  let sellBtnRect = { x: 205, y: 730, w: 165, h: 58 };
-  let shareBtnRect = { x: 220, y: 118, w: 74, h: 32 };
+  let buy1kRect = { x: 50, y: 700, w: 138, h: 45 };
+  let sell1kRect = { x: 202, y: 700, w: 138, h: 45 };
+  let buyAllRect = { x: 50, y: 753, w: 138, h: 40 };
+  let sellAllRect = { x: 202, y: 753, w: 138, h: 40 };
+  let shareBtnRect = { x: 290, y: 118, w: 72, h: 32 };
   let modalContinueRect = null;
   let modalResetRect = null;
 
-  function rollNextMarketWave() {
-    // Purely random organic market waves: surges, dips, consolidations, V-bounces
+  function resetVolBuckets() {
+    volBuckets.length = 0;
+    for (let i = 0; i < 60; i++) {
+      volBuckets.push({ vol: 0, openP: currentPrice, closeP: currentPrice });
+    }
+  }
+
+  function rollIntradayRegime() {
+    const devPct = (currentPrice - prevClose) / prevClose;
     const r = Math.random();
-    if (r < 0.24) {
-      // Strong bull rally
-      waveDrift = 0.14 + Math.random() * 0.16;
-      waveVol = 0.13 + Math.random() * 0.05;
-      waveTimer = 2.4 + Math.random() * 2.8;
-    } else if (r < 0.48) {
-      // Sharp bear drop
-      waveDrift = -(0.14 + Math.random() * 0.16);
-      waveVol = 0.13 + Math.random() * 0.06;
-      waveTimer = 2.2 + Math.random() * 2.6;
-    } else if (r < 0.64) {
-      // Fast breakout spike (up or down)
-      const dir = Math.random() < 0.52 ? 1 : -1;
-      waveDrift = dir * (0.28 + Math.random() * 0.14);
-      waveVol = 0.17 + Math.random() * 0.06;
-      waveTimer = 1.4 + Math.random() * 1.5;
+    // Natural intraday mean-reversion + wave rhythm so price forms readable peaks & dips before occasional +/-10% limit runs
+    const pull = -devPct * 0.24;
+
+    if (r < 0.25) {
+      // Smooth institutional accumulation / steady rally (主力推升波)
+      regimeTargetVel = 0.00055 + Math.random() * 0.00075 + pull * 0.006;
+      regimeNoise = 0.00072;
+      regimeMinutesLeft = 18 + Math.random() * 24;
+    } else if (r < 0.50) {
+      // Smooth intraday pullback / sell wave (日内回踩/杀跌波)
+      regimeTargetVel = -(0.00055 + Math.random() * 0.00075) + pull * 0.006;
+      regimeNoise = 0.00076;
+      regimeMinutesLeft = 18 + Math.random() * 24;
+    } else if (r < 0.70) {
+      // Ignition breakout or waterfall dive (分时点火拉升 / 急跌跳水)
+      const dir = Math.random() < (0.51 - devPct * 1.8) ? 1 : -1;
+      regimeTargetVel = dir * (0.0013 + Math.random() * 0.0011);
+      regimeNoise = 0.00105;
+      regimeMinutesLeft = 9 + Math.random() * 13;
     } else {
-      // Choppy sideways oscillation
-      waveDrift = (Math.random() - 0.5) * 0.08;
-      waveVol = 0.10 + Math.random() * 0.04;
-      waveTimer = 2.5 + Math.random() * 2.5;
+      // Gentle VWAP consolidation / sideways breathing (围绕均价黄线蓄势)
+      const toVwap = (currentVwap - currentPrice) / prevClose;
+      regimeTargetVel = toVwap * 0.035 + (Math.random() - 0.5) * 0.00045;
+      regimeNoise = 0.00058;
+      regimeMinutesLeft = 18 + Math.random() * 24;
     }
   }
 
-  function stepMarketTick(dt) {
-    waveTimer -= dt;
-    if (waveTimer <= 0) {
-      rollNextMarketWave();
+  function advanceIntradayMinutes(dMin) {
+    if (dMin <= 0 || dayMinute >= DAY_MINUTES) return;
+    const prevP = currentPrice;
+    const nextMin = Math.min(DAY_MINUTES, dayMinute + dMin);
+    const actualDMin = nextMin - dayMinute;
+    dayMinute = nextMin;
+
+    regimeMinutesLeft -= actualDMin;
+    if (regimeMinutesLeft <= 0) {
+      rollIntradayRegime();
     }
 
-    const noise = randn();
-    tickMomentum = tickMomentum * Math.exp(-5.0 * dt) + noise * 0.44 * Math.sqrt(dt);
-    const dLog = (waveDrift + tickMomentum * 0.30) * dt + waveVol * noise * Math.sqrt(dt);
-    currentPrice = clamp(currentPrice * Math.exp(dLog), 1.50, 999.0);
+    // Smooth 2nd-order velocity damping -> organic curves, zero teleporting!
+    const alpha = 1 - Math.exp(-0.24 * actualDMin);
+    flowVel += (regimeTargetVel - flowVel) * alpha + randn() * regimeNoise * Math.sqrt(actualDMin) * 0.28;
+    flowVel = clamp(flowVel, -0.0034, 0.0034);
 
-    const cur = candles[candles.length - 1];
-    if (cur) {
-      cur.close = currentPrice;
-      if (currentPrice > cur.high) cur.high = currentPrice;
-      if (currentPrice < cur.low) cur.low = currentPrice;
-      const moveIntensity = Math.abs(dLog) / Math.max(0.001, Math.sqrt(dt));
-      cur.volume += (0.8 + moveIntensity * 7.2) * dt;
+    const micro = randn() * regimeNoise * Math.sqrt(actualDMin) * 0.34;
+    const rawNext = currentPrice * (1 + flowVel * actualDMin + micro);
+    currentPrice = clamp(rawNext, limitDown, limitUp);
+
+    // Bounce gently or pin briefly at +/-10% A-share daily limits
+    if (currentPrice >= limitUp - 0.0005 && flowVel > 0) {
+      flowVel *= 0.22;
+    } else if (currentPrice <= limitDown + 0.0005 && flowVel < 0) {
+      flowVel *= 0.22;
     }
 
-    candleTimer += dt;
-    while (candleTimer >= CANDLE_DURATION) {
-      candleTimer -= CANDLE_DURATION;
-      candles.push({
-        seq: ++candleSeq,
-        open: currentPrice,
-        high: currentPrice,
-        low: currentPrice,
-        close: currentPrice,
-        volume: 0.12 + Math.random() * 0.14,
+    // Intraday volume & VWAP update
+    const moveMag = Math.abs(currentPrice - prevP) / Math.max(0.01, prevClose);
+    const openCloseBoost = (dayMinute < 24 || dayMinute > 215) ? 1.45 : 1.0;
+    const tickVol = (0.35 + moveMag * 340) * actualDMin * openCloseBoost;
+    cumVol += tickVol;
+    cumPV += currentPrice * tickVol;
+    currentVwap = cumVol > 0 ? cumPV / cumVol : currentPrice;
+
+    const bIdx = clamp(Math.floor((dayMinute - 0.001) / 4), 0, 59);
+    const bucket = volBuckets[bIdx];
+    if (bucket) {
+      if (bucket.vol === 0) bucket.openP = prevP;
+      bucket.vol += tickVol;
+      bucket.closeP = currentPrice;
+    }
+
+    sampleAccumMin += actualDMin;
+    if (sampleAccumMin >= SAMPLE_STEP_MIN || dayMinute >= DAY_MINUTES) {
+      sampleAccumMin = 0;
+      intradayPoints.push({
+        min: dayMinute,
+        price: currentPrice,
+        vwap: currentVwap,
       });
-      if (candles.length > MAX_CANDLES) {
-        candles.shift();
-      }
     }
   }
 
-  function initMarket() {
-    candles.length = 0;
-    tradeMarkers.length = 0;
-    candleSeq = 0;
-    candleTimer = 0;
-    tickMomentum = 0;
-    currentPrice = 18.0 + Math.random() * 12.0;
+  function startTradingDay(isFirstDay, prefillMinutes) {
+    if (isFirstDay) {
+      dayIndex = 1;
+      prevClose = +(16.0 + Math.random() * 14.0).toFixed(2);
+    } else {
+      dayIndex++;
+      prevClose = +currentPrice.toFixed(2);
+    }
 
-    candles.push({
-      seq: ++candleSeq,
-      open: currentPrice,
-      high: currentPrice,
-      low: currentPrice,
-      close: currentPrice,
-      volume: 0.18,
+    limitUp = +(prevClose * 1.10).toFixed(2);
+    limitDown = Math.max(0.50, +(prevClose * 0.90).toFixed(2));
+
+    // Realistic overnight opening auction gap (-1.2% .. +1.2%)
+    const gapPct = isFirstDay ? (Math.random() - 0.5) * 0.010 : (Math.random() - 0.48) * 0.020;
+    currentPrice = clamp(prevClose * (1 + gapPct), limitDown, limitUp);
+    currentVwap = currentPrice;
+    cumVol = 1.2;
+    cumPV = currentPrice * cumVol;
+    dayMinute = 0;
+    closeHoldTimer = 0;
+    flowVel = 0;
+    sampleAccumMin = 0;
+
+    intradayPoints.length = 0;
+    dayPins.length = 0;
+    resetVolBuckets();
+    volBuckets[0].vol = 1.2;
+    volBuckets[0].openP = prevClose;
+    volBuckets[0].closeP = currentPrice;
+
+    intradayPoints.push({
+      min: 0,
+      price: currentPrice,
+      vwap: currentVwap,
     });
 
-    rollNextMarketWave();
-    const warmSteps = 44 * 5;
-    const stepDt = CANDLE_DURATION / 5;
-    for (let i = 0; i < warmSteps; i++) {
-      stepMarketTick(stepDt);
+    rollIntradayRegime();
+    const steps = Math.round(prefillMinutes / 0.25);
+    for (let i = 0; i < steps; i++) {
+      advanceIntradayMinutes(0.25);
     }
 
-    let lo = Infinity;
-    let hi = -Infinity;
-    const start = Math.max(0, candles.length - VISIBLE_CANDLES);
-    for (let i = start; i < candles.length; i++) {
-      if (candles[i].low < lo) lo = candles[i].low;
-      if (candles[i].high > hi) hi = candles[i].high;
+    let maxAbsDev = 0.024;
+    for (let i = 0; i < intradayPoints.length; i++) {
+      const d = Math.abs(intradayPoints[i].price - prevClose) / prevClose;
+      if (d > maxAbsDev) maxAbsDev = d;
     }
-    const span = Math.max(currentPrice * 0.02, hi - lo);
-    displayMinP = Math.max(0.05, lo - span * 0.18);
-    displayMaxP = hi + span * 0.18;
+    displaySpanPct = clamp(maxAbsDev * 1.35, 0.030, 0.106);
   }
 
   function resetGame() {
-    currentCash = INITIAL_CASH;
-    isHolding = false;
-    entryPrice = 20.0;
-    entrySeq = 0;
-    cashAtEntry = INITIAL_CASH;
+    cash = INITIAL_CAPITAL;
+    shares = 0;
+    costBasisTotal = 0;
     opCount = 0;
     shareOpen = false;
-    busted = false;
+    eggyBounce = 0;
+    shockTimer = 0;
     juice.clear();
-    initMarket();
+    startTradingDay(true, 72); // Start Day 1 at 10:42 (~30% across day) with a clear multi-wave morning trend!
   }
 
   function getPortfolio() {
-    const equity = isHolding
-      ? Math.max(0.01, cashAtEntry * (currentPrice / entryPrice))
-      : currentCash;
-    const tradeDiff = isHolding ? equity - cashAtEntry : 0;
-    const tradePct = isHolding ? ((currentPrice / entryPrice) - 1) * 100 : 0;
-    const netProfit = equity - INITIAL_CASH;
-    const returnPct = ((equity - INITIAL_CASH) / INITIAL_CASH) * 100;
-    return { equity, tradeDiff, tradePct, netProfit, returnPct };
+    const posValue = shares > 0 ? shares * currentPrice : 0;
+    const avgCost = shares > 0 ? costBasisTotal / shares : 0;
+    const equity = cash + posValue; // CAN BE NEGATIVE when leveraged position drops!
+    const holdDiff = shares > 0 ? posValue - costBasisTotal : 0;
+    const holdPct = costBasisTotal > 0 ? (holdDiff / costBasisTotal) * 100 : 0;
+    const netProfit = equity - INITIAL_CAPITAL;
+    const returnPct = (netProfit / INITIAL_CAPITAL) * 100;
+    const dayPct = prevClose > 0 ? ((currentPrice - prevClose) / prevClose) * 100 : 0;
+    return {
+      posValue,
+      avgCost,
+      equity,
+      holdDiff,
+      holdPct,
+      netProfit,
+      returnPct,
+      dayPct,
+    };
   }
 
-  function handleBuy() {
-    if (isHolding) {
-      audio.play('click', 0.45, 0.9);
-      juice.floatText(lastCometX - 20, lastCometY - 24, '当前已买入持仓', '#94A3B8', 15);
-      return;
-    }
-    const cur = candles[candles.length - 1];
-    isHolding = true;
-    entryPrice = currentPrice;
-    entrySeq = cur ? cur.seq : candleSeq;
-    cashAtEntry = currentCash;
+  function safeChartToastY() {
+    const minY = Math.max(190, viewH * 0.25);
+    const maxY = Math.min(viewH - 180, viewH * 0.72);
+    return clamp(liveHeadY - 30, minY, maxY);
+  }
+
+  function executeBuy(amount, isAllInBtn) {
+    const buyAmt = Math.max(1, amount);
+    const addedShares = buyAmt / currentPrice;
+    shares += addedShares;
+    costBasisTotal += buyAmt;
+    cash -= buyAmt;
     opCount++;
+    eggyBounce = 1.0;
 
-    audio.play('click', 0.78, 1.12);
-    audio.play('jump', 0.50, 1.15);
-    juice.punch(5, 0, -1, 0.012);
-    juice.ring(lastCometX, lastCometY, 54, UP_RED);
-    juice.floatText(lastCometX - 24, lastCometY - 20, `买入 @${formatPrice(entryPrice)}`, GOLD_LIGHT, 17);
-  }
-
-  function handleSell() {
-    if (!isHolding) {
-      audio.play('click', 0.45, 0.9);
-      juice.floatText(lastCometX - 20, lastCometY - 24, '请先点买入建仓', '#94A3B8', 15);
-      return;
-    }
-    const rawEquity = Math.max(0.01, cashAtEntry * (currentPrice / entryPrice));
-    const tradeDiff = rawEquity - cashAtEntry;
-    const cur = candles[candles.length - 1];
-
-    tradeMarkers.push({
-      entrySeq,
-      entryPrice,
-      exitSeq: cur ? cur.seq : entrySeq,
-      exitPrice: currentPrice,
-      diff: tradeDiff,
+    dayPins.push({
+      min: dayMinute,
+      price: currentPrice,
+      type: isAllInBtn && buyAmt > LOT_AMOUNT + 1 ? 'BB' : 'B',
     });
-    if (tradeMarkers.length > 14) tradeMarkers.shift();
+    if (dayPins.length > 26) dayPins.shift();
 
-    currentCash = rawEquity;
-    isHolding = false;
-    opCount++;
-    progress.score = Math.max(progress.score || 0, Math.round(currentCash));
+    const isMargin = cash < -0.5;
+    audio.play('click', 0.80, isAllInBtn ? 1.18 : 1.10);
+    audio.play('jump', 0.52, isAllInBtn ? 1.22 : 1.12);
+    juice.punch(isAllInBtn ? 7 : 4.5, 0, -1, 0.013);
+    juice.ring(liveHeadX, liveHeadY, isAllInBtn ? 68 : 50, UP_RED);
+    const label = isAllInBtn && buyAmt > LOT_AMOUNT + 1
+      ? `🔥 全仓买 ¥${formatCompactYuan(buyAmt)}`
+      : (isMargin ? `💳 融资买 +¥1,000` : `买入 +¥${formatCompactYuan(buyAmt)}`);
+    juice.floatText(viewW * 0.5, safeChartToastY(), label, GOLD_LIGHT, 16.5);
+  }
 
-    if (currentCash <= BUST_THRESHOLD) {
-      busted = true;
-      shareOpen = true;
-      audio.play('fail', 0.75);
-      juice.punch(12, 0, 1, 0.025);
+  function handleBuy1k() {
+    executeBuy(LOT_AMOUNT, false);
+  }
+
+  function handleBuyAll() {
+    const pf = getPortfolio();
+    // Per user spec:
+    // - If total assets are negative (pf.equity <= 0) or available positive cash <= 1, 全仓买入 can only buy +1k ("如果资产为负，全仓买入就是只能再多买1k")
+    // - Otherwise invests all available positive cash!
+    const buyAmt = (pf.equity > 0 && cash > 1.0) ? cash : LOT_AMOUNT;
+    executeBuy(buyAmt, true);
+  }
+
+  function executeSell(amount, isSellAll) {
+    const posValue = shares * currentPrice;
+    if (shares <= 0.00001 || posValue < 0.5) {
+      audio.play('click', 0.45, 0.88);
+      juice.floatText(viewW * 0.5, safeChartToastY(), '当前空仓，先买入建仓', '#94A3B8', 15);
       return;
     }
 
-    if (tradeDiff >= -0.004) {
-      audio.play('coin', 0.85, 1.08);
-      juice.punch(8, 0, -1, 0.016);
-      juice.ring(lastCometX, lastCometY, 76, UP_RED);
-      juice.burst(lastCometX, lastCometY, 16, [UP_RED, GOLD, GOLD_LIGHT, '#FFFFFF'], 240, 6);
-      juice.floatText(lastCometX - 24, lastCometY - 22, `卖出 ${formatSignedMoney(tradeDiff)}`, GOLD_LIGHT, 19);
+    const sellAllNow = isSellAll || posValue <= amount + 0.5;
+    const sellAmt = sellAllNow ? posValue : amount;
+    const frac = clamp(sellAmt / posValue, 0, 1);
+    const soldCost = costBasisTotal * frac;
+    const realizedDiff = sellAmt - soldCost;
+
+    if (sellAllNow) {
+      shares = 0;
+      costBasisTotal = 0;
     } else {
-      audio.play('crack', 0.65, 1.02);
-      juice.punch(7, 0, 1, 0.014);
-      juice.ring(lastCometX, lastCometY, 64, DOWN_GREEN);
-      juice.floatText(lastCometX - 24, lastCometY - 22, `卖出 ${formatSignedMoney(tradeDiff)}`, DOWN_GREEN_BRIGHT, 18);
+      shares = Math.max(0, shares * (1 - frac));
+      costBasisTotal = Math.max(0, costBasisTotal - soldCost);
     }
+    cash += sellAmt;
+    opCount++;
+    eggyBounce = 1.0;
+
+    const newEq = cash + shares * currentPrice;
+    progress.score = Math.max(progress.score || 0, Math.round(newEq));
+
+    dayPins.push({
+      min: dayMinute,
+      price: currentPrice,
+      type: sellAllNow ? 'SS' : 'S',
+    });
+    if (dayPins.length > 26) dayPins.shift();
+
+    if (realizedDiff >= -0.004) {
+      audio.play('coin', 0.85, sellAllNow ? 1.14 : 1.06);
+      if (sellAllNow && realizedDiff >= 300) audio.play('win', 0.70, 1.06);
+      juice.punch(sellAllNow ? 8.5 : 5.5, 0, -1, 0.015);
+      juice.ring(liveHeadX, liveHeadY, sellAllNow ? 78 : 56, UP_RED);
+      juice.burst(liveHeadX, liveHeadY, sellAllNow ? 16 : 9, [UP_RED, GOLD, GOLD_LIGHT, '#FFFFFF'], 220, 5.5);
+      const tag = sellAllNow ? `清仓 ${formatSignedMoney(realizedDiff)}` : `卖1k ${formatSignedMoney(realizedDiff)}`;
+      juice.floatText(viewW * 0.5, safeChartToastY(), tag, GOLD_LIGHT, 17);
+    } else {
+      shockTimer = 1.1;
+      audio.play('crack', 0.65, 1.02);
+      juice.punch(6.5, 0, 1, 0.014);
+      juice.ring(liveHeadX, liveHeadY, 58, DOWN_GREEN);
+      const tag = sellAllNow ? `清仓 ${formatSignedMoney(realizedDiff)}` : `卖1k ${formatSignedMoney(realizedDiff)}`;
+      juice.floatText(viewW * 0.5, safeChartToastY(), tag, DOWN_GREEN_BRIGHT, 16.5);
+    }
+  }
+
+  function handleSell1k() {
+    executeSell(LOT_AMOUNT, false);
+  }
+
+  function handleSellAll() {
+    executeSell(Infinity, true);
   }
 
   function computeLayout(w, h) {
@@ -320,94 +465,126 @@ export function createDetail(progress, bridge) {
     const safe = bridge.getSafeRect();
     const cx = w * 0.5;
 
-    // Top row: total profit/return on left, Share pill on right (strictly clear of Douyin top-right capsule!)
+    // Top row: Eggy Trader + Total Asset on left, Share button on right (strictly clear of Douyin top-right capsule)
     const topY = safe.top + 26;
     const rightSafe = bridge.getRightSafeX(topY, 12);
-    const shareW = 74;
+    const shareW = 70;
     const shareH = 32;
     const shareX = Math.min(w - shareW - 14, rightSafe - shareW);
     shareBtnRect = { x: Math.round(shareX), y: Math.round(topY - shareH * 0.5), w: shareW, h: shareH };
 
-    // Bottom Buy / Sell buttons (symmetrically centered, 100% clear of bottom-right native audio icon!)
-    const btnH = 54;
-    const btnY = safe.bottom - btnH - 8;
-    const symW = bridge.getSymSafeWidth(btnY + btnH * 0.5, 48);
-    const totalBtnW = Math.min(288, Math.max(216, symW));
-    const gap = 12;
-    const singleW = Math.floor((totalBtnW - gap) * 0.5);
+    // Bottom 2x2 Trading Pad (买入1k / 卖出1k + 全仓买入 / 全仓卖出), 100% clear of bottom-right native audio icon!
+    const row1H = 46;
+    const row2H = 40;
+    const gapY = 8;
+    const padH = row1H + gapY + row2H;
+    const padTop = safe.bottom - padH - 6;
+    const symW = bridge.getSymSafeWidth(padTop + padH * 0.5, 48);
+    const totalBtnW = Math.min(288, Math.max(218, symW));
+    const gapX = 10;
+    const singleW = Math.floor((totalBtnW - gapX) * 0.5);
     const startX = Math.round(cx - totalBtnW * 0.5);
 
-    buyBtnRect = { x: startX, y: btnY, w: singleW, h: btnH };
-    sellBtnRect = { x: startX + singleW + gap, y: btnY, w: singleW, h: btnH };
+    buy1kRect = { x: startX, y: padTop, w: singleW, h: row1H };
+    sell1kRect = { x: startX + singleW + gapX, y: padTop, w: singleW, h: row1H };
+    buyAllRect = { x: startX, y: padTop + row1H + gapY, w: singleW, h: row2H };
+    sellAllRect = { x: startX + singleW + gapX, y: padTop + row1H + gapY, w: singleW, h: row2H };
 
-    const chartTop = safe.top + 76;
-    const chartBot = btnY - 18;
+    const chartTop = safe.top + 68;
+    const chartBot = padTop - 12;
     return { safe, cx, topY, chartTop, chartBot };
   }
 
   function update(dt) {
     t += dt;
-    // K-line ALWAYS keeps running randomly in real time!
-    if (!busted) {
-      stepMarketTick(dt);
+    if (eggyBounce > 0) eggyBounce = Math.max(0, eggyBounce - dt * 4.2);
+    if (shockTimer > 0) shockTimer = Math.max(0, shockTimer - dt * 1.4);
+
+    // Smooth continuous intraday progression (day rolls seamlessly into Day N+1 at 15:00!)
+    if (dayMinute >= DAY_MINUTES) {
+      closeHoldTimer += dt;
+      if (closeHoldTimer >= 0.78) {
+        const closedPct = prevClose > 0 ? ((currentPrice - prevClose) / prevClose) * 100 : 0;
+        startTradingDay(false, 8);
+        juice.floatText(
+          viewW * 0.5,
+          viewH * 0.24,
+          `🔔 第${dayIndex - 1}天收盘 ${formatSignedPct(closedPct)} · 第${dayIndex}天开盘`,
+          closedPct >= 0 ? GOLD_LIGHT : DOWN_GREEN_BRIGHT,
+          15,
+        );
+      }
+    } else {
+      const totalDMin = dt * MINUTES_PER_SEC;
+      const subSteps = Math.max(1, Math.ceil(totalDMin / 0.25));
+      const stepMin = totalDMin / subSteps;
+      for (let s = 0; s < subSteps; s++) {
+        advanceIntradayMinutes(stepMin);
+      }
     }
 
-    // Smooth camera Y-bounds tracking visible candlesticks
-    if (candles.length > 0) {
-      let lo = Infinity;
-      let hi = -Infinity;
-      const start = Math.max(0, candles.length - VISIBLE_CANDLES);
-      for (let i = start; i < candles.length; i++) {
-        if (candles[i].low < lo) lo = candles[i].low;
-        if (candles[i].high > hi) hi = candles[i].high;
-      }
-      if (isHolding) {
-        lo = Math.min(lo, entryPrice);
-        hi = Math.max(hi, entryPrice);
-      }
-      const span = Math.max(currentPrice * 0.016, hi - lo);
-      const targetMin = Math.max(0.05, lo - span * 0.18);
-      const targetMax = hi + span * 0.18;
-      const lerp = 1 - Math.exp(-8.5 * dt);
-      displayMinP += (targetMin - displayMinP) * lerp;
-      displayMaxP += (targetMax - displayMaxP) * lerp;
+    // Smoothly adapt symmetric intraday +/- % span around prevClose
+    let maxAbsDev = 0.026;
+    for (let i = 0; i < intradayPoints.length; i++) {
+      const d = Math.abs(intradayPoints[i].price - prevClose) / prevClose;
+      if (d > maxAbsDev) maxAbsDev = d;
     }
-
-    // Live bankruptcy check while holding
-    if (isHolding && !busted) {
-      const liveEq = cashAtEntry * (currentPrice / entryPrice);
-      if (liveEq <= BUST_THRESHOLD) {
-        handleSell();
-      }
-    }
+    const liveDev = Math.abs(currentPrice - prevClose) / prevClose;
+    if (liveDev > maxAbsDev) maxAbsDev = liveDev;
+    const targetSpan = clamp(maxAbsDev * 1.28, 0.028, 0.106);
+    displaySpanPct += (targetSpan - displaySpanPct) * (1 - Math.exp(-5.5 * dt));
 
     juice.update(dt);
   }
 
+  function pickHeaderEggy(pf) {
+    if (pf.equity < -0.004) {
+      return shockTimer > 0.2 ? assets.getEggy('red', 'angry') : assets.getEggy('green', 'sleep');
+    }
+    if (shockTimer > 0.2) return assets.getEggy('red', 'angry');
+    if (pf.returnPct >= 25 || (pf.posValue > 0 && pf.holdPct >= 6)) {
+      return assets.getEggy('red', 'cheer');
+    }
+    if (pf.netProfit < -60) {
+      return assets.getEggy('blue', 'sit');
+    }
+    return assets.getEggy('yellow', 'pose');
+  }
+
   function drawMinimalTopHeader(ctx, m, pf) {
     const { safe, topY } = m;
-    const isUp = pf.netProfit >= -0.004;
-    const pnlCol = isUp ? UP_RED : DOWN_GREEN;
+    const isAssetNeg = pf.equity < -0.004;
+    const isProfit = pf.netProfit >= -0.004;
+    const pnlCol = isProfit ? UP_RED : DOWN_GREEN;
 
-    const leftX = safe.left + 14;
-    const maxLeftW = Math.max(120, shareBtnRect.x - leftX - 10);
+    // Expressive Eggy Trader Avatar on Top-Left (brings lively Eggy charm with zero border clutter!)
+    const eggX = safe.left + 26;
+    const bob = Math.sin(t * 4.5) * 2.2 - Math.sin(eggyBounce * Math.PI) * 7;
+    const eggScale = 1 + Math.sin(eggyBounce * Math.PI) * 0.15;
+    const shakeX = isAssetNeg ? Math.sin(t * 26) * 1.2 : 0;
+    const eggImg = pickHeaderEggy(pf);
+    drawSprite(ctx, eggImg, eggX + shakeX, topY + 5 + bob, 44 * eggScale, 44 * eggScale, { shadow: true });
 
-    // Total Balance (crisp bold white)
-    fillFittedText(ctx, `¥${formatMoney(pf.equity)}`, leftX, topY - 8, maxLeftW, 27, {
+    const textLeftX = safe.left + 52;
+    const maxLeftW = Math.max(110, shareBtnRect.x - textLeftX - 8);
+
+    // Big Live Total Asset Balance (Turns green with minus sign when negative!)
+    fillFittedText(ctx, formatAssetMoney(pf.equity), textLeftX, topY - 7, maxLeftW, 25, {
       weight: 900,
       family: '"Arial Black", "PingFang SC", system-ui, sans-serif',
       align: 'left',
-      color: '#F8FAFC',
-      minSize: 18,
+      color: isAssetNeg ? DOWN_GREEN : '#F8FAFC',
+      minSize: 16,
     });
 
-    // Single compact sub-line: 收益 + 收益率 + 操作次数
-    const subStr = `${formatSignedMoney(pf.netProfit)} (${formatSignedPct(pf.returnPct)})  ·  操作 ${opCount} 次`;
-    fillFittedText(ctx, subStr, leftX, topY + 18, maxLeftW, 12.5, {
+    // Single Ultra-Clean Sub-Line: 收益(收益率) · 持仓 · 操作次数
+    const posStr = pf.posValue >= 0.5 ? `持仓¥${formatCompactYuan(pf.posValue)}` : '空仓';
+    const subStr = `${formatSignedMoney(pf.netProfit)} (${formatSignedPct(pf.returnPct)}) · ${posStr} · ${opCount}次`;
+    fillFittedText(ctx, subStr, textLeftX, topY + 17, maxLeftW, 11.5, {
       weight: 800,
       align: 'left',
       color: pnlCol,
-      minSize: 10,
+      minSize: 9,
     });
 
     // Clean Share Button on top-right safe area
@@ -417,236 +594,223 @@ export function createDetail(progress, bridge) {
       bgBottom: '#0F172A',
       border: GOLD,
       text: GOLD_LIGHT,
-      fontSize: 13.5,
+      fontSize: 13,
       radius: 16,
     });
   }
 
-  function drawBorderlessKLine(ctx, w, m, pf) {
+  function drawBorderlessIntradayChart(ctx, w, m, pf) {
     const axisW = 54;
-    const plotL = 8;
+    const plotL = 10;
     const plotR = w - axisW;
+    const plotW = Math.max(160, plotR - plotL);
     const chartH = Math.max(180, m.chartBot - m.chartTop);
-    const volH = Math.max(34, Math.round(chartH * 0.14));
-    const volB = m.chartBot;
+    const timeH = 14;
+    const volH = Math.max(28, Math.round(chartH * 0.13));
+    const volB = m.chartBot - timeH;
     const volT = volB - volH;
     const mainT = m.chartTop;
-    const mainB = volT - 10;
+    const mainB = volT - 8;
     const mainH = Math.max(110, mainB - mainT);
 
-    const loP = displayMinP;
-    const hiP = Math.max(loP + 0.01, displayMaxP);
+    const spanPct = displaySpanPct;
+    const hiP = prevClose * (1 + spanPct);
+    const loP = Math.max(0.05, prevClose * (1 - spanPct));
     const priceToY = (p) => clamp(mainB - ((p - loP) / (hiP - loP)) * mainH, mainT + 2, mainB - 2);
+    const minToX = (min) => plotL + clamp(min / DAY_MINUTES, 0, 1) * plotW;
+    const yPrevClose = priceToY(prevClose);
 
     ctx.save();
 
-    // Ultra-clean faint horizontal grid lines + right Y-axis prices (NO outer frame border!)
+    // 1. Minimalist Borderless Horizontal Reference Lines (+span%, +half%, 0.00% 昨收, -half%, -span%)
     for (let g = 0; g <= 4; g++) {
       const frac = g / 4;
       const gy = mainT + mainH * frac;
-      const gp = hiP - (hiP - loP) * frac;
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.10)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, gy);
-      ctx.lineTo(plotR, gy);
-      ctx.stroke();
+      const pctVal = (1 - frac * 2) * spanPct * 100;
 
-      fillFittedText(ctx, formatPrice(gp), plotR + 5, gy, axisW - 8, 10, {
+      if (g === 2) {
+        // 昨收 0.00% Baseline (Signature A-share Intraday Center Dashed Line!)
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.34)';
+        ctx.lineWidth = 1.2;
+        drawDashedSegment(ctx, plotL, gy, plotR, gy, 5, 4);
+      } else {
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(plotL, gy);
+        ctx.lineTo(plotR, gy);
+        ctx.stroke();
+      }
+
+      const labelCol = g < 2 ? 'rgba(255, 117, 143, 0.85)' : (g > 2 ? 'rgba(110, 231, 183, 0.85)' : '#94A3B8');
+      const labelTxt = g === 2 ? '0.00%' : `${pctVal > 0 ? '+' : ''}${pctVal.toFixed(1)}%`;
+      fillFittedText(ctx, labelTxt, plotR + 5, gy, axisW - 8, 9.5, {
         weight: 700,
         family: '"Arial", system-ui, sans-serif',
         align: 'left',
-        color: '#64748B',
-        minSize: 8.5,
+        color: labelCol,
+        minSize: 8,
       });
     }
 
-    const lastCandle = candles[candles.length - 1];
-    if (!lastCandle) {
+    // Subtle 11:30/13:00 Midday Vertical Divider + Minimal Time Stamps
+    const midDayX = minToX(120);
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(midDayX, mainT);
+    ctx.lineTo(midDayX, volB);
+    ctx.stroke();
+
+    const timeY = m.chartBot - 4;
+    fillFittedText(ctx, `09:30 · 第${dayIndex}天`, plotL + 2, timeY, 82, 9.5, {
+      weight: 700,
+      align: 'left',
+      color: '#64748B',
+      minSize: 8,
+    });
+    fillFittedText(ctx, '11:30/13:00', midDayX, timeY, 74, 9.5, {
+      weight: 700,
+      color: '#64748B',
+      minSize: 8,
+    });
+    fillFittedText(ctx, minuteToClock(dayMinute), plotR - 2, timeY, 52, 9.5, {
+      weight: 800,
+      align: 'right',
+      color: '#94A3B8',
+      minSize: 8,
+    });
+
+    if (intradayPoints.length === 0) {
       ctx.restore();
       return;
     }
 
-    const scrollFrac = clamp(candleTimer / CANDLE_DURATION, 0, 1);
-    const cometX = plotR - 10;
-    const stepX = (cometX - (plotL + 6)) / (VISIBLE_CANDLES - 1);
-    const bodyW = clamp(stepX * 0.66, 3.6, 8.4);
-    const seqToX = (seq) => cometX - ((lastCandle.seq - seq) + scrollFrac) * stepX;
-    const startIdx = Math.max(0, candles.length - VISIBLE_CANDLES - 2);
+    const isDayUp = currentPrice >= prevClose;
+    const curveCol = isDayUp ? UP_RED : DOWN_GREEN;
+    const curveBright = isDayUp ? UP_RED_BRIGHT : DOWN_GREEN_BRIGHT;
+    const liveX = minToX(dayMinute);
+    const liveY = priceToY(currentPrice);
+    liveHeadX = liveX;
+    liveHeadY = liveY;
 
-    let maxVol = 0.35;
-    for (let i = startIdx; i < candles.length; i++) {
-      if (candles[i].volume > maxVol) maxVol = candles[i].volume;
-    }
-
-    const yNow = priceToY(currentPrice);
-
-    // Subtle mountain glow under price curve
-    const firstVis = candles[Math.max(0, candles.length - VISIBLE_CANDLES)];
-    const windowBull = currentPrice >= (firstVis ? firstVis.open : currentPrice);
+    // 2. Soft Intraday Mountain Glow Relative to 昨收 Baseline
     ctx.save();
-    ctx.fillStyle = windowBull ? UP_RED : DOWN_GREEN;
-    ctx.globalAlpha = 0.07;
+    ctx.fillStyle = curveCol;
+    ctx.globalAlpha = 0.11;
     ctx.beginPath();
-    let polyStarted = false;
-    let firstX = plotL;
-    for (let i = startIdx; i < candles.length; i++) {
-      const cxC = seqToX(candles[i].seq);
-      if (cxC < 0) continue;
-      const cyC = priceToY(candles[i].close);
-      if (!polyStarted) {
-        firstX = cxC;
-        ctx.moveTo(cxC, cyC);
-        polyStarted = true;
-      } else {
-        ctx.lineTo(cxC, cyC);
-      }
+    ctx.moveTo(minToX(intradayPoints[0].min), yPrevClose);
+    for (let i = 0; i < intradayPoints.length; i++) {
+      ctx.lineTo(minToX(intradayPoints[i].min), priceToY(intradayPoints[i].price));
     }
-    if (polyStarted) {
-      ctx.lineTo(cometX, yNow);
-      ctx.lineTo(cometX, mainB);
-      ctx.lineTo(firstX, mainB);
-      ctx.closePath();
-      ctx.fill();
-    }
+    ctx.lineTo(liveX, liveY);
+    ctx.lineTo(liveX, yPrevClose);
+    ctx.closePath();
+    ctx.fill();
     ctx.restore();
 
-    // Active Holding Cost Line & Shaded P&L Band
-    if (isHolding) {
-      const yEntry = priceToY(entryPrice);
-      const winHold = currentPrice >= entryPrice;
-      const zoneCol = winHold ? UP_RED : DOWN_GREEN;
-      const xEntry = clamp(seqToX(entrySeq), 0, cometX);
-      const topZ = Math.min(yEntry, yNow);
-      const hZ = Math.max(2, Math.abs(yNow - yEntry));
+    // 3. Active Position Average Cost Dashed Line (持仓均价线)
+    if (shares > 0.00001 && pf.avgCost > 0) {
+      const rawCostY = mainB - ((pf.avgCost - loP) / (hiP - loP)) * mainH;
+      const costY = clamp(rawCostY, mainT + 10, mainB - 10);
+      const winHold = currentPrice >= pf.avgCost;
+      const bandCol = winHold ? UP_RED : DOWN_GREEN;
 
       ctx.save();
-      ctx.fillStyle = zoneCol;
-      ctx.globalAlpha = 0.16;
-      ctx.fillRect(xEntry, topZ, Math.max(3, cometX - xEntry), hZ);
+      ctx.fillStyle = bandCol;
+      ctx.globalAlpha = 0.10;
+      ctx.fillRect(plotL, Math.min(costY, liveY), Math.max(4, liveX - plotL), Math.max(2, Math.abs(liveY - costY)));
       ctx.strokeStyle = GOLD;
-      ctx.lineWidth = 1.6;
-      drawDashedSegment(ctx, 0, yEntry, plotR, yEntry, 6, 4);
-      ctx.fillStyle = GOLD;
-      ctx.beginPath();
-      ctx.arc(xEntry, yEntry, 4, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.lineWidth = 1.4;
+      drawDashedSegment(ctx, plotL, costY, plotR, costY, 6, 4);
       ctx.restore();
 
-      const tagY = clamp(yEntry, mainT + 12, mainB - 12);
-      drawBadge(ctx, 56, tagY, `买 @${formatPrice(entryPrice)}`, {
+      const arrow = rawCostY < mainT + 6 ? '▲' : (rawCostY > mainB - 6 ? '▼' : '');
+      const costBadgeX = liveX < plotL + plotW * 0.52 ? plotR - 54 : plotL + 54;
+      drawBadge(ctx, costBadgeX, costY, `${arrow}成本 @${formatPrice(pf.avgCost)}`, {
         bg: 'rgba(15, 23, 42, 0.90)',
         color: GOLD_LIGHT,
         border: GOLD,
-        fontSize: 10.5,
-        padX: 8,
-        h: 20,
-        maxWidth: 96,
+        fontSize: 10,
+        padX: 7,
+        h: 19,
+        maxWidth: 102,
         noClamp: true,
       });
     }
 
-    // Candlesticks + Bottom Volume Bars (红涨绿跌)
-    for (let i = startIdx; i < candles.length; i++) {
-      const c = candles[i];
-      const cxC = seqToX(c.seq);
-      if (cxC < -bodyW || cxC > plotR) continue;
-
-      const edgeFade = clamp(cxC / 18, 0.2, 1);
-      const isUp = c.close >= c.open;
-      const col = isUp ? UP_RED : DOWN_GREEN;
-      const hiCol = isUp ? UP_RED_BRIGHT : DOWN_GREEN_BRIGHT;
-
-      const yHigh = priceToY(c.high);
-      const yLow = priceToY(c.low);
-      const yOpen = priceToY(c.open);
-      const yClose = priceToY(c.close);
-      const bodyTop = Math.min(yOpen, yClose);
-      const bodyH = Math.max(2.2, Math.abs(yClose - yOpen));
-
-      ctx.save();
-      ctx.globalAlpha = edgeFade;
-
-      if (i === candles.length - 1) {
-        ctx.save();
-        ctx.globalAlpha = 0.24;
-        ctx.fillStyle = col;
-        ctx.fillRect(cxC - bodyW * 0.9, bodyTop - 2, bodyW * 1.8, bodyH + 4);
-        ctx.restore();
-      }
-
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(cxC, yHigh);
-      ctx.lineTo(cxC, yLow);
-      ctx.stroke();
-
-      ctx.fillStyle = col;
-      ctx.fillRect(cxC - bodyW * 0.5, bodyTop, bodyW, bodyH);
-
-      if (bodyH > 6.5) {
-        ctx.fillStyle = hiCol;
-        ctx.fillRect(cxC - bodyW * 0.24, bodyTop + 1.2, bodyW * 0.48, Math.max(2, bodyH - 2.4));
-      }
-
-      const normV = clamp(c.volume / maxVol, 0.08, 1);
-      const barH = Math.max(2, (volH - 4) * normV);
-      ctx.globalAlpha = edgeFade * 0.55;
-      ctx.fillStyle = col;
-      ctx.fillRect(cxC - bodyW * 0.44, volB - barH, bodyW * 0.88, barH);
-      ctx.restore();
+    // 4. Bottom Intraday Volume Bars (60 buckets across 240m)
+    let maxBucketVol = 0.8;
+    for (let i = 0; i < volBuckets.length; i++) {
+      if (volBuckets[i].vol > maxBucketVol) maxBucketVol = volBuckets[i].vol;
     }
-
-    // Smooth Golden MA7 Moving Average Line
+    const barSlotW = plotW / 60;
+    const barW = Math.max(1.8, barSlotW * 0.66);
+    const activeBucketLimit = Math.min(59, Math.floor(dayMinute / 4));
     ctx.save();
-    ctx.strokeStyle = GOLD;
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    let maStarted = false;
-    for (let i = startIdx; i < candles.length; i++) {
-      const cxC = seqToX(candles[i].seq);
-      if (cxC < 0 || cxC > plotR) continue;
-      let sum = 0;
-      let cnt = 0;
-      for (let k = Math.max(0, i - 6); k <= i; k++) {
-        sum += candles[k].close;
-        cnt++;
-      }
-      const maY = priceToY(sum / cnt);
-      if (!maStarted) {
-        ctx.moveTo(cxC, maY);
-        maStarted = true;
-      } else {
-        ctx.lineTo(cxC, maY);
-      }
+    for (let i = 0; i <= activeBucketLimit; i++) {
+      const b = volBuckets[i];
+      if (b.vol <= 0.001) continue;
+      const bx = plotL + (i + 0.5) * barSlotW;
+      const normV = clamp(b.vol / maxBucketVol, 0.10, 1);
+      const bh = Math.max(2, (volH - 3) * normV);
+      ctx.fillStyle = b.closeP >= b.openP ? UP_RED : DOWN_GREEN;
+      ctx.globalAlpha = i === activeBucketLimit ? 0.85 : 0.48;
+      ctx.fillRect(bx - barW * 0.5, volB - bh, barW, bh);
     }
-    if (maStarted) ctx.stroke();
     ctx.restore();
 
-    // Past B -> S Trade Dots
-    for (let i = 0; i < tradeMarkers.length; i++) {
-      const tm = tradeMarkers[i];
-      const xExit = seqToX(tm.exitSeq);
-      if (xExit < 8) continue;
-      const xEntry = clamp(seqToX(tm.entrySeq), 4, plotR - 4);
-      const yEntry = priceToY(tm.entryPrice);
-      const yExit = priceToY(tm.exitPrice);
-      const isWin = tm.diff >= -0.004;
+    // 5. Golden Intraday VWAP Average Price Line (分时均价黄线)
+    ctx.save();
+    ctx.strokeStyle = GOLD;
+    ctx.lineWidth = 1.6;
+    ctx.globalAlpha = 0.90;
+    ctx.beginPath();
+    for (let i = 0; i < intradayPoints.length; i++) {
+      const px = minToX(intradayPoints[i].min);
+      const py = priceToY(intradayPoints[i].vwap);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.lineTo(liveX, priceToY(currentVwap));
+    ctx.stroke();
+    ctx.restore();
+
+    // 6. Crisp Smooth Intraday Price Curve (分时白/亮色主线)
+    ctx.save();
+    ctx.strokeStyle = curveBright;
+    ctx.lineWidth = 2.3;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < intradayPoints.length; i++) {
+      const px = minToX(intradayPoints[i].min);
+      const py = priceToY(intradayPoints[i].price);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.lineTo(liveX, liveY);
+    ctx.stroke();
+    ctx.restore();
+
+    // 7. Today's B / S Trade Pins Stamped on the Intraday Curve
+    for (let i = 0; i < dayPins.length; i++) {
+      const pin = dayPins[i];
+      const px = minToX(pin.min);
+      const py = priceToY(pin.price);
+      const isBuy = pin.type === 'B' || pin.type === 'BB';
+      const isBig = pin.type === 'BB' || pin.type === 'SS';
+      const r = isBig ? 7.2 : 5.8;
 
       ctx.save();
-      ctx.strokeStyle = isWin ? GOLD : DOWN_GREEN;
-      ctx.lineWidth = 1.4;
-      drawDashedSegment(ctx, xEntry, yEntry, xExit, yExit, 4, 3);
-
-      ctx.fillStyle = isWin ? UP_RED_DARK : DOWN_GREEN_DARK;
+      ctx.fillStyle = isBuy ? UP_RED : DOWN_GREEN_DEEP;
       ctx.beginPath();
-      ctx.arc(xExit, yExit, 6.5, 0, Math.PI * 2);
+      ctx.arc(px, py, r, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = isWin ? GOLD_LIGHT : DOWN_GREEN_BRIGHT;
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = isBig ? GOLD_LIGHT : '#FFFFFF';
+      ctx.lineWidth = isBig ? 1.8 : 1.3;
       ctx.stroke();
-      fillFittedText(ctx, 'S', xExit, yExit + 0.5, 10, 8.5, {
+      fillFittedText(ctx, isBuy ? 'B' : 'S', px, py + 0.5, 11, isBig ? 9 : 8, {
         weight: 900,
         color: '#FFFFFF',
         minSize: 7,
@@ -654,75 +818,76 @@ export function createDetail(progress, bridge) {
       ctx.restore();
     }
 
-    // Live Price Laser Crosshair + Comet Pulse + Right Price Pill
-    const activeUp = lastCandle.close >= lastCandle.open;
-    const laserCol = activeUp ? UP_RED : DOWN_GREEN;
-    const lastCx = seqToX(lastCandle.seq);
-
+    // 8. Live Price Laser Crosshair + Breathing Dot + Surfing Mini Eggy!
     ctx.save();
-    ctx.strokeStyle = laserCol;
-    ctx.globalAlpha = 0.65;
-    ctx.lineWidth = 1.2;
-    drawDashedSegment(ctx, 0, yNow, plotR, yNow, 5, 4);
-    if (cometX > lastCx) {
-      ctx.globalAlpha = 1;
-      ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.moveTo(lastCx, yNow);
-      ctx.lineTo(cometX, yNow);
-      ctx.stroke();
-    }
+    ctx.strokeStyle = curveCol;
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = 1.1;
+    drawDashedSegment(ctx, plotL, liveY, plotR, liveY, 4, 4);
     ctx.restore();
 
-    lastCometX = cometX;
-    lastCometY = yNow;
-    const pulseR = 7 + Math.sin(t * 9) * 2.5;
+    const pulseR = 6.5 + Math.sin(t * 8.5) * 2.2;
     ctx.save();
-    ctx.fillStyle = laserCol;
-    ctx.globalAlpha = 0.25;
+    ctx.fillStyle = curveCol;
+    ctx.globalAlpha = 0.26;
     ctx.beginPath();
-    ctx.arc(cometX, yNow, pulseR + 3, 0, Math.PI * 2);
+    ctx.arc(liveX, liveY, pulseR + 3, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = 1;
     ctx.beginPath();
-    ctx.arc(cometX, yNow, 4.2, 0, Math.PI * 2);
+    ctx.arc(liveX, liveY, 4.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.arc(cometX, yNow, 2.0, 0, Math.PI * 2);
+    ctx.arc(liveX, liveY, 1.9, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    const tagY = clamp(yNow, mainT + 10, mainB - 10);
+    // Mini Eggy Surfing the Intraday Wave Tip!
+    const surferImg = isDayUp
+      ? (pf.dayPct >= 4.5 ? assets.getEggy('red', 'cheer') : assets.getEggy('red', 'wave'))
+      : assets.getEggy('yellow', 'look');
+    const surfBob = Math.sin(t * 6.2) * 2.2 - Math.sin(eggyBounce * Math.PI) * 8;
+    const surfY = liveY < mainT + 34 ? liveY + 21 : liveY - 20;
+    drawSprite(ctx, surferImg, clamp(liveX, plotL + 14, plotR - 14), surfY + surfBob, 28, 28, { shadow: true });
+
+    // Right Y-Axis Live Price + Intraday % Pill
+    const tagY = clamp(liveY, mainT + 14, mainB - 14);
     ctx.save();
-    ctx.fillStyle = laserCol;
-    roundRectPath(ctx, plotR + 2, tagY - 9.5, axisW - 4, 19, 5);
+    ctx.fillStyle = curveCol;
+    roundRectPath(ctx, plotR + 2, tagY - 13, axisW - 4, 26, 6);
     ctx.fill();
-    fillFittedText(ctx, formatPrice(currentPrice), plotR + axisW * 0.5, tagY + 0.5, axisW - 8, 10.5, {
+    fillFittedText(ctx, formatPrice(currentPrice), plotR + axisW * 0.5, tagY - 4.5, axisW - 6, 10, {
       weight: 900,
       family: '"Arial Black", system-ui, sans-serif',
-      color: activeUp ? '#FFFFFF' : '#042F2E',
-      minSize: 8.5,
+      color: isDayUp ? '#FFFFFF' : '#042F2E',
+      minSize: 8,
+    });
+    fillFittedText(ctx, formatSignedPct(pf.dayPct), plotR + axisW * 0.5, tagY + 6.5, axisW - 6, 8.5, {
+      weight: 800,
+      color: isDayUp ? GOLD_LIGHT : '#064E3B',
+      minSize: 7.5,
     });
     ctx.restore();
 
-    // Compact live floating P&L tag while holding position
-    if (isHolding) {
-      const winHold = pf.tradeDiff >= -0.004;
-      const pillY = yNow < mainT + 46 ? yNow + 24 : yNow - 24;
+    // Floating Live Holding P&L Pill (only when holding shares)
+    if (shares > 0.00001) {
+      const winHold = pf.holdDiff >= -0.004;
+      const pillY = liveY < mainT + 66 ? Math.min(mainB - 16, liveY + 44) : Math.max(mainT + 16, liveY - 44);
+      const pillX = clamp(liveX - 64, plotL + 76, plotR - 76);
       drawBadge(
         ctx,
-        clamp(cometX - 72, 74, plotR - 74),
+        pillX,
         pillY,
-        `${formatSignedMoney(pf.tradeDiff)} (${formatSignedPct(pf.tradePct)})`,
+        `${formatSignedMoney(pf.holdDiff)} (${formatSignedPct(pf.holdPct)})`,
         {
           bg: winHold ? 'rgba(136, 19, 55, 0.92)' : 'rgba(6, 78, 59, 0.92)',
           color: winHold ? GOLD_LIGHT : DOWN_GREEN_BRIGHT,
           border: winHold ? GOLD : DOWN_GREEN,
-          fontSize: 12,
-          padX: 10,
-          h: 24,
-          maxWidth: 168,
+          fontSize: 11.5,
+          padX: 9,
+          h: 22,
+          maxWidth: 152,
           noClamp: true,
         },
       );
@@ -731,32 +896,56 @@ export function createDetail(progress, bridge) {
     ctx.restore();
   }
 
-  function drawBuySellButtons(ctx) {
-    // Left: 买入 (Vibrant Red when flat, dimmed when already holding)
-    ctx.save();
-    ctx.globalAlpha = isHolding ? 0.42 : 1.0;
-    drawPillButton(ctx, buyBtnRect, '买入', {
+  function drawFourTradingButtons(ctx, pf) {
+    const hasShares = shares > 0.00001 && pf.posValue >= 0.5;
+    const isNegOrNoCash = pf.equity <= 0 || cash <= 1.0;
+
+    // 1. Top-Left: 买入 1k (Always enabled — allows endless 1k stacking & margin!)
+    drawPillButton(ctx, buy1kRect, '买入 1k', {
       bg: UP_RED,
-      bgBottom: '#BE123C',
-      border: isHolding ? 'rgba(255,255,255,0.35)' : GOLD_LIGHT,
+      bgBottom: UP_RED_DEEP,
+      border: GOLD_LIGHT,
       text: '#FFFFFF',
-      fontSize: 21,
-      radius: 28,
-      shimmer: isHolding ? null : t,
+      fontSize: 18,
+      radius: 23,
+      shimmer: t,
+    });
+
+    // 2. Top-Right: 卖出 1k (Bright when holding shares, dimmed when empty)
+    ctx.save();
+    ctx.globalAlpha = hasShares ? 1.0 : 0.38;
+    drawPillButton(ctx, sell1kRect, '卖出 1k', {
+      bg: DOWN_GREEN,
+      bgBottom: DOWN_GREEN_DEEP,
+      border: hasShares ? '#FFFFFF' : 'rgba(255,255,255,0.3)',
+      text: '#042F2E',
+      fontSize: 18,
+      radius: 23,
+      shimmer: hasShares ? t + 0.6 : null,
     });
     ctx.restore();
 
-    // Right: 卖出 (Vibrant Green when holding, dimmed when flat)
+    // 3. Bottom-Left: 全仓买入 (If asset is negative / cash <= 1, shows 全仓买 (+1k) cleanly!)
+    const buyAllText = isNegOrNoCash ? '全仓买 (+1k)' : '全仓买入';
+    drawPillButton(ctx, buyAllRect, buyAllText, {
+      bg: '#881337',
+      bgBottom: '#4C0519',
+      border: GOLD,
+      text: GOLD_LIGHT,
+      fontSize: 14.5,
+      radius: 20,
+    });
+
+    // 4. Bottom-Right: 全仓卖出
     ctx.save();
-    ctx.globalAlpha = isHolding ? 1.0 : 0.42;
-    drawPillButton(ctx, sellBtnRect, '卖出', {
-      bg: DOWN_GREEN,
-      bgBottom: '#059669',
-      border: isHolding ? '#FFFFFF' : 'rgba(255,255,255,0.35)',
-      text: '#042F2E',
-      fontSize: 21,
-      radius: 28,
-      shimmer: isHolding ? t : null,
+    ctx.globalAlpha = hasShares ? 1.0 : 0.38;
+    drawPillButton(ctx, sellAllRect, '全仓卖出', {
+      bg: '#065F46',
+      bgBottom: '#064E3B',
+      border: hasShares ? DOWN_GREEN_BRIGHT : 'rgba(255,255,255,0.25)',
+      text: '#ECFDF5',
+      fontSize: 14.5,
+      radius: 20,
     });
     ctx.restore();
   }
@@ -769,7 +958,7 @@ export function createDetail(progress, bridge) {
     }
 
     ctx.save();
-    ctx.fillStyle = 'rgba(5, 8, 18, 0.86)';
+    ctx.fillStyle = 'rgba(5, 8, 18, 0.88)';
     ctx.fillRect(0, 0, w, h);
 
     const topSafe = Math.max(74, Math.round(h * 0.115));
@@ -777,11 +966,11 @@ export function createDetail(progress, bridge) {
     const availH = Math.max(320, h - topSafe - botSafe);
 
     const cw = Math.min(w - 32, 336);
-    const ch = Math.min(availH, 428);
+    const ch = Math.min(availH, 434);
     const midX = Math.round(w * 0.5);
     const cx = Math.round(midX - cw * 0.5);
     const cy = Math.round(topSafe + Math.max(0, (availH - ch) * 0.5));
-    const k = clamp(ch / 428, 0.78, 1.0);
+    const k = clamp(ch / 434, 0.78, 1.0);
 
     const isProfit = pf.netProfit >= -0.004;
     const accent = isProfit ? UP_RED : DOWN_GREEN;
@@ -797,25 +986,25 @@ export function createDetail(progress, bridge) {
 
     let curY = cy + Math.round(18 * k);
 
-    // Header Title + Cute Eggy Avatar
-    const headerStr = busted ? '💥 破产清算 · 实盘战绩单' : '📈 蛋仔炒股王 · 实盘战绩单';
-    fillFittedText(ctx, headerStr, midX, curY + 12, cw - 32, Math.round(18 * k), {
+    fillFittedText(ctx, '📈 蛋仔炒股王 · 实盘战绩单', midX, curY + 12, cw - 32, Math.round(18 * k), {
       weight: 900,
       color: GOLD_LIGHT,
       minSize: 13,
     });
     curY += Math.round(32 * k);
 
-    const eggImg = pf.returnPct >= 20
-      ? assets.getEggy('yellow', 'pose')
-      : (isProfit ? assets.getEggy('blue', 'look') : assets.getEggy('red', 'angry'));
+    const eggImg = pf.equity < 0
+      ? assets.getEggy('green', 'sleep')
+      : (pf.returnPct >= 25
+        ? assets.getEggy('red', 'cheer')
+        : (isProfit ? assets.getEggy('yellow', 'pose') : assets.getEggy('blue', 'sit')));
     const imgH = Math.round(74 * k);
     drawSprite(ctx, eggImg, midX, curY + imgH * 0.5, imgH, imgH, { shadow: true });
-    curY += imgH + Math.round(10 * k);
+    curY += imgH + Math.round(8 * k);
 
     // 3 Core Share Metrics Box: 收益金额 / 收益率 / 操作次数
     const boxW = cw - 32;
-    const boxH = Math.round(146 * k);
+    const boxH = Math.round(150 * k);
     const boxX = Math.round(midX - boxW * 0.5);
     ctx.fillStyle = '#141E38';
     roundRectPath(ctx, boxX, curY, boxW, boxH, 16);
@@ -824,42 +1013,45 @@ export function createDetail(progress, bridge) {
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // Big Metric 1: 收益金额
-    fillFittedText(ctx, '收益金额 (初始本金 ¥1,000.00)', midX, curY + Math.round(22 * k), boxW - 20, Math.round(11.5 * k), {
-      weight: 700,
-      color: '#94A3B8',
-      minSize: 9.5,
-    });
-    fillFittedText(ctx, formatSignedMoney(pf.netProfit), midX, curY + Math.round(54 * k), boxW - 24, Math.round(32 * k), {
+    fillFittedText(
+      ctx,
+      `收益金额 (当前总资产 ${formatAssetMoney(pf.equity)})`,
+      midX,
+      curY + Math.round(22 * k),
+      boxW - 20,
+      Math.round(11.5 * k),
+      {
+        weight: 700,
+        color: '#94A3B8',
+        minSize: 9,
+      },
+    );
+    fillFittedText(ctx, formatSignedMoney(pf.netProfit), midX, curY + Math.round(55 * k), boxW - 24, Math.round(31 * k), {
       weight: 900,
       family: '"Arial Black", "PingFang SC", system-ui, sans-serif',
       color: accent,
       minSize: 18,
     });
 
-    // Divider inside metrics box
-    const divY = curY + Math.round(82 * k);
+    const divY = curY + Math.round(84 * k);
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(boxX + 14, divY);
     ctx.lineTo(boxX + boxW - 14, divY);
-    ctx.stroke();
-
-    // Side-by-side Metric 2 (收益率) & Metric 3 (操作次数)
-    const leftColX = Math.round(boxX + boxW * 0.27);
-    const rightColX = Math.round(boxX + boxW * 0.73);
-    ctx.beginPath();
     ctx.moveTo(midX, divY + 8);
     ctx.lineTo(midX, curY + boxH - 8);
     ctx.stroke();
+
+    const leftColX = Math.round(boxX + boxW * 0.27);
+    const rightColX = Math.round(boxX + boxW * 0.73);
 
     fillFittedText(ctx, '收益率', leftColX, divY + Math.round(18 * k), boxW * 0.44, Math.round(11.5 * k), {
       weight: 700,
       color: '#94A3B8',
       minSize: 9.5,
     });
-    fillFittedText(ctx, formatSignedPct(pf.returnPct), leftColX, divY + Math.round(42 * k), boxW * 0.44, Math.round(20 * k), {
+    fillFittedText(ctx, formatSignedPct(pf.returnPct), leftColX, divY + Math.round(43 * k), boxW * 0.44, Math.round(19.5 * k), {
       weight: 900,
       family: '"Arial Black", "PingFang SC", system-ui, sans-serif',
       color: accent,
@@ -871,7 +1063,7 @@ export function createDetail(progress, bridge) {
       color: '#94A3B8',
       minSize: 9.5,
     });
-    fillFittedText(ctx, `${opCount} 次`, rightColX, divY + Math.round(42 * k), boxW * 0.44, Math.round(20 * k), {
+    fillFittedText(ctx, `${opCount} 次`, rightColX, divY + Math.round(43 * k), boxW * 0.44, Math.round(19.5 * k), {
       weight: 900,
       color: '#F8FAFC',
       minSize: 13,
@@ -879,47 +1071,34 @@ export function createDetail(progress, bridge) {
 
     curY += boxH + Math.round(12 * k);
 
-    // Screenshot Share Prompt
-    fillFittedText(ctx, '📸 战绩海报已生成 · 直接截图即可分享晒单', midX, curY + Math.round(8 * k), cw - 28, Math.round(12 * k), {
+    fillFittedText(ctx, '📸 战绩海报已生成 · 直接截图即可分享晒单', midX, curY + Math.round(8 * k), cw - 28, Math.round(11.5 * k), {
       weight: 700,
       color: GOLD_LIGHT,
       minSize: 9.5,
     });
     curY += Math.round(24 * k);
 
-    // Modal Buttons
     const btnW = cw - 40;
     const btnX = Math.round(midX - btnW * 0.5);
-    const btn1H = Math.max(42, Math.round(46 * k));
+    const btn1H = Math.max(42, Math.round(45 * k));
+    modalContinueRect = { x: btnX, y: curY, w: btnW, h: btn1H };
+    drawPillButton(ctx, modalContinueRect, '返回继续盯盘', {
+      bg: GOLD,
+      bgBottom: '#D97706',
+      text: '#111827',
+      fontSize: Math.round(17 * k),
+    });
 
-    if (busted) {
-      modalContinueRect = null;
-      modalResetRect = { x: btnX, y: curY, w: btnW, h: btn1H };
-      drawPillButton(ctx, modalResetRect, '重置 ¥1,000 再战大A', {
-        bg: GOLD,
-        bgBottom: '#D97706',
-        text: '#111827',
-        fontSize: Math.round(17.5 * k),
-      });
-    } else {
-      modalContinueRect = { x: btnX, y: curY, w: btnW, h: btn1H };
-      drawPillButton(ctx, modalContinueRect, '返回继续盯盘', {
-        bg: GOLD,
-        bgBottom: '#D97706',
-        text: '#111827',
-        fontSize: Math.round(17.5 * k),
-      });
-      curY += btn1H + Math.round(8 * k);
-      const btn2H = Math.max(36, Math.round(38 * k));
-      modalResetRect = { x: btnX, y: curY, w: btnW, h: btn2H };
-      drawPillButton(ctx, modalResetRect, '重置 ¥1,000 新开局', {
-        bg: '#1E293B',
-        bgBottom: '#0F172A',
-        border: 'rgba(148, 163, 184, 0.35)',
-        text: '#CBD5E1',
-        fontSize: Math.round(14 * k),
-      });
-    }
+    curY += btn1H + Math.round(8 * k);
+    const btn2H = Math.max(36, Math.round(38 * k));
+    modalResetRect = { x: btnX, y: curY, w: btnW, h: btn2H };
+    drawPillButton(ctx, modalResetRect, '重置 ¥1,000 新开局', {
+      bg: '#1E293B',
+      bgBottom: '#0F172A',
+      border: 'rgba(148, 163, 184, 0.35)',
+      text: '#CBD5E1',
+      fontSize: Math.round(13.5 * k),
+    });
 
     ctx.restore();
   }
@@ -948,13 +1127,23 @@ export function createDetail(progress, bridge) {
       return;
     }
 
-    if (hitRect(pt, buyBtnRect)) {
-      handleBuy();
+    if (hitRect(pt, buy1kRect)) {
+      handleBuy1k();
       return;
     }
 
-    if (hitRect(pt, sellBtnRect)) {
-      handleSell();
+    if (hitRect(pt, sell1kRect)) {
+      handleSell1k();
+      return;
+    }
+
+    if (hitRect(pt, buyAllRect)) {
+      handleBuyAll();
+      return;
+    }
+
+    if (hitRect(pt, sellAllRect)) {
+      handleSellAll();
     }
   }
 
@@ -966,15 +1155,15 @@ export function createDetail(progress, bridge) {
     ctx.save();
     juice.applyShake(ctx, w, h);
     drawMinimalTopHeader(ctx, m, pf);
-    drawBorderlessKLine(ctx, w, m, pf);
-    drawBuySellButtons(ctx);
+    drawBorderlessIntradayChart(ctx, w, m, pf);
+    drawFourTradingButtons(ctx, pf);
     ctx.restore();
 
     juice.draw(ctx);
     drawShareCardModal(ctx, w, h, pf);
   }
 
-  initMarket();
+  startTradingDay(true, 72);
 
   return {
     playable() { return true; },
