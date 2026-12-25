@@ -298,7 +298,7 @@ export function createFeed(progress, bridge) {
       const stR = stL + stSize;
       const stB = stT + stSize;
 
-      // 1. Cold-Moonlit Dormitory Corridor Checkerboard Tile Floor
+      // 1. Cold-Moonlit Dormitory Corridor Checkerboard Tile Floor + Diagonal Moonlight Shafts
       const cStep = Math.round(stSize / 6);
       for (let r = 0; r < 6; r++) {
         for (let c = 0; c < 6; c++) {
@@ -306,21 +306,37 @@ export function createFeed(progress, bridge) {
           const ty = stT + r * cStep;
           const tw = c === 5 ? stR - tx : cStep;
           const th = r === 5 ? stB - ty : cStep;
-          ctx.fillStyle = (r + c) % 2 === 0 ? '#24344D' : '#1F2D43';
+          ctx.fillStyle = (r + c) % 2 === 0 ? '#24354F' : '#1E2D44';
           ctx.fillRect(tx, ty, tw, th);
           ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
           ctx.lineWidth = 1;
           ctx.strokeRect(tx, ty, tw, th);
         }
       }
+      // Diagonal pale moonlight window shafts across the right corridor
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.11)';
+      ctx.beginPath();
+      ctx.moveTo(stR - 46, stT + 44);
+      ctx.lineTo(stR - 8, stT + 44);
+      ctx.lineTo(stR - 58, stT + 148);
+      ctx.lineTo(stR - 98, stT + 148);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(stR - 36, stT + 158);
+      ctx.lineTo(stR - 6, stT + 158);
+      ctx.lineTo(stR - 52, stB - 14);
+      ctx.lineTo(stR - 86, stB - 14);
+      ctx.closePath();
+      ctx.fill();
 
       const roomW = Math.round(stSize * 0.44);
       const roomH = Math.round(stSize * 0.43);
 
-      // 2. Top-Left Empty Haunted Room (`202室 · 无床物产房`) — wood planks + prop fish!
-      ctx.fillStyle = '#203245';
+      // 2. Top-Left Cold Empty Haunted Room (`202室 · 无床物产房`) — eerie cold teal-slate + prop fish!
+      ctx.fillStyle = '#1B3140';
       ctx.fillRect(stL + 4, stT + 4, roomW - 4, roomH - 4);
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+      ctx.strokeStyle = 'rgba(12, 22, 34, 0.48)';
       for (let py = stT + 18; py < stT + roomH; py += 14) {
         ctx.beginPath();
         ctx.moveTo(stL + 5, py);
@@ -328,12 +344,17 @@ export function createFeed(progress, bridge) {
         ctx.stroke();
       }
       drawClawMarks(ctx, stL + roomW * 0.48, stT + roomH * 0.48, -0.3);
-      // Glowing Salted Fish prop inside 202
+      // Glowing Salted Fish prop + hazard ring inside 202
       const fishY = stT + roomH * 0.66 + Math.sin(t * 5) * 2.5;
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
       ctx.beginPath();
-      ctx.arc(stL + roomW * 0.52, fishY, 16, 0, Math.PI * 2);
+      ctx.arc(stL + roomW * 0.52, fishY, 17, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.55)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
       drawSprite(ctx, assets.getProp('prop_fish'), stL + roomW * 0.52, fishY, 28, 28);
       fillFittedText(ctx, '202室·无床捡道具', stL + roomW * 0.5, stT + 17, roomW - 14, 11, {
         weight: 900,
@@ -342,34 +363,42 @@ export function createFeed(progress, bridge) {
         strokeWidth: 3,
       });
 
-      // 3. Bottom-Left Warm Furnished Bed Room (`101室 · 有床安全房`)
+      // 3. Bottom-Left WARM Honey-Oak Safe Bed Room (`101室 · 有床安全房`) — Cinema Warm-vs-Cold Contrast!
       const rBotY = stB - roomH;
-      ctx.fillStyle = isSleeping ? '#2A3352' : '#382E4B';
+      ctx.fillStyle = isSleeping ? '#4A3526' : '#573E2B';
       ctx.fillRect(stL + 4, rBotY, roomW - 4, roomH - 4);
-      ctx.strokeStyle = 'rgba(20, 16, 32, 0.42)';
+      ctx.strokeStyle = 'rgba(42, 24, 12, 0.44)';
       for (let py = rBotY + 14; py < stB - 4; py += 14) {
         ctx.beginPath();
         ctx.moveTo(stL + 5, py);
         ctx.lineTo(stL + roomW - 2, py);
         ctx.stroke();
       }
-      // Cozy rug + mini dorm study desk
-      ctx.fillStyle = 'rgba(99, 102, 241, 0.20)';
-      roundRectPath(ctx, stL + roomW * 0.54, rBotY + 46, 36, 52, 6);
+      // Warm tungsten bedside study-lamp glow pool bathing the safe room!
+      ctx.fillStyle = isSleeping ? 'rgba(251, 191, 36, 0.16)' : 'rgba(251, 191, 36, 0.24)';
+      ctx.beginPath();
+      ctx.arc(stL + roomW * 0.48, rBotY + roomH * 0.58, roomW * 0.48, 0, Math.PI * 2);
       ctx.fill();
+      // Cozy amber-terracotta dorm rug + warm study desk
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.26)';
+      roundRectPath(ctx, stL + roomW * 0.52, rBotY + 46, 38, 52, 6);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.34)';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
       drawDormDeskMini(ctx, stL + 12, stB - 28);
 
       fillFittedText(
         ctx,
-        isSleeping ? '🔒 101室·铁门锁死' : '🛏️ 101室·有床装睡',
+        isSleeping ? '🔒 101室·铁门锁死' : '🛏️ 101室·暖灯安全床',
         stL + roomW * 0.5,
         rBotY + 16,
         roomW - 14,
         11.2,
         {
           weight: 900,
-          color: isSleeping ? '#7DD3FC' : '#FDE047',
-          strokeColor: '#0F172A',
+          color: isSleeping ? '#7DD3FC' : '#FEF08A',
+          strokeColor: '#2A180C',
           strokeWidth: 3,
         },
       );
@@ -395,7 +424,7 @@ export function createFeed(progress, bridge) {
       const bafX2 = stR - 4;
       const bafY = stT + Math.round(stSize * 0.36);
       ctx.save();
-      ctx.strokeStyle = 'rgba(52, 211, 153, 0.42)';
+      ctx.strokeStyle = 'rgba(52, 211, 153, 0.45)';
       ctx.lineWidth = 2.2;
       ctx.setLineDash([5, 5]);
       ctx.beginPath();
@@ -409,20 +438,15 @@ export function createFeed(progress, bridge) {
       ctx.restore();
 
       // 5. Authentic Thin `8.5px` 3D Brick Partition Walls (Outer Perimeter + Rooms + Corridor Chicane!)
-      // Outer square building walls
       drawThinBrickWall(ctx, stL, stT, stR, stT);
       drawThinBrickWall(ctx, stL, stB, stR, stB);
       drawThinBrickWall(ctx, stL, stT, stL, stB);
       drawThinBrickWall(ctx, stR, stT, stR, stB);
 
-      // 202 Room thin partition walls (with bottom doorway gap)
       drawThinBrickWall(ctx, stL + roomW, stT, stL + roomW, stT + roomH);
       drawThinBrickWall(ctx, stL, stT + roomH, stL + roomW * 0.52, stT + roomH);
-
-      // Corridor chicane thin baffle wall (authentic maze turn!)
       drawThinBrickWall(ctx, bafX1, bafY, bafX2, bafY);
 
-      // 101 Room thin partition walls (with right-side iron doorway at `doorY..doorY+doorH`)
       const doorX = stL + roomW;
       const doorY = rBotY + Math.round(roomH * 0.28);
       const doorH = 42;
@@ -430,11 +454,9 @@ export function createFeed(progress, bridge) {
       drawThinBrickWall(ctx, doorX, rBotY, doorX, doorY);
       drawThinBrickWall(ctx, doorX, doorY + doorH, doorX, stB);
 
-      // Steel doorway threshold & Hinged / Sliding Reinforced Cyan Iron Door!
       ctx.fillStyle = '#334155';
       ctx.fillRect(doorX - 3, doorY, 6, doorH);
       if (doorClosed <= 0.08) {
-        // Open ajar iron door swung inward into 101室
         ctx.strokeStyle = '#94A3B8';
         ctx.lineWidth = 4;
         ctx.beginPath();
@@ -459,7 +481,7 @@ export function createFeed(progress, bridge) {
 
       const eggyX = isSleeping ? bedCx : stL + roomW * 0.74;
       const eggyY = isSleeping ? bedCy - 2 : bedCy + 4 + Math.sin(t * 7) * 2.5;
-      ctx.fillStyle = isSleeping ? 'rgba(56, 189, 248, 0.22)' : 'rgba(253, 224, 71, 0.20)';
+      ctx.fillStyle = isSleeping ? 'rgba(56, 189, 248, 0.22)' : 'rgba(253, 224, 71, 0.24)';
       ctx.beginPath();
       ctx.arc(eggyX, eggyY, 32, 0, Math.PI * 2);
       ctx.fill();
@@ -476,7 +498,7 @@ export function createFeed(progress, bridge) {
         });
       }
 
-      // Stalking Fierce Ghost in the moonlit thin-wall corridor
+      // Stalking Fierce Ghost + Metallic Door-Claw Welding Sparks when scratching locked door!
       const patrolSin = Math.sin(hunterPhase);
       let hx = doorX + 42 + (patrolSin + 1) * 0.5 * Math.max(24, stR - doorX - 78);
       let hy = hunterRetreatTimer > 0
@@ -485,6 +507,18 @@ export function createFeed(progress, bridge) {
       if (scratchShake > 0.25 && isSleeping) {
         hx = doorX + 26 + Math.sin(t * 46) * 3.2;
         hy = doorY + 21;
+        // Welding sparks flying off the locked iron door!
+        ctx.save();
+        ctx.strokeStyle = '#FDE047';
+        ctx.lineWidth = 2.0;
+        for (let s = 0; s < 5; s++) {
+          const sa = -1.1 + s * 0.52 + Math.sin(t * 40 + s) * 0.2;
+          ctx.beginPath();
+          ctx.moveTo(doorX + 3, doorY + 21);
+          ctx.lineTo(doorX + 3 + Math.cos(sa) * 14, doorY + 21 + Math.sin(sa) * 14);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
 
       if (hunterRetreatTimer <= 0) {

@@ -243,7 +243,7 @@ export function createFeed(progress, bridge) {
     const ac = audio?.getContext?.();
     if (ac && sfxBuffers[key]) {
       try {
-        if (ac.state === 'suspended') ac.resume();
+        try { ac.resume(); } catch (_) {}
         const src = ac.createBufferSource();
         const gain = ac.createGain();
         src.buffer = sfxBuffers[key];
@@ -442,26 +442,70 @@ export function createFeed(progress, bridge) {
     drawSprite(ctx, img, x, y, size, size, opts);
   }
 
+  function drawAdriaticColonnadeFeed(ctx, w, topY, floorY, beatPulse) {
+    ctx.save();
+    // Warm sunlit Adriatic sun halo behind the Eggy Orchestra
+    ctx.fillStyle = 'rgba(255, 251, 235, 0.56)';
+    ctx.beginPath();
+    ctx.arc(w * 0.5, floorY - 26, 62 + beatPulse * 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.24)';
+    ctx.beginPath();
+    ctx.arc(w * 0.5, floorY - 26, 88 + beatPulse * 8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Classical Mediterranean Marble Arches & Fluted Columns
+    const archCount = 5;
+    const archSpan = Math.min(w - 24, 340);
+    const startX = (w - archSpan) * 0.5;
+    const colStep = archSpan / archCount;
+    const colH = Math.max(54, floorY - topY - 10);
+    const archTopY = floorY - colH;
+
+    ctx.fillStyle = 'rgba(255, 250, 240, 0.52)';
+    ctx.strokeStyle = 'rgba(217, 119, 6, 0.28)';
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i <= archCount; i++) {
+      const px = startX + i * colStep;
+      // Fluted marble pillar
+      ctx.fillRect(px - 5, archTopY + 14, 10, colH - 14);
+      ctx.fillRect(px - 8, archTopY + 10, 16, 5);
+      ctx.fillRect(px - 8, floorY - 5, 16, 5);
+      if (i < archCount) {
+        const midX = px + colStep * 0.5;
+        ctx.beginPath();
+        ctx.arc(midX, archTopY + 24, colStep * 0.42, Math.PI, 0);
+        ctx.stroke();
+      }
+    }
+    // Marble entablature beam
+    ctx.fillStyle = 'rgba(255, 251, 235, 0.60)';
+    ctx.fillRect(startX - 10, archTopY + 4, archSpan + 20, 6);
+    ctx.restore();
+  }
+
   function draw(ctx, w, h) {
     viewW = w;
     viewH = h;
 
-    drawCachedBg(ctx, w, h, '#05081B', '#040714', '#16113A');
+    // Warm Golden Adriatic Sunset Sky & Champagne Marble Concert Hall!
+    drawCachedBg(ctx, w, h, '#FFF7E8', '#E9C38F', '#FDE2B6');
 
     const m = getFeedMetrics();
     const beatFloat = (t - CROATIAN_PHASE_T0) / CROATIAN_BEAT_SEC;
     const beatPulse = Math.abs(Math.sin(beatFloat * Math.PI));
 
-    // Concert Hall Stage with Eggy Six Little Ones Symphony Trio + Steinway Grand Piano!
     const stageFloorY = m.vanishY - 2;
     const leftX = m.cx - Math.min(82, m.botHalfW * 0.58);
     const rightX = m.cx + Math.min(82, m.botHalfW * 0.58);
 
-    fillQuad(ctx, m.cx - 18, m.cx + 18, m.subY + 14, m.cx + 68, m.cx - 68, stageFloorY, 'rgba(253, 224, 71, 0.16)');
-    fillQuad(ctx, leftX - 12, leftX + 12, m.subY + 16, leftX + 42, leftX - 42, stageFloorY, 'rgba(56, 189, 248, 0.14)');
-    fillQuad(ctx, rightX - 12, rightX + 12, m.subY + 16, rightX + 42, rightX - 42, stageFloorY, 'rgba(244, 114, 182, 0.14)');
+    // Mediterranean Marble Colonnade + Warm Golden Sunbeams
+    drawAdriaticColonnadeFeed(ctx, w, m.subY + 12, stageFloorY, beatPulse);
+    fillQuad(ctx, m.cx - 20, m.cx + 20, m.subY + 10, m.cx + 76, m.cx - 76, stageFloorY, 'rgba(255, 251, 235, 0.34)');
+    fillQuad(ctx, leftX - 14, leftX + 14, m.subY + 14, leftX + 44, leftX - 44, stageFloorY, 'rgba(251, 146, 60, 0.16)');
+    fillQuad(ctx, rightX - 14, rightX + 14, m.subY + 14, rightX + 44, rightX - 44, stageFloorY, 'rgba(244, 114, 182, 0.16)');
 
-    // Crimson & Gold Concert Equalizer Bars
+    // Warm Amber-Crimson Concert Equalizer Bars
     const eqCount = 15;
     const eqSpan = m.topHalfW * 2.6;
     const eqStep = eqSpan / eqCount;
@@ -471,9 +515,9 @@ export function createFeed(progress, bridge) {
       const barH = 6 + beatPulse * 15 + wave * 13;
       const bx = eqStartX + i * eqStep + 1.5;
       const bw = Math.max(3, eqStep - 3);
-      ctx.fillStyle = '#4C1D95';
+      ctx.fillStyle = 'rgba(159, 18, 57, 0.34)';
       ctx.fillRect(bx, stageFloorY - barH, bw, barH);
-      ctx.fillStyle = i % 3 === 0 ? '#FDE047' : (i % 2 === 0 ? '#38BDF8' : '#F472B6');
+      ctx.fillStyle = i % 3 === 0 ? '#D97706' : (i % 2 === 0 ? '#E11D48' : '#F59E0B');
       ctx.fillRect(bx, stageFloorY - barH, bw, Math.min(barH, 4));
     }
 
@@ -488,7 +532,7 @@ export function createFeed(progress, bridge) {
       leftX,
       stageFloorY - eggySz * 0.46 - bob * 0.85,
       eggySz * 0.86,
-      'rgba(253, 224, 71, 0.28)',
+      'rgba(255, 255, 255, 0.65)',
       { rot: -Math.sin(beatFloat * Math.PI) * 0.06, shadow: true },
     );
 
@@ -499,11 +543,11 @@ export function createFeed(progress, bridge) {
       rightX,
       stageFloorY - eggySz * 0.46 - bob * 0.85,
       eggySz * 0.86,
-      'rgba(244, 114, 182, 0.28)',
+      'rgba(255, 255, 255, 0.65)',
       { rot: Math.sin(beatFloat * Math.PI) * 0.06, shadow: true },
     );
 
-    // Center Virtuoso Pianist: Tuxedo Black Eggy (`蛋小黑`) + Grand Piano
+    // Center Virtuoso Pianist: Tuxedo Black Eggy (`蛋小黑`) + Concert Grand Piano
     const py = stageFloorY - eggySz * 0.56 - bob;
     drawOutlinedEggy(
       ctx,
@@ -511,10 +555,9 @@ export function createFeed(progress, bridge) {
       m.cx,
       py,
       eggySz,
-      'rgba(255, 255, 255, 0.32)',
+      'rgba(255, 251, 235, 0.78)',
       { rot: Math.sin(beatFloat * Math.PI * 2) * 0.05, shadow: true },
     );
-    // Red Bowtie on Maestro Black Eggy
     ctx.fillStyle = '#E11D48';
     ctx.beginPath();
     ctx.moveTo(m.cx, py + 9);
@@ -529,7 +572,7 @@ export function createFeed(progress, bridge) {
 
     drawConcertGrandPianoMini(ctx, m.cx, stageFloorY - 9, 0.92, pianistBounce);
 
-    // 3-Key Perspective Piano Highway
+    // 3-Key Perspective Mahogany-Velvet Piano Highway + 24K Gold Rails (Ultra-high note contrast!)
     const projTop = projectNorm(0, m);
     const projMid = projectNorm(0.62, m);
     const projBot = projectNorm(1, m);
@@ -545,8 +588,9 @@ export function createFeed(progress, bridge) {
     const endL = m.cx - projEnd.halfW;
     const endR = m.cx + projEnd.halfW;
 
-    ctx.strokeStyle = 'rgba(253, 224, 71, 0.22)';
-    ctx.lineWidth = 10;
+    // Soft warm golden outer rim shadow
+    ctx.strokeStyle = 'rgba(180, 83, 9, 0.34)';
+    ctx.lineWidth = 11;
     ctx.beginPath();
     ctx.moveTo(topL - 2, m.vanishY);
     ctx.lineTo(endL - 4, projEnd.y);
@@ -554,10 +598,11 @@ export function createFeed(progress, bridge) {
     ctx.lineTo(endR + 4, projEnd.y);
     ctx.stroke();
 
-    fillQuad(ctx, topL, topR, m.vanishY, endR, endL, projEnd.y, '#070E24');
-    fillQuad(ctx, topL + 3, topR - 3, m.vanishY + 2, botR - 3, botL + 3, m.judgeY, '#0B1738');
+    // Rich Espresso-Mahogany Velvet Stage Bed
+    fillQuad(ctx, topL, topR, m.vanishY, endR, endL, projEnd.y, '#2B111C');
+    fillQuad(ctx, topL + 3, topR - 3, m.vanishY + 2, botR - 3, botL + 3, m.judgeY, '#421A2B');
 
-    const laneCols = ['0, 229, 255', '244, 114, 182', '168, 85, 247'];
+    const laneCols = ['0, 229, 255', '244, 114, 182', '192, 132, 252'];
     for (let k = 0; k < LANE_COUNT; k++) {
       const eTop = laneEdgesAt(k, projTop, m);
       const eMid = laneEdgesAt(k, projMid, m);
@@ -573,13 +618,13 @@ export function createFeed(progress, bridge) {
       }
     }
 
-    // Beat lines & 2 Inner Lane Dividers (for 3 Keys)
+    // Warm Golden Beat Grid Lines & 2 Inner Lane Dividers
     const gridOffset = ((beatFloat % 1) + 1) % 1;
     for (let g = 0; g < 3; g++) {
       const gNorm = (g + gridOffset) / 3;
       if (gNorm < 0.04 || gNorm > 0.98) continue;
       const pr = projectNorm(gNorm, m);
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.20)';
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.22)';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.moveTo(m.cx - pr.halfW, pr.y);
@@ -587,7 +632,7 @@ export function createFeed(progress, bridge) {
       ctx.stroke();
     }
 
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.42)';
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.42)';
     ctx.lineWidth = 1.8;
     ctx.beginPath();
     for (let d = 1; d < LANE_COUNT; d++) {
@@ -598,8 +643,9 @@ export function createFeed(progress, bridge) {
     }
     ctx.stroke();
 
-    ctx.strokeStyle = '#FDE047';
-    ctx.lineWidth = 2.8;
+    // Brushed 24K Gold Highway Rails
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 3.2;
     ctx.beginPath();
     ctx.moveTo(topL, m.vanishY);
     ctx.lineTo(topR, m.vanishY);
@@ -609,14 +655,14 @@ export function createFeed(progress, bridge) {
     ctx.lineTo(endR, projEnd.y);
     ctx.stroke();
 
-    // 3 Concert Grand Piano Key Pads below `judgeY`
+    // 3 Concert Grand Piano Key Pads below `judgeY` with crisp 5px tactile depression
     for (let k = 0; k < LANE_COUNT; k++) {
       const eJ = laneEdgesAt(k, projBot, m);
       const eE = laneEdgesAt(k, projEnd, m);
       const press = laneKeyPress[k];
       const active = press > 0.2;
       const goldActive = active && laneFlashGold[k];
-      const shift = press * 2.5;
+      const shift = press * 5.0;
 
       const yT = m.judgeY + 6 + shift;
       const yB = projEnd.y - 2 + shift;
@@ -626,18 +672,18 @@ export function createFeed(progress, bridge) {
       const x0B = eE.x0 + 3.5;
       const x1B = eE.x1 - 3.5;
 
-      fillQuad(ctx, x0T, x1T, yT + 2.5, x1B, x0B, yB + 2.5, '#090D1A');
+      fillQuad(ctx, x0T, x1T, yT + 2.5, x1B, x0B, yB + 2.5, '#1F0B14');
       fillQuad(
         ctx, x0T, x1T, yT, lerp(x1T, x1B, 0.74), lerp(x0T, x0B, 0.74), yM,
-        active ? (goldActive ? '#FDE047' : '#38BDF8') : (k === 1 ? '#1E293B' : '#F8FAFC'),
+        active ? (goldActive ? '#FDE047' : '#38BDF8') : (k === 1 ? '#291522' : '#FFFDF9'),
       );
       fillQuad(
         ctx, lerp(x0T, x0B, 0.74), lerp(x1T, x1B, 0.74), yM, x1B, x0B, yB,
-        active ? (goldActive ? '#D97706' : '#0284C7') : (k === 1 ? '#0F172A' : '#CBD5E1'),
+        active ? (goldActive ? '#D97706' : '#0284C7') : (k === 1 ? '#180B13' : '#E7D8C5'),
       );
 
-      ctx.strokeStyle = active ? '#FFFFFF' : '#FACC15';
-      ctx.lineWidth = active ? 2.2 : 1.4;
+      ctx.strokeStyle = active ? '#FFFFFF' : '#F59E0B';
+      ctx.lineWidth = active ? 2.2 : 1.5;
       ctx.beginPath();
       ctx.moveTo(x0T, yT);
       ctx.lineTo(x1T, yT);
@@ -648,15 +694,15 @@ export function createFeed(progress, bridge) {
 
       const kCx = (eJ.cx + eE.cx) * 0.5;
       const kCy = (yT + yB) * 0.5 + 0.5;
-      ctx.fillStyle = active ? '#041026' : (k === 1 ? '#FDE047' : '#0F172A');
+      ctx.fillStyle = active ? '#2B111C' : (k === 1 ? '#FEF08A' : '#451A03');
       ctx.font = '900 12.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(KEY_LABELS[k], kCx, kCy);
     }
 
-    // Judgment Bar + 3 Receptor Slots
-    ctx.strokeStyle = 'rgba(253, 224, 71, 0.55)';
+    // Golden Judgment Bar + 3 Receptor Slots
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.62)';
     ctx.lineWidth = 7;
     ctx.beginPath();
     ctx.moveTo(botL, m.judgeY);
@@ -669,7 +715,7 @@ export function createFeed(progress, bridge) {
     for (let k = 0; k < LANE_COUNT; k++) {
       const eJ = laneEdgesAt(k, projBot, m);
       const sw = eJ.w * 0.86;
-      ctx.fillStyle = '#08142E';
+      ctx.fillStyle = '#2B111C';
       roundRectPath(ctx, eJ.cx - sw * 0.5, m.judgeY - 7, sw, 14, 5);
       ctx.fill();
       ctx.strokeStyle = laneKeyPress[k] > 0.2 ? '#FFFBEB' : '#FDE047';
@@ -679,8 +725,6 @@ export function createFeed(progress, bridge) {
 
     // Falling Croatian Rhapsody 3-Key Demo Notes
     const loopPos = ((beatFloat % 4) + 4) % 4;
-    let cueLaneX = m.cx;
-    let bestNorm = -1;
     for (let i = 0; i < DEMO_NOTES.length; i++) {
       const dn = DEMO_NOTES[i];
       let delta = dn.beat - loopPos;
@@ -688,10 +732,6 @@ export function createFeed(progress, bridge) {
       const norm = 1 - delta / 2.4;
       if (norm >= 0.04 && norm <= 1.06) {
         drawNoteBrickFeed(ctx, dn.lane, norm, dn.type === 'gold', m);
-        if (norm > bestNorm) {
-          bestNorm = norm;
-          cueLaneX = laneEdgesAt(dn.lane, projBot, m).cx;
-        }
       }
     }
 
@@ -715,7 +755,7 @@ export function createFeed(progress, bridge) {
       ctx.textBaseline = 'middle';
       ctx.font = '900 25px "Arial Black", "PingFang SC", system-ui, sans-serif';
       ctx.lineWidth = 6.5;
-      ctx.strokeStyle = '#04091A';
+      ctx.strokeStyle = '#2B111C';
       ctx.strokeText(`COMBO ×${taps}`, m.cx, centerY - 13);
       ctx.fillStyle = '#FFFFFF';
       ctx.fillText(`COMBO ×${taps}`, m.cx, centerY - 13);
@@ -726,7 +766,7 @@ export function createFeed(progress, bridge) {
         ctx.scale(jScale, jScale);
         ctx.font = '900 23px "Arial Black", "PingFang SC", system-ui, sans-serif';
         ctx.lineWidth = 6;
-        ctx.strokeStyle = '#04091A';
+        ctx.strokeStyle = '#2B111C';
         ctx.strokeText(judgePop.text, 0, 0);
         ctx.fillStyle = '#FDE047';
         ctx.fillText(judgePop.text, 0, 0);
@@ -741,25 +781,32 @@ export function createFeed(progress, bridge) {
       }
       ctx.restore();
     } else {
-      drawFeedFingerCue(ctx, cueLaneX, m.judgeY - 40, t, '点琴键试弹《克罗地亚狂想曲》!');
+      // Positioned cleanly above the 3 keys (`judgeY - 78`) centered at `m.cx` so ALL 3 piano keys remain 100% unobstructed!
+      drawFeedFingerCue(ctx, m.cx, m.judgeY - 78, t, '点琴键试弹《克罗地亚狂想曲》!', {
+        light: true,
+        ringColor: '253, 224, 71',
+        badgeBg: 'rgba(255, 251, 235, 0.96)',
+        badgeColor: '#78350F',
+        badgeBorder: '#D97706',
+      });
     }
 
-    // Headline + Sub-badge + Trial Bar + Golden CTA Button
+    // Warm Golden Concert Headline + Champagne-Ivory Sub-badge + Trial Bar + Royal Amber CTA
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const titleMaxW = bridge.getSymSafeWidth(m.titleY, 14);
     ctx.font = '900 23px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
     ctx.lineWidth = 7;
-    ctx.strokeStyle = '#04091A';
+    ctx.strokeStyle = '#FFFFFF';
     ctx.strokeText('蛋仔节奏秀：克罗地亚狂想曲', m.cx, m.titleY, titleMaxW);
-    ctx.fillStyle = '#FEF08A';
+    ctx.fillStyle = '#7C2D12';
     ctx.fillText('蛋仔节奏秀：克罗地亚狂想曲', m.cx, m.titleY, titleMaxW);
 
-    drawBadge(ctx, m.cx, m.subY, '🎹 三键钢琴神曲 · 弹完全曲冲击SSS大师!', {
-      bg: '#09102A',
-      color: '#FDE047',
-      border: '#38BDF8',
+    drawBadge(ctx, m.cx, m.subY, '🎹 三键钢琴神曲 · 马克西姆原声全曲冲SSS!', {
+      bg: 'rgba(255, 251, 235, 0.95)',
+      color: '#92400E',
+      border: '#D97706',
       fontSize: 12.5,
       h: 29,
       maxWidth: bridge.getSymSafeWidth(m.subY, 14),
@@ -770,6 +817,8 @@ export function createFeed(progress, bridge) {
       progressPrefix: '🎹 钢琴卡点',
       doneText: '👑 琴感拉满! 点下方挑战完整曲目通关',
       maxWidth: Math.min(278, bridge.getSymSafeWidth(m.trialBarY, 16)),
+      light: true,
+      border: '#D97706',
     });
 
     const pulse = 1 + Math.sin(t * 5.0) * 0.026;
@@ -778,9 +827,10 @@ export function createFeed(progress, bridge) {
     ctx.translate(-m.cx, -(ctaRect.y + ctaRect.h * 0.5));
     drawPillButton(ctx, ctaRect, '奏响《克罗地亚狂想曲》', {
       icon: '🎹',
-      bg: '#FDE047',
-      bgBottom: '#D97706',
-      text: '#1E1B4B',
+      bg: '#D97706',
+      bgBottom: '#9A3412',
+      text: '#FFFBEB',
+      border: '#FDE68A',
       fontSize: 19,
       shimmer: t,
     });

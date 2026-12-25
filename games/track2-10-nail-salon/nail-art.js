@@ -370,7 +370,7 @@ export function drawManicureHandStage(ctx, stageRect, nailRects, theme, highestL
   ctx.save();
 
   // 1. Luminous Rose-Marble Vanity Table Mat with Double Gold/Lace Trim
-  ctx.fillStyle = 'rgba(20, 6, 32, 0.34)';
+  ctx.fillStyle = 'rgba(190, 24, 93, 0.13)';
   roundRectPath(ctx, x + 2, y + 5, w, h, 26);
   ctx.fill();
 
@@ -668,7 +668,7 @@ export function drawFeedCloseUpHand(ctx, cx, matY, matW, matH, nailSpecs, theme,
   const botY = matY + matH;
 
   ctx.save();
-  ctx.fillStyle = 'rgba(20, 6, 32, 0.32)';
+  ctx.fillStyle = 'rgba(190, 24, 93, 0.13)';
   roundRectPath(ctx, x + 2, matY + 4, matW, matH, 24);
   ctx.fill();
 

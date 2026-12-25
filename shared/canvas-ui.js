@@ -224,11 +224,18 @@ export function drawPillButton(ctx, rect, label, opts = {}) {
   ctx.restore();
 }
 
-export function drawFeedFingerCue(ctx, x, y, t, label = '点我试玩') {
+export function drawFeedFingerCue(ctx, x, y, t, label = '点我试玩', opts = {}) {
+  const {
+    light = false,
+    ringColor = light ? '236, 72, 153' : '255, 212, 59',
+    badgeBg = light ? 'rgba(255, 255, 255, 0.96)' : 'rgba(15, 23, 42, 0.88)',
+    badgeColor = light ? '#9D174D' : '#FEF08A',
+    badgeBorder = light ? '#F472B6' : '#FFD43B',
+  } = opts;
   ctx.save();
   const phase = (t * 1.45) % 1;
   const r1 = 14 + phase * 26;
-  ctx.strokeStyle = `rgba(255, 212, 59, ${(1 - phase) * 0.85})`;
+  ctx.strokeStyle = `rgba(${ringColor}, ${(1 - phase) * 0.88})`;
   ctx.lineWidth = 2.6;
   ctx.beginPath();
   ctx.arc(x, y, r1, 0, Math.PI * 2);
@@ -236,13 +243,13 @@ export function drawFeedFingerCue(ctx, x, y, t, label = '点我试玩') {
 
   const phase2 = (t * 1.45 + 0.5) % 1;
   const r2 = 14 + phase2 * 26;
-  ctx.strokeStyle = `rgba(255, 255, 255, ${(1 - phase2) * 0.65})`;
+  ctx.strokeStyle = light ? `rgba(244, 114, 182, ${(1 - phase2) * 0.55})` : `rgba(255, 255, 255, ${(1 - phase2) * 0.65})`;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(x, y, r2, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.fillStyle = 'rgba(255, 212, 59, 0.92)';
+  ctx.fillStyle = light ? 'rgba(236, 72, 153, 0.92)' : 'rgba(255, 212, 59, 0.92)';
   ctx.beginPath();
   ctx.arc(x, y, 6.5, 0, Math.PI * 2);
   ctx.fill();
@@ -255,9 +262,9 @@ export function drawFeedFingerCue(ctx, x, y, t, label = '点我试玩') {
 
   if (label) {
     drawBadge(ctx, x, y + 44 + bob * 0.5, label, {
-      bg: 'rgba(15, 23, 42, 0.88)',
-      color: '#FEF08A',
-      border: '#FFD43B',
+      bg: badgeBg,
+      color: badgeColor,
+      border: badgeBorder,
       fontSize: 12.5,
       padX: 11,
       h: 24,
@@ -273,6 +280,11 @@ export function drawFeedTrialBar(ctx, cx, cy, taps, targetTaps = 3, opts = {}) {
     doneText = '🔥 手感觉醒! 点下方进全屏爽玩',
     accent = '#FFD43B',
     maxWidth = 276,
+    light = false,
+    bg = null,
+    doneBg = null,
+    border = null,
+    textColor = null,
   } = opts;
   const filled = Math.min(targetTaps, Math.max(0, taps));
   const done = filled >= targetTaps;
@@ -280,10 +292,15 @@ export function drawFeedTrialBar(ctx, cx, cy, taps, targetTaps = 3, opts = {}) {
   const label = taps <= 0
     ? `${idleText}  ${pips}`
     : (done ? doneText : `${progressPrefix} ${pips} (${filled}/${targetTaps})`);
+  const resolvedBg = done
+    ? (doneBg || (light ? 'rgba(217, 119, 6, 0.94)' : 'rgba(180, 83, 9, 0.92)'))
+    : (bg || (light ? 'rgba(255, 255, 255, 0.92)' : 'rgba(15, 23, 42, 0.84)'));
+  const resolvedColor = done ? '#FFFBEB' : (textColor || (light ? '#78350F' : accent));
+  const resolvedBorder = done ? '#FDE047' : (border || (light ? '#F59E0B' : 'rgba(255, 255, 255, 0.34)'));
   return drawBadge(ctx, cx, cy, label, {
-    bg: done ? 'rgba(180, 83, 9, 0.92)' : 'rgba(15, 23, 42, 0.84)',
-    color: done ? '#FFFBEB' : accent,
-    border: done ? '#FDE047' : 'rgba(255, 255, 255, 0.34)',
+    bg: resolvedBg,
+    color: resolvedColor,
+    border: resolvedBorder,
     fontSize: 13,
     padX: 13,
     h: 27,
@@ -761,11 +778,13 @@ export function drawResultCard(ctx, w, h, cfg) {
     btnLabel = '再来一局',
     extraBtnLabel = '',
     thirdBtnLabel = '',
+    theme = 'dark',
   } = cfg;
+  const isLight = theme === 'light';
 
   ctx.save();
   ctx.globalAlpha = 1;
-  ctx.fillStyle = 'rgba(8, 12, 26, 0.82)';
+  ctx.fillStyle = isLight ? 'rgba(48, 22, 42, 0.48)' : 'rgba(8, 12, 26, 0.82)';
   ctx.fillRect(0, 0, w, h);
 
   // Reserve safe clearance below Douyin top bar & above bottom home indicator
@@ -835,12 +854,12 @@ export function drawResultCard(ctx, w, h, cfg) {
   const cy = Math.round(topSafe + Math.max(0, (availH - ch) * 0.5));
 
   // Card outer frame & upper accent panel
-  ctx.fillStyle = '#0F172A';
+  ctx.fillStyle = isLight ? '#FFFFFF' : '#0F172A';
   roundRectPath(ctx, cx, cy, cw, ch, 26);
   ctx.fill();
 
   const upperPanelH = Math.min(ch - 12, padTop + titleH + gapAfterTitle + imgH + Math.round(scoreH * 0.6));
-  ctx.fillStyle = '#19243B';
+  ctx.fillStyle = isLight ? '#FFF5F8' : '#19243B';
   roundRectPath(ctx, cx + 4, cy + 4, cw - 8, Math.max(56, upperPanelH), 22);
   ctx.fill();
 
@@ -858,7 +877,7 @@ export function drawResultCard(ctx, w, h, cfg) {
   ctx.fill();
   fillFittedText(ctx, title, midX, curY + titleH * 0.5 + 0.5, bannerW - 24, Math.round(18 * k), {
     weight: 900,
-    color: '#111827',
+    color: isLight ? '#FFFFFF' : '#111827',
     minSize: 12,
   });
   curY += titleH + gapAfterTitle;
@@ -873,7 +892,7 @@ export function drawResultCard(ctx, w, h, cfg) {
   if (scoreText) {
     fillFittedText(ctx, scoreText, midX, curY + scoreH * 0.5, cw - 32, Math.round(34 * k), {
       weight: 900,
-      color: '#FFFFFF',
+      color: isLight ? '#831843' : '#FFFFFF',
       minSize: 17,
     });
     curY += scoreH + gapAfterScore;
@@ -882,8 +901,8 @@ export function drawResultCard(ctx, w, h, cfg) {
   // 4. Rank / Achievement Badge (noClamp: true guarantees exact midX alignment!)
   if (badge) {
     drawBadge(ctx, midX, curY + badgeH * 0.5, badge, {
-      bg: 'rgba(255, 212, 59, 0.16)',
-      color: accent,
+      bg: isLight ? '#FFF1F2' : 'rgba(255, 212, 59, 0.16)',
+      color: isLight ? '#9D174D' : accent,
       border: accent,
       fontSize: Math.max(12, Math.round(15 * k)),
       padX: 13,
@@ -900,7 +919,7 @@ export function drawResultCard(ctx, w, h, cfg) {
     for (let i = 0; i < subLines.length; i++) {
       fillFittedText(ctx, subLines[i], midX, curY + lineH * 0.5, maxSubW, subFont, {
         weight: 700,
-        color: '#CBD5E1',
+        color: isLight ? '#6B4C5B' : '#CBD5E1',
         minSize: 10,
       });
       curY += lineH;
@@ -914,8 +933,8 @@ export function drawResultCard(ctx, w, h, cfg) {
   const btnRect = { x: btnX, y: curY, w: btnW, h: btn1H };
   drawPillButton(ctx, btnRect, btnLabel, {
     bg: accent,
-    bgBottom: '#D97706',
-    text: '#111827',
+    bgBottom: isLight ? '#BE185D' : '#D97706',
+    text: isLight ? '#FFFFFF' : '#111827',
     fontSize: Math.max(16, Math.round(19.5 * k)),
   });
   curY += btn1H;
@@ -925,10 +944,10 @@ export function drawResultCard(ctx, w, h, cfg) {
     curY += gapBtn2;
     extraRect = { x: btnX, y: curY, w: btnW, h: btn2H };
     drawPillButton(ctx, extraRect, extraBtnLabel, {
-      bg: '#334155',
-      bgBottom: '#1E293B',
-      text: '#F8FAFC',
-      border: 'rgba(255,255,255,0.35)',
+      bg: isLight ? '#FCE7F3' : '#334155',
+      bgBottom: isLight ? '#FBCFE8' : '#1E293B',
+      text: isLight ? '#831843' : '#F8FAFC',
+      border: isLight ? '#F472B6' : 'rgba(255,255,255,0.35)',
       fontSize: Math.max(13.5, Math.round(15.5 * k)),
     });
     curY += btn2H;
@@ -939,10 +958,10 @@ export function drawResultCard(ctx, w, h, cfg) {
     curY += gapBtn3;
     thirdRect = { x: btnX, y: curY, w: btnW, h: btn3H };
     drawPillButton(ctx, thirdRect, thirdBtnLabel, {
-      bg: '#1E293B',
-      bgBottom: '#0F172A',
-      text: '#94A3B8',
-      border: 'rgba(148,163,184,0.32)',
+      bg: isLight ? '#F8FAFC' : '#1E293B',
+      bgBottom: isLight ? '#E2E8F0' : '#0F172A',
+      text: isLight ? '#475569' : '#94A3B8',
+      border: isLight ? '#CBD5E1' : 'rgba(148,163,184,0.32)',
       fontSize: Math.max(12.5, Math.round(14 * k)),
     });
   }

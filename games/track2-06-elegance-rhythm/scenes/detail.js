@@ -9,7 +9,6 @@ import {
   drawFeedFingerCue,
   drawBadge,
   drawCashOutChip,
-  drawSoundButton,
   drawResultCard,
   createJuice,
 } from '../../../shared/canvas-ui.js';
@@ -66,19 +65,25 @@ const DIFF_PRESETS = {
 
 const ACT_INFO = {
   1: {
-    label: 'I. 灰烬微光 (C小调)',
-    skyTop: '#05081B',
-    skyMid: '#121A42',
+    label: 'I. 落日序章 (C小调)',
+    skyTop: '#FFF7E8',
+    skyMid: '#FDE3B8',
+    skyBot: '#E8C590',
+    banner: '🌅 第一乐章 · 亚得里亚落日序章!',
   },
   2: {
-    label: 'II. 抒情风暴 (八度连奏)',
-    skyTop: '#080B26',
-    skyMid: '#1E164E',
+    label: 'II. 珊瑚风暴 (八度连奏)',
+    skyTop: '#FFE4C4',
+    skyMid: '#F9A875',
+    skyBot: '#D96B52',
+    banner: '🔥 第二乐章 · 亚得里亚珊瑚风暴开启!',
   },
   3: {
-    label: '🔥 III. 升C#调狂想终章',
-    skyTop: '#1A0826',
-    skyMid: '#3B1245',
+    label: '👑 III. 升C#辉煌终章',
+    skyTop: '#FEF08A',
+    skyMid: '#F59E0B',
+    skyBot: '#9F1239',
+    banner: '👑 终章降临 · 升C#调辉煌狂想!',
   },
 };
 
@@ -187,9 +192,7 @@ function ensureCroatianAudio(progress, audio) {
     const ac = getAc();
 
     if (ac) {
-      if (ac.state === 'suspended') {
-        try { ac.resume(); } catch (_) {}
-      }
+      try { if (typeof ac.resume === 'function') ac.resume(); } catch (_) {}
       const buf = buffers[key];
       if (buf) {
         try {
@@ -246,7 +249,7 @@ function ensureCroatianAudio(progress, audio) {
     const ac = getAc();
     if (ac && buffers.bgm) {
       try {
-        if (ac.state === 'suspended') ac.resume();
+        if (typeof ac.resume === 'function') ac.resume();
         const src = ac.createBufferSource();
         const gain = ac.createGain();
         src.buffer = buffers.bgm;
@@ -300,7 +303,7 @@ function ensureCroatianAudio(progress, audio) {
 
   function getHardwareTime() {
     const ac = getAc();
-    if (bgmSource && ac && ac.state === 'running') {
+    if (bgmSource && ac && Number.isFinite(ac.currentTime) && ac.currentTime > bgmStartCtxTime) {
       const outLat = (typeof ac.outputLatency === 'number' ? ac.outputLatency : 0)
         + (typeof ac.baseLatency === 'number' ? ac.baseLatency : 0);
       return Math.max(0, ac.currentTime - bgmStartCtxTime - Math.min(0.12, outLat));
@@ -629,7 +632,7 @@ export function createDetail(progress, bridge) {
     juice.slash((e0.cx + e1.cx) * 0.5, m.judgeY, step * 0.08, Math.abs(e1.cx - e0.cx) + 95, '#FEF08A', 10, true);
   }
 
-  function awardHit(noteIdx, tier, m, isHoldTick = false, isGliss = false) {
+  function awardHit(noteIdx, tier, m, isHoldTick = false, isGliss = false, timingOffsetSec = 0) {
     const note = activeChart[noteIdx];
     const lane = note.lane;
     const preset = getPreset();
@@ -655,7 +658,7 @@ export function createDetail(progress, bridge) {
         justEnteredFever = true;
         stageFlash = 0.95;
         grandSpinTimer = 0.56;
-        stageBanner = { text: '👑 FEVER ×2 · 狂想双倍华彩开启!', color: '#FDE047', timer: 1.75 };
+        stageBanner = { text: '👑 FEVER ×2 · 狂想双倍华彩开启!', color: '#B45309', timer: 1.75 };
         croatianAudio.playSfx('tap_flourish', 0.60, currentAct === 3 ? 1.06 : 1.0, 8);
         juice.flash('#FDE047', 0.18, 0.10);
       }
@@ -689,8 +692,8 @@ export function createDetail(progress, bridge) {
       } else {
         const laneMainCol = lane === 0 ? '#00E5FF' : (lane === 1 ? '#F472B6' : '#C084FC');
         if (tier === 'PERFECT') {
-          juice.slash(edge.cx, m.judgeY, 0, 92, isFever ? '#FEF08A' : '#FFFFFF', 6, true);
-          juice.punch(3.0, 0, 1, 0.007);
+          juice.slash(edge.cx, m.judgeY, 0, 96, isFever ? '#FEF08A' : '#FFFFFF', 6.5, true);
+          juice.punch(3.2, 0, 1, 0.008);
         }
         juice.ring(edge.cx, m.judgeY, note.type === 'hold' ? 58 : 50, note.type === 'hold' ? '#34D399' : (isFever ? '#FDE047' : laneMainCol));
         juice.burst(
@@ -708,27 +711,40 @@ export function createDetail(progress, bridge) {
         }
       }
 
-      if (combo > 0 && combo % 15 === 0 && !justEnteredFever && !note.cue) {
-        stageBanner = {
-          text: combo >= 45 ? `🔥 ${combo} 连击 · 马克西姆附体!` : `🎹 ${combo} 连击 · 行云流水!`,
-          color: '#FEF08A',
-          timer: 1.4,
-        };
+      // Combo Milestone Energy Wave (`10 / 25 / 50 / 100` COMBO)!
+      if (combo === 10 || combo === 25 || combo === 50 || combo === 100 || (combo > 100 && combo % 50 === 0)) {
+        stageFlash = Math.max(stageFlash, 0.52);
+        juice.slash(m.cx, m.judgeY, 0, m.botHalfW * 2.1, '#FDE047', 9.5, true);
+        juice.ring(m.cx, m.judgeY, 108, '#F59E0B');
+        spawnNoteSparks(m.cx, m.judgeY - 22, 12, true);
+        if (!justEnteredFever && !note.cue) {
+          stageBanner = {
+            text: combo >= 50 ? `🔥 ${combo} 连击 · 马克西姆附体!` : `🎹 ${combo} 连击 · 行云流水!`,
+            color: '#B45309',
+            timer: 1.5,
+          };
+        }
       }
     } else {
       juice.burst(edge.cx, m.judgeY, 5, ['#34D399', '#A7F3D0', '#FEF08A'], 180, 5.0);
     }
 
+    // Micro FAST / SLOW timing hint on GREAT / GOOD hits so players effortlessly lock into Maksim's beat!
+    let timingHint = '';
+    if (!isHoldTick && !isGliss && tier !== 'PERFECT' && Math.abs(timingOffsetSec) > 0.05) {
+      timingHint = timingOffsetSec < 0 ? '⚡ 偏快一点' : '⏳ 偏慢一点';
+    }
+
     const subText = isGliss
       ? (isFever ? '✨ 黄金刮奏 ×2!' : '✨ 黄金钢琴刮奏!')
-      : (isFever ? 'FEVER ×2' : '');
+      : (timingHint || (isFever ? 'FEVER ×2' : ''));
 
     if (tier === 'PERFECT') showCenterJudge('PERFECT', '#FDE047', '#FFFBEB', subText);
     else if (tier === 'GREAT') showCenterJudge('GREAT', '#34D399', '#ECFDF5', subText);
-    else showCenterJudge('GOOD', '#38BDF8', '#E0F2FE', '');
+    else showCenterJudge('GOOD', '#38BDF8', '#E0F2FE', timingHint);
 
     if (note.cue && !isHoldTick) {
-      stageBanner = { text: note.cue, color: '#FEF08A', timer: 1.65 };
+      stageBanner = { text: note.cue, color: '#9A3412', timer: 1.65 };
     }
   }
 
@@ -888,6 +904,7 @@ export function createDetail(progress, bridge) {
 
     const hitNote = activeChart[bestIdx];
     const isGliss = hitNote.type === 'gliss';
+    const signedOffset = songTime - hitNote.time;
     let tier = 'GOOD';
     if (bestAbs <= preset.perfectWin || (isGliss && (isSweep || bestAbs <= preset.greatWin))) {
       tier = 'PERFECT';
@@ -899,10 +916,10 @@ export function createDetail(progress, bridge) {
       noteStates[bestIdx] = 1;
       holdElapsed[bestIdx] = 0;
       holdTickTimers[bestIdx] = 0;
-      awardHit(bestIdx, tier, m, false, false);
+      awardHit(bestIdx, tier, m, false, false, signedOffset);
     } else {
       noteStates[bestIdx] = 2;
-      awardHit(bestIdx, tier, m, false, isGliss);
+      awardHit(bestIdx, tier, m, false, isGliss, signedOffset);
     }
     return true;
   }
@@ -937,12 +954,6 @@ export function createDetail(progress, bridge) {
     if (type === 'pointerdown') {
       audio.unlock();
       croatianAudio.preloadAll();
-
-      if (hitRect(pt, soundRect)) {
-        audio.toggleMute();
-        croatianAudio.syncMute();
-        return;
-      }
 
       if (phase === 'finishing') return;
 
@@ -1096,9 +1107,17 @@ export function createDetail(progress, bridge) {
 
     if (feverTimer > 0) feverTimer = Math.max(0, feverTimer - dt);
 
-    if (songTime >= 34.15) currentAct = 3;
-    else if (songTime >= 24.35) currentAct = 2;
-    else currentAct = 1;
+    // Authentic 03:29 Maksim Croatian Rhapsody Act Transitions (Act II @ 61.5s, Act III @ 124.5s)
+    const nextAct = songTime >= 124.5 ? 3 : (songTime >= 61.5 ? 2 : 1);
+    if (nextAct !== currentAct) {
+      currentAct = nextAct;
+      const actMeta = ACT_INFO[currentAct] || ACT_INFO[1];
+      stageFlash = 0.88;
+      grandSpinTimer = 0.60;
+      juice.ring(m.cx, m.vanishY + m.runwayH * 0.42, 130, '#FDE047');
+      spawnNoteSparks(m.cx, m.vanishY - 20, 16, true);
+      stageBanner = { text: actMeta.banner, color: '#B45309', timer: 2.2 };
+    }
 
     const preset = getPreset();
 
@@ -1180,13 +1199,50 @@ export function createDetail(progress, bridge) {
     const leftX = m.cx - Math.min(92, m.botHalfW * 0.62);
     const rightX = m.cx + Math.min(92, m.botHalfW * 0.62);
 
-    // Concert spotlights (zero CanvasGradient!)
-    const centerAlpha = 0.14 + energy * 0.14 + (isFever ? 0.08 : 0);
-    fillQuad(ctx, m.cx - 22, m.cx + 22, m.headerTop - 4, m.cx + 82, m.cx - 82, stageFloorY, `rgba(253, 224, 71, ${centerAlpha.toFixed(3)})`);
-    fillQuad(ctx, leftX - 14, leftX + 14, m.headerTop, leftX + 48, leftX - 48, stageFloorY, 'rgba(56, 189, 248, 0.15)');
-    fillQuad(ctx, rightX - 14, rightX + 14, m.headerTop, rightX + 48, rightX - 48, stageFloorY, 'rgba(244, 114, 182, 0.15)');
+    // Warm Adriatic Sunset Sun Halo & Classical Mediterranean Marble Colonnade!
+    ctx.save();
+    ctx.fillStyle = isFever ? 'rgba(254, 240, 138, 0.44)' : 'rgba(255, 251, 235, 0.56)';
+    ctx.beginPath();
+    ctx.arc(m.cx, stageFloorY - 28, 66 + energy * 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = isFever ? 'rgba(245, 158, 11, 0.24)' : 'rgba(253, 224, 71, 0.22)';
+    ctx.beginPath();
+    ctx.arc(m.cx, stageFloorY - 28, 96 + energy * 20, 0, Math.PI * 2);
+    ctx.fill();
 
-    // Concert Hall Equalizer Skyline
+    const archCount = 5;
+    const archSpan = Math.min(w - 20, 354);
+    const startX = (w - archSpan) * 0.5;
+    const colStep = archSpan / archCount;
+    const colH = Math.max(58, stageFloorY - m.headerTop - 8);
+    const archTopY = stageFloorY - colH;
+
+    ctx.fillStyle = isFever ? 'rgba(255, 247, 237, 0.34)' : 'rgba(255, 251, 245, 0.54)';
+    ctx.strokeStyle = isFever ? 'rgba(253, 224, 71, 0.44)' : 'rgba(217, 119, 6, 0.28)';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i <= archCount; i++) {
+      const px = startX + i * colStep;
+      ctx.fillRect(px - 5, archTopY + 14, 10, colH - 14);
+      ctx.fillRect(px - 8, archTopY + 10, 16, 5);
+      ctx.fillRect(px - 8, stageFloorY - 5, 16, 5);
+      if (i < archCount) {
+        const midX = px + colStep * 0.5;
+        ctx.beginPath();
+        ctx.arc(midX, archTopY + 24, colStep * 0.42, Math.PI, 0);
+        ctx.stroke();
+      }
+    }
+    ctx.fillStyle = isFever ? 'rgba(254, 243, 199, 0.44)' : 'rgba(255, 251, 235, 0.62)';
+    ctx.fillRect(startX - 10, archTopY + 4, archSpan + 20, 6);
+    ctx.restore();
+
+    // Warm Golden Sunbeam Spotlights (zero CanvasGradient!)
+    const centerAlpha = 0.22 + energy * 0.14 + (isFever ? 0.10 : 0);
+    fillQuad(ctx, m.cx - 22, m.cx + 22, m.headerTop - 4, m.cx + 84, m.cx - 84, stageFloorY, `rgba(255, 251, 235, ${centerAlpha.toFixed(3)})`);
+    fillQuad(ctx, leftX - 14, leftX + 14, m.headerTop, leftX + 48, leftX - 48, stageFloorY, 'rgba(251, 146, 60, 0.16)');
+    fillQuad(ctx, rightX - 14, rightX + 14, m.headerTop, rightX + 48, rightX - 48, stageFloorY, 'rgba(244, 114, 182, 0.16)');
+
+    // Crimson & Burnished-Gold Concert Equalizer Skyline
     const eqCount = 18;
     const eqSpan = Math.min(w - 28, m.topHalfW * 2.9);
     const eqStep = eqSpan / eqCount;
@@ -1196,9 +1252,9 @@ export function createDetail(progress, bridge) {
       const barH = 6 + energy * 24 + wave * 12;
       const bx = eqStartX + i * eqStep + 1.5;
       const bw = Math.max(3, eqStep - 3);
-      ctx.fillStyle = currentAct === 3 || isFever ? '#7C2D12' : '#312E81';
+      ctx.fillStyle = currentAct === 3 || isFever ? 'rgba(124, 45, 18, 0.48)' : 'rgba(159, 18, 57, 0.30)';
       ctx.fillRect(bx, stageFloorY - barH, bw, barH);
-      ctx.fillStyle = isFever ? '#FDE047' : (i % 3 === 0 ? '#38BDF8' : (i % 3 === 1 ? '#F472B6' : '#C084FC'));
+      ctx.fillStyle = isFever ? '#FDE047' : (i % 3 === 0 ? '#D97706' : (i % 3 === 1 ? '#E11D48' : '#F59E0B'));
       ctx.fillRect(bx, stageFloorY - barH, bw, Math.min(barH, 4));
     }
 
@@ -1206,7 +1262,7 @@ export function createDetail(progress, bridge) {
     const eggySz = clamp(m.vanishY - m.headerTop - 20, 62, 86);
     const poseActive = maestroPoseTimer > 0 || grandSpinTimer > 0 || isFever;
 
-    // Left Band Member: Yellow Eggy (`蛋小黄`) + extra Green Eggy (`蛋小绿`) during Act 2/3 or Combo >= 10!
+    // Extra Band Members join during Act 2/3 or Combo >= 10!
     if (currentAct >= 2 || combo >= 10 || isFever) {
       drawOutlinedEggy(
         ctx,
@@ -1214,7 +1270,7 @@ export function createDetail(progress, bridge) {
         leftX - 38,
         stageFloorY - eggySz * 0.38 - bob * 0.7,
         eggySz * 0.68,
-        'rgba(134, 239, 172, 0.28)',
+        'rgba(255, 255, 255, 0.62)',
         { rot: Math.sin(beatFloat * Math.PI) * 0.08, shadow: true },
       );
       drawOutlinedEggy(
@@ -1223,7 +1279,7 @@ export function createDetail(progress, bridge) {
         rightX + 38,
         stageFloorY - eggySz * 0.38 - bob * 0.7,
         eggySz * 0.68,
-        'rgba(252, 165, 165, 0.28)',
+        'rgba(255, 255, 255, 0.62)',
         { rot: -Math.sin(beatFloat * Math.PI) * 0.08, shadow: true },
       );
     }
@@ -1234,7 +1290,7 @@ export function createDetail(progress, bridge) {
       leftX,
       stageFloorY - eggySz * 0.45 - bob * 0.85,
       eggySz * 0.84,
-      'rgba(253, 224, 71, 0.30)',
+      'rgba(255, 255, 255, 0.70)',
       { rot: -Math.sin(beatFloat * Math.PI) * 0.06, shadow: true },
     );
 
@@ -1244,7 +1300,7 @@ export function createDetail(progress, bridge) {
       rightX,
       stageFloorY - eggySz * 0.45 - bob * 0.85,
       eggySz * 0.84,
-      'rgba(244, 114, 182, 0.30)',
+      'rgba(255, 255, 255, 0.70)',
       { rot: Math.sin(beatFloat * Math.PI) * 0.06, shadow: true },
     );
 
@@ -1257,7 +1313,7 @@ export function createDetail(progress, bridge) {
       px,
       py,
       eggySz,
-      isFever ? 'rgba(253, 224, 71, 0.44)' : 'rgba(255, 255, 255, 0.34)',
+      isFever ? 'rgba(253, 224, 71, 0.62)' : 'rgba(255, 251, 235, 0.80)',
       {
         rot: pianistShiftX * 0.012 + Math.sin(beatFloat * Math.PI * 2) * 0.04,
         scaleX: 1 + pianistBounce * 0.05,
@@ -1265,7 +1321,6 @@ export function createDetail(progress, bridge) {
         shadow: true,
       },
     );
-    // Crimson Concert Bowtie
     ctx.fillStyle = '#E11D48';
     ctx.beginPath();
     ctx.moveTo(px, py + 10);
@@ -1475,8 +1530,8 @@ export function createDetail(progress, bridge) {
 
     ctx.save();
 
-    const railColor = isFever || currentAct === 3 ? '#FDE047' : '#38BDF8';
-    const railGlow = isFever || currentAct === 3 ? 'rgba(253, 224, 71, 0.26)' : 'rgba(56, 189, 248, 0.22)';
+    const railColor = isFever || currentAct === 3 ? '#FEF08A' : '#F59E0B';
+    const railGlow = isFever || currentAct === 3 ? 'rgba(253, 224, 71, 0.36)' : 'rgba(180, 83, 9, 0.34)';
     ctx.strokeStyle = railGlow;
     ctx.lineWidth = 12;
     ctx.beginPath();
@@ -1486,29 +1541,30 @@ export function createDetail(progress, bridge) {
     ctx.lineTo(endR + 5, projEnd.y);
     ctx.stroke();
 
-    fillQuad(ctx, topL, topR, m.vanishY, endR, endL, projEnd.y, isFever ? '#160D30' : '#060E24');
-    fillQuad(ctx, topL + 3, topR - 3, m.vanishY + 2, botR - 4, botL + 4, m.judgeY, isFever ? '#23144A' : '#0A1838');
+    // Espresso-Mahogany Velvet Runway Bed (Maximizes note gem contrast against sunlit marble!)
+    fillQuad(ctx, topL, topR, m.vanishY, endR, endL, projEnd.y, isFever ? '#43142B' : '#2B111C');
+    fillQuad(ctx, topL + 3, topR - 3, m.vanishY + 2, botR - 4, botL + 4, m.judgeY, isFever ? '#5B1A3B' : '#421A2B');
 
-    const laneCols = ['0, 229, 255', '244, 114, 182', '168, 85, 247'];
+    const laneCols = ['0, 229, 255', '244, 114, 182', '192, 132, 252'];
     for (let k = 0; k < LANE_COUNT; k++) {
       const eTop = laneEdgesAt(k, projTop, m);
       const eMid = laneEdgesAt(k, projMid, m);
       const eFlr = laneEdgesAt(k, projFlare, m);
       const eBot = laneEdgesAt(k, projBot, m);
 
-      fillQuad(ctx, eTop.x0, eTop.x1, m.vanishY, eBot.x1, eBot.x0, m.judgeY, `rgba(${laneCols[k]}, 0.048)`);
+      fillQuad(ctx, eTop.x0, eTop.x1, m.vanishY, eBot.x1, eBot.x0, m.judgeY, `rgba(${laneCols[k]}, 0.045)`);
 
       if (laneFlash[k] > 0.01) {
         const a = laneFlash[k];
         const gold = laneFlashGold[k] || isFever;
         const rgb = gold ? '253, 224, 71' : laneCols[k];
-        fillQuad(ctx, eTop.x0, eTop.x1, m.vanishY, eBot.x1, eBot.x0, m.judgeY, `rgba(${rgb}, ${a * 0.13})`);
-        fillQuad(ctx, eMid.x0, eMid.x1, projMid.y, eBot.x1, eBot.x0, m.judgeY, `rgba(${rgb}, ${a * 0.21})`);
-        fillQuad(ctx, eFlr.x0, eFlr.x1, projFlare.y, eBot.x1, eBot.x0, m.judgeY, `rgba(${rgb}, ${a * 0.30})`);
+        fillQuad(ctx, eTop.x0, eTop.x1, m.vanishY, eBot.x1, eBot.x0, m.judgeY, `rgba(${rgb}, ${a * 0.14})`);
+        fillQuad(ctx, eMid.x0, eMid.x1, projMid.y, eBot.x1, eBot.x0, m.judgeY, `rgba(${rgb}, ${a * 0.22})`);
+        fillQuad(ctx, eFlr.x0, eFlr.x1, projFlare.y, eBot.x1, eBot.x0, m.judgeY, `rgba(${rgb}, ${a * 0.32})`);
       }
     }
 
-    // Scrolling Beat Grid Lines
+    // Scrolling Warm Gold Beat Grid Lines
     const firstBeat = Math.max(0, Math.floor((clockT - CROATIAN_PHASE_T0) / CROATIAN_BEAT_SEC));
     const lastBeat = Math.ceil((clockT + preset.leadSec - CROATIAN_PHASE_T0) / CROATIAN_BEAT_SEC);
     for (let b = firstBeat; b <= lastBeat; b++) {
@@ -1518,8 +1574,8 @@ export function createDetail(progress, bridge) {
       const pr = projectNorm(norm, m);
       const isBar = b % 4 === 0;
       ctx.strokeStyle = isBar
-        ? (isFever ? 'rgba(253, 224, 71, 0.32)' : 'rgba(125, 211, 252, 0.28)')
-        : 'rgba(148, 163, 184, 0.11)';
+        ? (isFever ? 'rgba(254, 240, 138, 0.38)' : 'rgba(253, 224, 71, 0.28)')
+        : 'rgba(255, 241, 242, 0.12)';
       ctx.lineWidth = isBar ? 1.7 : 1.0;
       ctx.beginPath();
       ctx.moveTo(m.cx - pr.halfW, pr.y);
@@ -1527,8 +1583,8 @@ export function createDetail(progress, bridge) {
       ctx.stroke();
     }
 
-    // 2 Inner Lane Dividers (3 Piano Tracks)
-    ctx.strokeStyle = isFever ? 'rgba(253, 224, 71, 0.45)' : 'rgba(125, 211, 252, 0.44)';
+    // 2 Inner Lane Dividers (Brushed Gold)
+    ctx.strokeStyle = isFever ? 'rgba(254, 240, 138, 0.50)' : 'rgba(253, 224, 71, 0.42)';
     ctx.lineWidth = 2.0;
     ctx.beginPath();
     for (let d = 1; d < LANE_COUNT; d++) {
@@ -1539,9 +1595,9 @@ export function createDetail(progress, bridge) {
     }
     ctx.stroke();
 
-    // Horizon & Outer Rails
+    // Horizon & Outer 24K Gold Rails
     ctx.strokeStyle = railColor;
-    ctx.lineWidth = 3.0;
+    ctx.lineWidth = 3.2;
     ctx.beginPath();
     ctx.moveTo(topL - 2, m.vanishY);
     ctx.lineTo(topR + 2, m.vanishY);
@@ -1551,12 +1607,12 @@ export function createDetail(progress, bridge) {
     ctx.lineTo(endR, projEnd.y);
     ctx.stroke();
 
-    // 3 Grand Piano Key Pads below `judgeY` (Ivory - Ebony - Ivory concert aesthetic!)
+    // 3 Grand Piano Key Pads below `judgeY` (Ivory-Pearl / Espresso-Gold / Ivory-Pearl with 6px deep key travel!)
     for (let k = 0; k < LANE_COUNT; k++) {
       const eJ = laneEdgesAt(k, projBot, m);
       const eEnd = laneEdgesAt(k, projEnd, m);
       const press = laneKeyPress[k];
-      const pressShift = press * 3.5;
+      const pressShift = press * 6.0;
       const active = press > 0.22;
       const goldActive = active && (isFever || laneFlashGold[k]);
 
@@ -1574,16 +1630,21 @@ export function createDetail(progress, bridge) {
       const isCenterEbony = k === 1;
       const faceHex = active
         ? (goldActive ? '#FDE047' : (k === 0 ? '#00E5FF' : (k === 1 ? '#F472B6' : '#C084FC')))
-        : (isCenterEbony ? '#1E293B' : '#F8FAFC');
+        : (isCenterEbony ? '#291522' : '#FFFDF9');
       const lowerHex = active
         ? (goldActive ? '#D97706' : '#0284C7')
-        : (isCenterEbony ? '#0F172A' : '#CBD5E1');
+        : (isCenterEbony ? '#180B13' : '#E7D8C5');
 
-      fillQuad(ctx, x0T, x1T, padTopY + 3, x1B, x0B, padBotY + 3, '#050914');
+      fillQuad(ctx, x0T, x1T, padTopY + 3, x1B, x0B, padBotY + 3, '#1B0911');
       fillQuad(ctx, x0T, x1T, padTopY, x1M, x0M, padMidY, faceHex);
       fillQuad(ctx, x0M, x1M, padMidY, x1B, x0B, padBotY, lowerHex);
 
-      ctx.strokeStyle = active ? '#FFFFFF' : '#FACC15';
+      // Golden key-bed reflection glow when pressed!
+      if (active) {
+        fillQuad(ctx, x0T + 3, x1T - 3, padTopY + 1, x1M - 3, x0M + 3, lerp(padTopY, padMidY, 0.45), 'rgba(255, 255, 255, 0.36)');
+      }
+
+      ctx.strokeStyle = active ? '#FFFFFF' : '#F59E0B';
       ctx.lineWidth = active ? 2.4 : 1.6;
       ctx.beginPath();
       ctx.moveTo(x0T, padTopY);
@@ -1595,14 +1656,14 @@ export function createDetail(progress, bridge) {
 
       const keyCx = (eJ.cx + eEnd.cx) * 0.5;
       const keyCy = (padTopY + padBotY) * 0.5 + 1;
-      ctx.fillStyle = active ? '#041026' : (isCenterEbony ? '#FDE047' : '#0F172A');
+      ctx.fillStyle = active ? '#2B111C' : (isCenterEbony ? '#FEF08A' : '#451A03');
       ctx.font = '900 14.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(KEY_LABELS[k], keyCx, keyCy);
     }
 
-    // Glowing Judgment Line & 3 Target Receptor Slots
+    // Glowing Golden Judgment Line & 3 Target Receptor Slots
     const imminentLane = [false, false, false];
     if (phase === 'playing') {
       for (let i = 0; i < activeChart.length; i++) {
@@ -1614,7 +1675,7 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    ctx.strokeStyle = isFever ? 'rgba(253, 224, 71, 0.58)' : 'rgba(56, 189, 248, 0.55)';
+    ctx.strokeStyle = isFever ? 'rgba(254, 240, 138, 0.68)' : 'rgba(253, 224, 71, 0.58)';
     ctx.lineWidth = 8;
     ctx.beginPath();
     ctx.moveTo(botL - 2, m.judgeY);
@@ -1633,14 +1694,14 @@ export function createDetail(progress, bridge) {
       ctx.save();
       ctx.translate(eJ.cx, m.judgeY);
       if (imminentLane[k] || pop > 0.1) {
-        ctx.fillStyle = isFever ? 'rgba(253, 224, 71, 0.34)' : 'rgba(56, 189, 248, 0.32)';
+        ctx.fillStyle = 'rgba(253, 224, 71, 0.36)';
         roundRectPath(ctx, -slotW * 0.5 - 3, -slotH * 0.5 - 3, slotW + 6, slotH + 6, 8);
         ctx.fill();
       }
-      ctx.fillStyle = '#08142E';
+      ctx.fillStyle = '#2B111C';
       roundRectPath(ctx, -slotW * 0.5, -slotH * 0.5, slotW, slotH, 6);
       ctx.fill();
-      ctx.strokeStyle = (pop > 0.15 || imminentLane[k]) ? '#FFFBEB' : (isFever ? '#FDE047' : '#38BDF8');
+      ctx.strokeStyle = (pop > 0.15 || imminentLane[k]) ? '#FFFBEB' : '#F59E0B';
       ctx.lineWidth = (pop > 0.15 || imminentLane[k]) ? 2.6 : 1.9;
       ctx.stroke();
       ctx.restore();
@@ -1691,50 +1752,59 @@ export function createDetail(progress, bridge) {
     const { safe, cx } = m;
     const hudY = safe.top + 18;
     const isFever = feverTimer > 0;
-    const soundX = Math.min(w - 30, safe.right - 22);
+    const rightEdge = Math.min(w - 10, safe.right - 6);
 
+    // Subtle warm sunset-bronze veil above gameplay safe area so Douyin white status bar & username stay crisp
+    ctx.fillStyle = 'rgba(92, 42, 16, 0.24)';
+    ctx.fillRect(0, 0, w, Math.max(0, safe.top - 4));
+
+    // Top-Left Score Badge (Warm Champagne-Ivory & Gold)
     drawBadge(ctx, safe.left + 52, hudY, `🎹 ${score.toLocaleString()}`, {
-      bg: 'rgba(8, 15, 36, 0.92)',
-      color: '#FDE047',
-      border: '#38BDF8',
+      bg: 'rgba(255, 251, 235, 0.94)',
+      color: '#92400E',
+      border: '#D97706',
       fontSize: 13,
       h: 27,
       padX: 9,
       maxWidth: 102,
     });
 
+    // Top-Right Early Cash-Out Chip (No duplicate sound button! Douyin native 🔊 lives bottom-right)
     if (phase === 'playing') {
-      cashOutRect = drawCashOutChip(ctx, soundX - 72, hudY, '🏆提前结算', {
-        w: 78,
+      cashOutRect = drawCashOutChip(ctx, rightEdge - 42, hudY, '🏆提前结算', {
+        w: 82,
         h: 27,
+        bg: '#FFFBEB',
+        bgBottom: '#FDE68A',
+        border: '#D97706',
+        text: '#78350F',
       });
     } else {
       cashOutRect = null;
     }
 
+    // Roomy Center Movement / FEVER Pill!
     const centerLeft = safe.left + 106;
-    const centerRight = cashOutRect ? (soundX - 72 - 43) : (soundX - 28);
+    const centerRight = cashOutRect ? (rightEdge - 88) : rightEdge;
     const centerPillX = (centerLeft + centerRight) * 0.5;
-    const maxCenterW = Math.max(72, centerRight - centerLeft);
+    const maxCenterW = Math.max(82, centerRight - centerLeft);
     const actLabel = isFever
-      ? `👑FEVER×2 · ${Math.ceil(feverTimer)}s`
+      ? `👑 FEVER×2 · ${Math.ceil(feverTimer)}s`
       : (ACT_INFO[currentAct] || ACT_INFO[1]).label;
 
     if (maxCenterW >= 74) {
       drawBadge(ctx, centerPillX, hudY, actLabel, {
-        bg: (isFever || currentAct === 3) ? 'rgba(180, 83, 9, 0.94)' : 'rgba(8, 15, 36, 0.90)',
-        color: '#FFFBEB',
-        border: (isFever || currentAct === 3) ? '#FDE047' : 'rgba(56, 189, 248, 0.48)',
-        fontSize: 11,
+        bg: (isFever || currentAct === 3) ? '#B45309' : 'rgba(255, 251, 235, 0.94)',
+        color: (isFever || currentAct === 3) ? '#FFFBEB' : '#7C2D12',
+        border: (isFever || currentAct === 3) ? '#FEF08A' : '#F59E0B',
+        fontSize: 11.2,
         h: 27,
         padX: 8,
         maxWidth: maxCenterW,
       });
     }
 
-    soundRect = drawSoundButton(ctx, soundX, hudY, audio.muted);
-
-    // Finite Song Progress Bar + Exact Time Indicator (`00:18 / 00:46`)
+    // Finite Song Progress Bar + Exact Time Indicator (`00:00 / 03:29`)
     const barW = Math.min(safe.width - 16, 344);
     const barX = (w - barW) * 0.5;
     const barY = safe.top + 36;
@@ -1742,30 +1812,30 @@ export function createDetail(progress, bridge) {
       ? clamp(songTime / CROATIAN_DURATION, 0, 1)
       : (phase === 'over' ? 1 : 0);
 
-    ctx.fillStyle = '#0F1E3D';
+    ctx.fillStyle = 'rgba(120, 53, 15, 0.22)';
     roundRectPath(ctx, barX, barY, barW, 6, 3);
     ctx.fill();
     if (songProg > 0) {
       const fillW = Math.max(6, barW * songProg);
-      ctx.fillStyle = (isFever || currentAct === 3) ? '#FDE047' : '#38BDF8';
+      ctx.fillStyle = (isFever || currentAct === 3) ? '#FDE047' : '#D97706';
       roundRectPath(ctx, barX, barY, fillW, 6, 3);
       ctx.fill();
     }
     // Movement milestone ticks on progress bar (Act 2 @ 61.5s, Act 3 @ 124.5s)
     for (const mSec of [61.5, 124.5]) {
       const mx = barX + (mSec / CROATIAN_DURATION) * barW;
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(mx - 0.8, barY - 1, 1.6, 8);
     }
 
     ctx.save();
     ctx.font = '800 10px "PingFang SC", system-ui, sans-serif';
-    ctx.fillStyle = '#CBD5E1';
+    ctx.fillStyle = currentAct === 3 || isFever ? '#FFFBEB' : '#7C2D12';
     ctx.textBaseline = 'top';
     ctx.textAlign = 'left';
     ctx.fillText('《克罗地亚狂想曲》马克西姆原声全曲', barX + 2, barY + 8);
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#FDE047';
+    ctx.fillStyle = currentAct === 3 || isFever ? '#FEF08A' : '#9A3412';
     ctx.fillText(`${formatMMSS(songTime)} / ${formatMMSS(CROATIAN_DURATION)}`, barX + barW - 2, barY + 8);
     ctx.restore();
 
@@ -1778,22 +1848,22 @@ export function createDetail(progress, bridge) {
       for (let i = 0; i < 2; i++) {
         const r = diffPillRects[i];
         const active = diffKey === diffs[i].id;
-        ctx.fillStyle = active ? (i === 0 ? '#38BDF8' : '#FDE047') : '#08122A';
+        ctx.fillStyle = active ? (i === 0 ? '#D97706' : '#E11D48') : 'rgba(255, 251, 235, 0.94)';
         roundRectPath(ctx, r.x, r.y, r.w, r.h, 16);
         ctx.fill();
-        ctx.strokeStyle = active ? '#FFFFFF' : 'rgba(56, 189, 248, 0.48)';
-        ctx.lineWidth = active ? 2.2 : 1.2;
+        ctx.strokeStyle = active ? '#FEF08A' : '#D97706';
+        ctx.lineWidth = active ? 2.2 : 1.4;
         ctx.stroke();
-        ctx.fillStyle = active ? '#041026' : '#E0F2FE';
+        ctx.fillStyle = active ? '#FFFBEB' : '#78350F';
         ctx.font = '900 12.5px "PingFang SC", system-ui, sans-serif';
         ctx.fillText(diffs[i].label, r.x + r.w * 0.5, r.y + r.h * 0.5 + 0.5);
       }
 
       const legY = startBtnRect.y - 28;
       drawBadge(ctx, cx, legY, '🎹 马克西姆原声全曲：点三键卡点 · 金色刮奏一划三连爆!', {
-        bg: '#071026',
-        color: '#FEF08A',
-        border: '#38BDF8',
+        bg: 'rgba(255, 251, 235, 0.95)',
+        color: '#92400E',
+        border: '#D97706',
         fontSize: 11.5,
         h: 27,
         padX: 12,
@@ -1807,15 +1877,22 @@ export function createDetail(progress, bridge) {
       ctx.translate(-cx, -(startBtnRect.y + startBtnRect.h * 0.5));
       drawPillButton(ctx, startBtnRect, '开弹《克罗地亚狂想曲》 ▶', {
         icon: '🎹',
-        bg: '#FDE047',
-        bgBottom: '#D97706',
-        text: '#1E1B4B',
+        bg: '#D97706',
+        bgBottom: '#9A3412',
+        text: '#FFFBEB',
+        border: '#FDE68A',
         fontSize: 18,
         shimmer: uiTime,
       });
       ctx.restore();
 
-      drawFeedFingerCue(ctx, cx, startBtnRect.y + startBtnRect.h + 26, uiTime, '点击任意处立即奏响钢琴神曲!');
+      drawFeedFingerCue(ctx, cx, startBtnRect.y + startBtnRect.h + 26, uiTime, '点击任意处立即奏响钢琴神曲!', {
+        light: true,
+        ringColor: '253, 224, 71',
+        badgeBg: 'rgba(255, 251, 235, 0.96)',
+        badgeColor: '#78350F',
+        badgeBorder: '#D97706',
+      });
       ctx.restore();
       return;
     }
@@ -1831,14 +1908,14 @@ export function createDetail(progress, bridge) {
 
       ctx.font = '900 13px "PingFang SC", system-ui, sans-serif';
       ctx.lineWidth = 4;
-      ctx.strokeStyle = '#04091A';
+      ctx.strokeStyle = '#2B111C';
       ctx.strokeText('COMBO', 0, -17);
-      ctx.fillStyle = isFever ? '#FDE047' : '#67E8F9';
+      ctx.fillStyle = isFever ? '#FDE047' : '#FEF08A';
       ctx.fillText('COMBO', 0, -17);
 
       ctx.font = '900 36px "Arial Black", "PingFang SC", system-ui, sans-serif';
       ctx.lineWidth = 7;
-      ctx.strokeStyle = '#04091A';
+      ctx.strokeStyle = '#2B111C';
       ctx.strokeText(`${combo}`, 0, 8);
       ctx.fillStyle = isFever ? '#FEF08A' : '#FFFFFF';
       ctx.fillText(`${combo}`, 0, 8);
@@ -1861,7 +1938,7 @@ export function createDetail(progress, bridge) {
 
       ctx.font = '900 27px "Arial Black", "PingFang SC", system-ui, sans-serif';
       ctx.lineWidth = 6.5;
-      ctx.strokeStyle = '#04091A';
+      ctx.strokeStyle = '#2B111C';
       ctx.strokeText(centerJudge.text, 0, 0);
       ctx.fillStyle = centerJudge.color;
       ctx.fillText(centerJudge.text, 0, 0);
@@ -1880,9 +1957,9 @@ export function createDetail(progress, bridge) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, stageBanner.timer * 2.5);
       drawBadge(ctx, cx, m.vanishY + 18, stageBanner.text, {
-        bg: '#08122A',
-        color: stageBanner.color,
-        border: '#FDE047',
+        bg: 'rgba(255, 251, 235, 0.96)',
+        color: '#92400E',
+        border: '#D97706',
         fontSize: 12,
         h: 26,
         padX: 12,
@@ -1905,7 +1982,7 @@ export function createDetail(progress, bridge) {
         badge: `${finishTag} · 最高 ${maxCombo} 连击 (${Math.round(hitRate * 100)}%)`,
         subtitle: `PERFECT ${perfectCount} · GREAT ${greatCount} · MISS ${missCount}`,
         img: maestroImg,
-        accent: '#FDE047',
+        accent: '#D97706',
       };
     }
     if (hitRate >= 0.75) {
@@ -1914,7 +1991,7 @@ export function createDetail(progress, bridge) {
         badge: `${finishTag} · 最高 ${maxCombo} 连击 (${Math.round(hitRate * 100)}%)`,
         subtitle: `PERFECT ${perfectCount} · GREAT ${greatCount} · MISS ${missCount}`,
         img: maestroImg,
-        accent: '#38BDF8',
+        accent: '#B45309',
       };
     }
     return {
@@ -1922,7 +1999,7 @@ export function createDetail(progress, bridge) {
       badge: `${finishTag} · 最高 ${maxCombo} 连击 (${Math.round(hitRate * 100)}%)`,
       subtitle: `PERFECT ${perfectCount} · GREAT ${greatCount} · 再弹一曲冲击SSS!`,
       img: maestroImg,
-      accent: '#34D399',
+      accent: '#E11D48',
     };
   }
 
@@ -1944,10 +2021,11 @@ export function createDetail(progress, bridge) {
     if (!layoutReady) layout(w, h);
     const actCfg = ACT_INFO[currentAct] || ACT_INFO[1];
     const isFever = feverTimer > 0;
-    const actSkyTop = isFever ? '#180A30' : actCfg.skyTop;
-    const actSkyMid = isFever ? '#311454' : actCfg.skyMid;
+    const actSkyTop = isFever ? '#FEF08A' : actCfg.skyTop;
+    const actSkyMid = isFever ? '#F59E0B' : actCfg.skyMid;
+    const actSkyBot = isFever ? '#9F1239' : actCfg.skyBot;
 
-    drawCachedBg(ctx, w, h, actSkyTop, '#040714', actSkyMid);
+    drawCachedBg(ctx, w, h, actSkyTop, actSkyBot, actSkyMid);
 
     const m = getHighwayMetrics();
     const clockT = (phase === 'playing' || phase === 'finishing') ? songTime : uiTime;
@@ -1965,7 +2043,7 @@ export function createDetail(progress, bridge) {
     ctx.restore();
 
     if (stageFlash > 0.02) {
-      ctx.fillStyle = `rgba(255, 251, 235, ${stageFlash * 0.14})`;
+      ctx.fillStyle = `rgba(255, 251, 235, ${stageFlash * 0.20})`;
       ctx.fillRect(0, 0, w, h);
     }
 
@@ -1982,6 +2060,7 @@ export function createDetail(progress, bridge) {
         accent: grade.accent,
         btnLabel: '再弹一曲!',
         extraBtnLabel: diffKey === 'easy' ? '🔥 挑战狂想大师谱面' : '🌱 切换轻松畅弹谱面',
+        theme: 'light',
       });
       resultBtnRect = res.btnRect;
       resultExtraBtnRect = res.extraRect;

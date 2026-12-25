@@ -11,14 +11,20 @@ import {
   hitRect,
   roundRectPath,
 } from '../../../shared/canvas-ui.js';
+import { ensureMarketAudio } from '../market-audio.js';
 
-const UP_RED = '#FF2E4D';
-const UP_RED_BRIGHT = '#FF758F';
-const DOWN_GREEN = '#00E676';
-const DOWN_GREEN_BRIGHT = '#6EE7B7';
-const GOLD = '#FACC15';
+// Crisp Daylight Financial White A-Share Palette (红涨绿跌 · 同花顺/东方财富亮盘风)
+const UP_RED = '#E62E3D';
+const UP_RED_DEEP = '#B91C1C';
+const DOWN_GREEN = '#00A86B';
+const DOWN_GREEN_DEEP = '#047857';
+const VWAP_AMBER = '#E68A00';
+const GOLD = '#F59E0B';
 const GOLD_LIGHT = '#FEF08A';
-const MA10_CYAN = '#38BDF8';
+const MA10_BLUE = '#2563EB';
+const INK_DARK = '#0F172A';
+const SLATE_MUTED = '#64748B';
+const CARD_BORDER = '#DCE3EE';
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -50,6 +56,7 @@ function drawDashedLine(ctx, x0, y0, x1, y1, dash = 5, gap = 4) {
 export function createFeed(progress, bridge) {
   const audio = progress.audio || (progress.audio = createAudio('../../shared/sfx/'));
   const assets = progress.assets || (progress.assets = createAssetBank('../../shared/assets/'));
+  const marketAudio = ensureMarketAudio(progress, audio);
   const juice = createJuice();
 
   assets.preload([
@@ -69,7 +76,6 @@ export function createFeed(progress, bridge) {
   let entering = false;
   let ctaRect = { x: 65, y: 610, w: 260, h: 62 };
 
-  // Historical Daily K-Line Series (displayed in lower pane, matching Detail!)
   const dailySeries = [
     { o: 20.6, h: 21.1, l: 20.3, c: 20.9, v: 0.45 },
     { o: 20.9, h: 21.5, l: 20.7, c: 21.4, v: 0.58 },
@@ -161,7 +167,6 @@ export function createFeed(progress, bridge) {
       if (eggyBounce > 0) eggyBounce = Math.max(0, eggyBounce - dt * 4);
       if (boostImpulse > 0) boostImpulse = Math.max(0, boostImpulse - dt * 2.2);
 
-      // Lively ~9 min/sec intraday flow (~26.5s per full day, matching Detail!)
       const dMin = dt * 9.0;
       dayMin += dMin;
       if (dayMin >= DAY_MINUTES - 4) {
@@ -185,18 +190,20 @@ export function createFeed(progress, bridge) {
     pointer(type, pt) {
       if (type !== 'pointerdown') return;
       audio.unlock();
+      marketAudio.preloadAll();
       const m = getLayout(viewW, viewH);
 
       if (hitRect(pt, ctaRect)) {
         if (entering) return;
         entering = true;
         try { if (typeof dy !== 'undefined' && typeof dy.vibrateShort === 'function') dy.vibrateShort({}); } catch (_) {}
-        audio.play('win', 0.72);
+        marketAudio.playSfx('win', 0.82, 1.06);
         bridge.enterDetail();
         setTimeout(() => { entering = false; }, 600);
         return;
       }
 
+      marketAudio.ensureBgm(0.40);
       taps++;
       progress.feedTaps = taps;
       const deltaGain = 188 + taps * 96;
@@ -213,23 +220,28 @@ export function createFeed(progress, bridge) {
       if (pins.length > 8) pins.shift();
 
       try { if (typeof dy !== 'undefined' && typeof dy.vibrateShort === 'function') dy.vibrateShort({}); } catch (_) {}
-      audio.play(isSellCash ? 'win' : 'coin', 0.82, 1.08);
+      if (isSellCash) {
+        marketAudio.playSfx('win', 0.88, 1.05 + Math.min(0.24, taps * 0.04));
+      } else {
+        audio.play('coin', 0.78, 1.12);
+      }
       juice.punch(6, 0, -1, 0.014);
       juice.ring(m.cx, (m.chartTop + m.chartBot) * 0.42, 72, isSellCash ? GOLD : UP_RED);
-      juice.burst(m.cx, (m.chartTop + m.chartBot) * 0.42, 14, [UP_RED, GOLD, '#FFFFFF'], 220, 5.5);
+      juice.burst(m.cx, (m.chartTop + m.chartBot) * 0.42, 14, [UP_RED, GOLD, '#FDE047', '#FFFFFF'], 220, 5.5);
       juice.floatText(
         m.cx,
         m.chartTop + 26,
         isSellCash ? `💰 卖出赚钱落袋 +¥${deltaGain}!` : `🚀 买入加仓易中天 · 正赚 +¥${Math.round(targetEquity - 1000)}!`,
         GOLD_LIGHT,
-        17.5,
+        17.0,
       );
     },
     draw(ctx, w, h) {
       viewW = w;
       viewH = h;
       const m = getLayout(w, h);
-      drawCachedBg(ctx, w, h, '#060913', '#0B1122', '#080D1B');
+      // Crisp Daylight Porcelain-White Financial Terminal Backdrop!
+      drawCachedBg(ctx, w, h, '#F1F5F9', '#E6EDF5', '#EDF2F7');
 
       ctx.save();
       juice.applyShake(ctx, w, h);
@@ -237,44 +249,42 @@ export function createFeed(progress, bridge) {
       const headMaxW = bridge.getSymSafeWidth(m.titleY, 16);
       fillFittedText(ctx, '蛋仔炒股王：1000块闯大A', m.cx, m.titleY, headMaxW, 24, {
         weight: 900,
-        color: '#F8FAFC',
-        strokeColor: 'rgba(6, 9, 19, 0.92)',
-        strokeWidth: 6,
+        color: INK_DARK,
+        strokeColor: '#FFFFFF',
+        strokeWidth: 6.5,
         minSize: 17,
       });
 
-      // Primary Hero Badge: Explicit 持仓 & 浮盈 (or 本金 ¥1,000 before first tap) — 1:1 with Detail!
       const profit = Math.round(targetEquity - 1000);
       const posVal = taps > 0 ? taps * 1000 + profit : 0;
       const assetStr = taps > 0
         ? `持仓 ¥${formatMoney(posVal)} · 浮盈 +¥${profit}`
         : '初始本金 ¥1,000 · 持仓 ¥0 (空仓)';
       drawBadge(ctx, m.cx, m.assetY, assetStr, {
-        bg: 'rgba(15, 23, 42, 0.92)',
-        color: taps > 0 ? GOLD_LIGHT : '#FFFFFF',
-        border: taps > 0 ? UP_RED : GOLD,
-        fontSize: 14.8,
+        bg: '#FFFFFF',
+        color: taps > 0 ? UP_RED_DEEP : INK_DARK,
+        border: taps > 0 ? UP_RED : '#CBD5E1',
+        fontSize: 14.5,
         padX: 15,
         h: 31,
         maxWidth: bridge.getSymSafeWidth(m.assetY, 14),
       });
 
-      // Secondary Line: Stock Name "易中天" + Price & Intraday %
       const dayPct = ((curPrice - PREV_CLOSE) / PREV_CLOSE) * 100;
       const isUp = curPrice >= PREV_CLOSE;
       const col = isUp ? UP_RED : DOWN_GREEN;
-      const brightCol = isUp ? UP_RED_BRIGHT : DOWN_GREEN_BRIGHT;
+      const deepCol = isUp ? UP_RED_DEEP : DOWN_GREEN_DEEP;
       fillFittedText(
         ctx,
         `易中天  ${curPrice.toFixed(2)}  ${dayPct >= 0 ? '+' : ''}${dayPct.toFixed(2)}%`,
         m.cx,
         m.stockY,
         bridge.getSymSafeWidth(m.stockY, 16),
-        12.8,
-        { weight: 800, color: brightCol },
+        13.2,
+        { weight: 900, color: deepCol },
       );
 
-      // Dual-Pane Preview: Upper = 今日分时图, Lower = 日K走势 (matches Detail tonal cards!)
+      // Dual-Pane Elevated White Brokerage Cards
       const plotSymW = bridge.getSymSafeWidth((m.chartTop + m.chartBot) * 0.5, 16);
       const plotL = Math.round(m.cx - plotSymW * 0.5) + 8;
       const plotR = Math.round(m.cx + plotSymW * 0.5) - 8;
@@ -282,17 +292,32 @@ export function createFeed(progress, bridge) {
       const totalH = Math.max(170, m.chartBot - m.chartTop);
       const splitY = m.chartTop + Math.round(totalH * 0.56);
 
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.40)';
-      roundRectPath(ctx, plotL - 6, m.chartTop, plotW + 12, splitY - m.chartTop - 3, 10);
+      // Soft shadows & crisp white cards
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.05)';
+      roundRectPath(ctx, plotL - 5, m.chartTop + 2, plotW + 12, splitY - m.chartTop - 3, 11);
       ctx.fill();
-      roundRectPath(ctx, plotL - 6, splitY + 3, plotW + 12, m.chartBot - splitY - 1, 10);
+      roundRectPath(ctx, plotL - 5, splitY + 5, plotW + 12, m.chartBot - splitY - 1, 11);
       ctx.fill();
 
+      ctx.fillStyle = '#FFFFFF';
+      roundRectPath(ctx, plotL - 6, m.chartTop, plotW + 12, splitY - m.chartTop - 3, 11);
+      ctx.fill();
+      ctx.strokeStyle = CARD_BORDER;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#FFFFFF';
+      roundRectPath(ctx, plotL - 6, splitY + 3, plotW + 12, m.chartBot - splitY - 1, 11);
+      ctx.fill();
+      ctx.strokeStyle = CARD_BORDER;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
       // === UPPER PANE: 今日分时图 ===
-      const mainT = m.chartTop + 14;
+      const mainT = m.chartTop + 16;
       const mainB = splitY - 16;
-      fillFittedText(ctx, '今日分时', plotL + 2, m.chartTop + 8, 52, 8.8, { align: 'left', color: '#94A3B8', weight: 800 });
-      fillFittedText(ctx, `均价 ${curVwap.toFixed(2)}`, plotL + 48, m.chartTop + 8, 72, 8.5, { align: 'left', color: GOLD, weight: 700 });
+      fillFittedText(ctx, '今日分时', plotL + 2, m.chartTop + 9, 52, 8.8, { align: 'left', color: SLATE_MUTED, weight: 800 });
+      fillFittedText(ctx, `均价 ${curVwap.toFixed(2)}`, plotL + 48, m.chartTop + 9, 72, 8.5, { align: 'left', color: VWAP_AMBER, weight: 800 });
       const spanPct = 0.085;
       const hiP = PREV_CLOSE * (1 + spanPct);
       const loP = PREV_CLOSE * (1 - spanPct);
@@ -300,7 +325,7 @@ export function createFeed(progress, bridge) {
       const minToX = (min) => plotL + clamp(min / DAY_MINUTES, 0, 1) * plotW;
       const yZero = priceToY(PREV_CLOSE);
 
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.28)';
+      ctx.strokeStyle = 'rgba(100, 116, 139, 0.38)';
       ctx.lineWidth = 1.1;
       drawDashedLine(ctx, plotL, yZero, plotR, yZero, 5, 4);
 
@@ -310,7 +335,7 @@ export function createFeed(progress, bridge) {
       if (points.length > 0) {
         ctx.save();
         ctx.fillStyle = col;
-        ctx.globalAlpha = 0.12;
+        ctx.globalAlpha = 0.11;
         ctx.beginPath();
         ctx.moveTo(minToX(points[0].min), yZero);
         for (let i = 0; i < points.length; i++) {
@@ -322,8 +347,8 @@ export function createFeed(progress, bridge) {
         ctx.fill();
         ctx.restore();
 
-        ctx.strokeStyle = GOLD;
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = VWAP_AMBER;
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
         for (let i = 0; i < points.length; i++) {
           const px = minToX(points[i].min);
@@ -334,8 +359,8 @@ export function createFeed(progress, bridge) {
         ctx.lineTo(liveX, priceToY(curVwap));
         ctx.stroke();
 
-        ctx.strokeStyle = brightCol;
-        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.3;
         ctx.beginPath();
         for (let i = 0; i < points.length; i++) {
           const px = minToX(points[i].min);
@@ -350,25 +375,25 @@ export function createFeed(progress, bridge) {
           const px = minToX(pins[i].min);
           const py = priceToY(pins[i].price);
           const isSell = pins[i].type === 'S';
-          ctx.fillStyle = isSell ? '#B45309' : UP_RED;
+          ctx.fillStyle = isSell ? '#D97706' : UP_RED;
           ctx.beginPath();
           ctx.arc(px, py, 5.8, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = GOLD_LIGHT;
-          ctx.lineWidth = 1.3;
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 1.5;
           ctx.stroke();
           fillFittedText(ctx, isSell ? 'S' : 'B', px, py + 0.5, 9, 7.8, { weight: 900, color: '#FFFFFF' });
           if (pins[i].tag) {
-            fillFittedText(ctx, pins[i].tag, px, py - 12, 48, 8.5, {
+            fillFittedText(ctx, pins[i].tag, px, py - 12, 48, 8.6, {
               weight: 900,
-              color: GOLD_LIGHT,
-              strokeColor: 'rgba(6, 9, 19, 0.94)',
-              strokeWidth: 2.6,
+              color: UP_RED_DEEP,
+              strokeColor: '#FFFFFF',
+              strokeWidth: 3.2,
             });
           }
         }
 
-        // Compute trailing rider point 22px behind (liveX, liveY) right ON the curve!
+        // Trailing curve-riding Eggy right behind (liveX, liveY)
         let riderX = liveX - 18;
         let riderY = liveY;
         if (points.length > 0) {
@@ -404,12 +429,11 @@ export function createFeed(progress, bridge) {
         const ex = clamp(riderX + Math.sin(lineAng) * normalOff, plotL + 16, plotR - 20);
         const ey = riderY - Math.cos(lineAng) * normalOff;
 
-        // Speed streaks + Saddle gripping directly on the line!
         ctx.save();
         ctx.translate(riderX, riderY);
         ctx.rotate(lineAng);
-        ctx.strokeStyle = GOLD_LIGHT;
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = VWAP_AMBER;
+        ctx.lineWidth = 1.7;
         ctx.beginPath();
         ctx.moveTo(-13, -3);
         ctx.lineTo(-23, -3);
@@ -420,11 +444,11 @@ export function createFeed(progress, bridge) {
         roundRectPath(ctx, -10, -3, 20, 6, 3);
         ctx.fill();
         ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 1.2;
+        ctx.lineWidth = 1.3;
         ctx.stroke();
         ctx.restore();
 
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
         ctx.beginPath();
         ctx.arc(ex, ey + 1, 16, 0, Math.PI * 2);
         ctx.fill();
@@ -434,9 +458,8 @@ export function createFeed(progress, bridge) {
           rot: clamp(lineAng * 0.75, -0.45, 0.45),
         });
 
-        // Leading Glowing Live Price Dot in front of Eggy!
         ctx.fillStyle = col;
-        ctx.globalAlpha = 0.28;
+        ctx.globalAlpha = 0.24;
         ctx.beginPath();
         ctx.arc(liveX, liveY, 7.5 + Math.sin(t * 7.5) * 1.5, 0, Math.PI * 2);
         ctx.fill();
@@ -450,9 +473,9 @@ export function createFeed(progress, bridge) {
         ctx.fill();
 
         drawBadge(ctx, clamp(ex - 4, plotL + 44, plotR - 44), Math.max(mainT + 14, ey - 22), taps > 0 ? `🔥追涨+${profit}!` : '🔥骑线追涨!', {
-          bg: 'rgba(8, 13, 28, 0.90)',
-          color: GOLD_LIGHT,
-          border: GOLD,
+          bg: '#FFF1F2',
+          color: UP_RED_DEEP,
+          border: UP_RED,
           fontSize: 8.6,
           padX: 5.5,
           h: 15.5,
@@ -460,30 +483,29 @@ export function createFeed(progress, bridge) {
           noClamp: true,
         });
 
-        fillFittedText(ctx, '09:30', plotL, splitY - 4, 38, 8.8, { align: 'left', color: '#64748B', weight: 700 });
-        fillFittedText(ctx, '11:30/13:00', (plotL + plotR) * 0.5, splitY - 4, 68, 8.8, { color: '#64748B', weight: 700 });
-        fillFittedText(ctx, '15:00', plotR, splitY - 4, 38, 8.8, { align: 'right', color: '#64748B', weight: 700 });
+        fillFittedText(ctx, '09:30', plotL, splitY - 5, 38, 8.8, { align: 'left', color: SLATE_MUTED, weight: 700 });
+        fillFittedText(ctx, '11:30/13:00', (plotL + plotR) * 0.5, splitY - 5, 68, 8.8, { color: SLATE_MUTED, weight: 700 });
+        fillFittedText(ctx, '15:00', plotR, splitY - 5, 38, 8.8, { align: 'right', color: SLATE_MUTED, weight: 700 });
 
         if (taps === 0) {
-          drawFeedFingerCue(ctx, clamp(liveX + 18, plotL + 70, plotR - 64), liveY + 14, t, '点一下试买易中天');
+          drawFeedFingerCue(ctx, clamp(liveX + 18, plotL + 70, plotR - 64), liveY + 14, t, '点一下试买易中天', {
+            light: true,
+            ringColor: '230, 46, 61',
+            badgeBg: 'rgba(255, 255, 255, 0.96)',
+            badgeColor: UP_RED_DEEP,
+            badgeBorder: UP_RED,
+          });
         }
       }
 
       // === LOWER PANE: 过往+今日实时日K图 ===
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(plotL, splitY + 3);
-      ctx.lineTo(plotR, splitY + 3);
-      ctx.stroke();
+      fillFittedText(ctx, '日K走势', plotL + 2, splitY + 13, 48, 8.8, { align: 'left', color: SLATE_MUTED, weight: 800 });
+      fillFittedText(ctx, 'MA5', plotL + 48, splitY + 13, 30, 8.5, { align: 'left', color: VWAP_AMBER, weight: 800 });
+      fillFittedText(ctx, 'MA10', plotL + 76, splitY + 13, 34, 8.5, { align: 'left', color: MA10_BLUE, weight: 800 });
 
-      fillFittedText(ctx, '日K走势', plotL + 2, splitY + 12, 48, 8.8, { align: 'left', color: '#94A3B8', weight: 800 });
-      fillFittedText(ctx, 'MA5', plotL + 48, splitY + 12, 30, 8.5, { align: 'left', color: GOLD, weight: 800 });
-      fillFittedText(ctx, 'MA10', plotL + 76, splitY + 12, 34, 8.5, { align: 'left', color: MA10_CYAN, weight: 800 });
-
-      const kTop = splitY + 20;
+      const kTop = splitY + 21;
       const kBot = m.chartBot - 16;
-      const vBot = m.chartBot - 2;
+      const vBot = m.chartBot - 3;
       const allDays = dailySeries.concat([{
         o: PREV_CLOSE * 0.992,
         h: Math.max(PREV_CLOSE * 1.01, curPrice),
@@ -503,7 +525,7 @@ export function createFeed(progress, bridge) {
         if (c.live) {
           ctx.save();
           ctx.fillStyle = cCol;
-          ctx.globalAlpha = 0.15;
+          ctx.globalAlpha = 0.12;
           ctx.fillRect(kx - bodyW, kTop, bodyW * 2, kBot - kTop);
           ctx.restore();
         }
@@ -519,15 +541,14 @@ export function createFeed(progress, bridge) {
         ctx.fillRect(kx - bodyW * 0.5, topB, bodyW, Math.max(2, Math.abs(mapKy(c.c) - mapKy(c.o))));
 
         ctx.save();
-        ctx.globalAlpha = c.live ? 0.80 : 0.45;
+        ctx.globalAlpha = c.live ? 0.78 : 0.42;
         const vh = Math.max(2, 11 * c.v);
         ctx.fillRect(kx - bodyW * 0.42, vBot - vh, bodyW * 0.84, vh);
         ctx.restore();
       }
 
-      // MA5 on Lower Daily K
-      ctx.strokeStyle = GOLD;
-      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = VWAP_AMBER;
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
       for (let i = 0; i < allDays.length; i++) {
         let s = 0;
@@ -543,8 +564,8 @@ export function createFeed(progress, bridge) {
       drawPillButton(ctx, ctaRect, '进入易中天实盘', {
         icon: '📈',
         bg: UP_RED,
-        bgBottom: '#BE123C',
-        border: GOLD_LIGHT,
+        bgBottom: UP_RED_DEEP,
+        border: '#FECDD3',
         text: '#FFFFFF',
         fontSize: 19.5,
         shimmer: t,
@@ -553,6 +574,8 @@ export function createFeed(progress, bridge) {
       juice.draw(ctx);
       ctx.restore();
     },
-    cancel() {},
+    cancel() {
+      marketAudio.stopBgm();
+    },
   };
 }

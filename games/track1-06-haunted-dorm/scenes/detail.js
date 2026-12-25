@@ -475,6 +475,7 @@ export function createDetail(progress, bridge) {
   let camX = 0;
   let camY = 0;
   let heartbeatCooldown = 0;
+  let footstepCooldown = 0;
   let ambientCreakCooldown = 4.8;
   let lightningFlash = 0;
 
@@ -515,13 +516,13 @@ export function createDetail(progress, bridge) {
    */
   const bfsVisited = new Int16Array(GRID_N * GRID_N);
   const bfsFirstStep = new Int16Array(GRID_N * GRID_N);
+  const bfsParent = new Int16Array(GRID_N * GRID_N);
   const bfsQueue = new Int16Array(GRID_N * GRID_N);
 
   function getBfsNextCellCenter(fromX, fromY, toX, toY) {
     const s = worldToCell(fromX, fromY);
     let g = worldToCell(toX, toY);
 
-    // If goal cell is inside a currently locked room, snap goal to that room's outside corridor cell!
     const gRoom = roomCellOwner[g.r * GRID_N + g.c];
     if (gRoom && gRoom.doorLocked) {
       g = { c: gRoom.outCell.c, r: gRoom.outCell.r };
@@ -567,6 +568,54 @@ export function createDetail(progress, bridge) {
     }
     const fb = cellCenter(s.c, s.r);
     return { x: fb.x, y: fb.y, sameCell: true };
+  }
+
+  function getBfsEscapeTrail(fromX, fromY, toX, toY, maxSteps = 4) {
+    const s = worldToCell(fromX, fromY);
+    const g = worldToCell(toX, toY);
+    const startIdx = s.r * GRID_N + s.c;
+    const goalIdx = g.r * GRID_N + g.c;
+    if (startIdx === goalIdx) return [];
+
+    bfsVisited.fill(-1);
+    bfsParent.fill(-1);
+    let head = 0;
+    let tail = 0;
+    bfsVisited[startIdx] = 0;
+    bfsQueue[tail++] = startIdx;
+
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    while (head < tail) {
+      const cur = bfsQueue[head++];
+      if (cur === goalIdx) break;
+      const cr = Math.floor(cur / GRID_N);
+      const cc = cur % GRID_N;
+      for (let d = 0; d < 4; d++) {
+        const nc = cc + dirs[d][0];
+        const nr = cr + dirs[d][1];
+        if (isEdgeBlocked(cc, cr, nc, nr, true)) continue;
+        const nIdx = nr * GRID_N + nc;
+        if (bfsVisited[nIdx] !== -1) continue;
+        bfsVisited[nIdx] = bfsVisited[cur] + 1;
+        bfsParent[nIdx] = cur;
+        bfsQueue[tail++] = nIdx;
+      }
+    }
+    if (bfsParent[goalIdx] === -1) return [];
+    const rev = [];
+    let cur = goalIdx;
+    while (cur !== -1 && cur !== startIdx) {
+      rev.push(cur);
+      cur = bfsParent[cur];
+    }
+    rev.reverse();
+    const out = [];
+    const lim = Math.min(maxSteps, rev.length);
+    for (let i = 0; i < lim; i++) {
+      const idx = rev[i];
+      out.push(cellCenter(idx % GRID_N, Math.floor(idx / GRID_N)));
+    }
+    return out;
   }
 
   function buildThinWallDormitory() {
@@ -1144,12 +1193,17 @@ export function createDetail(progress, bridge) {
             rm.wasScratched = true;
             lightningFlash = 0.55;
             horrorAudio.playSfx('claw', 0.92, 1.0);
-            juice.punch(5.5, 1, 0, 0.012);
-            juice.burst(rm.doorMid.x - camX, rm.doorMid.y - camY, 9, ['#EF4444', '#FACC15', '#FFFFFF'], 140, 4);
+            juice.hitStop(0.028);
+            juice.punch(6.0, 1, 0, 0.014);
+            juice.slash(rm.doorMid.x - camX, rm.doorMid.y - camY, -0.35, 38, '#FDE047', 4.5, true);
+            juice.burst(rm.doorMid.x - camX, rm.doorMid.y - camY, 12, ['#FDE047', '#FB923C', '#EF4444', '#FFFFFF'], 165, 4.2);
           } else if (h.scratchCount === 1 && h.inspectTimer <= 0.36) {
             h.scratchCount = 2;
-            horrorAudio.playSfx('claw', 0.84, 0.90);
-            juice.punch(5.0, -1, 0, 0.012);
+            horrorAudio.playSfx('claw', 0.86, 0.92);
+            juice.hitStop(0.026);
+            juice.punch(5.5, -1, 0, 0.013);
+            juice.slash(rm.doorMid.x - camX, rm.doorMid.y - camY, 0.32, 34, '#FB923C', 4.2, true);
+            juice.burst(rm.doorMid.x - camX, rm.doorMid.y - camY, 10, ['#FDE047', '#FB923C', '#FFFFFF'], 150, 3.8);
           }
           if (h.inspectTimer <= 0) {
             foolCount++;
@@ -1289,12 +1343,13 @@ export function createDetail(progress, bridge) {
     t += dt;
     if (banner.timer > 0) banner.timer = Math.max(0, banner.timer - dt);
     if (lightningFlash > 0) lightningFlash = Math.max(0, lightningFlash - dt * 2.2);
+    const simDt = juice.consumeDt(dt);
     juice.update(dt);
 
     for (let i = 0; i < mistParticles.length; i++) {
       const mp = mistParticles[i];
-      mp.x += mp.vx * dt;
-      mp.y += mp.vy * dt;
+      mp.x += mp.vx * simDt;
+      mp.y += mp.vy * simDt;
       if (mp.x < PAD + 20) mp.x = PAD + BLD_SIZE - 25;
       if (mp.x > PAD + BLD_SIZE - 20) mp.x = PAD + 25;
       if (mp.y < PAD + 20) mp.y = PAD + BLD_SIZE - 25;
@@ -1303,16 +1358,16 @@ export function createDetail(progress, bridge) {
     for (let i = 0; i < rooms.length; i++) {
       const rm = rooms[i];
       const target = rm.doorLocked ? 1 : 0;
-      rm.doorAnim += (target - rm.doorAnim) * (1 - Math.exp(-16 * dt));
+      rm.doorAnim += (target - rm.doorAnim) * (1 - Math.exp(-16 * simDt));
     }
 
     if (gameState !== 'playing') return;
 
     if (!timerStarted && t >= 1.4) timerStarted = true;
-    if (timerStarted) elapsedSec += dt;
+    if (timerStarted) elapsedSec += simDt;
 
-    if (player.speedBoostTimer > 0) player.speedBoostTimer = Math.max(0, player.speedBoostTimer - dt);
-    if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dt);
+    if (player.speedBoostTimer > 0) player.speedBoostTimer = Math.max(0, player.speedBoostTimer - simDt);
+    if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - simDt);
 
     if (!player.sleeping) {
       let mx = 0;
@@ -1346,13 +1401,20 @@ export function createDetail(progress, bridge) {
         player.vx = (mx / len) * spd;
         player.vy = (my / len) * spd;
         if (Math.abs(player.vx) > 8) player.facingX = player.vx >= 0 ? 1 : -1;
-        player.runAnim += dt * (player.speedBoostTimer > 0 ? 16 : 11);
-        player.x += player.vx * dt;
-        player.y += player.vy * dt;
+        player.runAnim += simDt * (player.speedBoostTimer > 0 ? 16 : 11);
+        player.x += player.vx * simDt;
+        player.y += player.vy * simDt;
         resolveCircleThinWalls(player, PLAYER_R, true);
+        // Subtle stealth footstep taps on dormitory corridor tiles
+        footstepCooldown -= simDt;
+        if (footstepCooldown <= 0) {
+          audio.play('click', 0.14, 0.72 + Math.random() * 0.14);
+          footstepCooldown = player.speedBoostTimer > 0 ? 0.19 : 0.27;
+        }
       } else {
         player.vx = 0;
         player.vy = 0;
+        footstepCooldown = Math.min(footstepCooldown, 0.08);
       }
 
       revealNearbyRooms();
@@ -1360,7 +1422,7 @@ export function createDetail(progress, bridge) {
       // Auto-sleep convenience when walking directly onto an intact bed!
       const onBedRoom = findNearestAvailableBedRoom(24, false);
       if (onBedRoom) {
-        player.bedHoldTimer = (player.bedHoldTimer || 0) + dt;
+        player.bedHoldTimer = (player.bedHoldTimer || 0) + simDt;
         if (player.bedHoldTimer >= 0.28) {
           player.bedHoldTimer = 0;
           enterBedSleep(onBedRoom);
@@ -1412,7 +1474,7 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    updateHunters(dt);
+    updateHunters(simDt);
     updateCamera();
   }
 
@@ -1527,11 +1589,23 @@ export function createDetail(progress, bridge) {
         const tx = PAD + c * CELL;
         const ty = PAD + r * CELL;
         const checker = (c + r) % 2 === 0;
-        ctx.fillStyle = checker ? '#24344D' : '#1F2D43';
+        ctx.fillStyle = checker ? '#23344F' : '#1E2D44';
         ctx.fillRect(tx, ty, CELL, CELL);
         ctx.strokeStyle = '#152033';
         ctx.lineWidth = 1;
         ctx.strokeRect(tx, ty, CELL, CELL);
+
+        // Diagonal pale moonlight window shafts across corridor rows (cold silver-blue contrast)
+        if ((r === 2 || r === 5 || r === 8) && (c === 2 || c === 4 || c === 7)) {
+          ctx.fillStyle = 'rgba(186, 230, 253, 0.085)';
+          ctx.beginPath();
+          ctx.moveTo(tx + 8, ty + 2);
+          ctx.lineTo(tx + 44, ty + 2);
+          ctx.lineTo(tx + 64, ty + CELL - 2);
+          ctx.lineTo(tx + 28, ty + CELL - 2);
+          ctx.closePath();
+          ctx.fill();
+        }
 
         // Architectural floor cracks & eerie hallway scratch details
         if ((c * 5 + r * 9) % 7 === 0) {
@@ -1584,7 +1658,41 @@ export function createDetail(progress, bridge) {
       strokeWidth: 3,
     });
 
-    // 2. Furnished 2x2 Dormitory Rooms (Authentic *猛鬼宿舍* Wood-Plank Interiors!)
+    // BFS Emerald Corridor Escape Chevrons (visible on opening 5.5s & while speed-boosted!)
+    if (!player.sleeping && (elapsedSec < 5.5 || player.speedBoostTimer > 0)) {
+      const trail = getBfsEscapeTrail(player.x, player.y, exitZone.cx, exitZone.cy, 4);
+      const trailFade = player.speedBoostTimer > 0
+        ? 0.92
+        : clamp(1 - Math.max(0, elapsedSec - 3.8) / 1.7, 0.15, 0.85);
+      for (let k = 0; k < trail.length; k++) {
+        const pt = trail[k];
+        const prev = k === 0 ? { x: player.x, y: player.y } : trail[k - 1];
+        const ang = Math.atan2(pt.y - prev.y, pt.x - prev.x);
+        const pulse = 0.52 + Math.sin(t * 6.5 - k * 1.1) * 0.35;
+        ctx.save();
+        ctx.translate(pt.x, pt.y);
+        ctx.rotate(ang);
+        ctx.strokeStyle = `rgba(52, 211, 153, ${(pulse * trailFade).toFixed(3)})`;
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-7, -7);
+        ctx.lineTo(3, 0);
+        ctx.lineTo(-7, 7);
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(167, 243, 208, ${(pulse * trailFade * 0.72).toFixed(3)})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(1, -5.5);
+        ctx.lineTo(9, 0);
+        ctx.lineTo(1, 5.5);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 2. Furnished 2x2 Dormitory Rooms (Cold-Moon Corridor vs Warm Honey-Oak Safe Room Lighting!)
     for (let i = 0; i < rooms.length; i++) {
       const rm = rooms[i];
       const sleepingHere = player.sleeping && player.sleepRoom === rm;
@@ -1615,10 +1723,10 @@ export function createDetail(progress, bridge) {
           color: '#94A3B8',
         });
       } else if (rm.hasBed) {
-        // Warm Furnished Bed Dormitory Room
-        ctx.fillStyle = sleepingHere ? '#2B3556' : '#3A2F4E';
+        // Warm Honey-Oak Furnished Safe Dormitory Room bathed in tungsten bedside lamp glow!
+        ctx.fillStyle = sleepingHere ? '#473324' : '#573E2B';
         ctx.fillRect(rm.x, rm.y, rm.w, rm.h);
-        ctx.strokeStyle = 'rgba(20, 15, 32, 0.42)';
+        ctx.strokeStyle = 'rgba(36, 20, 10, 0.42)';
         ctx.lineWidth = 1;
         for (let py = rm.y + 15; py < rm.y + rm.h; py += 15) {
           ctx.beginPath();
@@ -1626,13 +1734,28 @@ export function createDetail(progress, bridge) {
           ctx.lineTo(rm.x + rm.w - 3, py);
           ctx.stroke();
         }
-        // Soft bedside dorm rug
-        ctx.fillStyle = 'rgba(129, 140, 248, 0.18)';
+        // Warm amber-tungsten floor glow bounded strictly inside room walls (never bleeds past outer masonry!)
+        ctx.fillStyle = sleepingHere ? 'rgba(251, 191, 36, 0.10)' : 'rgba(251, 191, 36, 0.16)';
+        roundRectPath(ctx, rm.x + 4, rm.y + 4, rm.w - 8, rm.h - 8, 6);
+        ctx.fill();
+        const lampGx = clamp(rm.desk.x + 12, rm.x + 28, rm.x + rm.w - 28);
+        const lampGy = clamp(rm.desk.y + 6, rm.y + 28, rm.y + rm.h - 28);
+        ctx.fillStyle = sleepingHere ? 'rgba(254, 240, 138, 0.09)' : 'rgba(254, 240, 138, 0.16)';
+        ctx.beginPath();
+        ctx.arc(lampGx, lampGy, 24, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cozy amber-terracotta dorm bedside rug
+        ctx.fillStyle = sleepingHere ? 'rgba(56, 189, 248, 0.22)' : 'rgba(245, 158, 11, 0.26)';
         roundRectPath(ctx, rm.x + rm.w * 0.5 - 22, rm.y + rm.h * 0.5 - 16, 44, 52, 7);
         ctx.fill();
+        ctx.strokeStyle = sleepingHere ? 'rgba(125, 211, 252, 0.35)' : 'rgba(253, 224, 71, 0.35)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
         // Dorm study desk & warm lamp
         drawDormDeskWorld(ctx, rm.desk.x, rm.desk.y);
-        drawCobweb(ctx, rm.x + 5, rm.y + 5, 18, 1, 1);
+        drawCobweb(ctx, rm.x + 5, rm.y + 5, 16, 1, 1);
 
         fillFittedText(
           ctx,
@@ -1643,19 +1766,19 @@ export function createDetail(progress, bridge) {
           11.2,
           {
             weight: 900,
-            color: sleepingHere ? '#7DD3FC' : '#FDE047',
-            strokeColor: '#0F172A',
-            strokeWidth: 3,
+            color: sleepingHere ? '#BAE6FD' : '#FEF08A',
+            strokeColor: '#2A180C',
+            strokeWidth: 3.2,
           },
         );
         if (rm.bed) {
           drawDormBedWorld(ctx, rm.bed, rm, sleepingHere, t);
         }
       } else {
-        // Haunted Empty Supply Dormitory Room
-        ctx.fillStyle = '#1F3144';
+        // Haunted Cold Teal-Slate Empty Supply Dormitory Room (eerie contrast vs warm safe room!)
+        ctx.fillStyle = '#1B3140';
         ctx.fillRect(rm.x, rm.y, rm.w, rm.h);
-        ctx.strokeStyle = 'rgba(12, 22, 34, 0.48)';
+        ctx.strokeStyle = 'rgba(10, 24, 34, 0.52)';
         ctx.lineWidth = 1;
         for (let py = rm.y + 15; py < rm.y + rm.h; py += 15) {
           ctx.beginPath();
@@ -1663,6 +1786,16 @@ export function createDetail(progress, bridge) {
           ctx.lineTo(rm.x + rm.w - 3, py);
           ctx.stroke();
         }
+        // Subtle dashed crimson no-bed warning ring in room center
+        ctx.save();
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.36)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(rm.x + rm.w * 0.5, rm.y + rm.h * 0.54, 30, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
         drawCobweb(ctx, rm.x + 5, rm.y + 5, 22, 1, 1);
         drawCobweb(ctx, rm.x + rm.w - 5, rm.y + rm.h - 5, 18, -1, -1);
         drawClawScratch(ctx, rm.x + rm.w * 0.35, rm.y + rm.h * 0.72, 0.38);
@@ -1804,7 +1937,7 @@ export function createDetail(progress, bridge) {
       });
     }
 
-    // 7. Fierce Ghosts (with crimson dread aura, afterimages, glowing red eyes & status tag)
+    // 7. Fierce Ghosts (with crimson dread aura, afterimages, glowing red eyes & inspect countdown sparks!)
     for (let i = 0; i < hunters.length; i++) {
       const h = hunters[i];
       for (let tr = 0; tr < h.trail.length; tr++) {
@@ -1818,6 +1951,32 @@ export function createDetail(progress, bridge) {
       ctx.beginPath();
       ctx.arc(h.x, h.y + 2, 25 + Math.sin(t * 7 + i) * 2.5, 0, Math.PI * 2);
       ctx.fill();
+
+      // Door-inspection countdown arc + crackling welding sparks on the iron door!
+      if (h.state === 'inspect_door' && h.inspectTimer > 0 && h.targetRoom) {
+        const pct = clamp(h.inspectTimer / 1.05, 0, 1);
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.88)';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, 31, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * pct);
+        ctx.stroke();
+
+        // Flickering welding spark filaments at the iron door seam
+        const dm = h.targetRoom.doorMid;
+        if (Math.sin(t * 28 + i) > 0.15) {
+          ctx.strokeStyle = '#FDE047';
+          ctx.lineWidth = 2;
+          for (let sp = 0; sp < 4; sp++) {
+            const ang = (sp * 1.55) + (t * 9);
+            const r1 = 4;
+            const r2 = 12 + (sp % 2) * 6;
+            ctx.beginPath();
+            ctx.moveTo(dm.x + Math.cos(ang) * r1, dm.y + Math.sin(ang) * r1);
+            ctx.lineTo(dm.x + Math.cos(ang) * r2, dm.y + Math.sin(ang) * r2);
+            ctx.stroke();
+          }
+        }
+      }
 
       drawSprite(ctx, assets.getHunter(h.id), h.x, h.y, 56, 56, {
         flipX: h.facingX < 0,
@@ -1833,15 +1992,19 @@ export function createDetail(progress, bridge) {
 
       const tag = h.state === 'stunned'
         ? '💫 拍晕中!'
-        : (h.state === 'chase' ? `🚨 ${h.name}·追击!` : (h.state === 'retreat' ? '离开中…' : `👁️ ${h.name}`));
+        : (h.state === 'inspect_door'
+          ? `🚪 挠门查房 ${Math.max(0, h.inspectTimer).toFixed(1)}s`
+          : (h.state === 'chase' ? `🚨 ${h.name}·追击!` : (h.state === 'retreat' ? '离开中…' : `👁️ ${h.name}`)));
       drawBadge(ctx, h.x, h.y - 34, tag, {
-        bg: h.state === 'chase' ? 'rgba(153, 27, 27, 0.95)' : 'rgba(15, 23, 42, 0.90)',
-        color: h.state === 'chase' ? '#FEF08A' : '#FCA5A5',
-        border: h.state === 'chase' ? '#EF4444' : '#7F1D1D',
+        bg: h.state === 'chase'
+          ? 'rgba(153, 27, 27, 0.95)'
+          : (h.state === 'inspect_door' ? 'rgba(146, 64, 14, 0.95)' : 'rgba(15, 23, 42, 0.90)'),
+        color: h.state === 'chase' || h.state === 'inspect_door' ? '#FEF08A' : '#FCA5A5',
+        border: h.state === 'chase' ? '#EF4444' : (h.state === 'inspect_door' ? '#F59E0B' : '#7F1D1D'),
         fontSize: 10,
         padX: 6,
         h: 19,
-        maxWidth: 112,
+        maxWidth: 118,
       });
     }
 
@@ -1911,7 +2074,7 @@ export function createDetail(progress, bridge) {
       const rh = (rm.r1 - rm.r0 + 1) * cell;
       ctx.fillStyle = !rm.discovered
         ? 'rgba(100, 116, 139, 0.45)'
-        : (rm.hasBed && !rm.bedBroken ? 'rgba(56, 189, 248, 0.65)' : 'rgba(248, 113, 113, 0.45)');
+        : (rm.hasBed && !rm.bedBroken ? 'rgba(251, 191, 36, 0.72)' : 'rgba(248, 113, 113, 0.48)');
       ctx.fillRect(rx, ry, rw, rh);
     }
 
@@ -1952,14 +2115,90 @@ export function createDetail(progress, bridge) {
     ctx.arc(mx + (player.x - PAD) * scale, my + (player.y - PAD) * scale, 3.2, 0, Math.PI * 2);
     ctx.fill();
 
-    fillFittedText(ctx, '🧭 宿舍地图 (绿=出口)', mx + mapSz * 0.5, my + mapSz + 8.5, mapSz + 4, 8.8, {
+    fillFittedText(ctx, '🧭 宿舍地图 (黄=安全房)', mx + mapSz * 0.5, my + mapSz + 8.5, mapSz + 4, 8.6, {
       weight: 800,
       color: '#CBD5E1',
     });
     ctx.restore();
   }
 
-  function drawHud(ctx, w) {
+  /**
+   * Off-screen Fierce Ghost directional danger radar arrows along viewport safe borders!
+   * Prevents blind corner ambushes while preserving horror tension.
+   */
+  function drawOffscreenGhostArrows(ctx, w, h, safe) {
+    const minX = safe.left + 32;
+    const maxX = safe.right - 32;
+    const minY = safe.top + 88;
+    const maxY = safe.bottom - 86;
+    const midX = w * 0.5;
+    const midY = (minY + maxY) * 0.5;
+
+    for (let i = 0; i < hunters.length; i++) {
+      const hu = hunters[i];
+      const sx = hu.x - camX;
+      const sy = hu.y - camY;
+      const onScreen = sx >= safe.left + 8 && sx <= safe.right - 8 && sy >= safe.top + 42 && sy <= safe.bottom - 62;
+      if (onScreen) continue;
+
+      const dist = hypot2(hu.x, hu.y, player.x, player.y);
+      const isChase = hu.state === 'chase';
+      if (!isChase && dist > 360) continue;
+
+      const ang = Math.atan2(sy - midY, sx - midX);
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      let tEdge = 1e9;
+      if (cos > 0.001) tEdge = Math.min(tEdge, (maxX - midX) / cos);
+      else if (cos < -0.001) tEdge = Math.min(tEdge, (minX - midX) / cos);
+      if (sin > 0.001) tEdge = Math.min(tEdge, (maxY - midY) / sin);
+      else if (sin < -0.001) tEdge = Math.min(tEdge, (minY - midY) / sin);
+
+      let ax = clamp(midX + cos * tEdge, minX, maxX);
+      let ay = clamp(midY + sin * tEdge, minY, maxY);
+      // Keep clear of top-right radar minimap
+      if (ax > safe.right - 104 && ay < safe.top + 148) {
+        ay = safe.top + 154;
+      }
+
+      const meters = Math.max(1, Math.round(dist / 28));
+      const pulse = 0.78 + Math.sin(t * (isChase ? 11 : 6) + i) * 0.22;
+
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      // Directional pointer triangle
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.rotate(ang);
+      ctx.fillStyle = isChase ? '#EF4444' : '#F97316';
+      ctx.beginPath();
+      ctx.moveTo(15, 0);
+      ctx.lineTo(3, -8);
+      ctx.lineTo(3, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#FEF08A';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+
+      // Compact distance badge tucked slightly inward from the triangle
+      const bx = clamp(ax - cos * 22, safe.left + 44, safe.right - 44);
+      const by = clamp(ay - sin * 18, safe.top + 88, safe.bottom - 88);
+      drawBadge(ctx, bx, by, isChase ? `🚨 ${meters}m` : `👁️ ${meters}m`, {
+        bg: isChase ? 'rgba(153, 27, 27, 0.94)' : 'rgba(124, 45, 18, 0.90)',
+        color: '#FEF08A',
+        border: isChase ? '#EF4444' : '#FB923C',
+        fontSize: 9.8,
+        h: 19,
+        padX: 6,
+        maxWidth: 68,
+      });
+      ctx.restore();
+    }
+  }
+
+  function drawHud(ctx, w, h) {
     const safe = bridge.getSafeRect();
     const cx = w * 0.5;
     computeHudRects();
@@ -2006,6 +2245,11 @@ export function createDetail(progress, bridge) {
 
     // Thin-Wall Architectural Minimap Radar
     drawThinWallMinimap(ctx, safe);
+
+    // Off-screen Ghost Danger Radar Arrows
+    if (gameState === 'playing') {
+      drawOffscreenGhostArrows(ctx, w, h, safe);
+    }
 
     // Floating Guidance Banner positioned cleanly to the left of the top-right radar minimap
     if (banner.timer > 0) {
@@ -2139,7 +2383,7 @@ export function createDetail(progress, bridge) {
       juice.draw(ctx);
       ctx.restore();
 
-      drawHud(ctx, w);
+      drawHud(ctx, w, h);
 
       if (gameState !== 'playing') {
         const end = buildEndingInfo();
