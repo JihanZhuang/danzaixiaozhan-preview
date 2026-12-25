@@ -152,7 +152,7 @@ export const GAMES_CATALOG = [
     short: '1000块闯大A',
     engine: 'Canvas 2D',
     icon: '📈',
-    desc: '极简无边框全屏大A红涨绿跌实时K线！1000块本金不限时持续跑盘，「买入 / 卖出」双键即时操盘，一键生成「操作次数 · 收益金额 · 收益率」晒单分享卡！',
+    desc: '实盘操盘「易中天」！舒缓节奏不乱跳，支持「分时(带近18日走势) / 5日 / 日K」自由切换与1x/2x调速，买入1k/卖出1k/全仓买/全仓卖、支持融资负资产翻盘与战绩晒单！',
     path: 'games/track2-08-ashare-king/index.html',
   },
   {
