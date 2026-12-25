@@ -185,6 +185,7 @@ export function createFeed(progress, bridge) {
       if (hitRect(pt, ctaRect)) {
         if (entering) return;
         entering = true;
+        try { if (typeof dy !== 'undefined' && typeof dy.vibrateShort === 'function') dy.vibrateShort({}); } catch (_) {}
         audio.play('win', 0.72);
         bridge.enterDetail();
         setTimeout(() => { entering = false; }, 600);
@@ -199,6 +200,7 @@ export function createFeed(progress, bridge) {
       pins.push({ min: dayMin, price: curPrice });
       if (pins.length > 8) pins.shift();
 
+      try { if (typeof dy !== 'undefined' && typeof dy.vibrateShort === 'function') dy.vibrateShort({}); } catch (_) {}
       audio.play('coin', 0.82, 1.08);
       juice.punch(6, 0, -1, 0.014);
       juice.ring(m.cx, (m.chartTop + m.chartBot) * 0.42, 72, UP_RED);
