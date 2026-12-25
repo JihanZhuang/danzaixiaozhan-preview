@@ -4,6 +4,8 @@
  * - Clamps dt <= 0.05s to keep physics/timers stable across hide/show.
  * - Supports real Feed <-> Detail scene switching (scenes/feed.js & scenes/detail.js).
  */
+import { setCtxLogicalSize } from './canvas-ui.js';
+
 export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = 'detail' }) {
   if (typeof window !== 'undefined' && !window.dy) {
     try {
@@ -155,6 +157,7 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
     canvas.width = Math.round(rw * state.dpr);
     canvas.height = Math.round(rh * state.dpr);
     const eff = state.dpr * uiScale;
+    setCtxLogicalSize(ctx, state.width, state.height);
     ctx.setTransform(eff, 0, 0, eff, 0, 0);
     if (state.active && typeof state.active.layout === 'function') {
       state.active.layout(state.width, state.height, bridge);
@@ -173,11 +176,14 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
   }
 
   function prepareCleanFrame() {
+    setCtxLogicalSize(ctx, state.width, state.height);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
     ctx.shadowBlur = 0;
     ctx.shadowColor = 'rgba(0,0,0,0)';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = '#0B1020';
     ctx.fillRect(0, 0, canvas.width, canvas.height);

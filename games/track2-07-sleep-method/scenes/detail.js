@@ -11,6 +11,7 @@ import {
   drawSoundButton,
   drawSprite,
   drawZeigarnikBar,
+  fillFittedText,
   hitRect,
   roundRectPath,
 } from '../../../shared/canvas-ui.js';
@@ -902,14 +903,16 @@ export function createDetail(progress, bridge) {
 
     if (!hz.smashed) {
       ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
-      roundRectPath(ctx, -46, -hz.r - 21, 92, 17, 8.5);
+      roundRectPath(ctx, -48, -hz.r - 21, 96, 17, 8.5);
       ctx.fill();
       ctx.strokeStyle = hz.spec.rim;
       ctx.lineWidth = 1.2;
       ctx.stroke();
-      ctx.fillStyle = '#FFFBEB';
-      ctx.font = '800 10px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
-      ctx.fillText(hz.spec.tag, 0, -hz.r - 12.5, 86);
+      fillFittedText(ctx, hz.spec.tag, 0, -hz.r - 12.5, 88, 10, {
+        weight: 800,
+        color: '#FFFBEB',
+        minSize: 8.5,
+      });
     }
     ctx.restore();
   }
@@ -1165,18 +1168,17 @@ export function createDetail(progress, bridge) {
     ctx.fillStyle = godSleepTimer > 0 ? '#FACC15' : (surfing ? '#34D399' : '#38BDF8');
     roundRectPath(ctx, barX + 2, row3Y - 6, Math.max(12, (barW - 4) * fillRatio), 13, 6.5);
     ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '800 10.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
     const depth = getDepthSpec();
-    ctx.fillText(
+    fillFittedText(
+      ctx,
       godSleepTimer > 0
         ? `👑 第${dreamLayer}重 · 雷打不动死睡霸体 (${godSleepTimer.toFixed(1)}s) 撞碎一切闹钟!`
         : `第${dreamLayer}重 · ${depth.label}${surfing ? ' ✨甜梦加速' : ''} · 霸体 ${Math.floor(feverGauge)}%`,
       cx,
       row3Y + 0.5,
-      barW - 14,
+      barW - 16,
+      10.5,
+      { weight: 800, color: '#FFFFFF', minSize: 8.5 },
     );
     ctx.restore();
 

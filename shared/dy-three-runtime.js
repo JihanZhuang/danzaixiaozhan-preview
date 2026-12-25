@@ -5,6 +5,7 @@
  * - Supports real window.dy Feed/Detail switching + standalone browser preview.
  */
 import * as THREE from './vendor/three/build/three.module.js';
+import { setCtxLogicalSize } from './canvas-ui.js';
 
 export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'detail' }) {
   if (typeof window !== 'undefined' && !window.dy) {
@@ -179,6 +180,7 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
       hudMat.needsUpdate = true;
     }
     const eff = state.dpr * uiScale;
+    setCtxLogicalSize(hudCtx, state.width, state.height);
     hudCtx.setTransform(eff, 0, 0, eff, 0, 0);
     state.hudDirty = true;
     state.active?.layout?.(state.width, state.height, bridge);
@@ -199,11 +201,14 @@ export function bootThreeGame({ createFeed, loadDetail, defaultBrowserScene = 'd
   }
 
   function prepareCleanHud() {
+    setCtxLogicalSize(hudCtx, state.width, state.height);
     hudCtx.setTransform(1, 0, 0, 1, 0, 0);
     hudCtx.globalAlpha = 1;
     hudCtx.globalCompositeOperation = 'source-over';
     hudCtx.shadowBlur = 0;
     hudCtx.shadowColor = 'rgba(0,0,0,0)';
+    hudCtx.textAlign = 'left';
+    hudCtx.textBaseline = 'alphabetic';
     hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
     const eff = state.dpr * state.uiScale;
     hudCtx.setTransform(eff, 0, 0, eff, 0, 0);

@@ -3,6 +3,18 @@
  * Everything renders onto the single <canvas> (no HTML DOM overlays inside games).
  */
 const _bgCanvasCache = new Map();
+const _ctxLogicalSize = new WeakMap();
+
+export function setCtxLogicalSize(ctx, w, h) {
+  if (ctx && typeof ctx === 'object') {
+    _ctxLogicalSize.set(ctx, { w, h });
+  }
+}
+
+export function getCtxLogicalSize(ctx) {
+  const s = ctx && _ctxLogicalSize.get(ctx);
+  return s || { w: 390, h: 780 };
+}
 
 /**
  * Offscreen-baked vertical background painter (immune to Douyin Native 2D C2D-06
@@ -10,6 +22,7 @@ const _bgCanvasCache = new Map();
  * Extends 28px beyond viewport edges so camera shake never exposes border seams.
  */
 export function drawCachedBg(ctx, w, h, topColor = '#0F172A', bottomColor = '#1E1B4B', midColor = null) {
+  if (w > 0 && h > 0) setCtxLogicalSize(ctx, w, h);
   const key = `${topColor}|${midColor || ''}|${bottomColor}`;
   let off = _bgCanvasCache.get(key);
   if (!off && typeof document !== 'undefined' && typeof document.createElement === 'function') {
@@ -88,6 +101,42 @@ export function drawSprite(ctx, img, cx, cy, maxW, maxH, opts = {}) {
   return true;
 }
 
+export function fillFittedText(ctx, text, x, y, maxWidth = 0, fontSize = 16, opts = {}) {
+  const str = text == null ? '' : String(text);
+  if (!str) return 0;
+  const {
+    weight = 800,
+    family = '"PingFang SC", "Microsoft YaHei", system-ui, sans-serif',
+    align = 'center',
+    baseline = 'middle',
+    minSize = 9.5,
+    color = null,
+    strokeColor = null,
+    strokeWidth = 0,
+  } = opts;
+  let sz = fontSize;
+  ctx.font = `${weight} ${sz}px ${family}`;
+  let tw = ctx.measureText(str).width;
+  if (maxWidth > 0 && tw > maxWidth) {
+    while (tw > maxWidth && sz > minSize) {
+      sz = Math.max(minSize, sz - (sz > 22 ? 1.5 : 0.75));
+      ctx.font = `${weight} ${sz}px ${family}`;
+      tw = ctx.measureText(str).width;
+    }
+  }
+  ctx.textAlign = align;
+  ctx.textBaseline = baseline;
+  if (strokeColor && strokeWidth > 0) {
+    ctx.lineWidth = strokeWidth;
+    ctx.strokeStyle = strokeColor;
+    ctx.strokeText(str, x, y);
+  }
+  if (color) ctx.fillStyle = color;
+  // Strictly 3-argument fillText so iOS/Android Native 2D never shifts centered text on 4th-arg maxWidth
+  ctx.fillText(str, x, y);
+  return tw;
+}
+
 export function drawPillButton(ctx, rect, label, opts = {}) {
   const {
     bg = '#FFBE0B', bgBottom = '#F59E0B', text = '#1E1B4B',
@@ -98,7 +147,7 @@ export function drawPillButton(ctx, rect, label, opts = {}) {
   ctx.save();
   if (!pressed) {
     ctx.fillStyle = 'rgba(0,0,0,0.32)';
-    roundRectPath(ctx, rect.x, rect.y + 6, rect.w, rect.h, radius);
+    roundRectPath(ctx, rect.x, rect.y + dy + 5, rect.w, rect.h, radius);
     ctx.fill();
   }
   // Layered opaque 3D toy-pill fill (zero CanvasGradient -> 100% immune to C2D-06 alpha bleed on iOS/Android!)
@@ -111,8 +160,8 @@ export function drawPillButton(ctx, rect, label, opts = {}) {
   roundRectPath(ctx, rect.x, rect.y + dy, rect.w, upperH, radius);
   ctx.fill();
 
-  ctx.fillStyle = 'rgba(255,255,255,0.26)';
-  roundRectPath(ctx, rect.x + 8, rect.y + dy + 4, Math.max(8, rect.w - 16), rect.h * 0.36, radius);
+  ctx.fillStyle = 'rgba(255,255,255,0.24)';
+  roundRectPath(ctx, rect.x + 8, rect.y + dy + 4, Math.max(8, rect.w - 16), rect.h * 0.35, radius);
   ctx.fill();
 
   // Animated diagonal specular light-sweep (clamped strictly inside straight pill interior — zero ctx.clip()!)
@@ -130,7 +179,7 @@ export function drawPillButton(ctx, rect, label, opts = {}) {
       const x0Bot = Math.max(innerL, Math.min(innerR, sx - 24));
       if (x1Top - x0Top > 1.5 || x1Bot - x0Bot > 1.5) {
         ctx.save();
-        ctx.fillStyle = 'rgba(255,255,255,0.34)';
+        ctx.fillStyle = 'rgba(255,255,255,0.32)';
         ctx.beginPath();
         ctx.moveTo(x0Top, topY);
         ctx.lineTo(x1Top, topY);
@@ -145,24 +194,32 @@ export function drawPillButton(ctx, rect, label, opts = {}) {
 
   if (border) {
     ctx.strokeStyle = border;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.8;
     roundRectPath(ctx, rect.x, rect.y + dy, rect.w, rect.h, radius);
     ctx.stroke();
   }
 
-  ctx.fillStyle = text;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
   const fullText = icon ? `${icon} ${label}` : label;
-  const maxTextW = Math.max(40, rect.w - 20);
-  ctx.font = `900 ${fontSize}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
+  const maxTextW = Math.max(36, rect.w - 22);
+  const midX = rect.x + rect.w * 0.5;
   if (subLabel) {
-    ctx.fillText(fullText, rect.x + rect.w / 2, rect.y + dy + rect.h * 0.39, maxTextW);
-    ctx.font = `700 ${Math.max(11, fontSize - 7)}px "PingFang SC", system-ui, sans-serif`;
-    ctx.globalAlpha = 0.85;
-    ctx.fillText(subLabel, rect.x + rect.w / 2, rect.y + dy + rect.h * 0.72, maxTextW);
+    fillFittedText(ctx, fullText, midX, rect.y + dy + rect.h * 0.38, maxTextW, fontSize, {
+      weight: 900,
+      color: text,
+      minSize: 11,
+    });
+    ctx.globalAlpha = 0.86;
+    fillFittedText(ctx, subLabel, midX, rect.y + dy + rect.h * 0.72, maxTextW, Math.max(10.5, fontSize - 6.5), {
+      weight: 700,
+      color: text,
+      minSize: 9.5,
+    });
   } else {
-    ctx.fillText(fullText, rect.x + rect.w / 2, rect.y + dy + rect.h * 0.52, maxTextW);
+    fillFittedText(ctx, fullText, midX, rect.y + dy + rect.h * 0.51, maxTextW, fontSize, {
+      weight: 900,
+      color: text,
+      minSize: 11,
+    });
   }
   ctx.restore();
 }
@@ -243,47 +300,46 @@ export function drawBadge(ctx, cx, cy, text, opts = {}) {
     h = 36,
     border = 'rgba(255,255,255,0.25)',
     maxWidth = 0,
+    noClamp = false,
   } = opts;
+  const str = text == null ? '' : String(text);
   ctx.save();
+  const canvasLogicW = getCtxLogicalSize(ctx).w;
+  const limitW = maxWidth > 0 ? maxWidth : Math.max(120, canvasLogicW - 16);
+  const innerLimit = Math.max(24, limitW - padX * 2);
+
   let effSize = fontSize;
   ctx.font = `800 ${effSize}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
-  let tw = ctx.measureText(text).width;
-
-  const xf = ctx.getTransform();
-  const scaleA = xf.a || 1;
-  const absScaleA = Math.abs(scaleA);
-  const canvasLogicW = ctx.canvas ? ctx.canvas.width / absScaleA : 390;
-  const limitW = maxWidth > 0 ? maxWidth : Math.max(120, canvasLogicW - 16);
-
-  // Auto-shrink font size smoothly before clamping so long badges never overflow mobile boundaries!
-  while (tw + padX * 2 > limitW && effSize > 11.5) {
-    effSize -= 0.75;
+  let tw = ctx.measureText(str).width;
+  while (tw > innerLimit && effSize > 9.5) {
+    effSize = Math.max(9.5, effSize - 0.75);
     ctx.font = `800 ${effSize}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
-    tw = ctx.measureText(text).width;
+    tw = ctx.measureText(str).width;
   }
 
-  const bw = Math.min(limitW, tw + padX * 2);
-  const devW = ctx.canvas ? ctx.canvas.width : 390 * absScaleA;
-  const devCx = scaleA * cx + (xf.c || 0) * cy + (xf.e || 0);
-  const devMin = absScaleA * (bw * 0.5 + 6);
-  const devMax = Math.max(devMin, devW - devMin);
-  const clampedDevCx = Math.max(devMin, Math.min(devMax, devCx));
-  const clampedCx = (clampedDevCx - (xf.c || 0) * cy - (xf.e || 0)) / scaleA;
+  const bw = Math.min(limitW, Math.max(h, tw + padX * 2));
+  let clampedCx = cx;
+  if (!noClamp && canvasLogicW > bw + 12) {
+    const minCx = bw * 0.5 + 6;
+    const maxCx = canvasLogicW - bw * 0.5 - 6;
+    clampedCx = Math.max(minCx, Math.min(maxCx, cx));
+  }
 
   ctx.fillStyle = bg;
-  roundRectPath(ctx, clampedCx - bw / 2, cy - h / 2, bw, h, h / 2);
+  roundRectPath(ctx, clampedCx - bw * 0.5, cy - h * 0.5, bw, h, h * 0.5);
   ctx.fill();
   if (border) {
     ctx.strokeStyle = border;
     ctx.lineWidth = 2;
     ctx.stroke();
   }
-  ctx.fillStyle = color;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, clampedCx, cy + 1, Math.max(32, bw - padX * 1.5));
+  fillFittedText(ctx, str, clampedCx, cy + 0.5, Math.max(24, bw - padX * 1.6), effSize, {
+    weight: 800,
+    color,
+    minSize: 9,
+  });
   ctx.restore();
-  return { x: clampedCx - bw / 2, y: cy - h / 2, w: bw, h };
+  return { x: clampedCx - bw * 0.5, y: cy - h * 0.5, w: bw, h };
 }
 
 export function drawSoundButton(ctx, x, y, muted) {
@@ -486,9 +542,11 @@ export function createJuice() {
   }
 
   function applyShake(ctx, w = 0, h = 0) {
+    if (w > 0 && h > 0) setCtxLogicalSize(ctx, w, h);
     if (Math.abs(zoomKick) > 0.001) {
-      const cw = w > 0 ? w : (ctx.canvas ? ctx.canvas.width / (ctx.getTransform().a || 1) : 390);
-      const ch = h > 0 ? h : (ctx.canvas ? ctx.canvas.height / (ctx.getTransform().d || 1) : 720);
+      const sz = getCtxLogicalSize(ctx);
+      const cw = w > 0 ? w : sz.w;
+      const ch = h > 0 ? h : sz.h;
       const sc = 1 + zoomKick;
       ctx.translate(cw * 0.5, ch * 0.5);
       ctx.scale(sc, sc);
@@ -507,13 +565,12 @@ export function createJuice() {
   }
 
   function draw(ctx) {
-    if (flashTimer > 0 && ctx.canvas) {
-      const cw = ctx.canvas.width / (ctx.getTransform().a || 1);
-      const ch = ctx.canvas.height / (ctx.getTransform().d || 1);
+    const sz = getCtxLogicalSize(ctx);
+    if (flashTimer > 0) {
       ctx.save();
       ctx.globalAlpha = flashAlpha * (flashTimer / flashMaxDur);
       ctx.fillStyle = flashColor;
-      ctx.fillRect(-30, -30, cw + 60, ch + 60);
+      ctx.fillRect(-30, -30, sz.w + 60, sz.h + 60);
       ctx.restore();
     }
 
@@ -582,7 +639,7 @@ export function createJuice() {
       ctx.restore();
     }
 
-    const cw = ctx.canvas ? ctx.canvas.width / (ctx.getTransform().a || 1) : 390;
+    const cw = sz.w;
     for (const t of texts) {
       const a = Math.max(0, Math.min(1, t.life / 0.35));
       const pop = 1 + Math.max(0, (t.life / t.maxLife - 0.72) * 1.75);
@@ -598,13 +655,13 @@ export function createJuice() {
       const drawX = cw > halfW * 2 ? Math.max(halfW, Math.min(cw - halfW, t.x)) : cw * 0.5;
       ctx.translate(drawX, t.y);
       ctx.scale(pop, pop);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.lineWidth = 6;
-      ctx.strokeStyle = 'rgba(15,23,42,0.88)';
-      ctx.strokeText(t.text, 0, 0, maxTextW);
-      ctx.fillStyle = t.color;
-      ctx.fillText(t.text, 0, 0, maxTextW);
+      fillFittedText(ctx, t.text, 0, 0, maxTextW, t.size, {
+        weight: 900,
+        color: t.color,
+        strokeColor: 'rgba(15,23,42,0.88)',
+        strokeWidth: 6,
+        minSize: 11,
+      });
       ctx.restore();
     }
   }
@@ -643,19 +700,20 @@ export function createJuice() {
   };
 }
 
-function wrapChineseLines(ctx, text, maxWidth, maxLines = 2) {
-  if (!text) return [];
-  if (ctx.measureText(text).width <= maxWidth) return [text];
+function wrapChineseLines(ctx, text, maxWidth, maxLines = 3) {
+  const str = text == null ? '' : String(text).trim();
+  if (!str) return [];
+  if (ctx.measureText(str).width <= maxWidth) return [str];
 
-  // Prefer breaking cleanly around Chinese punctuation / separator dots when near midpoint
-  const mid = Math.floor(text.length * 0.5);
+  // Prefer clean 2-line split around Chinese separator dots / punctuation near midpoint when both halves fit
+  const mid = Math.floor(str.length * 0.5);
   let bestSplit = -1;
   let bestDist = 999;
-  for (let i = 3; i < text.length - 3; i++) {
-    const ch = text[i];
+  for (let i = 3; i < str.length - 3; i++) {
+    const ch = str[i];
     if (ch === '·' || ch === '，' || ch === '！' || ch === '!' || ch === ' ' || ch === '、') {
-      const left = text.slice(0, ch === ' ' || ch === '·' ? i : i + 1).trim();
-      const right = text.slice(i + 1).trim();
+      const left = str.slice(0, ch === ' ' || ch === '·' ? i : i + 1).trim();
+      const right = str.slice(i + 1).trim();
       if (ctx.measureText(left).width <= maxWidth && ctx.measureText(right).width <= maxWidth) {
         const d = Math.abs(i - mid);
         if (d < bestDist) {
@@ -666,29 +724,30 @@ function wrapChineseLines(ctx, text, maxWidth, maxLines = 2) {
     }
   }
   if (bestSplit > 0) {
-    const ch = text[bestSplit];
-    const left = text.slice(0, ch === ' ' || ch === '·' ? bestSplit : bestSplit + 1).trim();
-    const right = text.slice(bestSplit + 1).trim();
+    const ch = str[bestSplit];
+    const left = str.slice(0, ch === ' ' || ch === '·' ? bestSplit : bestSplit + 1).trim();
+    const right = str.slice(bestSplit + 1).trim();
     return [left, right];
   }
 
   const lines = [];
   let cur = '';
-  for (let i = 0; i < text.length; i++) {
-    const next = cur + text[i];
+  for (let i = 0; i < str.length; i++) {
+    const next = cur + str[i];
     if (ctx.measureText(next).width > maxWidth && cur.length > 0) {
-      lines.push(cur);
-      cur = text[i];
-      if (lines.length >= maxLines - 1) {
-        lines.push(text.slice(i));
+      lines.push(cur.trim());
+      cur = str[i] === '·' || str[i] === ' ' ? '' : str[i];
+      if (lines.length >= maxLines) {
         return lines;
       }
     } else {
       cur = next;
     }
   }
-  if (cur) lines.push(cur);
-  return lines.slice(0, maxLines);
+  if (cur.trim() && lines.length < maxLines) {
+    lines.push(cur.trim());
+  }
+  return lines;
 }
 
 export function drawResultCard(ctx, w, h, cfg) {
@@ -701,83 +760,195 @@ export function drawResultCard(ctx, w, h, cfg) {
     accent = '#FFD43B',
     btnLabel = '再来一局',
     extraBtnLabel = '',
+    thirdBtnLabel = '',
   } = cfg;
+
   ctx.save();
-  ctx.fillStyle = 'rgba(10, 14, 28, 0.78)';
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = 'rgba(8, 12, 26, 0.82)';
   ctx.fillRect(0, 0, w, h);
 
-  const cw = Math.min(w - 32, 348);
-  const ch = Math.min(h - 84, extraBtnLabel ? 496 : 450);
-  const cx = (w - cw) / 2;
-  const cy = (h - ch) / 2;
+  // Reserve safe clearance below Douyin top bar & above bottom home indicator
+  const topSafe = Math.max(72, Math.round(h * 0.115));
+  const botSafe = Math.max(28, Math.round(h * 0.045));
+  const availH = Math.max(300, h - topSafe - botSafe);
 
+  const cw = Math.min(w - 32, 344);
+  const midX = Math.round(w * 0.5);
+  const cx = Math.round(midX - cw * 0.5);
+  const hasImg = Boolean(img && img.complete && img.naturalWidth > 0);
+
+  // Pre-wrap subtitle at base 13.5px font to know exact line count
+  const maxSubW = cw - 36;
+  ctx.font = '700 13.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+  const subLines = subtitle ? wrapChineseLines(ctx, subtitle, maxSubW, 3) : [];
+
+  // Calculate base unscaled vertical budget so we can scale compactly on shorter phone screens
+  const baseTitleH = 38;
+  const baseImgH = hasImg ? 116 : 0;
+  const baseScoreH = scoreText ? 44 : 0;
+  const baseBadgeH = badge ? 34 : 0;
+  const baseSubH = subLines.length > 0 ? subLines.length * 21 : 0;
+  const baseBtn1H = 52;
+  const baseBtn2H = extraBtnLabel ? 44 : 0;
+  const baseBtn3H = thirdBtnLabel ? 40 : 0;
+
+  const gaps = 16 // top pad
+    + 12 // after title
+    + (hasImg ? 12 : 0)
+    + (scoreText ? 10 : 0)
+    + (badge ? 12 : 0)
+    + (subLines.length > 0 ? 16 : 8)
+    + (extraBtnLabel ? 10 : 0)
+    + (thirdBtnLabel ? 8 : 0)
+    + 18; // bottom pad
+
+  const rawTotalH = baseTitleH + baseImgH + baseScoreH + baseBadgeH + baseSubH + baseBtn1H + baseBtn2H + baseBtn3H + gaps;
+  const k = Math.max(0.74, Math.min(1.0, availH / Math.max(1, rawTotalH)));
+
+  const padTop = Math.round(16 * k);
+  const titleH = Math.round(baseTitleH * k);
+  const imgH = Math.round(baseImgH * k);
+  const scoreH = Math.round(baseScoreH * k);
+  const badgeH = Math.round(baseBadgeH * k);
+  const lineH = Math.round(21 * k);
+  const btn1H = Math.max(44, Math.round(baseBtn1H * k));
+  const btn2H = extraBtnLabel ? Math.max(38, Math.round(baseBtn2H * k)) : 0;
+  const btn3H = thirdBtnLabel ? Math.max(36, Math.round(baseBtn3H * k)) : 0;
+
+  const gapAfterTitle = Math.round(12 * k);
+  const gapAfterImg = hasImg ? Math.round(12 * k) : 0;
+  const gapAfterScore = scoreText ? Math.round(10 * k) : 0;
+  const gapAfterBadge = badge ? Math.round(12 * k) : 0;
+  const gapAfterSub = subLines.length > 0 ? Math.round(15 * k) : Math.round(8 * k);
+  const gapBtn2 = extraBtnLabel ? Math.round(10 * k) : 0;
+  const gapBtn3 = thirdBtnLabel ? Math.round(8 * k) : 0;
+  const padBot = Math.round(18 * k);
+
+  const ch = padTop + titleH + gapAfterTitle
+    + imgH + gapAfterImg
+    + scoreH + gapAfterScore
+    + badgeH + gapAfterBadge
+    + subLines.length * lineH + gapAfterSub
+    + btn1H + gapBtn2 + btn2H + gapBtn3 + btn3H + padBot;
+
+  const cy = Math.round(topSafe + Math.max(0, (availH - ch) * 0.5));
+
+  // Card outer frame & upper accent panel
   ctx.fillStyle = '#0F172A';
-  roundRectPath(ctx, cx, cy, cw, ch, 28);
+  roundRectPath(ctx, cx, cy, cw, ch, 26);
   ctx.fill();
-  ctx.fillStyle = '#1E293B';
-  roundRectPath(ctx, cx + 4, cy + 4, cw - 8, Math.round(ch * 0.56), 24);
+
+  const upperPanelH = Math.min(ch - 12, padTop + titleH + gapAfterTitle + imgH + Math.round(scoreH * 0.6));
+  ctx.fillStyle = '#19243B';
+  roundRectPath(ctx, cx + 4, cy + 4, cw - 8, Math.max(56, upperPanelH), 22);
   ctx.fill();
+
   ctx.strokeStyle = accent;
-  ctx.lineWidth = 4;
-  roundRectPath(ctx, cx, cy, cw, ch, 28);
+  ctx.lineWidth = 3.5;
+  roundRectPath(ctx, cx, cy, cw, ch, 26);
   ctx.stroke();
 
-  // Top banner (strictly fitted within card top)
-  const bannerW = cw - 44;
+  let curY = cy + padTop;
+
+  // 1. Enclosed Header Title Banner (never protrudes outside card top!)
+  const bannerW = cw - 36;
   ctx.fillStyle = accent;
-  roundRectPath(ctx, cx + 22, cy - 20, bannerW, 42, 21);
+  roundRectPath(ctx, Math.round(midX - bannerW * 0.5), curY, bannerW, titleH, titleH * 0.5);
   ctx.fill();
-  ctx.fillStyle = '#111827';
-  ctx.font = '900 19px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(title, w / 2, cy + 1, bannerW - 22);
+  fillFittedText(ctx, title, midX, curY + titleH * 0.5 + 0.5, bannerW - 24, Math.round(18 * k), {
+    weight: 900,
+    color: '#111827',
+    minSize: 12,
+  });
+  curY += titleH + gapAfterTitle;
 
-  if (img) {
-    drawSprite(ctx, img, w / 2, cy + 114, 166, 156, { shadow: true });
+  // 2. Hero Sprite
+  if (hasImg) {
+    drawSprite(ctx, img, midX, curY + imgH * 0.5, Math.round(136 * k), imgH, { shadow: true });
+    curY += imgH + gapAfterImg;
   }
 
+  // 3. Big Score Readout (3-arg fitted text — zero squishing or anchor drift!)
   if (scoreText) {
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '900 40px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
-    ctx.fillText(scoreText, w / 2, cy + 226, cw - 32);
+    fillFittedText(ctx, scoreText, midX, curY + scoreH * 0.5, cw - 32, Math.round(34 * k), {
+      weight: 900,
+      color: '#FFFFFF',
+      minSize: 17,
+    });
+    curY += scoreH + gapAfterScore;
   }
+
+  // 4. Rank / Achievement Badge (noClamp: true guarantees exact midX alignment!)
   if (badge) {
-    drawBadge(ctx, w / 2, cy + 276, badge, {
-      bg: 'rgba(255,212,59,0.18)',
+    drawBadge(ctx, midX, curY + badgeH * 0.5, badge, {
+      bg: 'rgba(255, 212, 59, 0.16)',
       color: accent,
       border: accent,
-      fontSize: 16.5,
-      padX: 14,
-      h: 34,
-      maxWidth: cw - 24,
+      fontSize: Math.max(12, Math.round(15 * k)),
+      padX: 13,
+      h: badgeH,
+      maxWidth: cw - 28,
+      noClamp: true,
     });
-  }
-  if (subtitle) {
-    ctx.fillStyle = '#CBD5E1';
-    ctx.font = '700 14px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
-    const maxSubW = cw - 34;
-    const lines = wrapChineseLines(ctx, subtitle, maxSubW, 2);
-    if (lines.length === 1) {
-      ctx.fillText(lines[0], w / 2, cy + 324, maxSubW);
-    } else {
-      ctx.fillText(lines[0], w / 2, cy + 315, maxSubW);
-      ctx.fillText(lines[1], w / 2, cy + 336, maxSubW);
-    }
+    curY += badgeH + gapAfterBadge;
   }
 
-  const btnW = Math.min(cw - 44, 248);
-  const btnRect = { x: w / 2 - btnW / 2, y: cy + ch - (extraBtnLabel ? 124 : 74), w: btnW, h: 54 };
-  drawPillButton(ctx, btnRect, btnLabel, { bg: accent, bgBottom: '#F59E0B', text: '#111827', fontSize: 21 });
+  // 5. Wrapped Subtitle Lines (each line explicitly centered & fitted via 3-arg fillText)
+  if (subLines.length > 0) {
+    const subFont = Math.max(11.5, Math.round(13.5 * k));
+    for (let i = 0; i < subLines.length; i++) {
+      fillFittedText(ctx, subLines[i], midX, curY + lineH * 0.5, maxSubW, subFont, {
+        weight: 700,
+        color: '#CBD5E1',
+        minSize: 10,
+      });
+      curY += lineH;
+    }
+  }
+  curY += gapAfterSub;
+
+  // 6. Action Buttons (strictly stacked below text with zero overlap)
+  const btnW = Math.min(cw - 40, 252);
+  const btnX = Math.round(midX - btnW * 0.5);
+  const btnRect = { x: btnX, y: curY, w: btnW, h: btn1H };
+  drawPillButton(ctx, btnRect, btnLabel, {
+    bg: accent,
+    bgBottom: '#D97706',
+    text: '#111827',
+    fontSize: Math.max(16, Math.round(19.5 * k)),
+  });
+  curY += btn1H;
 
   let extraRect = null;
   if (extraBtnLabel) {
-    extraRect = { x: w / 2 - btnW / 2, y: cy + ch - 60, w: btnW, h: 44 };
-    drawPillButton(ctx, extraRect, extraBtnLabel, { bg: '#334155', bgBottom: '#1E293B', text: '#F8FAFC', border: 'rgba(255,255,255,0.35)', fontSize: 16 });
+    curY += gapBtn2;
+    extraRect = { x: btnX, y: curY, w: btnW, h: btn2H };
+    drawPillButton(ctx, extraRect, extraBtnLabel, {
+      bg: '#334155',
+      bgBottom: '#1E293B',
+      text: '#F8FAFC',
+      border: 'rgba(255,255,255,0.35)',
+      fontSize: Math.max(13.5, Math.round(15.5 * k)),
+    });
+    curY += btn2H;
+  }
+
+  let thirdRect = null;
+  if (thirdBtnLabel) {
+    curY += gapBtn3;
+    thirdRect = { x: btnX, y: curY, w: btnW, h: btn3H };
+    drawPillButton(ctx, thirdRect, thirdBtnLabel, {
+      bg: '#1E293B',
+      bgBottom: '#0F172A',
+      text: '#94A3B8',
+      border: 'rgba(148,163,184,0.32)',
+      fontSize: Math.max(12.5, Math.round(14 * k)),
+    });
   }
 
   ctx.restore();
-  return { btnRect, extraRect };
+  return { btnRect, extraRect, thirdRect };
 }
 
 /**
@@ -839,14 +1010,13 @@ export function createStandardFeed({ title, tagline, cta = '点击开玩', bgTop
         const safe = bridge.getSafeRect();
         ctx.save();
         juice.applyShake(ctx, w, h);
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.font = '900 30px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
-        ctx.lineWidth = 7;
-        ctx.strokeStyle = 'rgba(15,23,42,0.75)';
-        ctx.strokeText(title, w / 2, safe.top + 38, w - 32);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillText(title, w / 2, safe.top + 38, w - 32);
+        fillFittedText(ctx, title, w * 0.5, safe.top + 38, w - 32, 30, {
+          weight: 900,
+          color: '#FFFFFF',
+          strokeColor: 'rgba(15,23,42,0.75)',
+          strokeWidth: 7,
+          minSize: 18,
+        });
 
         drawBadge(ctx, w / 2, safe.top + 82, tagline, {
           bg: 'rgba(0,0,0,0.38)',
@@ -880,9 +1050,11 @@ export function createStandardFeed({ title, tagline, cta = '点击开玩', bgTop
           drawSprite(ctx, getSubImg(), sx, sy, 74, 74, { rot: Math.sin(t * 3) * 0.22 });
         }
 
-        ctx.fillStyle = 'rgba(255,255,255,0.78)';
-        ctx.font = '700 14.5px "PingFang SC", system-ui, sans-serif';
-        ctx.fillText('点一下蛋仔试试 · 点按钮进完整版', w / 2, ctaRect.y - 22, w - 32);
+        fillFittedText(ctx, '点一下蛋仔试试 · 点按钮进完整版', w * 0.5, ctaRect.y - 22, w - 32, 14.5, {
+          weight: 700,
+          color: 'rgba(255,255,255,0.78)',
+          minSize: 11,
+        });
 
         const pulse = 1 + Math.sin(t * 5) * 0.03;
         ctx.translate(w / 2, ctaRect.y + ctaRect.h / 2);
@@ -1014,11 +1186,11 @@ export function drawZeigarnikBar(ctx, cx, cy, goal, score, opts = {}) {
   roundRectPath(ctx, x, y, w, h, h * 0.5);
   ctx.stroke();
 
-  ctx.fillStyle = textColor;
-  ctx.font = '800 11.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(snap.label, cx, cy + 0.5, w - 16);
+  fillFittedText(ctx, snap.label, cx, cy + 0.5, w - 16, 11.5, {
+    weight: 800,
+    color: textColor,
+    minSize: 9,
+  });
   ctx.restore();
   return snap;
 }
@@ -1049,11 +1221,11 @@ export function drawCashOutChip(ctx, cx, cy, label = '🏆结算', opts = {}) {
   ctx.lineWidth = 1.8;
   roundRectPath(ctx, rx, ry, w, h, h * 0.5);
   ctx.stroke();
-  ctx.fillStyle = text;
-  ctx.font = '800 12.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label, cx, cy + 0.5, w - 10);
+  fillFittedText(ctx, label, cx, cy + 0.5, w - 10, 12.5, {
+    weight: 800,
+    color: text,
+    minSize: 9.5,
+  });
   ctx.restore();
   return { x: cx - Math.max(46, w * 0.5 + 6), y: cy - 22, w: Math.max(92, w + 12), h: 44 };
 }

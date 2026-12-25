@@ -8,6 +8,7 @@ import {
   drawFeedTrialBar,
   drawPillButton,
   drawSprite,
+  fillFittedText,
   hitRect,
   roundRectPath,
 } from '../../../shared/canvas-ui.js';
@@ -274,15 +275,14 @@ export function createFeed(progress, bridge) {
       }
 
       // Headline, Sub-badge, Trial Bar & Custom CTA Button
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
       const headMaxW = bridge.getSymSafeWidth(m.titleY, 14);
-      ctx.font = '900 25px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
-      ctx.lineWidth = 7;
-      ctx.strokeStyle = 'rgba(6, 10, 31, 0.94)';
-      ctx.strokeText('蛋仔睡觉大法：你能睡穿几层梦？', cx, m.titleY, headMaxW);
-      ctx.fillStyle = '#FEF08A';
-      ctx.fillText('蛋仔睡觉大法：你能睡穿几层梦？', cx, m.titleY, headMaxW);
+      fillFittedText(ctx, '蛋仔睡觉大法：你能睡穿几层梦？', cx, m.titleY, headMaxW, 25, {
+        weight: 900,
+        color: '#FEF08A',
+        strokeColor: 'rgba(6, 10, 31, 0.94)',
+        strokeWidth: 7,
+        minSize: 16,
+      });
 
       drawBadge(ctx, cx, m.subY, '闭眼吹泡升入高倍深梦 · 翻身躲开夺命闹钟!', {
         bg: 'rgba(15, 23, 42, 0.88)',
