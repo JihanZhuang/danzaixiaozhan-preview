@@ -14,8 +14,8 @@ import {
 import {
   CHARM_TIERS,
   SALON_CUSTOMERS,
+  drawManicureHandStage,
   drawNailCharm,
-  drawSculptedNail,
 } from '../nail-art.js';
 
 const NAIL_COUNT = 5;
@@ -465,25 +465,41 @@ export function createDetail(progress, bridge) {
       h: 28,
     };
 
-    // VIP Eggy Customer + 5 Sculpted Nails Fan Stage in center!
-    const stageTop = headerTop + 70;
+    // VIP Eggy Customer + K-Beauty Porcelain Hand & 5 Almond Nails Stage!
+    const stageTop = headerTop + 68;
     const stageBot = boxTrayY - 10;
-    const stageH = Math.max(250, stageBot - stageTop);
+    const stageH = Math.max(248, stageBot - stageTop);
 
-    const nailsCenterY = stageTop + stageH * 0.60;
-    const handSpanW = Math.min(346, safe.width - 14);
+    const cardTop = stageTop + 60;
+    const cardH = Math.max(176, stageBot - cardTop);
+    const nailsCenterY = Math.round(cardTop + cardH * 0.30);
+    const handSpanW = Math.min(282, safe.width - 52);
     const nailSpacing = handSpanW / NAIL_COUNT;
-    const nailW = clamp(nailSpacing * 0.85, 48, 60);
-    const nailH = clamp(stageH * 0.43, 98, 124);
-    const archOffsets = [18, 4, -6, 2, 16]; // Thumb, Index, Middle, Ring, Pinky natural curve!
+    const baseNailW = clamp(nailSpacing * 0.65, 31, 38);
+    const baseNailH = clamp(cardH * 0.34, 72, 86);
+    const archOffsets = [30, 8, -6, 9, 32];
+    const wScales = [0.85, 0.95, 1.00, 0.95, 0.93];
+    const hScales = [0.88, 0.96, 1.02, 0.96, 0.90];
+    const fingerAngles = [-0.105, -0.046, 0, 0.046, 0.110];
 
     for (let n = 0; n < NAIL_COUNT; n++) {
+      const ang = fingerAngles[n];
+      const nailW = Math.round(baseNailW * wScales[n]);
+      const nailH = Math.round(baseNailH * hScales[n]);
       const ncx = Math.round(cx + (n - 2) * nailSpacing);
       const ncy = Math.round(nailsCenterY + archOffsets[n]);
-      nailRects[n] = { cx: ncx, cy: ncy, w: nailW, h: nailH };
+      nailRects[n] = { cx: ncx, cy: ncy, w: nailW, h: nailH, angle: ang };
 
-      socketCenters[n * 2] = { x: ncx, y: Math.round(ncy - nailH * 0.21) };
-      socketCenters[n * 2 + 1] = { x: ncx, y: Math.round(ncy + nailH * 0.20) };
+      const upDist = nailH * 0.19;
+      const dnDist = nailH * 0.21;
+      socketCenters[n * 2] = {
+        x: Math.round(ncx + Math.sin(ang) * upDist),
+        y: Math.round(ncy - Math.cos(ang) * upDist),
+      };
+      socketCenters[n * 2 + 1] = {
+        x: Math.round(ncx - Math.sin(ang) * dnDist),
+        y: Math.round(ncy + Math.cos(ang) * dnDist),
+      };
     }
 
     return {
@@ -492,6 +508,8 @@ export function createDetail(progress, bridge) {
       headerTop,
       stageTop,
       stageBot,
+      cardTop,
+      cardH,
       nailsCenterY,
       trayX,
       trayY: boxTrayY,
@@ -719,15 +737,15 @@ export function createDetail(progress, bridge) {
   function draw(ctx, w, h) {
     const m = computeLayout(w, h);
     const cust = SALON_CUSTOMERS[customerIdx];
-    drawCachedBg(ctx, w, h, '#270B38', '#13051E', '#37104C');
+    drawCachedBg(ctx, w, h, '#4A1942', '#2B0D2A', '#652056');
 
-    // Soft Salon Sparkle Backdrop
+    // Warm K-Beauty Vanity Bokeh & Hollywood Mirror Bulbs
     ctx.save();
-    ctx.fillStyle = 'rgba(244, 114, 182, 0.06)';
-    for (let gy = 26; gy < h; gy += 46) {
-      for (let gx = 22; gx < w; gx += 46) {
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.08)';
+    for (let gy = 30; gy < h; gy += 52) {
+      for (let gx = 24; gx < w; gx += 52) {
         ctx.beginPath();
-        ctx.arc(gx + ((gy / 46) % 2) * 22, gy, 2.0, 0, Math.PI * 2);
+        ctx.arc(gx + ((gy / 52) % 2) * 24, gy, 2.4, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -737,9 +755,9 @@ export function createDetail(progress, bridge) {
     // === 1. TOP HEADER: Beauty Score + Unlocked Evolution Codex (1..16) + 📸成品秀 ===
     const { safe, cx, headerTop } = m;
     drawBadge(ctx, safe.left + 64, headerTop + 16, `💖 魅力 ${beautyScore.toLocaleString()}`, {
-      bg: 'rgba(59, 7, 100, 0.92)',
+      bg: 'rgba(131, 24, 67, 0.92)',
       color: '#FEF08A',
-      border: '#F472B6',
+      border: '#F9A8D4',
       fontSize: 12.5,
       h: 27,
       padX: 10,
@@ -747,9 +765,9 @@ export function createDetail(progress, bridge) {
     });
 
     drawBadge(ctx, cx + 10, headerTop + 16, `✨变化图鉴 ${unlockedSet.size}/16`, {
-      bg: 'rgba(30, 12, 54, 0.92)',
-      color: '#FBCFE8',
-      border: '#C084FC',
+      bg: 'rgba(88, 28, 135, 0.90)',
+      color: '#FCE7F3',
+      border: '#E9D5FF',
       fontSize: 11.5,
       h: 27,
       padX: 9,
@@ -759,7 +777,7 @@ export function createDetail(progress, bridge) {
     drawPillButton(ctx, showcaseBtnRect, '📸 成品秀', {
       bg: '#FACC15',
       bgBottom: '#D97706',
-      text: '#1E1B4B',
+      text: '#3B0764',
       fontSize: 12.5,
     });
 
@@ -769,9 +787,12 @@ export function createDetail(progress, bridge) {
     const stripY = headerTop + 38;
     const cellW = stripW / 16;
 
-    ctx.fillStyle = 'rgba(15, 6, 28, 0.72)';
+    ctx.fillStyle = 'rgba(38, 10, 44, 0.76)';
     roundRectPath(ctx, stripX - 3, stripY - 2, stripW + 6, 24, 8);
     ctx.fill();
+    ctx.strokeStyle = 'rgba(249, 168, 212, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
 
     for (let lv = 1; lv <= 16; lv++) {
       const gx = stripX + (lv - 0.5) * cellW;
@@ -779,40 +800,40 @@ export function createDetail(progress, bridge) {
       if (unlockedSet.has(lv)) {
         drawNailCharm(ctx, gx, gy, 7.6, lv, t, assets, false);
       } else {
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+        ctx.fillStyle = 'rgba(251, 207, 232, 0.25)';
         ctx.beginPath();
-        ctx.arc(gx, gy, 4.2, 0, Math.PI * 2);
+        ctx.arc(gx, gy, 3.8, 0, Math.PI * 2);
         ctx.fill();
       }
     }
 
     // === 2. EGGY VIP CUSTOMER BOOTH (100%-Duration Protagonist + Sticker Rim) ===
-    const eggyAreaY = m.stageTop + 34;
-    const eggyX = safe.left + 52;
+    const eggyAreaY = m.stageTop + 30;
+    const eggyX = safe.left + 50;
     const bounce = eggyCheerTimer > 0 ? Math.abs(Math.sin(t * 14)) * 7 : Math.sin(t * 3.8) * 2.5;
     const poseName = eggyCheerTimer > 0
       ? (cust.eggyId === 'green' ? 'happy' : 'pose')
       : (cust.eggyId === 'green' ? 'pose' : 'std');
 
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
+    ctx.fillStyle = 'rgba(255, 245, 250, 0.42)';
     ctx.beginPath();
-    ctx.arc(eggyX, eggyAreaY - bounce + 2, 27, 0, Math.PI * 2);
+    ctx.arc(eggyX, eggyAreaY - bounce + 2, 26, 0, Math.PI * 2);
     ctx.fill();
-    drawSprite(ctx, assets.getEggy(cust.eggyId, poseName), eggyX, eggyAreaY - bounce, 58, 58, {
+    drawSprite(ctx, assets.getEggy(cust.eggyId, poseName), eggyX, eggyAreaY - bounce, 56, 56, {
       rot: Math.sin(t * 4.2) * 0.05,
       shadow: true,
     });
 
     // Speech Bubble from Eggy VIP Customer
-    const bubX = eggyX + 38;
+    const bubX = eggyX + 36;
     const bubW = Math.max(160, safe.right - bubX - 10);
-    ctx.fillStyle = 'rgba(46, 16, 68, 0.92)';
-    roundRectPath(ctx, bubX, eggyAreaY - 23, bubW, 44, 12);
+    ctx.fillStyle = 'rgba(80, 18, 62, 0.92)';
+    roundRectPath(ctx, bubX, eggyAreaY - 22, bubW, 43, 12);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(244, 114, 182, 0.55)';
+    ctx.strokeStyle = 'rgba(251, 207, 232, 0.65)';
     ctx.lineWidth = 1.5;
     ctx.stroke();
-    fillFittedText(ctx, `👑 当前顾客：${cust.name}`, bubX + 10, eggyAreaY - 11, bubW - 18, 10.5, {
+    fillFittedText(ctx, `👑 当前顾客：${cust.name}`, bubX + 10, eggyAreaY - 10, bubW - 18, 10.5, {
       weight: 900,
       align: 'left',
       color: '#FDE047',
@@ -823,49 +844,44 @@ export function createDetail(progress, bridge) {
       color: '#FFF1F2',
     });
 
-    // === 3. PLUSH VELVET MANICURE CUSHION + 5 GLOSSY SCULPTED NAILS (10 SOCKETS) ===
-    const cushionW = Math.min(358, safe.width - 10);
-    const cushionH = Math.max(152, (m.stageBot - (eggyAreaY + 34)));
-    const cushionY = eggyAreaY + 30;
-    ctx.fillStyle = cust.cushion;
-    roundRectPath(ctx, cx - cushionW * 0.5, cushionY, cushionW, cushionH, 26);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(251, 207, 232, 0.42)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
+    // === 3. K-BEAUTY VANITY MAT + QUILTED SILK HAND-PILLOW + PORCELAIN HAND & 5 ALMOND NAILS ===
+    const cushionW = Math.min(356, safe.width - 12);
+    const cushionY = m.cardTop;
+    const cushionH = m.cardH;
+    const stageRect = { x: Math.round(cx - cushionW * 0.5), y: cushionY, w: cushionW, h: cushionH };
+
+    const highestLvs = [];
+    for (let n = 0; n < NAIL_COUNT; n++) {
+      highestLvs.push(Math.max(sockets[n * 2], sockets[n * 2 + 1]));
+    }
+    drawManicureHandStage(ctx, stageRect, nailRects, cust, highestLvs, t);
 
     // Highlight matching pair on nails if present!
     const nailPair = findPairOnNails();
 
     for (let n = 0; n < NAIL_COUNT; n++) {
-      const nr = nailRects[n];
-      const lv0 = sockets[n * 2];
-      const lv1 = sockets[n * 2 + 1];
-      const maxNailLv = Math.max(lv0, lv1);
-      drawSculptedNail(ctx, nr.cx, nr.cy, nr.w, nr.h, cust, maxNailLv, t);
-
       for (let s = 0; s < SOCKETS_PER_NAIL; s++) {
         const sIdx = n * 2 + s;
         const sc = socketCenters[sIdx];
         const lv = sockets[sIdx];
         const isDraggingThis = drag.active && drag.moved && drag.sourceType === 'socket' && drag.sourceIdx === sIdx;
 
-        // Empty socket subtle gold inlay ring
         if (lv === 0 || isDraggingThis) {
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
-          ctx.lineWidth = 1.3;
-          ctx.beginPath();
-          ctx.arc(sc.x, sc.y, 13, 0, Math.PI * 2);
-          ctx.stroke();
+          if (drag.active && drag.moved) {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.58)';
+            ctx.lineWidth = 1.3;
+            ctx.beginPath();
+            ctx.arc(sc.x, sc.y, 9.0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
         } else {
-          // Pulsing merge-ready halo if another nail holds the same level OR a box item matches!
           const matchesBox = boxItems.includes(lv) && lv < 16;
           const inNailPair = nailPair && (nailPair[0] === sIdx || nailPair[1] === sIdx);
           if (matchesBox || inNailPair) {
-            ctx.strokeStyle = inNailPair ? '#34D399' : '#FDE047';
-            ctx.lineWidth = 2.2;
+            ctx.strokeStyle = inNailPair ? '#10B981' : '#F59E0B';
+            ctx.lineWidth = 2.4;
             ctx.beginPath();
-            ctx.arc(sc.x, sc.y, 20 + Math.sin(t * 7) * 2, 0, Math.PI * 2);
+            ctx.arc(sc.x, sc.y, 17.5 + Math.sin(t * 7) * 1.8, 0, Math.PI * 2);
             ctx.stroke();
           }
 
@@ -873,7 +889,7 @@ export function createDetail(progress, bridge) {
           ctx.save();
           ctx.translate(sc.x, sc.y);
           ctx.scale(pop, pop);
-          drawNailCharm(ctx, 0, 0, 18.5, lv, t, assets, true);
+          drawNailCharm(ctx, 0, 0, 16.5, lv, t, assets, true);
           ctx.restore();
         }
       }
@@ -884,12 +900,12 @@ export function createDetail(progress, bridge) {
       const p0 = socketCenters[nailPair[0]];
       const p1 = socketCenters[nailPair[1]];
       ctx.save();
-      ctx.strokeStyle = 'rgba(52, 211, 153, 0.72)';
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = '#059669';
+      ctx.lineWidth = 2.4;
       ctx.setLineDash([5, 4]);
       ctx.beginPath();
       ctx.moveTo(p0.x, p0.y);
-      ctx.quadraticCurveTo((p0.x + p1.x) * 0.5, Math.min(p0.y, p1.y) - 24, p1.x, p1.y);
+      ctx.quadraticCurveTo((p0.x + p1.x) * 0.5, Math.min(p0.y, p1.y) - 22, p1.x, p1.y);
       ctx.stroke();
       ctx.restore();
     }

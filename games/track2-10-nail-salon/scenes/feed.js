@@ -14,8 +14,8 @@ import {
 import {
   CHARM_TIERS,
   SALON_CUSTOMERS,
+  drawFeedCloseUpHand,
   drawNailCharm,
-  drawSculptedNail,
 } from '../nail-art.js';
 
 export function createFeed(progress, bridge) {
@@ -120,11 +120,11 @@ export function createFeed(progress, bridge) {
       viewW = w;
       viewH = h;
       const m = getLayout(w, h);
-      drawCachedBg(ctx, w, h, '#280A38', '#150622', '#3B104E');
+      drawCachedBg(ctx, w, h, '#4A1942', '#2B0D2A', '#652056');
 
       // Dreamy Salon Sparkle Polka Grid
       ctx.save();
-      ctx.fillStyle = 'rgba(244, 114, 182, 0.07)';
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.08)';
       for (let gy = 28; gy < h; gy += 44) {
         for (let gx = 24; gx < w; gx += 44) {
           ctx.beginPath();
@@ -139,7 +139,7 @@ export function createFeed(progress, bridge) {
       fillFittedText(ctx, '蛋仔美甲屋：盲盒饰品合合乐', m.cx, m.titleY, symW, 23.5, {
         weight: 900,
         color: '#FFF1F2',
-        strokeColor: '#230730',
+        strokeColor: '#3B0764',
         strokeWidth: 6.5,
         minSize: 16.5,
       });
@@ -154,10 +154,10 @@ export function createFeed(progress, bridge) {
           ? `💅 已合成 Lv.${maxLv}【${topName}】· 16阶百变饰品等你解锁!`
           : '🎁 从盲盒挑饰品贴美甲 · 同款合成进化16种华丽大钻!',
         {
-          bg: 'rgba(59, 7, 100, 0.88)',
+          bg: 'rgba(131, 24, 67, 0.90)',
           color: '#FEF08A',
-          border: '#F472B6',
-          fontSize: 12.8,
+          border: '#F9A8D4',
+          fontSize: 12.6,
           padX: 13,
           h: 30,
           maxWidth: bridge.getSymSafeWidth(m.badgeY, 14),
@@ -168,18 +168,18 @@ export function createFeed(progress, bridge) {
       const stageW = Math.min(312, bridge.getSymSafeWidth(m.stageTop + availH * 0.5, 14) - 6);
 
       // 1. VIP Salon Customer: Pink Eggy (`蛋小粉`) cheering above velvet hand cushion!
-      const eggyY = m.stageTop + 36 - Math.sin(eggyBounce * Math.PI) * 9;
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
+      const eggyY = m.stageTop + 34 - Math.sin(eggyBounce * Math.PI) * 9;
+      ctx.fillStyle = 'rgba(255, 245, 250, 0.40)';
       ctx.beginPath();
-      ctx.arc(m.cx, eggyY + 2, 31, 0, Math.PI * 2);
+      ctx.arc(m.cx, eggyY + 2, 30, 0, Math.PI * 2);
       ctx.fill();
       drawSprite(
         ctx,
         assets.getEggy('pink', taps > 0 ? 'pose' : 'std'),
         m.cx,
         eggyY,
-        66,
-        66,
+        64,
+        64,
         { rot: Math.sin(t * 4) * 0.05, shadow: true },
       );
       drawBadge(ctx, m.cx + 68, eggyY - 12, taps > 0 ? '💖 太闪啦!' : '💅 帮我做美甲!', {
@@ -192,26 +192,28 @@ export function createFeed(progress, bridge) {
         maxWidth: 88,
       });
 
-      // 2. Plush Velvet Manicure Cushion + 3 Glossy Sculpted Cat-Eye Nails
-      const nailY = m.stageTop + availH * 0.42;
-      ctx.fillStyle = 'rgba(74, 21, 75, 0.78)';
-      roundRectPath(ctx, m.cx - stageW * 0.48, nailY - 56, stageW * 0.96, 114, 26);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(244, 114, 182, 0.48)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
+      // 2. K-Beauty Close-Up Porcelain Hand + 3 Sleek Almond Gel Nails on Silk Hand-Pillow
+      const matW = Math.min(276, stageW * 0.94);
+      const matH = 152;
+      const matY = Math.round(m.stageTop + availH * 0.42 - matH * 0.5);
+      const nailY = matY + 50;
       const theme = SALON_CUSTOMERS[0];
+      const nailSpecs = [0, 1, 2].map((i) => ({
+        cx: m.cx + (i - 1) * 68,
+        cy: nailY + (i === 1 ? -6 : 6),
+        w: 38,
+        h: 78,
+      }));
+      drawFeedCloseUpHand(ctx, m.cx, matY, matW, matH, nailSpecs, theme, nailCharms, t);
+
       for (let i = 0; i < 3; i++) {
-        const nx = m.cx + (i - 1) * 76;
-        const ny = nailY + (i === 1 ? -6 : 4);
+        const ns = nailSpecs[i];
         const lv = nailCharms[i];
-        drawSculptedNail(ctx, nx, ny, 56, 94, theme, lv, t);
         const sc = 1 + Math.sin(popScale[i] * Math.PI) * 0.32;
         ctx.save();
-        ctx.translate(nx, ny - 4);
+        ctx.translate(ns.cx, ns.cy - 2);
         ctx.scale(sc, sc);
-        drawNailCharm(ctx, 0, 0, 21, lv, t, assets, true);
+        drawNailCharm(ctx, 0, 0, 19.5, lv, t, assets, true);
         ctx.restore();
       }
 
@@ -221,7 +223,7 @@ export function createFeed(progress, bridge) {
       const boxW = Math.min(282, stageW);
       const boxX = Math.round(m.cx - boxW * 0.5);
 
-      ctx.fillStyle = 'rgba(30, 12, 48, 0.92)';
+      ctx.fillStyle = 'rgba(56, 16, 52, 0.92)';
       roundRectPath(ctx, boxX, boxY, boxW, boxH, 14);
       ctx.fill();
       ctx.strokeStyle = '#FACC15';

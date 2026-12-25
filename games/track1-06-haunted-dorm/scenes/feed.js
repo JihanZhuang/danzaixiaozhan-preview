@@ -11,32 +11,63 @@ import {
   hitRect,
   roundRectPath,
 } from '../../../shared/canvas-ui.js';
+import { ensureHorrorAudio } from '../horror-audio.js';
 
-function drawCobweb(ctx, x, y, size, flipX = 1, flipY = 1) {
+function drawThinBrickWall(ctx, x1, y1, x2, y2, thick = 8.5) {
+  const horiz = Math.abs(y2 - y1) < 1;
+  const half = thick * 0.5;
   ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(flipX, flipY);
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let i = 0; i <= 3; i++) {
-    const a = (i / 3) * (Math.PI * 0.5);
-    ctx.moveTo(0, 0);
-    ctx.lineTo(Math.cos(a) * size, Math.sin(a) * size);
+  if (horiz) {
+    const lx = Math.min(x1, x2) - half;
+    const w = Math.abs(x2 - x1) + thick;
+    const ty = y1 - half;
+    // Soft floor drop shadow
+    ctx.fillStyle = 'rgba(8, 13, 24, 0.44)';
+    roundRectPath(ctx, lx + 1.5, ty + 3, w, thick, 2.5);
+    ctx.fill();
+    // 2.5D dark brick side lip
+    ctx.fillStyle = '#2B3A54';
+    roundRectPath(ctx, lx, ty + 1.6, w, thick, 2.5);
+    ctx.fill();
+    // Moonlit brick mortar cap
+    ctx.fillStyle = '#6D82A3';
+    roundRectPath(ctx, lx, ty, w, thick - 2, 2.2);
+    ctx.fill();
+    ctx.fillStyle = '#93A8C7';
+    ctx.fillRect(lx + 2, ty + 1, Math.max(2, w - 4), 1.6);
+    // Crisp brick seam ticks
+    ctx.fillStyle = '#415370';
+    for (let bx = lx + 14; bx < lx + w - 8; bx += 16) {
+      ctx.fillRect(bx, ty + 1, 1.4, thick - 3);
+    }
+  } else {
+    const ty = Math.min(y1, y2) - half;
+    const h = Math.abs(y2 - y1) + thick;
+    const lx = x1 - half;
+    ctx.fillStyle = 'rgba(8, 13, 24, 0.44)';
+    roundRectPath(ctx, lx + 3, ty + 1.5, thick, h, 2.5);
+    ctx.fill();
+    ctx.fillStyle = '#2B3A54';
+    roundRectPath(ctx, lx + 1.4, ty, thick, h, 2.5);
+    ctx.fill();
+    ctx.fillStyle = '#6D82A3';
+    roundRectPath(ctx, lx, ty, thick - 1.8, h, 2.2);
+    ctx.fill();
+    ctx.fillStyle = '#93A8C7';
+    ctx.fillRect(lx + 1, ty + 2, 1.6, Math.max(2, h - 4));
+    ctx.fillStyle = '#415370';
+    for (let by = ty + 14; by < ty + h - 8; by += 16) {
+      ctx.fillRect(lx + 1, by, thick - 3, 1.4);
+    }
   }
-  for (const r of [size * 0.42, size * 0.78]) {
-    ctx.moveTo(r, 0);
-    ctx.quadraticCurveTo(r * 0.65, r * 0.65, 0, r);
-  }
-  ctx.stroke();
   ctx.restore();
 }
 
-function drawClawMarks(ctx, cx, cy) {
+function drawClawMarks(ctx, cx, cy, rot = -0.35) {
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.rotate(-0.35);
-  ctx.strokeStyle = 'rgba(220, 38, 38, 0.42)';
+  ctx.rotate(rot);
+  ctx.strokeStyle = 'rgba(239, 68, 68, 0.56)';
   ctx.lineWidth = 2.2;
   ctx.lineCap = 'round';
   ctx.beginPath();
@@ -48,38 +79,64 @@ function drawClawMarks(ctx, cx, cy) {
   ctx.restore();
 }
 
+function drawDormDeskMini(ctx, x, y) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(10, 14, 24, 0.36)';
+  roundRectPath(ctx, x + 2, y + 3, 32, 18, 4);
+  ctx.fill();
+  ctx.fillStyle = '#6B4423';
+  roundRectPath(ctx, x, y, 32, 18, 4);
+  ctx.fill();
+  ctx.strokeStyle = '#9A6B3E';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  // Warm study lamp glow on desk
+  ctx.fillStyle = 'rgba(251, 191, 36, 0.22)';
+  ctx.beginPath();
+  ctx.arc(x + 23, y + 9, 13, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#FDE68A';
+  ctx.beginPath();
+  ctx.arc(x + 23, y + 9, 3.6, 0, Math.PI * 2);
+  ctx.fill();
+  // Open notebook
+  ctx.fillStyle = '#E2E8F0';
+  ctx.fillRect(x + 5, y + 4, 11, 9);
+  ctx.restore();
+}
+
 function drawDormBed(ctx, cx, cy, w, h, sleeping, t) {
   const x = cx - w * 0.5;
   const y = cy - h * 0.5;
   ctx.save();
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+  ctx.fillStyle = 'rgba(8, 12, 22, 0.44)';
   roundRectPath(ctx, x + 2, y + 4, w, h, 8);
   ctx.fill();
 
-  ctx.fillStyle = '#451A03';
+  ctx.fillStyle = '#5C2D0C';
   roundRectPath(ctx, x, y, w, h, 8);
   ctx.fill();
-  ctx.fillStyle = '#78350F';
+  ctx.fillStyle = '#8B4513';
   roundRectPath(ctx, x + 2, y + 2, w - 4, 11, 5);
   ctx.fill();
 
-  ctx.fillStyle = '#CBD5E1';
+  ctx.fillStyle = '#E2E8F0';
   roundRectPath(ctx, x + 4, y + 12, w - 8, h - 16, 5);
   ctx.fill();
-  ctx.fillStyle = '#F1F5F9';
+  ctx.fillStyle = '#FFFFFF';
   roundRectPath(ctx, cx - (w - 16) * 0.5, y + 15, w - 16, 11, 4);
   ctx.fill();
 
-  const quiltTop = sleeping ? y + 29 : y + 35;
-  ctx.fillStyle = sleeping ? '#1E3A8A' : '#1D4ED8';
+  const quiltTop = sleeping ? y + 28 : y + 34;
+  ctx.fillStyle = sleeping ? '#0284C7' : '#2563EB';
   roundRectPath(ctx, x + 4, quiltTop, w - 8, y + h - 4 - quiltTop, 5);
   ctx.fill();
-  ctx.fillStyle = '#60A5FA';
+  ctx.fillStyle = '#7DD3FC';
   roundRectPath(ctx, x + 6, quiltTop + 2, w - 12, 5, 2.5);
   ctx.fill();
 
   if (!sleeping) {
-    const pulse = 0.55 + Math.sin(t * 6) * 0.28;
+    const pulse = 0.55 + Math.sin(t * 6) * 0.30;
     ctx.strokeStyle = `rgba(250, 204, 21, ${pulse})`;
     ctx.lineWidth = 2.2;
     roundRectPath(ctx, x - 3, y - 3, w + 6, h + 6, 10);
@@ -90,6 +147,7 @@ function drawDormBed(ctx, cx, cy, w, h, sleeping, t) {
 
 export function createFeed(progress, bridge) {
   const audio = progress.audio || (progress.audio = createAudio('../../shared/sfx/'));
+  const horrorAudio = ensureHorrorAudio(progress, audio);
   const assets = progress.assets || (progress.assets = createAssetBank('../../shared/assets/'));
   const juice = createJuice();
 
@@ -99,7 +157,11 @@ export function createFeed(progress, bridge) {
     ['eggies', 'green_sleep'],
     ['hunters', 'clown'],
     ['hunters', 'catgirl'],
+    ['props', 'prop_fish'],
   ]);
+
+  // Attempt non-blocking container BGM playback when Feed becomes visible
+  horrorAudio.ensureBgm(0.62);
 
   let viewW = 390;
   let viewH = 844;
@@ -113,6 +175,7 @@ export function createFeed(progress, bridge) {
   let hunterPhase = 0;
   let hunterRetreatTimer = 0;
   let scratchShake = 0;
+  let clawEchoTimer = -1;
 
   function getLayout(w, h) {
     const safe = bridge.getSafeRect();
@@ -146,24 +209,32 @@ export function createFeed(progress, bridge) {
       } else {
         doorClosed += (0 - doorClosed) * (1 - Math.exp(-8 * dt));
       }
+      if (clawEchoTimer > 0) {
+        clawEchoTimer -= dt;
+        if (clawEchoTimer <= 0) {
+          clawEchoTimer = -1;
+          horrorAudio.playSfx('claw', 0.84, 1.0);
+        }
+      }
       if (hunterRetreatTimer > 0) {
         hunterRetreatTimer = Math.max(0, hunterRetreatTimer - dt);
       } else {
-        hunterPhase += dt * 1.12;
+        hunterPhase += dt * 1.15;
       }
-      if (scratchShake > 0) scratchShake = Math.max(0, scratchShake - dt * 3.5);
+      if (scratchShake > 0) scratchShake = Math.max(0, scratchShake - dt * 3.2);
       juice.update(dt);
     },
     pointer(type, pt) {
       if (type !== 'pointerdown') return;
       audio.unlock();
+      horrorAudio.ensureBgm(0.68);
       const m = getLayout(viewW, viewH);
 
       if (hitRect(pt, ctaRect)) {
         if (entering) return;
         entering = true;
         try { if (typeof dy !== 'undefined' && typeof dy.vibrateShort === 'function') dy.vibrateShort({}); } catch (_) {}
-        audio.play('win', 0.72);
+        horrorAudio.playSfx('lock', 0.78, 1.06);
         bridge.enterDetail();
         setTimeout(() => { entering = false; }, 600);
         return;
@@ -171,177 +242,228 @@ export function createFeed(progress, bridge) {
 
       taps++;
       progress.feedTaps = taps;
-      sleepTimer = 2.6;
-      hunterRetreatTimer = 2.2;
+      sleepTimer = 2.7;
+      hunterRetreatTimer = 2.3;
       scratchShake = 1.0;
+      clawEchoTimer = 0.24;
       try { if (typeof dy !== 'undefined' && typeof dy.vibrateShort === 'function') dy.vibrateShort({}); } catch (_) {}
-      audio.play('slam', 0.80, 0.95);
-      audio.play('heartbeat', 0.65, 1.08);
+      horrorAudio.playSfx('lock', 0.90, 1.0);
+      horrorAudio.playSfx('heart', 0.76, 1.04);
       const stageCy = (m.stageTop + m.stageBot) * 0.5;
       juice.punch(6.5, 0, -1, 0.015);
-      juice.ring(m.cx - 56, stageCy + 36, 64, '#38BDF8');
-      juice.burst(m.cx - 56, stageCy + 36, 12, ['#60A5FA', '#FACC15', '#FFFFFF'], 185, 5);
-      juice.floatText(m.cx, stageCy - 8, '🔒 锁门装睡成功！猛鬼挠门后已离开', '#FEF08A', 15.5);
+      juice.ring(m.cx - 56, stageCy + 36, 66, '#38BDF8');
+      juice.burst(m.cx - 56, stageCy + 36, 12, ['#38BDF8', '#FDE047', '#FFFFFF'], 185, 5);
+      juice.floatText(m.cx, stageCy - 10, '🔒 铁门落锁装睡！猛鬼挠门后转身离开', '#FEF08A', 15.5);
     },
     draw(ctx, w, h) {
       viewW = w;
       viewH = h;
       const m = getLayout(w, h);
-      // Pitch-black Fright-Night haunted blackout background
-      drawCachedBg(ctx, w, h, '#04050B', '#080B14', '#060710');
+      // Cold-moonlight slate dormitory night backdrop (readable & atmospheric, NOT pitch-black!)
+      drawCachedBg(ctx, w, h, '#101829', '#162238', '#0E1525');
 
-      const flicker = (Math.sin(t * 17) > 0.92 || Math.sin(t * 7.3) < -0.94) ? 0.35 : 1.0;
+      const flicker = (Math.sin(t * 17) > 0.93 || Math.sin(t * 7.3) < -0.95) ? 0.55 : 1.0;
       const isSleeping = sleepTimer > 0.05;
 
-      // Eerie stone floor cracks & cold haunted grid
       ctx.save();
-      const tile = 34;
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.045)';
+      // Subtle cold-moonlight architectural grid in outer backdrop
+      const bgTile = 36;
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.07)';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      for (let gx = 0; gx < w; gx += tile) {
+      for (let gx = 0; gx < w; gx += bgTile) {
         ctx.moveTo(gx, 0);
         ctx.lineTo(gx, h);
       }
-      for (let gy = 0; gy < h; gy += tile) {
+      for (let gy = 0; gy < h; gy += bgTile) {
         ctx.moveTo(0, gy);
         ctx.lineTo(w, gy);
       }
       ctx.stroke();
 
-      // Pulsing blood-red horror edge vignette when awake
-      const dreadPulse = isSleeping ? 0.08 : (0.18 + Math.abs(Math.sin(t * 3.6)) * 0.14);
-      ctx.strokeStyle = `rgba(185, 28, 28, ${dreadPulse.toFixed(3)})`;
-      ctx.lineWidth = 22;
+      // Atmospheric crimson horror pulse along screen edge when ghost stalks
+      const dreadPulse = isSleeping ? 0.06 : (0.16 + Math.abs(Math.sin(t * 3.6)) * 0.13);
+      ctx.strokeStyle = `rgba(220, 38, 38, ${dreadPulse.toFixed(3)})`;
+      ctx.lineWidth = 18;
       ctx.strokeRect(0, 0, w, h);
 
       juice.applyShake(ctx, w, h);
 
-      // Square Mini-Labyrinth Diorama (`stSize × stSize`)!
+      // Authentic *猛鬼宿舍* Thin-Wall Square Dormitory Diorama (`stSize × stSize`)
       const stageSymW = bridge.getSymSafeWidth((m.stageTop + m.stageBot) * 0.5, 14);
-      const availH = Math.max(220, m.stageBot - m.stageTop);
-      const stSize = Math.min(308, Math.max(232, Math.min(stageSymW - 6, availH)));
+      const availH = Math.max(224, m.stageBot - m.stageTop);
+      const stSize = Math.min(312, Math.max(236, Math.min(stageSymW - 6, availH)));
       const stL = Math.round(m.cx - stSize * 0.5);
       const stT = Math.round(m.stageTop + (availH - stSize) * 0.5);
+      const stR = stL + stSize;
+      const stB = stT + stSize;
 
-      // Outer square maze frame
-      ctx.fillStyle = '#070A13';
-      roundRectPath(ctx, stL, stT, stSize, stSize, 12);
-      ctx.fill();
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 3.5;
-      ctx.stroke();
+      // 1. Cold-Moonlit Dormitory Corridor Checkerboard Tile Floor
+      const cStep = Math.round(stSize / 6);
+      for (let r = 0; r < 6; r++) {
+        for (let c = 0; c < 6; c++) {
+          const tx = stL + c * cStep;
+          const ty = stT + r * cStep;
+          const tw = c === 5 ? stR - tx : cStep;
+          const th = r === 5 ? stB - ty : cStep;
+          ctx.fillStyle = (r + c) % 2 === 0 ? '#24344D' : '#1F2D43';
+          ctx.fillRect(tx, ty, tw, th);
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(tx, ty, tw, th);
+        }
+      }
 
-      // Inner maze corridor bends (L-corridors + central maze wall block + 2 rooms + top-right EXIT)
-      const roomW = Math.round(stSize * 0.42);
-      const roomH = Math.round(stSize * 0.41);
+      const roomW = Math.round(stSize * 0.44);
+      const roomH = Math.round(stSize * 0.43);
 
-      // Top-Left Empty Trap Room (202室 · 无床暗室)
-      const rTopX = stL + 8;
-      const rTopY = stT + 8;
-      ctx.fillStyle = '#110C16';
-      roundRectPath(ctx, rTopX, rTopY, roomW, roomH, 8);
-      ctx.fill();
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-      drawCobweb(ctx, rTopX + 2, rTopY + 2, 20, 1, 1);
-      drawClawMarks(ctx, rTopX + roomW * 0.5, rTopY + roomH * 0.56);
-      fillFittedText(ctx, '202暗室·无床!', rTopX + roomW * 0.5, rTopY + 15, roomW - 10, 11.5, {
-        weight: 900,
-        color: '#F87171',
-      });
-
-      // Top-Right Maze EXIT Gate
-      const exitW = stSize - roomW - 28;
-      const exitX = rTopX + roomW + 12;
-      ctx.fillStyle = 'rgba(6, 78, 59, 0.55)';
-      roundRectPath(ctx, exitX, rTopY, exitW, 30, 8);
-      ctx.fill();
-      ctx.strokeStyle = `rgba(52, 211, 153, ${0.55 + 0.35 * flicker})`;
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      fillFittedText(ctx, '🚪 EXIT 迷宫出口 ▲', exitX + exitW * 0.5, rTopY + 15.5, exitW - 10, 11.5, {
-        weight: 900,
-        color: '#6EE7B7',
-      });
-
-      // Maze inner wall divider block creating a true winding square maze turn!
-      const wallBlkX = exitX + 28;
-      const wallBlkY = rTopY + 68;
-      const wallBlkW = exitW - 32;
-      const wallBlkH = 26;
-      ctx.fillStyle = '#1E293B';
-      roundRectPath(ctx, wallBlkX, wallBlkY, wallBlkW, wallBlkH, 5);
-      ctx.fill();
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      // Winding eerie maze guide path dots from 101室 around the maze wall to EXIT
-      ctx.save();
-      ctx.strokeStyle = 'rgba(52, 211, 153, 0.28)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([4, 5]);
+      // 2. Top-Left Empty Haunted Room (`202室 · 无床物产房`) — wood planks + prop fish!
+      ctx.fillStyle = '#203245';
+      ctx.fillRect(stL + 4, stT + 4, roomW - 4, roomH - 4);
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+      for (let py = stT + 18; py < stT + roomH; py += 14) {
+        ctx.beginPath();
+        ctx.moveTo(stL + 5, py);
+        ctx.lineTo(stL + roomW - 2, py);
+        ctx.stroke();
+      }
+      drawClawMarks(ctx, stL + roomW * 0.48, stT + roomH * 0.48, -0.3);
+      // Glowing Salted Fish prop inside 202
+      const fishY = stT + roomH * 0.66 + Math.sin(t * 5) * 2.5;
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
       ctx.beginPath();
-      ctx.moveTo(rTopX + roomW + 18, stT + stSize - 56);
-      ctx.lineTo(stL + stSize - 24, stT + stSize - 56);
-      ctx.lineTo(stL + stSize - 24, wallBlkY + wallBlkH + 16);
-      ctx.lineTo(exitX + 14, wallBlkY + wallBlkH + 16);
-      ctx.lineTo(exitX + 14, rTopY + 34);
+      ctx.arc(stL + roomW * 0.52, fishY, 16, 0, Math.PI * 2);
+      ctx.fill();
+      drawSprite(ctx, assets.getProp('prop_fish'), stL + roomW * 0.52, fishY, 28, 28);
+      fillFittedText(ctx, '202室·无床捡道具', stL + roomW * 0.5, stT + 17, roomW - 14, 11, {
+        weight: 900,
+        color: '#FCA5A5',
+        strokeColor: '#0F172A',
+        strokeWidth: 3,
+      });
+
+      // 3. Bottom-Left Warm Furnished Bed Room (`101室 · 有床安全房`)
+      const rBotY = stB - roomH;
+      ctx.fillStyle = isSleeping ? '#2A3352' : '#382E4B';
+      ctx.fillRect(stL + 4, rBotY, roomW - 4, roomH - 4);
+      ctx.strokeStyle = 'rgba(20, 16, 32, 0.42)';
+      for (let py = rBotY + 14; py < stB - 4; py += 14) {
+        ctx.beginPath();
+        ctx.moveTo(stL + 5, py);
+        ctx.lineTo(stL + roomW - 2, py);
+        ctx.stroke();
+      }
+      // Cozy rug + mini dorm study desk
+      ctx.fillStyle = 'rgba(99, 102, 241, 0.20)';
+      roundRectPath(ctx, stL + roomW * 0.54, rBotY + 46, 36, 52, 6);
+      ctx.fill();
+      drawDormDeskMini(ctx, stL + 12, stB - 28);
+
+      fillFittedText(
+        ctx,
+        isSleeping ? '🔒 101室·铁门锁死' : '🛏️ 101室·有床装睡',
+        stL + roomW * 0.5,
+        rBotY + 16,
+        roomW - 14,
+        11.2,
+        {
+          weight: 900,
+          color: isSleeping ? '#7DD3FC' : '#FDE047',
+          strokeColor: '#0F172A',
+          strokeWidth: 3,
+        },
+      );
+
+      // 4. Top-Right Glowing Emergency EXIT Gate
+      const exitX = stL + roomW + 14;
+      const exitW = stR - exitX - 10;
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.24)';
+      roundRectPath(ctx, exitX, stT + 10, exitW, 30, 8);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(52, 211, 153, ${0.65 + 0.30 * flicker})`;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      fillFittedText(ctx, '🚪 EXIT 逃生出口 ▲', exitX + exitW * 0.5, stT + 25, exitW - 10, 11.8, {
+        weight: 900,
+        color: '#A7F3D0',
+        strokeColor: '#064E3B',
+        strokeWidth: 3,
+      });
+
+      // Winding S-curve escape guide dots through the thin-wall corridor
+      const bafX1 = stL + roomW + 34;
+      const bafX2 = stR - 4;
+      const bafY = stT + Math.round(stSize * 0.36);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(52, 211, 153, 0.42)';
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(stL + roomW + 20, rBotY + roomH * 0.46);
+      ctx.lineTo(stR - 26, rBotY + roomH * 0.46);
+      ctx.lineTo(stR - 26, bafY + 22);
+      ctx.lineTo(stL + roomW + 18, bafY + 22);
+      ctx.lineTo(stL + roomW + 18, stT + 44);
+      ctx.lineTo(exitX + exitW * 0.5, stT + 44);
       ctx.stroke();
       ctx.restore();
 
-      // Bottom-Left Bed Safe Room (101室 · 有床可睡)
-      const rBotX = stL + 8;
-      const rBotY = stT + stSize - roomH - 8;
-      ctx.fillStyle = isSleeping ? '#0B192C' : '#0F172A';
-      roundRectPath(ctx, rBotX, rBotY, roomW, roomH, 8);
-      ctx.fill();
-      ctx.strokeStyle = isSleeping ? '#38BDF8' : '#64748B';
-      ctx.lineWidth = 2.6;
-      ctx.stroke();
-      drawCobweb(ctx, rBotX + 2, rBotY + roomH - 2, 18, 1, -1);
+      // 5. Authentic Thin `8.5px` 3D Brick Partition Walls (Outer Perimeter + Rooms + Corridor Chicane!)
+      // Outer square building walls
+      drawThinBrickWall(ctx, stL, stT, stR, stT);
+      drawThinBrickWall(ctx, stL, stB, stR, stB);
+      drawThinBrickWall(ctx, stL, stT, stL, stB);
+      drawThinBrickWall(ctx, stR, stT, stR, stB);
 
-      // Doorway & Heavy Locked Iron Door on right wall of 101室
-      const doorX = rBotX + roomW - 3;
-      const doorY = rBotY + roomH * 0.34;
+      // 202 Room thin partition walls (with bottom doorway gap)
+      drawThinBrickWall(ctx, stL + roomW, stT, stL + roomW, stT + roomH);
+      drawThinBrickWall(ctx, stL, stT + roomH, stL + roomW * 0.52, stT + roomH);
+
+      // Corridor chicane thin baffle wall (authentic maze turn!)
+      drawThinBrickWall(ctx, bafX1, bafY, bafX2, bafY);
+
+      // 101 Room thin partition walls (with right-side iron doorway at `doorY..doorY+doorH`)
+      const doorX = stL + roomW;
+      const doorY = rBotY + Math.round(roomH * 0.28);
       const doorH = 42;
-      ctx.fillStyle = '#070A13';
-      ctx.fillRect(doorX - 1, doorY, 8, doorH);
-      if (doorClosed > 0.03) {
+      drawThinBrickWall(ctx, stL, rBotY, doorX, rBotY);
+      drawThinBrickWall(ctx, doorX, rBotY, doorX, doorY);
+      drawThinBrickWall(ctx, doorX, doorY + doorH, doorX, stB);
+
+      // Steel doorway threshold & Hinged / Sliding Reinforced Cyan Iron Door!
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(doorX - 3, doorY, 6, doorH);
+      if (doorClosed <= 0.08) {
+        // Open ajar iron door swung inward into 101室
+        ctx.strokeStyle = '#94A3B8';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(doorX - 2, doorY + 2);
+        ctx.lineTo(doorX - 22, doorY + 14);
+        ctx.stroke();
+      } else {
         const curH = doorH * doorClosed;
-        ctx.fillStyle = '#38BDF8';
-        roundRectPath(ctx, doorX - 2, doorY, 7, curH, 3);
+        ctx.fillStyle = '#0284C7';
+        roundRectPath(ctx, doorX - 4, doorY, 8, curH, 3);
         ctx.fill();
-        ctx.strokeStyle = '#E0F2FE';
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = '#BAE6FD';
+        ctx.lineWidth = 1.6;
         ctx.stroke();
       }
-      drawClawMarks(ctx, doorX + 14, doorY + 20);
+      drawClawMarks(ctx, doorX + 16, doorY + 21, -0.25);
 
-      fillFittedText(ctx, isSleeping ? '🔒 101室·铁门已锁' : '🛏️ 101室·有床装睡', rBotX + roomW * 0.5, rBotY + 15, roomW - 10, 11.5, {
-        weight: 900,
-        color: isSleeping ? '#7DD3FC' : '#FDE047',
-      });
+      // Bed & Eggy Protagonist inside 101室
+      const bedCx = stL + roomW * 0.40;
+      const bedCy = rBotY + roomH * 0.54;
+      drawDormBed(ctx, bedCx, bedCy, 46, 62, isSleeping, t);
 
-      const bedCx = rBotX + roomW * 0.42;
-      const bedCy = rBotY + roomH * 0.58;
-      drawDormBed(ctx, bedCx, bedCy, 48, 64, isSleeping, t);
-
-      // Eggy Protagonist (with crisp white/gold sticker outline + warm lantern halo)
-      const eggyX = isSleeping ? bedCx : rBotX + roomW * 0.74;
+      const eggyX = isSleeping ? bedCx : stL + roomW * 0.74;
       const eggyY = isSleeping ? bedCy - 2 : bedCy + 4 + Math.sin(t * 7) * 2.5;
-      ctx.fillStyle = isSleeping ? 'rgba(56, 189, 248, 0.16)' : `rgba(253, 224, 71, ${(0.15 * flicker).toFixed(3)})`;
+      ctx.fillStyle = isSleeping ? 'rgba(56, 189, 248, 0.22)' : 'rgba(253, 224, 71, 0.20)';
       ctx.beginPath();
-      ctx.arc(eggyX, eggyY, 44, 0, Math.PI * 2);
+      ctx.arc(eggyX, eggyY, 32, 0, Math.PI * 2);
       ctx.fill();
-
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
-      ctx.beginPath();
-      ctx.arc(eggyX, eggyY + 1, 20, 0, Math.PI * 2);
-      ctx.fill();
-      const eggyImg = isSleeping ? assets.getEggy('green', 'sleep') : assets.getEggy('red', 'walk');
+      const eggyImg = isSleeping ? assets.getEggy('green', 'sleep') : assets.getEggy('red', 'run1');
       drawSprite(ctx, eggyImg, eggyX, eggyY, 44, 44, { shadow: true });
 
       if (isSleeping) {
@@ -349,52 +471,50 @@ export function createFeed(progress, bridge) {
         fillFittedText(ctx, 'Zzz...', bedCx + 20, bedCy - 26 - zOff * 0.35, 56, 13, {
           weight: 900,
           color: '#BAE6FD',
-          strokeColor: '#04050B',
+          strokeColor: '#0F172A',
           strokeWidth: 3,
         });
       }
 
-      // Stalking Fierce Ghost turning corners in the Square Maze!
+      // Stalking Fierce Ghost in the moonlit thin-wall corridor
       const patrolSin = Math.sin(hunterPhase);
-      let hx = exitX + 24 + (patrolSin + 1) * 0.5 * (exitW - 48);
+      let hx = doorX + 42 + (patrolSin + 1) * 0.5 * Math.max(24, stR - doorX - 78);
       let hy = hunterRetreatTimer > 0
-        ? wallBlkY - 16 - (2.2 - hunterRetreatTimer) * 14
-        : (rBotY + 38 + Math.cos(hunterPhase * 0.8) * 26);
+        ? bafY + 30 - (2.3 - hunterRetreatTimer) * 9
+        : (doorY + 18 + Math.cos(hunterPhase * 0.85) * 24);
       if (scratchShake > 0.25 && isSleeping) {
-        hx = doorX + 26 + Math.sin(t * 44) * 3;
-        hy = doorY + 20;
+        hx = doorX + 26 + Math.sin(t * 46) * 3.2;
+        hy = doorY + 21;
       }
 
-      // Blood-red vision cone & ominous dark aura
       if (hunterRetreatTimer <= 0) {
-        ctx.fillStyle = 'rgba(220, 38, 38, 0.22)';
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
         ctx.beginPath();
         ctx.moveTo(hx, hy);
-        ctx.lineTo(doorX + 2, doorY - 12);
-        ctx.lineTo(doorX + 2, doorY + doorH + 14);
+        ctx.lineTo(doorX + 3, doorY - 8);
+        ctx.lineTo(doorX + 3, doorY + doorH + 10);
         ctx.closePath();
         ctx.fill();
       }
       ctx.fillStyle = 'rgba(220, 38, 38, 0.26)';
       ctx.beginPath();
-      ctx.arc(hx, hy + 2, 32, 0, Math.PI * 2);
+      ctx.arc(hx, hy + 2, 30, 0, Math.PI * 2);
       ctx.fill();
-      drawSprite(ctx, assets.getHunter('clown'), hx, hy, 66, 66, {
+      drawSprite(ctx, assets.getHunter('clown'), hx, hy, 64, 64, {
         flipX: true,
         rot: Math.sin(t * 6) * 0.06,
       });
-      // Glowing red eyes piercing the gloom!
       ctx.fillStyle = '#FF2E4D';
       ctx.beginPath();
-      ctx.arc(hx - 7, hy - 10, 2.4, 0, Math.PI * 2);
-      ctx.arc(hx - 1, hy - 10, 2.4, 0, Math.PI * 2);
+      ctx.arc(hx - 7, hy - 10, 2.5, 0, Math.PI * 2);
+      ctx.arc(hx - 1, hy - 10, 2.5, 0, Math.PI * 2);
       ctx.fill();
 
       drawBadge(
         ctx,
         hx,
-        hy - 39,
-        hunterRetreatTimer > 0 ? '…锁门在睡 · 离开' : '👁️ 午夜查房?!',
+        hy - 38,
+        hunterRetreatTimer > 0 ? '…锁门在睡 · 离开' : '👁️ 猛鬼查房?!',
         {
           bg: hunterRetreatTimer > 0 ? 'rgba(15, 23, 42, 0.94)' : 'rgba(127, 29, 29, 0.95)',
           color: hunterRetreatTimer > 0 ? '#94A3B8' : '#FECACA',
@@ -415,18 +535,18 @@ export function createFeed(progress, bridge) {
       fillFittedText(ctx, '蛋仔猛鬼宿舍：装睡逃出生天', m.cx, m.titleY, symW, 23, {
         weight: 900,
         color: '#F8FAFC',
-        strokeColor: '#04050B',
+        strokeColor: '#090D16',
         strokeWidth: 6.5,
         minSize: 16.5,
       });
 
       const statusText = isSleeping
-        ? `🔒 装睡骗走猛鬼 ×${taps} · 趁它转身快闯出迷宫！`
-        : '🕯️ 午夜停电迷宫！有床快装睡 · 测测几秒逃出出口';
+        ? `🔒 锁门装睡骗退猛鬼 ×${taps} · 趁它走远快闯向出口！`
+        : '🌙 阴森宿舍迷宫！有床快锁门装睡 · 看你几秒逃出出口';
       drawBadge(ctx, m.cx, m.badgeY, statusText, {
-        bg: isSleeping ? 'rgba(15, 23, 42, 0.94)' : 'rgba(69, 10, 10, 0.92)',
+        bg: isSleeping ? 'rgba(15, 23, 42, 0.94)' : 'rgba(88, 16, 24, 0.92)',
         color: isSleeping ? '#7DD3FC' : '#FECACA',
-        border: isSleeping ? '#38BDF8' : '#DC2626',
+        border: isSleeping ? '#38BDF8' : '#EF4444',
         fontSize: 13,
         padX: 13,
         h: 30,
@@ -438,8 +558,8 @@ export function createFeed(progress, bridge) {
       ctx.translate(m.cx, ctaRect.y + ctaRect.h * 0.5);
       ctx.scale(pulse, pulse);
       ctx.translate(-m.cx, -(ctaRect.y + ctaRect.h * 0.5));
-      drawPillButton(ctx, ctaRect, '闯入惊魂迷宫逃生', {
-        icon: '🕯️',
+      drawPillButton(ctx, ctaRect, '潜入猛鬼宿舍逃生', {
+        icon: '🌙',
         bg: '#DC2626',
         bgBottom: '#7F1D1D',
         text: '#FEF08A',
@@ -452,6 +572,8 @@ export function createFeed(progress, bridge) {
       ctx.restore();
       juice.draw(ctx);
     },
-    cancel() {},
+    cancel() {
+      horrorAudio.stopBgm();
+    },
   };
 }

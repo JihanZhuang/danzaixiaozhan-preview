@@ -67,8 +67,8 @@ export const GAMES_CATALOG = [
     title: '蛋仔猛鬼宿舍：装睡逃出生天',
     short: '蛋仔猛鬼宿舍',
     engine: 'Canvas 2D',
-    icon: '🕯️',
-    desc: '15×15正方形午夜断电惊魂迷宫！打手电结合右上迷宫雷达潜行寻路冲向【EXIT】，智能寻路猛鬼巡楼绝不卡墙，遇险立刻钻进有床房间锁门装睡逼退猛鬼，解锁多结局称号！',
+    icon: '🌙',
+    desc: '经典薄墙冷月光猛鬼宿舍迷宫！阴森八音盒与惊悚弦乐环绕，9×9薄砖隔墙寝室清晰通透，智能寻路猛鬼巡楼绝不卡墙，遇险钻进有床寝室锁死铁门装睡退鬼，冲向【EXIT】逃生！',
     path: 'games/track1-06-haunted-dorm/index.html',
   },
   {
@@ -140,7 +140,7 @@ export const GAMES_CATALOG = [
     short: '克罗地亚狂想曲',
     engine: 'Canvas 2D',
     icon: '🎹',
-    desc: '真采样三角钢琴+交响鼓点《克罗地亚狂想曲》！竖屏三键下落式卡点、翡翠延音长条与黄金三键连刮，46秒全曲高潮升调完奏冲击SSS钢琴大师！',
+    desc: '马克西姆《克罗地亚狂想曲》03:29原曲全长演奏！高频瞬态精准卡点谱面，竖屏三键下落式琴键、翡翠延音长条与黄金三键连刮，冲击SSS狂想钢琴大师！',
     path: 'games/track2-06-elegance-rhythm/index.html',
   },
   {
@@ -164,7 +164,7 @@ export const GAMES_CATALOG = [
     short: '1000块闯大A',
     engine: 'Canvas 2D',
     icon: '📈',
-    desc: '模拟操盘「易中天」！买卖实时弹出赚钱落袋/亏钱止损明确提示与卖点盈亏标，六小只多造型蛋仔踩冲浪板在分时曲线上奔跑欢呼/滑坡躺平，右下角一键晒战绩！',
+    desc: '顶部四宫格等分直看总资产、总盈亏、持仓市值、持仓盈亏！醒目「易中天」大字行情栏，蛋仔全程紧随最新价圆点骑在分时曲线上追涨杀跌，买卖盈亏实时弹窗提示！',
     path: 'games/track2-08-ashare-king/index.html',
   },
   {
@@ -188,7 +188,7 @@ export const GAMES_CATALOG = [
     short: '蛋仔美甲合合乐',
     engine: 'Canvas 2D',
     icon: '💅',
-    desc: '为六小只做高定猫眼美甲！从无限刷新的饰品盲盒挑出碎钻、珍珠、蝴蝶结贴上5枚美甲，相同饰品一键飞入合成进化16种华丽形态，直冲蛋仔传世神钻！',
+    desc: '高颜值韩系美妆沙龙！柔美纤长手模轻搭菱格丝绒手枕、佩戴珍珠蝴蝶结手链，杏仁甲自带月牙白、法式微笑线与猫眼极光，挑盲盒饰品一键飞入合成16阶蛋仔神钻！',
     path: 'games/track2-10-nail-salon/index.html',
   },
   {

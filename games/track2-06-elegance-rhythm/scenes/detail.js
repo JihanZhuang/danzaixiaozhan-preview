@@ -24,15 +24,15 @@ import {
 } from '../beatmap.js';
 
 const CROATIAN_AUDIO_FILES = {
-  tap_clap: './assets/tap_clap.mp3',       // Steinway C5
-  tap_snap: './assets/tap_snap.mp3',       // Steinway Eb5
-  tap_brush: './assets/tap_brush.mp3',     // Steinway G5
-  tap_flourish: './assets/tap_flourish.mp3', // Steinway Cm->C6 glissando flourish
-  bgm: './assets/elegance_bgm.mp3',        // 45.67s Croatian Rhapsody Concert Grand + Orchestra
+  tap_clap: './assets/tap_clap.mp3',          // Crisp Crystal Percussion L
+  tap_snap: './assets/tap_snap.mp3',          // Crisp Crystal Percussion M
+  tap_brush: './assets/tap_brush.mp3',        // Crisp Crystal Percussion R
+  tap_flourish: './assets/tap_flourish.mp3',  // Diamond Glissando Shimmer
+  bgm: './assets/elegance_bgm.mp3',           // Authentic 03:29 Maksim Croatian Rhapsody (BV1eX4y187UZ)
 };
 const CROATIAN_AUDIO_KEYS = ['tap_clap', 'tap_snap', 'tap_brush', 'tap_flourish', 'bgm'];
 
-const BGM_GAIN = 0.94;
+const BGM_GAIN = 0.96;
 const LANE_COUNT = 3; // 3-Key Ergonomic Portrait Concert Piano: 左琴键 | 中琴键 | 右琴键
 const KEY_LABELS = ['左键 ♪', '中键 ♫', '右键 ♬'];
 
@@ -42,7 +42,7 @@ const Z_NEAR = 1.0;
 const DIFF_PRESETS = {
   easy: {
     id: 'easy',
-    label: '🌱 轻松畅弹 (51音)',
+    label: `🌱 轻松畅弹 (${CROATIAN_EASY_3K.length}音)`,
     leadSec: 1.72,
     perfectWin: 0.135,
     greatWin: 0.230,
@@ -53,7 +53,7 @@ const DIFF_PRESETS = {
   },
   master: {
     id: 'master',
-    label: '🔥 狂想大师 (82音)',
+    label: `🔥 狂想大师 (${CROATIAN_MASTER_3K.length}音)`,
     leadSec: 1.38,
     perfectWin: 0.105,
     greatWin: 0.190,
@@ -794,7 +794,7 @@ export function createDetail(progress, bridge) {
     centerJudge = { text: '', sub: '', color: '#FDE047', border: '#FFFBEB', timer: 0, pop: 0 };
     comboPop = 0;
     stageBanner = {
-      text: '🎹《克罗地亚狂想曲》全曲 46 秒 · 弹完冲击 SSS 评级!',
+      text: '🎹 马克西姆《克罗地亚狂想曲》原声全曲 · 弹完冲击 SSS 评级!',
       color: '#FEF08A',
       timer: 2.2,
     };
@@ -1751,8 +1751,8 @@ export function createDetail(progress, bridge) {
       roundRectPath(ctx, barX, barY, fillW, 6, 3);
       ctx.fill();
     }
-    // Movement milestone ticks on progress bar (Act 2 @ 24.4s, Act 3 @ 34.2s)
-    for (const mSec of [24.49, 34.29]) {
+    // Movement milestone ticks on progress bar (Act 2 @ 61.5s, Act 3 @ 124.5s)
+    for (const mSec of [61.5, 124.5]) {
       const mx = barX + (mSec / CROATIAN_DURATION) * barW;
       ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
       ctx.fillRect(mx - 0.8, barY - 1, 1.6, 8);
@@ -1763,7 +1763,7 @@ export function createDetail(progress, bridge) {
     ctx.fillStyle = '#CBD5E1';
     ctx.textBaseline = 'top';
     ctx.textAlign = 'left';
-    ctx.fillText('《克罗地亚狂想曲》全曲进度', barX + 2, barY + 8);
+    ctx.fillText('《克罗地亚狂想曲》马克西姆原声全曲', barX + 2, barY + 8);
     ctx.textAlign = 'right';
     ctx.fillStyle = '#FDE047';
     ctx.fillText(`${formatMMSS(songTime)} / ${formatMMSS(CROATIAN_DURATION)}`, barX + barW - 2, barY + 8);
@@ -1790,7 +1790,7 @@ export function createDetail(progress, bridge) {
       }
 
       const legY = startBtnRect.y - 28;
-      drawBadge(ctx, cx, legY, '🎹 46秒完整曲目：点三键弹旋律 · 金色刮奏一划三连爆!', {
+      drawBadge(ctx, cx, legY, '🎹 马克西姆原声全曲：点三键卡点 · 金色刮奏一划三连爆!', {
         bg: '#071026',
         color: '#FEF08A',
         border: '#38BDF8',

@@ -216,8 +216,29 @@ export function createFeed(progress, bridge) {
     return { x0, x1: x0 + lw, cx: x0 + lw * 0.5, w: lw };
   }
 
-  function playFeedPianoSfx(lane, isGold) {
+  let feedPreviewBgm = null;
+  function stopFeedPreviewBgm() {
+    if (feedPreviewBgm) {
+      try { feedPreviewBgm.pause(); } catch (_) {}
+    }
+  }
+
+  function playFeedPianoSfx(lane, isGold, startPreview = true) {
     if (audio.muted) return;
+    if (startPreview && typeof Audio !== 'undefined') {
+      try {
+        if (!feedPreviewBgm) {
+          feedPreviewBgm = new Audio('./assets/elegance_bgm.mp3');
+          feedPreviewBgm.loop = true;
+        }
+        if (feedPreviewBgm.paused) {
+          feedPreviewBgm.currentTime = 31.25;
+          feedPreviewBgm.volume = 0.72;
+          const p = feedPreviewBgm.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+      } catch (_) {}
+    }
     const key = isGold ? 'tap_flourish' : (lane === 0 ? 'tap_clap' : (lane === 1 ? 'tap_snap' : 'tap_brush'));
     const ac = audio?.getContext?.();
     if (ac && sfxBuffers[key]) {
@@ -226,7 +247,7 @@ export function createFeed(progress, bridge) {
         const src = ac.createBufferSource();
         const gain = ac.createGain();
         src.buffer = sfxBuffers[key];
-        gain.gain.value = isGold ? 0.62 : 0.56;
+        gain.gain.value = isGold ? 0.42 : 0.36;
         src.connect(gain);
         gain.connect(ac.destination);
         src.start(0);
@@ -238,13 +259,13 @@ export function createFeed(progress, bridge) {
       try {
         el.pause();
         el.currentTime = 0;
-        el.volume = isGold ? 0.62 : 0.56;
+        el.volume = isGold ? 0.42 : 0.36;
         const p = el.play();
         if (p && typeof p.catch === 'function') p.catch(() => {});
         return;
       } catch (_) {}
     }
-    audio.play(isGold ? 'combo' : 'pop', 0.65);
+    audio.play(isGold ? 'combo' : 'pop', 0.45);
   }
 
   function spawnNoteSparks(cx, cy, count = 8) {
@@ -304,7 +325,8 @@ export function createFeed(progress, bridge) {
     if (hitRect(pt, ctaRect)) {
       if (entering) return;
       entering = true;
-      playFeedPianoSfx(2, true);
+      stopFeedPreviewBgm();
+      playFeedPianoSfx(2, true, false);
       bridge.enterDetail();
       setTimeout(() => { entering = false; }, 600);
       return;
@@ -767,7 +789,9 @@ export function createFeed(progress, bridge) {
     juice.draw(ctx);
   }
 
-  function cancel() {}
+  function cancel() {
+    stopFeedPreviewBgm();
+  }
 
   return {
     playable() { return true; },
@@ -776,5 +800,7 @@ export function createFeed(progress, bridge) {
     pointer,
     draw,
     cancel,
+    pause: stopFeedPreviewBgm,
+    destroy: stopFeedPreviewBgm,
   };
 }

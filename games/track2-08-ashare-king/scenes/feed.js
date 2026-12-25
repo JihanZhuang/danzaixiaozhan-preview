@@ -368,28 +368,56 @@ export function createFeed(progress, bridge) {
           }
         }
 
-        ctx.fillStyle = col;
-        ctx.beginPath();
-        ctx.arc(liveX, liveY, 4.0, 0, Math.PI * 2);
-        ctx.fill();
+        // Compute trailing rider point 22px behind (liveX, liveY) right ON the curve!
+        let riderX = liveX - 18;
+        let riderY = liveY;
+        if (points.length > 0) {
+          let acc = 0;
+          let px0 = liveX;
+          let py0 = liveY;
+          for (let i = points.length - 1; i >= 0; i--) {
+            const vx = minToX(points[i].min);
+            const vy = priceToY(points[i].price);
+            const seg = Math.hypot(px0 - vx, py0 - vy);
+            if (acc + seg >= 22 && seg > 0.001) {
+              const f = (22 - acc) / seg;
+              riderX = px0 + (vx - px0) * f;
+              riderY = py0 + (vy - py0) * f;
+              break;
+            }
+            acc += seg;
+            px0 = vx;
+            py0 = vy;
+          }
+        }
+        if (riderX > liveX - 13) riderX = liveX - 13;
+        const lineAng = Math.atan2(liveY - riderY, Math.max(5, liveX - riderX));
 
         const eggVariants = [
-          assets.getEggy('red', Math.floor(t * 10) % 2 === 0 ? 'walk' : 'run2'),
+          assets.getEggy('red', Math.floor(t * 11) % 2 === 0 ? 'walk' : 'run2'),
           assets.getEggy('pink', 'pose'),
           assets.getEggy('green', 'happy'),
           assets.getEggy('red', 'cheer'),
         ];
         const eggImg = taps > 0 ? eggVariants[taps % eggVariants.length] : eggVariants[0];
-        const bob = Math.sin(t * 5.6) * 2.4 - Math.sin(eggyBounce * Math.PI) * 11;
-        const ex = clamp(liveX, plotL + 24, plotR - 24);
-        const ey = liveY - 22 + bob;
+        const normalOff = 6.5 + Math.sin(t * 5.6) * 1.5 + Math.sin(eggyBounce * Math.PI) * 8;
+        const ex = clamp(riderX + Math.sin(lineAng) * normalOff, plotL + 16, plotR - 20);
+        const ey = riderY - Math.cos(lineAng) * normalOff;
 
-        // Surfboard + Sticker Rim
+        // Speed streaks + Saddle gripping directly on the line!
         ctx.save();
-        ctx.translate(ex, ey + 15);
-        ctx.rotate(clamp(-vel * 160, -0.32, 0.32));
+        ctx.translate(riderX, riderY);
+        ctx.rotate(lineAng);
+        ctx.strokeStyle = GOLD_LIGHT;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-13, -3);
+        ctx.lineTo(-23, -3);
+        ctx.moveTo(-14, 2);
+        ctx.lineTo(-25, 2);
+        ctx.stroke();
         ctx.fillStyle = taps > 0 ? GOLD : col;
-        roundRectPath(ctx, -15, -3, 30, 6, 3);
+        roundRectPath(ctx, -10, -3, 20, 6, 3);
         ctx.fill();
         ctx.strokeStyle = '#FFFFFF';
         ctx.lineWidth = 1.2;
@@ -398,22 +426,37 @@ export function createFeed(progress, bridge) {
 
         ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
         ctx.beginPath();
-        ctx.arc(ex, ey + 1, 18, 0, Math.PI * 2);
+        ctx.arc(ex, ey + 1, 16, 0, Math.PI * 2);
         ctx.fill();
 
-        drawSprite(ctx, eggImg, ex, ey, 40, 40, {
+        drawSprite(ctx, eggImg, ex, ey, 35, 35, {
           shadow: true,
-          rot: clamp(-vel * 140, -0.25, 0.25),
+          rot: clamp(lineAng * 0.75, -0.45, 0.45),
         });
 
-        drawBadge(ctx, clamp(ex, plotL + 42, plotR - 42), Math.max(mainT + 14, ey - 24), taps > 0 ? `赚钱+${profit}!` : '冲高盯盘!', {
+        // Leading Glowing Live Price Dot in front of Eggy!
+        ctx.fillStyle = col;
+        ctx.globalAlpha = 0.28;
+        ctx.beginPath();
+        ctx.arc(liveX, liveY, 7.5 + Math.sin(t * 7.5) * 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.beginPath();
+        ctx.arc(liveX, liveY, 4.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(liveX, liveY, 1.9, 0, Math.PI * 2);
+        ctx.fill();
+
+        drawBadge(ctx, clamp(ex - 4, plotL + 44, plotR - 44), Math.max(mainT + 14, ey - 22), taps > 0 ? `🔥追涨+${profit}!` : '🔥骑线追涨!', {
           bg: 'rgba(8, 13, 28, 0.90)',
           color: GOLD_LIGHT,
           border: GOLD,
           fontSize: 8.6,
           padX: 5.5,
           h: 15.5,
-          maxWidth: 82,
+          maxWidth: 86,
           noClamp: true,
         });
 
