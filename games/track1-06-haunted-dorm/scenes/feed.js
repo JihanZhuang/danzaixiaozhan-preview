@@ -435,7 +435,7 @@ export function createFeed(progress, bridge) {
       ctx.strokeStyle = `rgba(52, 211, 153, ${0.65 + 0.30 * flicker})`;
       ctx.lineWidth = 2.2;
       ctx.stroke();
-      fillFittedText(ctx, '❓ EXIT 未知出口', exitX + exitW * 0.5, stT + 25, exitW - 10, 11.4, {
+      fillFittedText(ctx, '🚪 EXIT 逃生出口', exitX + exitW * 0.5, stT + 25, exitW - 10, 11.4, {
         weight: 900,
         color: '#A7F3D0',
         strokeColor: '#064E3B',
@@ -488,28 +488,37 @@ export function createFeed(progress, bridge) {
       }
       drawThinBrickWall(ctx, doorX, doorY + doorH, doorX, stB);
 
-      // Bed & Upright Eggy Protagonist inside 101室 (nimble Eggy standing cleanly inside a floor tile!)
+      // Bed & Eggy Protagonist inside 101室 (curled squarely ON the bed when sleeping!)
       const bedCx = stL + roomW * 0.40;
       const bedCy = rBotY + roomH * 0.56;
       drawDormBed(ctx, bedCx, bedCy, 42, 54, isSleeping, t);
 
-      const eggyX = isSleeping ? bedCx : stL + roomW * 0.75;
-      const eggyY = isSleeping ? bedCy - 4 : bedCy + 6 + Math.sin(t * 7) * 2.0;
-      ctx.fillStyle = isSleeping ? 'rgba(56, 189, 248, 0.22)' : 'rgba(253, 224, 71, 0.24)';
-      ctx.beginPath();
-      ctx.ellipse(eggyX, eggyY + 10, 18, 8, 0, 0, Math.PI * 2);
-      ctx.fill();
-      const eggyImg = isSleeping ? assets.getEggy('green', 'sleep') : assets.getEggy('red', 'run1');
-      drawSprite(ctx, eggyImg, eggyX, eggyY + 8, 34, 34, { anchorY: 0.78, shadow: true });
-
       if (isSleeping) {
+        const breath = Math.sin(t * 3.6);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+        ctx.beginPath();
+        ctx.ellipse(bedCx, bedCy - 2, 20, 12, 0, 0, Math.PI * 2);
+        ctx.fill();
+        drawSprite(ctx, assets.getEggy('green', 'sleep'), bedCx, bedCy - 3, 42, 42, {
+          anchorY: 0.54,
+          scaleX: 1 + breath * 0.035,
+          scaleY: 1 - breath * 0.04,
+        });
         const zOff = (t * 20) % 16;
-        fillFittedText(ctx, 'Zzz...', bedCx + 18, bedCy - 24 - zOff * 0.35, 52, 12.5, {
+        fillFittedText(ctx, 'Zzz...', bedCx + 18, bedCy - 26 - zOff * 0.35, 52, 12.5, {
           weight: 900,
           color: '#BAE6FD',
           strokeColor: '#0F172A',
           strokeWidth: 3,
         });
+      } else {
+        const eggyX = stL + roomW * 0.75;
+        const eggyY = bedCy + 6 + Math.sin(t * 7) * 2.0;
+        ctx.fillStyle = 'rgba(253, 224, 71, 0.24)';
+        ctx.beginPath();
+        ctx.ellipse(eggyX, eggyY + 10, 18, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        drawSprite(ctx, assets.getEggy('red', 'run1'), eggyX, eggyY + 8, 34, 34, { anchorY: 0.78, shadow: true });
       }
 
       // Foreground South Perimeter 3D Brick Wall
@@ -594,8 +603,8 @@ export function createFeed(progress, bridge) {
       });
 
       const statusText = isSleeping
-        ? `🔒 锁门装睡骗退猛鬼 ×${taps} · 趁它走远探索迷雾寻出口！`
-        : '🧭 13×13 迷雾大迷宫！中心开局寻未知出口 · 遇鬼锁门装睡';
+        ? `🔒 锁门装睡骗退猛鬼 ×${taps} · 趁它走远直奔逃生出口！`
+        : '🏃 13×13 猛鬼宿舍大迷宫！看小地图红点避鬼 · 遇鬼锁门装睡';
       drawBadge(ctx, m.cx, m.badgeY, statusText, {
         bg: isSleeping ? 'rgba(15, 23, 42, 0.94)' : 'rgba(88, 16, 24, 0.92)',
         color: isSleeping ? '#7DD3FC' : '#FECACA',

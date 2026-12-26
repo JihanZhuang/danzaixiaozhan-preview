@@ -38,12 +38,6 @@ const FEED_DANCERS = [
   { id: 'black',  name: '蛋小黑', runFrames: ['walk', 'std'], dancePose: 'pose', aura: 'rgba(192, 132, 252, 0.46)', accent: '#7C3AED', beam: '192, 132, 252' },
 ];
 
-const FEED_SFX_URLS = {
-  tap_clap: './assets/tap_clap.mp3',
-  tap_snap: './assets/tap_snap.mp3',
-  tap_brush: './assets/tap_brush.mp3',
-  tap_flourish: './assets/tap_flourish.mp3',
-};
 const FEED_PREVIEW_BGM_URL = './assets/feed_preview_bgm.mp3';
 
 function clamp(v, lo, hi) {
@@ -73,14 +67,10 @@ export function createFeed(progress, bridge) {
     ['eggies', 'yellow_std'],
     ['eggies', 'yellow_pose'],
   ];
-  // Frame-0 critical path: ONLY load Dancer 0 (3 tiny PNGs); defer Dancers 1–4 + tap SFX until after first paint!
+  // Frame-0 critical path: ONLY load Dancer 0 (3 tiny PNGs); defer Dancers 1–4 & pure preview music until after first paint!
   assets.preload(FEED_CRITICAL_SPRITES);
   const juice = createJuice();
 
-  const sfxRawBytes = Object.create(null);
-  const sfxBuffers = Object.create(null);
-  const sfxHtml = Object.create(null);
-  let sfxFetchStarted = false;
   let extraDancersPreloaded = false;
 
   function preloadExtraDancers() {
@@ -93,40 +83,10 @@ export function createFeed(progress, bridge) {
     }
   }
 
-  function decodeLoadedFeedSfx() {
-    if (!audio?.unlocked) return;
-    const ac = audio?.getContext?.();
-    if (!ac || typeof ac.decodeAudioData !== 'function') return;
-    for (const key of Object.keys(FEED_SFX_URLS)) {
-      if (sfxBuffers[key] || !sfxRawBytes[key]) continue;
-      ac.decodeAudioData(sfxRawBytes[key].slice(0)).then((buf) => {
-        if (buf) sfxBuffers[key] = buf;
-      }).catch(() => {});
-    }
-  }
-
-  function warmupFeedSfx() {
-    if (!sfxFetchStarted && typeof fetch === 'function') {
-      sfxFetchStarted = true;
-      for (const [key, url] of Object.entries(FEED_SFX_URLS)) {
-        fetch(url)
-          .then((r) => (r.ok ? r.arrayBuffer() : null))
-          .then((arr) => {
-            if (!arr) return;
-            sfxRawBytes[key] = arr;
-            if (audio?.unlocked) decodeLoadedFeedSfx();
-          })
-          .catch(() => {});
-      }
-    }
-    if (audio?.unlocked) decodeLoadedFeedSfx();
-  }
-
   if (typeof window !== 'undefined') {
     setTimeout(() => {
       preloadExtraDancers();
-      warmupFeedSfx();
-      tryStartFeedPreviewBgm(0.56);
+      tryStartFeedPreviewBgm(0.62);
     }, 260);
   }
 
@@ -230,7 +190,7 @@ export function createFeed(progress, bridge) {
     }
   }
 
-  function tryStartFeedPreviewBgm(vol = 0.72) {
+  function tryStartFeedPreviewBgm(vol = 0.78) {
     if (audio.muted || typeof Audio === 'undefined') return;
     try {
       if (!feedPreviewBgm) {
@@ -245,39 +205,11 @@ export function createFeed(progress, bridge) {
     } catch (_) {}
   }
 
-  function playFeedPianoSfx(lane, isGold, startPreview = true) {
+  function playFeedPianoSfx(_lane, _isGold, startPreview = true) {
+    // Pure Croatian Rhapsody music only (no jarring artificial click/beep tap sounds!)
     if (audio.muted) return;
-    warmupFeedSfx();
     if (startPreview) {
-      tryStartFeedPreviewBgm(0.72);
-    }
-    const key = isGold ? 'tap_flourish' : (lane === 0 ? 'tap_clap' : (lane === 1 ? 'tap_snap' : 'tap_brush'));
-    const ac = audio?.unlocked ? audio?.getContext?.() : null;
-    if (ac && sfxBuffers[key]) {
-      try {
-        const src = ac.createBufferSource();
-        const gain = ac.createGain();
-        src.buffer = sfxBuffers[key];
-        gain.gain.value = isGold ? 0.42 : 0.36;
-        src.connect(gain);
-        gain.connect(ac.destination);
-        src.start(0);
-        return;
-      } catch (_) {}
-    }
-    if (!sfxHtml[key] && typeof Audio !== 'undefined' && FEED_SFX_URLS[key]) {
-      try { sfxHtml[key] = new Audio(FEED_SFX_URLS[key]); } catch (_) {}
-    }
-    const el = sfxHtml[key];
-    if (el) {
-      try {
-        el.pause();
-        el.currentTime = 0;
-        el.volume = isGold ? 0.42 : 0.36;
-        const p = el.play();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
-        return;
-      } catch (_) {}
+      tryStartFeedPreviewBgm(0.78);
     }
   }
 
@@ -373,7 +305,6 @@ export function createFeed(progress, bridge) {
     if (type !== 'pointerdown') return;
     audio.unlock();
     preloadExtraDancers();
-    warmupFeedSfx();
     const m = getFeedMetrics();
 
     if (hitRect(pt, ctaRect)) {

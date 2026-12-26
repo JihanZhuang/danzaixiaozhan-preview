@@ -54,7 +54,7 @@ function drawDashedLine(ctx, x0, y0, x1, y1, dash = 5, gap = 4) {
 }
 
 export function createFeed(progress, bridge) {
-  const audio = progress.audio || (progress.audio = createAudio('../../shared/sfx/', { feedSfx: ['coin'] }));
+  const audio = progress.audio || (progress.audio = createAudio('../../shared/sfx/', { feedSfx: [] }));
   const assets = progress.assets || (progress.assets = createAssetBank('../../shared/assets/'));
   const marketAudio = ensureMarketAudio(progress, audio);
   const juice = createJuice();
@@ -239,7 +239,7 @@ export function createFeed(progress, bridge) {
       if (isSellCash) {
         marketAudio.playSfx('win', 0.88, 1.05 + Math.min(0.24, taps * 0.04));
       } else {
-        audio.play('coin', 0.78, 1.12);
+        marketAudio.playSfx('buy', 0.86, 1.02 + Math.min(0.16, taps * 0.025));
       }
       juice.punch(6, 0, -1, 0.014);
       juice.ring(m.cx, (m.chartTop + m.chartBot) * 0.42, 72, isSellCash ? GOLD : UP_RED);

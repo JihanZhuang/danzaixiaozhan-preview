@@ -379,12 +379,8 @@ function drawDormBed25D(ctx, bed, room, sleepingHere, isPlayerBeside, t, assets)
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  if (sleepingHere && assets) {
-    drawSprite(ctx, assets.getEggy('green', 'sleep'), bed.x, topY + 15, 30, 30);
-  }
-
-  // Cozy Draped Blue Quilt
-  const qTop = sleepingHere ? topY + 18 : topY + 17;
+  // Cozy Draped Blue Quilt (drawn BEFORE sleeping Eggy so Eggy's face, nightcap, and blanket sit clearly ON the bed!)
+  const qTop = sleepingHere ? topY + 21 : topY + 17;
   ctx.fillStyle = sleepingHere ? '#0284C7' : '#2563EB';
   roundRectPath(ctx, x + 3, qTop, w - 6, botY - qTop + 2, 4);
   ctx.fill();
@@ -395,9 +391,20 @@ function drawDormBed25D(ctx, bed, room, sleepingHere, isPlayerBeside, t, assets)
   roundRectPath(ctx, x + 5, qTop + 1.5, w - 10, 4, 2);
   ctx.fill();
 
-  if (sleepingHere) {
+  if (sleepingHere && assets) {
+    // Soft sky-blue safe sleep aura + rhythmic breathing Eggy curled squarely on the bed!
+    const breath = Math.sin(t * 3.6);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(bed.x, topY + 19, 20, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+    drawSprite(ctx, assets.getEggy('green', 'sleep'), bed.x, topY + 18, 44, 44, {
+      anchorY: 0.54,
+      scaleX: 1 + breath * 0.035,
+      scaleY: 1 - breath * 0.04,
+    });
     const zFloat = (t * 18) % 14;
-    fillFittedText(ctx, 'Zzz...', bed.x + 18, topY - 4 - zFloat * 0.45, 50, 11.8, {
+    fillFittedText(ctx, 'Zzz...', bed.x + 19, topY - 6 - zFloat * 0.45, 50, 12.0, {
       weight: 900,
       color: '#BAE6FD',
       strokeColor: '#0F172A',
@@ -748,8 +755,8 @@ export function createDetail(progress, bridge) {
     hunters.length = 0;
     exitAlcoves.length = 0;
     dustPuffs.length = 0;
-    explored.fill(0);
-    exploredCount = 0;
+    explored.fill(1);
+    exploredCount = explored.length;
     sonarTimer = 0;
     sealedChecksCount = 0;
     minimapWallCache = null;
@@ -772,7 +779,7 @@ export function createDetail(progress, bridge) {
       );
     }
 
-    // Randomized Unknown Exit among 4 Outer Corners!
+    // Randomized Glowing True Exit among 4 Outer Corners (clearly visible from start — no fog!)
     const trueExitIdx = Math.floor(Math.random() * EXIT_CANDIDATES.length);
     for (let i = 0; i < EXIT_CANDIDATES.length; i++) {
       const ec = EXIT_CANDIDATES[i];
@@ -789,7 +796,7 @@ export function createDetail(progress, bridge) {
         cx: PAD + (ec.c + 0.5) * CELL,
         cy: PAD + (ec.r + 0.5) * CELL,
         isTrueExit: isTrue,
-        discovered: false,
+        discovered: true,
       };
       exitAlcoves.push(alc);
       if (isTrue) {
@@ -800,16 +807,14 @@ export function createDetail(progress, bridge) {
         exitZone.cx = alc.cx;
         exitZone.cy = alc.cy;
         exitZone.label = alc.label;
-        exitZone.discovered = false;
+        exitZone.discovered = true;
       }
     }
 
     // Balanced Bed Placement: 2 beds among 4 inner rooms + 4 beds among 8 outer rooms = 6 safe beds + 6 supply/empty rooms!
-    // Every room starts UNKNOWN (`discovered: false`) until explored!
     const bedRoomIds = new Set();
     const innerIds = ROOM_DEFS.filter((d) => d.ring === 'inner').map((d) => d.id);
     if (runIndex === 0) {
-      // First run guarantees 201室 (2 cells north of center) + 1 random other inner room have beds for fair first discovery
       bedRoomIds.add('201');
       const otherInner = shuffleArray(innerIds.filter((id) => id !== '201'));
       bedRoomIds.add(otherInner[0]);
@@ -821,8 +826,8 @@ export function createDetail(progress, bridge) {
     const outerIds = shuffleArray(ROOM_DEFS.filter((d) => d.ring === 'outer').map((d) => d.id));
     for (let i = 0; i < 4; i++) bedRoomIds.add(outerIds[i]);
 
-    // Loot pool for the 6 non-bed rooms (5 rewarding escape props + 1 tense empty decoy room!)
-    const nonBedLootPool = shuffleArray(['shoes', 'fish', 'sonar', 'shoes', 'fish', null]);
+    // Loot pool for the 6 non-bed rooms (speed shoes & salted fish shields!)
+    const nonBedLootPool = shuffleArray(['shoes', 'fish', 'shoes', 'fish', 'shoes', null]);
     let nonBedIdx = 0;
 
     for (let i = 0; i < ROOM_DEFS.length; i++) {
@@ -875,7 +880,7 @@ export function createDetail(progress, bridge) {
         hasBed,
         bedBroken: false,
         wasScratched: false,
-        discovered: false, // ALL rooms start veiled in fog until Eggy explores near them!
+        discovered: true, // Full visibility from start (no Fog-of-War!)
         bed: bedPos,
         desk: deskPos,
         doorEdgeKey: dKey,
@@ -1121,9 +1126,8 @@ export function createDetail(progress, bridge) {
     juice.clear();
     buildThinWallDormitory();
     updateCamera();
-    revealNearbyRooms();
     horrorAudio.ensureBgm(0.74);
-    showBanner('🧭 中心开局！迷雾寻未知出口 · 遇鬼锁门装睡', '#FEF08A', '#DC2626', 3.0);
+    showBanner(`🚪 出口在【${exitZone.label}】！看小地图红点避鬼 · 进房上床装睡`, '#FEF08A', '#DC2626', 3.0);
   }
 
   function pushCircleFromSegment(ent, seg, minDist) {
@@ -1271,19 +1275,17 @@ export function createDetail(progress, bridge) {
     if (rm) {
       rm.doorLocked = false;
       rm.wasScratched = false; // Bed stays reusable unlimited times!
-      player.x = rm.doorInside.x;
-      player.y = rm.doorInside.y;
+      player.x = (rm.bed.x + rm.doorInside.x) * 0.5;
+      player.y = (rm.bed.y + rm.doorInside.y) * 0.5;
     }
     updateCamera();
-    player.speedBoostTimer = Math.max(player.speedBoostTimer, 0.95);
-    player.invulnTimer = Math.max(player.invulnTimer, 0.85);
+    player.speedBoostTimer = Math.max(player.speedBoostTimer, 1.05);
+    player.invulnTimer = Math.max(player.invulnTimer, 1.35);
     vibrateShortSafe();
     horrorAudio.playSfx('lock', 0.68, 1.24);
     audio.play('jump', 0.56, 1.15);
     showBanner(
-      exitZone.discovered
-        ? `⚡ 起床出门！直奔【${exitZone.label}】真出口！`
-        : '⚡ 起床出门！趁猛鬼走远继续探索未知出口',
+      `⚡ 起床出门！避开小地图红点直奔【${exitZone.label}】真出口！`,
       '#6EE7B7',
       '#10B981',
       1.8,
@@ -1340,6 +1342,12 @@ export function createDetail(progress, bridge) {
   }
 
   function updateHunters(dt) {
+    if (!timerStarted) {
+      for (let i = 0; i < hunters.length; i++) {
+        hunters[i].angle += Math.sin(t * 1.4 + i * 2.1) * dt * 0.45;
+      }
+      return;
+    }
     let anyChasing = false;
     let minHunterDist = Infinity;
 
@@ -1373,10 +1381,15 @@ export function createDetail(progress, bridge) {
       if (h.state === 'inspect_door') {
         const rm = h.targetRoom;
         if (!player.sleeping || !rm || player.sleepRoom !== rm) {
-          h.state = 'chase';
-          h.lastSeenX = player.x;
-          h.lastSeenY = player.y;
-          h.loseSightTimer = 1.8;
+          if (player.invulnTimer > 0) {
+            h.state = 'patrol';
+            h.targetRoom = null;
+          } else {
+            h.state = 'chase';
+            h.lastSeenX = player.x;
+            h.lastSeenY = player.y;
+            h.loseSightTimer = 1.8;
+          }
           continue;
         }
         h.inspectWalkWatchdog += dt;
@@ -1438,7 +1451,7 @@ export function createDetail(progress, bridge) {
 
       // Line-of-Sight check against awake player across thin brick walls!
       let canSeePlayer = false;
-      if (!player.sleeping && player.invulnTimer <= 0 && distToPlayer <= VISION_RANGE) {
+      if (timerStarted && !player.sleeping && player.invulnTimer <= 0 && distToPlayer <= VISION_RANGE) {
         const toPlayerAng = Math.atan2(player.y - h.y, player.x - h.x);
         const diff = Math.abs(angleDiff(h.angle, toPlayerAng));
         const sixthSense = distToPlayer <= 36;
@@ -1497,7 +1510,7 @@ export function createDetail(progress, bridge) {
       }
 
       // Catch collision check
-      if (!player.sleeping && player.invulnTimer <= 0 && hypot2(h.x, h.y, player.x, player.y) < PLAYER_R + HUNTER_R - 3) {
+      if (timerStarted && !player.sleeping && player.invulnTimer <= 0 && hypot2(h.x, h.y, player.x, player.y) < PLAYER_R + HUNTER_R - 3) {
         if (player.hasFishShield) {
           player.hasFishShield = false;
           usedFishSlap = true;
@@ -1654,8 +1667,6 @@ export function createDetail(progress, bridge) {
         player.vy = 0;
         footstepCooldown = Math.min(footstepCooldown, 0.08);
       }
-
-      revealNearbyRooms();
 
       // Pickup escape props inside empty rooms
       for (let i = 0; i < items.length; i++) {
@@ -2113,12 +2124,7 @@ export function createDetail(progress, bridge) {
       ctx.fill();
     }
 
-    const isHunterPerceived = (h) => {
-      if (sonarTimer > 0 || h.state === 'chase' || h.state === 'inspect_door') return true;
-      const d = hypot2(h.x, h.y, player.x, player.y);
-      if (d <= 125) return true;
-      return d <= 220 && hasLineOfSight(player.x, player.y, h.x, h.y);
-    };
+    const isHunterPerceived = () => true;
 
     // 1E. Shorter Raycast-Occluded Crimson Vision Cones (10 rays, frustum-culled!)
     for (let i = 0; i < hunters.length; i++) {
@@ -2482,11 +2488,11 @@ export function createDetail(progress, bridge) {
   }
 
   /**
-   * 13x13 Fog-of-War Architectural Blueprint Minimap (ZERO red ghost dots!).
-   * - Always shows faint cached blueprint outlines for rooms & corridors
-   * - Unexplored tiles stay shrouded in fog (ZERO ghost or exit spoilers!)
-   * - Explored tiles brighten; discovered rooms show gold (bed) or muted slate (empty/checked)
-   * - ZERO red ghost dots ever! Only a rare cyan sonar radar pulse briefly appears while Spirit Sonar is active!
+   * 13x13 Full-Visibility Tactical Dormitory Minimap:
+   * - Clean illuminated corridor & room layout (zero fog!)
+   * - Warm gold = bed safe rooms, slate = empty/prop rooms, emerald beacon = true EXIT
+   * - Pulsing crimson RED DOTS for all patrolling/chasing ghosts!
+   * - Golden dot for Eggy protagonist
    */
   function drawThinWallMinimap(ctx, safe) {
     const cell = 6.8;
@@ -2501,8 +2507,8 @@ export function createDetail(progress, bridge) {
       oc.width = mapSz;
       oc.height = mapSz;
       const octx = oc.getContext('2d');
-      octx.strokeStyle = 'rgba(148, 163, 184, 0.48)';
-      octx.lineWidth = 1.0;
+      octx.strokeStyle = 'rgba(148, 163, 184, 0.58)';
+      octx.lineWidth = 1.05;
       octx.beginPath();
       for (let i = 0; i < wallSegments.length; i++) {
         const s = wallSegments[i];
@@ -2518,111 +2524,85 @@ export function createDetail(progress, bridge) {
     ctx.fillStyle = 'rgba(8, 13, 24, 0.92)';
     roundRectPath(ctx, mx - 4, my - 4, mapSz + 8, mapSz + 8, 8);
     ctx.fill();
-    ctx.strokeStyle = sonarTimer > 0 ? 'rgba(34, 211, 238, 0.78)' : 'rgba(148, 163, 184, 0.42)';
-    ctx.lineWidth = sonarTimer > 0 ? 1.6 : 1.2;
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.52)';
+    ctx.lineWidth = 1.25;
     ctx.stroke();
 
-    // 1. Dark Fog Base (Unexplored areas)
-    ctx.fillStyle = '#0A101E';
+    // 1. Clean Illuminated Full Dormitory Corridor Base (Zero Fog!)
+    ctx.fillStyle = '#223654';
     ctx.fillRect(mx, my, mapSz, mapSz);
 
-    // 2. Illuminated Explored Corridor Cells (Fog cleared where Eggy has walked!)
-    ctx.fillStyle = '#243957';
-    for (let r = 0; r < GRID_N; r++) {
-      const rowOff = r * GRID_N;
-      const ry = my + r * cell;
-      for (let c = 0; c < GRID_N; c++) {
-        if (explored[rowOff + c] === 1 && !roomCellOwner[rowOff + c]) {
-          ctx.fillRect(mx + c * cell, ry, cell + 0.3, cell + 0.3);
-        }
-      }
-    }
-
-    // 3. Room Blueprint Boxes: Undiscovered = faint shadowed outline; Discovered = gold (bed) vs slate (empty/checked)
+    // 2. Room Blueprint Boxes: Warm Gold (Safe Bed Room) vs Cool Slate (Empty / Prop Room)
     for (let i = 0; i < rooms.length; i++) {
       const rm = rooms[i];
       const rx = mx + rm.c0 * cell;
       const ry = my + rm.r0 * cell;
       const rw = (rm.c1 - rm.c0 + 1) * cell;
       const rh = (rm.r1 - rm.r0 + 1) * cell;
-      if (!rm.discovered) {
-        ctx.fillStyle = 'rgba(22, 33, 52, 0.78)';
-        ctx.fillRect(rx, ry, rw, rh);
-      } else if (rm.hasBed) {
-        ctx.fillStyle = 'rgba(251, 191, 36, 0.80)';
-        ctx.fillRect(rx, ry, rw, rh);
+      if (rm.hasBed) {
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.82)';
       } else {
-        ctx.fillStyle = 'rgba(71, 85, 105, 0.68)';
-        ctx.fillRect(rx, ry, rw, rh);
+        ctx.fillStyle = 'rgba(51, 65, 85, 0.78)';
       }
+      ctx.fillRect(rx, ry, rw, rh);
     }
 
-    // 4. Discovered Exit Alcoves ONLY (Zero spoilers for undiscovered corners!)
+    // 3. Corner Exits: Glowing Emerald Beacon for TRUE EXIT, subtle X for barricaded corners
     for (let i = 0; i < exitAlcoves.length; i++) {
       const alc = exitAlcoves[i];
-      if (!alc.discovered) continue;
       const ax = mx + alc.c * cell;
       const ay = my + alc.r * cell;
       if (alc.isTrueExit) {
         ctx.fillStyle = '#10B981';
         ctx.fillRect(ax, ay, cell, cell);
-        ctx.strokeStyle = '#34D399';
+        ctx.strokeStyle = '#6EE7B7';
         ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.arc(ax + cell * 0.5, ay + cell * 0.5, 3.6 + Math.sin(t * 6) * 1.2, 0, Math.PI * 2);
+        ctx.arc(ax + cell * 0.5, ay + cell * 0.5, 3.8 + Math.sin(t * 6) * 1.2, 0, Math.PI * 2);
         ctx.stroke();
       } else {
-        ctx.strokeStyle = 'rgba(248, 113, 113, 0.72)';
-        ctx.lineWidth = 1.1;
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.40)';
+        ctx.lineWidth = 0.9;
         ctx.beginPath();
-        ctx.moveTo(ax + 1.5, ay + 1.5);
-        ctx.lineTo(ax + cell - 1.5, ay + cell - 1.5);
-        ctx.moveTo(ax + cell - 1.5, ay + 1.5);
-        ctx.lineTo(ax + 1.5, ay + cell - 1.5);
+        ctx.moveTo(ax + 1.8, ay + 1.8);
+        ctx.lineTo(ax + cell - 1.8, ay + cell - 1.8);
+        ctx.moveTo(ax + cell - 1.8, ay + 1.8);
+        ctx.lineTo(ax + 1.8, ay + cell - 1.8);
         ctx.stroke();
       }
     }
 
-    // 5. Cached Blueprint Architectural Wall Outlines (1 drawImage instead of 105 strokes/frame!)
+    // 4. Cached Blueprint Architectural Wall Outlines (1 drawImage instead of 105 strokes/frame!)
     if (minimapWallCache) {
       ctx.drawImage(minimapWallCache, mx, my);
     }
 
-    // 6. Spirit Sonar Radar Sweep + Subtle Cyan Echo Ring ONLY while Spirit Sonar prop is active (ZERO red ghost dots!)
-    if (sonarTimer > 0) {
-      const px = mx + (player.x - PAD) * scale;
-      const py = my + (player.y - PAD) * scale;
-      const sweepR = ((t * 54) % (mapSz * 0.85));
-      ctx.strokeStyle = `rgba(34, 211, 238, ${(1 - sweepR / (mapSz * 0.85)) * 0.65})`;
-      ctx.lineWidth = 1.2;
+    // 5. Clear Pulsing RED DOTS for ALL Ghosts on the Minimap!
+    for (let i = 0; i < hunters.length; i++) {
+      const hu = hunters[i];
+      const gx = mx + (hu.x - PAD) * scale;
+      const gy = my + (hu.y - PAD) * scale;
+      const isChase = hu.state === 'chase';
+      const pulseR = (isChase ? 5.2 : 4.2) + Math.sin(t * (isChase ? 11 : 6) + i * 1.7) * 1.1;
+      ctx.fillStyle = isChase ? 'rgba(239, 68, 68, 0.44)' : 'rgba(239, 68, 68, 0.30)';
       ctx.beginPath();
-      ctx.arc(px, py, sweepR, 0, Math.PI * 2);
-      ctx.stroke();
-
-      const ex = mx + (exitZone.cx - PAD) * scale;
-      const ey = my + (exitZone.cy - PAD) * scale;
-      ctx.strokeStyle = '#34D399';
-      ctx.lineWidth = 1.4;
+      ctx.arc(gx, gy, pulseR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#EF4444';
       ctx.beginPath();
-      ctx.arc(ex, ey, 3.2 + Math.sin(t * 9) * 1.4, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // Subtle cyan sonar wave echo (NEVER a red dot!)
-      const echoR = 2.2 + ((t * 6) % 2.4);
-      ctx.strokeStyle = 'rgba(34, 211, 238, 0.85)';
-      ctx.lineWidth = 1.2;
-      for (let i = 0; i < hunters.length; i++) {
-        const hu = hunters[i];
-        ctx.beginPath();
-        ctx.arc(mx + (hu.x - PAD) * scale, my + (hu.y - PAD) * scale, echoR, 0, Math.PI * 2);
+      ctx.arc(gx, gy, isChase ? 3.1 : 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      if (isChase) {
+        ctx.strokeStyle = '#FEF08A';
+        ctx.lineWidth = 1.0;
         ctx.stroke();
       }
     }
 
-    // 7. Eggy Position Beacon (Always crisp & centered at game start!)
+    // 6. Eggy Position Beacon (Always crisp & centered!)
     const pMx = mx + (player.x - PAD) * scale;
     const pMy = my + (player.y - PAD) * scale;
-    ctx.fillStyle = 'rgba(253, 224, 71, 0.34)';
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.36)';
     ctx.beginPath();
     ctx.arc(pMx, pMy, 4.4, 0, Math.PI * 2);
     ctx.fill();

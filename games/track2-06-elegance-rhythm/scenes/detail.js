@@ -23,11 +23,7 @@ import {
 } from '../beatmap.js';
 
 const CROATIAN_AUDIO_FILES = {
-  tap_clap: './assets/tap_clap.mp3',          // Crisp Crystal Percussion L
-  tap_snap: './assets/tap_snap.mp3',          // Crisp Crystal Percussion M
-  tap_brush: './assets/tap_brush.mp3',        // Crisp Crystal Percussion R
-  tap_flourish: './assets/tap_flourish.mp3',  // Diamond Glissando Shimmer
-  bgm: './detail/assets/elegance_bgm.mp3',    // Authentic 03:29 Maksim Croatian Rhapsody (detail subpackage!)
+  bgm: './detail/assets/elegance_bgm.mp3',    // Pure 03:29 Maksim Croatian Rhapsody (detail subpackage!)
 };
 
 const BGM_GAIN = 0.96;
@@ -362,19 +358,11 @@ function formatMMSS(sec) {
   return `${mm}:${ss}`;
 }
 
-const CROATIAN_SFX_KEYS = ['tap_clap', 'tap_snap', 'tap_brush', 'tap_flourish'];
-
 function ensureCroatianAudio(progress, audio) {
-  if (progress._croatianAudio && progress._croatianAudio._v5StreamCroatian) {
+  if (progress._croatianAudio && progress._croatianAudio._v6PureMusicCroatian) {
     progress._croatianAudio.preloadAll();
     return progress._croatianAudio;
   }
-
-  const rawBytes = Object.create(null);
-  const buffers = Object.create(null);
-  const fetching = Object.create(null);
-  const decoding = Object.create(null);
-  const lastPlayedAt = Object.create(null);
 
   let bgmHtml = null;
   let bgmPlaying = false;
@@ -392,10 +380,6 @@ function ensureCroatianAudio(progress, audio) {
     lastHwMoveMs = 0;
   }
 
-  function getAc() {
-    return audio?.getContext?.() || null;
-  }
-
   function ensureBgmElement() {
     if (bgmHtml || typeof Audio === 'undefined') return bgmHtml;
     try {
@@ -407,71 +391,12 @@ function ensureCroatianAudio(progress, audio) {
     return bgmHtml;
   }
 
-  // Decode ONLY tiny 2KB SFX clips via WebAudio (total <10KB, <2ms decode, ZERO 74MB PCM freeze!).
-  function decodeSfx(key, arr) {
-    if (!arr || buffers[key] || decoding[key]) return;
-    const ac = getAc();
-    if (!ac) return;
-    decoding[key] = true;
-    ac.decodeAudioData(arr.slice(0))
-      .then((buf) => { if (buf) buffers[key] = buf; })
-      .catch(() => {})
-      .finally(() => { decoding[key] = false; });
-  }
-
-  function prefetchSfx(key) {
-    if (key === 'bgm' || buffers[key]) return;
-    if (rawBytes[key]) {
-      decodeSfx(key, rawBytes[key]);
-      return;
-    }
-    if (fetching[key] || typeof fetch !== 'function') return;
-    const url = CROATIAN_AUDIO_FILES[key];
-    if (!url) return;
-    fetching[key] = true;
-    fetch(url)
-      .then((res) => (res.ok ? res.arrayBuffer() : null))
-      .then((arr) => {
-        if (!arr) return;
-        rawBytes[key] = arr;
-        decodeSfx(key, arr);
-      })
-      .catch(() => {})
-      .finally(() => { fetching[key] = false; });
-  }
-
   function preloadAll() {
     ensureBgmElement();
-    for (let i = 0; i < CROATIAN_SFX_KEYS.length; i++) {
-      prefetchSfx(CROATIAN_SFX_KEYS[i]);
-    }
   }
 
-  // SFX runs strictly on WebAudio so it NEVER interrupts streaming HTML <audio> BGM on iOS/Android WebView!
-  function playSfx(key, gainValue = 0.50, rate = 1.0, minGapMs = 14) {
-    if (!audio || audio.muted || !audio.unlocked) return;
-    const now = nowMs();
-    if (now - (lastPlayedAt[key] || 0) < minGapMs) return;
-    lastPlayedAt[key] = now;
-
-    const ac = getAc();
-    if (!ac) return;
-    const buf = buffers[key];
-    if (!buf) {
-      prefetchSfx(key);
-      return;
-    }
-    try {
-      const src = ac.createBufferSource();
-      const gain = ac.createGain();
-      src.buffer = buf;
-      src.playbackRate.value = clamp(rate, 0.75, 1.40);
-      gain.gain.value = clamp(gainValue, 0, 1.0);
-      src.connect(gain);
-      gain.connect(ac.destination);
-      src.start(0);
-    } catch (_) {}
-  }
+  // Pure Croatian Rhapsody concert audio: no artificial click/beep SFX over the piano!
+  function playSfx() {}
 
   function stopBgm() {
     bgmPlaying = false;
@@ -533,7 +458,7 @@ function ensureCroatianAudio(progress, audio) {
   preloadAll();
 
   const bank = {
-    _v5StreamCroatian: true,
+    _v6PureMusicCroatian: true,
     preloadAll,
     playSfx,
     startBgm,
@@ -647,7 +572,6 @@ function drawConcertGrandPiano(ctx, cx, cy, scale = 1, keyFlash = 0, activeLane 
 
 export function createDetail(progress, bridge) {
   const audio = progress.audio || (progress.audio = createAudio());
-  audio.preloadDetail?.();
   const assets = progress._assets || (progress._assets = createAssetBank());
   for (let i = 0; i < DANCER_ROSTER.length; i++) {
     const d = DANCER_ROSTER[i];
@@ -1008,6 +932,7 @@ export function createDetail(progress, bridge) {
     const projJ = projectNorm(1.0, m);
     const edge = isSnake ? laneEdgesAtFloat(laneFloat, projJ, m) : laneEdgesAt(lane, projJ, m);
 
+    let shouldSwap = false;
     if (!isHoldTick) {
       playPianoHitSfx(lane, isGliss ? 'gliss' : note.type, tier);
       moveRunnerToLane(laneFloat, m, true, isGliss || isFlick || isChord, isFever);
@@ -1017,7 +942,7 @@ export function createDetail(progress, bridge) {
 
       // Rotate to next solo Eggy dancer with flashy swap spectacle every 10 hits (or on golden glissando)!
       hitsSinceSwap++;
-      const shouldSwap = !justEnteredFever && (hitsSinceSwap >= SWAP_EVERY_HITS || (isGliss && hitsSinceSwap >= 4));
+      shouldSwap = !justEnteredFever && (hitsSinceSwap >= SWAP_EVERY_HITS || (isGliss && hitsSinceSwap >= 4));
       if (shouldSwap) {
         triggerDancerSwap(m, isGliss ? '✨ 黄金刮奏换场' : '');
       }
@@ -1140,8 +1065,6 @@ export function createDetail(progress, bridge) {
 
     if (isEarly) {
       phase = 'over';
-      croatianAudio.playSfx('tap_flourish', 0.58, 1.0, 8);
-      audio.play('win', 0.65);
       return;
     }
 
@@ -1156,8 +1079,6 @@ export function createDetail(progress, bridge) {
     juice.ring(m.cx, m.judgeY, 150, '#FDE047');
     juice.burst(m.cx, m.judgeY - 20, 28, ['#FDE047', '#FFFBEB', '#F472B6', '#38BDF8'], 320, 8);
     stageBanner = { text: '🏆《克罗地亚狂想曲》全曲完奏 · 全场起立鼓掌!', color: '#FDE047', timer: 2.0 };
-    croatianAudio.playSfx('tap_flourish', 0.65, 1.06, 6);
-    audio.play('win', 0.78);
   }
 
   function resetShow(autoStart = false) {

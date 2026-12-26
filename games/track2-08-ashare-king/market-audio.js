@@ -1,19 +1,22 @@
 /**
- * Offline-Rendered Financial Marimba BGM & Trade Cha-Ching/Stop-Loss SFX Engine (`蛋仔炒股王`).
+ * Offline-Rendered Wall Street Funk-House Trading-Floor BGM & Tactile Trade SFX Engine (`蛋仔炒股王`).
  * - Feed Cold-Start Optimized:
- *   * Streams BGM via lightweight HTML `<audio>` (no blocking 16s decodeAudioData on Feed boot).
- *   * Defers Feed SFX (`win`) raw-byte fetch until 180ms after first paint without creating AudioContext pre-gesture.
- *   * Loads Detail-only `trade_loss.mp3` lazily from `./detail/assets/trade_loss.mp3` via `preloadDetail()`.
+ *   * Streams 124 BPM Funk-House BGM via lightweight HTML `<audio>` (no blocking decodeAudioData on Feed boot).
+ *   * Defers Feed SFX (`buy`, `win`) raw-byte fetch until 180ms after first paint without creating AudioContext pre-gesture.
+ *   * Loads Detail-only `trade_loss.mp3` & `bell_high.mp3` lazily from `./detail/assets/` via `preloadDetail()`.
+ *   * Dynamic market-mood adaptation (`setMood(rate, vol)`) smoothly matches trading intensity & bull/bear momentum!
  *   * Zero runtime oscillators, zero `.preload`, zero `AudioContext.state` reads (100% Douyin SDK compliant).
  */
 const MARKET_FILES = {
   bgm: './assets/market_bgm.mp3',
+  buy: './assets/order_buy.mp3',
   win: './assets/trade_win.mp3',
   loss: './detail/assets/trade_loss.mp3',
+  bell: './detail/assets/bell_high.mp3',
 };
 
-const FEED_MARKET_KEYS = ['win'];
-const DETAIL_MARKET_KEYS = ['loss'];
+const FEED_MARKET_KEYS = ['buy', 'win'];
+const DETAIL_MARKET_KEYS = ['loss', 'bell'];
 
 export function ensureMarketAudio(progress, sharedAudio) {
   if (progress._marketAudio) {
@@ -30,6 +33,9 @@ export function ensureMarketAudio(progress, sharedAudio) {
   let bgmHtml = null;
   let bgmWanted = false;
   let bgmVolume = 0.44;
+  let bgmRate = 1.0;
+  let appliedVol = -1;
+  let appliedRate = -1;
   let interrupted = false;
   let hooksBound = false;
   let feedWarmStarted = false;
@@ -46,6 +52,21 @@ export function ensureMarketAudio(progress, sharedAudio) {
   function stopBgmNodesOnly() {
     if (bgmHtml) {
       try { bgmHtml.pause(); } catch (_) {}
+    }
+  }
+
+  function applyBgmParams(force = false) {
+    if (!bgmHtml) return;
+    const v = isMuted() ? 0 : bgmVolume;
+    if (force || Math.abs(v - appliedVol) > 0.005) {
+      try { bgmHtml.volume = v; } catch (_) {}
+      appliedVol = v;
+    }
+    if (force || Math.abs(bgmRate - appliedRate) > 0.004) {
+      try {
+        if ('playbackRate' in bgmHtml) bgmHtml.playbackRate = bgmRate;
+      } catch (_) {}
+      appliedRate = bgmRate;
     }
   }
 
@@ -148,7 +169,7 @@ export function ensureMarketAudio(progress, sharedAudio) {
     if (bgmHtml && bgmHtml.paused) {
       try {
         bgmHtml.loop = true;
-        bgmHtml.volume = bgmVolume;
+        applyBgmParams(true);
         const p = bgmHtml.play();
         if (p && typeof p.catch === 'function') p.catch(() => {});
       } catch (_) {}
@@ -160,14 +181,27 @@ export function ensureMarketAudio(progress, sharedAudio) {
     bgmVolume = Math.max(0.1, Math.min(0.88, vol));
     if (isMuted()) { stopBgmNodesOnly(); return; }
     if (bgmHtml && !bgmHtml.paused) {
-      bgmHtml.volume = bgmVolume;
+      applyBgmParams(false);
       return;
     }
     startBgmInternal();
   }
 
+  function setMood(targetRate = 1.0, targetVol = 0.44, dt = 0.016) {
+    const clampedRate = Math.max(0.95, Math.min(1.07, targetRate));
+    const clampedVol = Math.max(0.28, Math.min(0.62, targetVol));
+    const k = 1 - Math.exp(-Math.max(0.001, dt) * 3.8);
+    bgmRate += (clampedRate - bgmRate) * k;
+    bgmVolume += (clampedVol - bgmVolume) * k;
+    if (bgmHtml && !bgmHtml.paused && !isMuted()) {
+      applyBgmParams(false);
+    }
+  }
+
   function stopBgm() {
     bgmWanted = false;
+    bgmRate = 1.0;
+    appliedRate = -1;
     stopBgmNodesOnly();
   }
 
@@ -217,7 +251,7 @@ export function ensureMarketAudio(progress, sharedAudio) {
   if (typeof window !== 'undefined') {
     setTimeout(preloadFeed, 180);
   }
-  const api = { preloadFeed, preloadDetail, preloadAll: preloadDetail, ensureBgm, stopBgm, playSfx };
+  const api = { preloadFeed, preloadDetail, preloadAll: preloadDetail, ensureBgm, setMood, stopBgm, playSfx };
   progress._marketAudio = api;
   return api;
 }

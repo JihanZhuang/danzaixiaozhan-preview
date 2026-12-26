@@ -524,6 +524,7 @@ export function createDetail(progress, bridge) {
 
       if (!hitLimitUpToday && quotePrice >= limitUp - 0.005) {
         hitLimitUpToday = true;
+        marketAudio.playSfx('bell', 0.84, 1.06, 200);
         marketAudio.playSfx('win', 0.88, 1.12);
         vibrateLight();
         juice.hitStop(0.036);
@@ -726,8 +727,8 @@ export function createDetail(progress, bridge) {
     if (todayPins.length > 26) todayPins.shift();
 
     vibrateLight();
-    audio.play('click', 0.78, isAllInBtn ? 1.18 : 1.08);
-    audio.play('jump', 0.48, isAllInBtn ? 1.22 : 1.12);
+    const buyRate = isAllInBtn ? 1.14 : (pfBefore.hasShares && pfBefore.holdDiff >= 0.5 ? 1.08 : 1.0);
+    marketAudio.playSfx('buy', isAllInBtn ? 0.92 : 0.85, buyRate, 24);
     juice.punch(isAllInBtn ? 6 : 4, 0, -1, 0.012);
     juice.ring(liveHeadX, liveHeadY, isAllInBtn ? 62 : 46, UP_RED);
     edgePulse = { color: UP_RED, alpha: isAllInBtn ? 0.22 : 0.13 };
@@ -797,6 +798,7 @@ export function createDetail(progress, bridge) {
     if (pfAfter.netProfit > bestSoldNetProfit + 0.05) {
       bestSoldNetProfit = pfAfter.netProfit;
       shareHint = { text: '🏆 新高晒单', isHigh: true, timer: 5.5, maxTimer: 5.5 };
+      marketAudio.playSfx('bell', 0.80, 1.02, 350);
     } else if (pfAfter.netProfit < worstSoldNetProfit - 0.05) {
       worstSoldNetProfit = pfAfter.netProfit;
       shareHint = { text: '😭 新低晒单', isHigh: false, timer: 5.5, maxTimer: 5.5 };
@@ -1006,6 +1008,7 @@ export function createDetail(progress, bridge) {
         archiveCompletedDay(finishedDay);
         playedDays++;
         beginNewTradingDay(quotePrice, 3, false);
+        marketAudio.playSfx('bell', 0.42, 1.12, 900);
       }
     } else {
       tickTimer += simDt;
@@ -1018,6 +1021,28 @@ export function createDetail(progress, bridge) {
       animPrice = prevQuotePrice + (quotePrice - prevQuotePrice) * ease;
       animMin = prevQuoteMin + (quoteMin - prevQuoteMin) * ease;
     }
+
+    // Dynamic Trading-Floor BGM Mood: responds smoothly to holding heat, bull surge, win streak, drawdown & 2x speed!
+    const pfMood = getPortfolio();
+    let moodRate = 0.99;
+    let moodVol = 0.42;
+    if (pfMood.hasShares) {
+      if (pfMood.holdPct >= 2.5 || profitStreak >= 2) {
+        moodRate = 1.038;
+        moodVol = 0.54;
+      } else if (pfMood.holdPct <= -4.0 || pfMood.equity < 0) {
+        moodRate = 0.968;
+        moodVol = 0.45;
+      } else {
+        moodRate = 1.015;
+        moodVol = 0.48;
+      }
+    } else if (profitStreak >= 2) {
+      moodRate = 1.022;
+      moodVol = 0.48;
+    }
+    if (speedMult === 2) moodRate += 0.022;
+    marketAudio.setMood?.(moodRate, moodVol, simDt);
 
     const targetSpan = clamp(dayMaxAbsDev * 1.32, 0.032, 0.106);
     displaySpanPct += (targetSpan - displaySpanPct) * (1 - Math.exp(-5.5 * simDt));
