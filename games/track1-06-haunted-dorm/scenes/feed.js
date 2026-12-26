@@ -13,6 +13,8 @@ import {
 } from '../../../shared/canvas-ui.js';
 import { ensureHorrorAudio } from '../horror-audio.js';
 
+const FEED_WALL_H = 18;
+
 function drawThinBrickWall(ctx, x1, y1, x2, y2, thick = 8.5) {
   const horiz = Math.abs(y2 - y1) < 1;
   const half = thick * 0.5;
@@ -20,45 +22,49 @@ function drawThinBrickWall(ctx, x1, y1, x2, y2, thick = 8.5) {
   if (horiz) {
     const lx = Math.min(x1, x2) - half;
     const w = Math.abs(x2 - x1) + thick;
-    const ty = y1 - half;
-    // Soft floor drop shadow
-    ctx.fillStyle = 'rgba(8, 13, 24, 0.44)';
-    roundRectPath(ctx, lx + 1.5, ty + 3, w, thick, 2.5);
-    ctx.fill();
-    // 2.5D dark brick side lip
-    ctx.fillStyle = '#2B3A54';
-    roundRectPath(ctx, lx, ty + 1.6, w, thick, 2.5);
-    ctx.fill();
-    // Moonlit brick mortar cap
-    ctx.fillStyle = '#6D82A3';
-    roundRectPath(ctx, lx, ty, w, thick - 2, 2.2);
-    ctx.fill();
-    ctx.fillStyle = '#93A8C7';
-    ctx.fillRect(lx + 2, ty + 1, Math.max(2, w - 4), 1.6);
-    // Crisp brick seam ticks
-    ctx.fillStyle = '#415370';
-    for (let bx = lx + 14; bx < lx + w - 8; bx += 16) {
-      ctx.fillRect(bx, ty + 1, 1.4, thick - 3);
+    const baseY = y1;
+    const roofY = baseY - FEED_WALL_H;
+    // South floor AO drop shadow
+    ctx.fillStyle = 'rgba(6, 10, 22, 0.44)';
+    ctx.fillRect(lx + 1, baseY, w, 6.5);
+    // 18px Tall Front-Facing Vertical Brick Facade!
+    ctx.fillStyle = '#334563';
+    ctx.fillRect(lx, roofY + half, w, FEED_WALL_H);
+    ctx.fillStyle = '#24324A';
+    ctx.fillRect(lx, baseY - 4.5, w, 4.5);
+    // Staggered brick mortar lines
+    ctx.fillStyle = '#1D293E';
+    ctx.fillRect(lx, roofY + half + 6, w, 1.1);
+    ctx.fillRect(lx, roofY + half + 12, w, 1.1);
+    for (let bx = lx + 12; bx < lx + w - 5; bx += 15) {
+      ctx.fillRect(bx, roofY + half, 1.1, 6);
+      ctx.fillRect(bx + 7, roofY + half + 6, 1.1, 6);
     }
+    // Moonlit stone cornice cap on roof
+    ctx.fillStyle = '#7E95B8';
+    roundRectPath(ctx, lx, roofY - half, w, thick, 2.0);
+    ctx.fill();
+    ctx.fillStyle = '#AFC3E0';
+    ctx.fillRect(lx + 1.5, roofY - half + 1, Math.max(2, w - 3), 1.8);
   } else {
-    const ty = Math.min(y1, y2) - half;
-    const h = Math.abs(y2 - y1) + thick;
+    const yTop = Math.min(y1, y2);
+    const yBot = Math.max(y1, y2);
+    const spanY = Math.max(4, yBot - yTop);
     const lx = x1 - half;
-    ctx.fillStyle = 'rgba(8, 13, 24, 0.44)';
-    roundRectPath(ctx, lx + 3, ty + 1.5, thick, h, 2.5);
+    // Floor cast shadow on East side
+    ctx.fillStyle = 'rgba(6, 10, 22, 0.34)';
+    ctx.fillRect(lx + thick, yTop - 2, 5.5, spanY + 4);
+    // Vertical wall side extrusion + south brick end-cap
+    ctx.fillStyle = '#2B3B56';
+    ctx.fillRect(lx, yTop - FEED_WALL_H, thick, spanY + FEED_WALL_H);
+    ctx.fillStyle = '#384C6C';
+    ctx.fillRect(lx, yBot - FEED_WALL_H + half, thick, FEED_WALL_H);
+    // Moonlit roof ridge cap
+    ctx.fillStyle = '#7E95B8';
+    roundRectPath(ctx, lx, yTop - FEED_WALL_H - half, thick, spanY + thick, 2.0);
     ctx.fill();
-    ctx.fillStyle = '#2B3A54';
-    roundRectPath(ctx, lx + 1.4, ty, thick, h, 2.5);
-    ctx.fill();
-    ctx.fillStyle = '#6D82A3';
-    roundRectPath(ctx, lx, ty, thick - 1.8, h, 2.2);
-    ctx.fill();
-    ctx.fillStyle = '#93A8C7';
-    ctx.fillRect(lx + 1, ty + 2, 1.6, Math.max(2, h - 4));
-    ctx.fillStyle = '#415370';
-    for (let by = ty + 14; by < ty + h - 8; by += 16) {
-      ctx.fillRect(lx + 1, by, thick - 3, 1.4);
-    }
+    ctx.fillStyle = '#B0C4E0';
+    ctx.fillRect(lx + 1.2, yTop - FEED_WALL_H - half + 1.5, 1.8, Math.max(2, spanY + thick - 3));
   }
   ctx.restore();
 }
@@ -66,6 +72,7 @@ function drawThinBrickWall(ctx, x1, y1, x2, y2, thick = 8.5) {
 function drawClawMarks(ctx, cx, cy, rot = -0.35) {
   ctx.save();
   ctx.translate(cx, cy);
+  ctx.scale(1, 0.80);
   ctx.rotate(rot);
   ctx.strokeStyle = 'rgba(239, 68, 68, 0.56)';
   ctx.lineWidth = 2.2;
@@ -82,64 +89,96 @@ function drawClawMarks(ctx, cx, cy, rot = -0.35) {
 function drawDormDeskMini(ctx, x, y) {
   ctx.save();
   ctx.fillStyle = 'rgba(10, 14, 24, 0.36)';
-  roundRectPath(ctx, x + 2, y + 3, 32, 18, 4);
+  roundRectPath(ctx, x + 2, y + 6, 32, 10, 3);
   ctx.fill();
-  ctx.fillStyle = '#6B4423';
-  roundRectPath(ctx, x, y, 32, 18, 4);
+  // 3D front wood apron
+  ctx.fillStyle = '#4E2E14';
+  roundRectPath(ctx, x + 1, y, 30, 12, 2.5);
   ctx.fill();
-  ctx.strokeStyle = '#9A6B3E';
-  ctx.lineWidth = 1.2;
+  // Tabletop
+  ctx.fillStyle = '#85532B';
+  roundRectPath(ctx, x, y - 7, 32, 12, 3);
+  ctx.fill();
+  ctx.strokeStyle = '#B47B48';
+  ctx.lineWidth = 1.1;
   ctx.stroke();
-  // Warm study lamp glow on desk
-  ctx.fillStyle = 'rgba(251, 191, 36, 0.22)';
+  // Standing 3D brass bedside lamp
+  const lx = x + 23;
+  const ly = y - 2;
+  ctx.strokeStyle = '#D97706';
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.arc(x + 23, y + 9, 13, 0, Math.PI * 2);
+  ctx.moveTo(lx, ly);
+  ctx.lineTo(lx, ly - 8);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(251, 191, 36, 0.24)';
+  ctx.beginPath();
+  ctx.arc(lx, ly - 9, 11, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = '#FDE68A';
   ctx.beginPath();
-  ctx.arc(x + 23, y + 9, 3.6, 0, Math.PI * 2);
+  ctx.moveTo(lx - 4, ly - 13);
+  ctx.lineTo(lx + 4, ly - 13);
+  ctx.lineTo(lx + 6, ly - 7);
+  ctx.lineTo(lx - 6, ly - 7);
+  ctx.closePath();
   ctx.fill();
   // Open notebook
-  ctx.fillStyle = '#E2E8F0';
-  ctx.fillRect(x + 5, y + 4, 11, 9);
+  ctx.fillStyle = '#F1F5F9';
+  ctx.fillRect(x + 4, y - 4, 10, 7);
   ctx.restore();
 }
 
 function drawDormBed(ctx, cx, cy, w, h, sleeping, t) {
+  const flatH = Math.round(h * 0.74);
   const x = cx - w * 0.5;
-  const y = cy - h * 0.5;
+  const topY = cy - flatH * 0.5 - 4;
+  const botY = topY + flatH;
   ctx.save();
   ctx.fillStyle = 'rgba(8, 12, 22, 0.44)';
-  roundRectPath(ctx, x + 2, y + 4, w, h, 8);
+  roundRectPath(ctx, x + 2, topY + 10, w, flatH + 6, 7);
   ctx.fill();
 
+  // Tall 3D Wooden Headboard
   ctx.fillStyle = '#5C2D0C';
-  roundRectPath(ctx, x, y, w, h, 8);
+  roundRectPath(ctx, x - 1, topY - 10, w + 2, 16, 5);
   ctx.fill();
-  ctx.fillStyle = '#8B4513';
-  roundRectPath(ctx, x + 2, y + 2, w - 4, 11, 5);
+  ctx.fillStyle = '#92400E';
+  roundRectPath(ctx, x + 2, topY - 8, w - 4, 9, 3);
   ctx.fill();
 
-  ctx.fillStyle = '#E2E8F0';
-  roundRectPath(ctx, x + 4, y + 12, w - 8, h - 16, 5);
+  // 3D Bed Front Footboard / Vertical Side Edge
+  ctx.fillStyle = '#4A240B';
+  roundRectPath(ctx, x, botY - 4, w, 12, 5);
+  ctx.fill();
+
+  // Mattress Top Surface
+  ctx.fillStyle = '#5C2D0C';
+  roundRectPath(ctx, x, topY + 2, w, flatH - 2, 6);
+  ctx.fill();
+  ctx.fillStyle = '#F1F5F9';
+  roundRectPath(ctx, x + 3, topY + 4, w - 6, flatH - 6, 4.5);
   ctx.fill();
   ctx.fillStyle = '#FFFFFF';
-  roundRectPath(ctx, cx - (w - 16) * 0.5, y + 15, w - 16, 11, 4);
+  roundRectPath(ctx, cx - (w - 16) * 0.5, topY + 6, w - 16, 9, 4);
   ctx.fill();
 
-  const quiltTop = sleeping ? y + 28 : y + 34;
+  const quiltTop = sleeping ? topY + 18 : topY + 20;
   ctx.fillStyle = sleeping ? '#0284C7' : '#2563EB';
-  roundRectPath(ctx, x + 4, quiltTop, w - 8, y + h - 4 - quiltTop, 5);
+  roundRectPath(ctx, x + 3, quiltTop, w - 6, botY - quiltTop + 3, 4.5);
+  ctx.fill();
+  ctx.fillStyle = sleeping ? '#0369A1' : '#1D4ED8';
+  roundRectPath(ctx, x + 3, botY - 2, w - 6, 6, 3);
   ctx.fill();
   ctx.fillStyle = '#7DD3FC';
-  roundRectPath(ctx, x + 6, quiltTop + 2, w - 12, 5, 2.5);
+  roundRectPath(ctx, x + 5, quiltTop + 1.5, w - 10, 4.5, 2);
   ctx.fill();
 
   if (!sleeping) {
     const pulse = 0.55 + Math.sin(t * 6) * 0.30;
     ctx.strokeStyle = `rgba(250, 204, 21, ${pulse})`;
     ctx.lineWidth = 2.2;
-    roundRectPath(ctx, x - 3, y - 3, w + 6, h + 6, 10);
+    roundRectPath(ctx, x - 3, topY - 12, w + 6, flatH + 22, 10);
     ctx.stroke();
   }
   ctx.restore();
@@ -437,9 +476,8 @@ export function createFeed(progress, bridge) {
       ctx.stroke();
       ctx.restore();
 
-      // 5. Authentic Thin `8.5px` 3D Brick Partition Walls (Outer Perimeter + Rooms + Corridor Chicane!)
+      // 5. 30° Oblique 2.5D Extruded Brick Partition Walls (Back-to-Front Painter's Order!)
       drawThinBrickWall(ctx, stL, stT, stR, stT);
-      drawThinBrickWall(ctx, stL, stB, stR, stB);
       drawThinBrickWall(ctx, stL, stT, stL, stB);
       drawThinBrickWall(ctx, stR, stT, stR, stB);
 
@@ -452,41 +490,48 @@ export function createFeed(progress, bridge) {
       const doorH = 42;
       drawThinBrickWall(ctx, stL, rBotY, doorX, rBotY);
       drawThinBrickWall(ctx, doorX, rBotY, doorX, doorY);
-      drawThinBrickWall(ctx, doorX, doorY + doorH, doorX, stB);
 
       ctx.fillStyle = '#334155';
       ctx.fillRect(doorX - 3, doorY, 6, doorH);
       if (doorClosed <= 0.08) {
-        ctx.strokeStyle = '#94A3B8';
-        ctx.lineWidth = 4;
+        ctx.fillStyle = '#475569';
         ctx.beginPath();
-        ctx.moveTo(doorX - 2, doorY + 2);
-        ctx.lineTo(doorX - 22, doorY + 14);
+        ctx.moveTo(doorX - 1, doorY + 2);
+        ctx.lineTo(doorX - 20, doorY + 12);
+        ctx.lineTo(doorX - 20, doorY + 12 - FEED_WALL_H + 3);
+        ctx.lineTo(doorX - 1, doorY + 2 - FEED_WALL_H + 3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#94A3B8';
+        ctx.lineWidth = 1.6;
         ctx.stroke();
       } else {
         const curH = doorH * doorClosed;
-        ctx.fillStyle = '#0284C7';
-        roundRectPath(ctx, doorX - 4, doorY, 8, curH, 3);
+        ctx.fillStyle = '#0369A1';
+        ctx.fillRect(doorX - 4.5, doorY - FEED_WALL_H + 2, 9, curH + FEED_WALL_H - 2);
+        ctx.fillStyle = '#38BDF8';
+        roundRectPath(ctx, doorX - 3.8, doorY - FEED_WALL_H + 1, 7.6, curH + 2, 2.5);
         ctx.fill();
         ctx.strokeStyle = '#BAE6FD';
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.4;
         ctx.stroke();
       }
+      drawThinBrickWall(ctx, doorX, doorY + doorH, doorX, stB);
       drawClawMarks(ctx, doorX + 16, doorY + 21, -0.25);
 
-      // Bed & Eggy Protagonist inside 101室
+      // Bed & Upright Eggy Protagonist inside 101室
       const bedCx = stL + roomW * 0.40;
-      const bedCy = rBotY + roomH * 0.54;
-      drawDormBed(ctx, bedCx, bedCy, 46, 62, isSleeping, t);
+      const bedCy = rBotY + roomH * 0.56;
+      drawDormBed(ctx, bedCx, bedCy, 46, 60, isSleeping, t);
 
       const eggyX = isSleeping ? bedCx : stL + roomW * 0.74;
-      const eggyY = isSleeping ? bedCy - 2 : bedCy + 4 + Math.sin(t * 7) * 2.5;
+      const eggyY = isSleeping ? bedCy - 4 : bedCy + 6 + Math.sin(t * 7) * 2.2;
       ctx.fillStyle = isSleeping ? 'rgba(56, 189, 248, 0.22)' : 'rgba(253, 224, 71, 0.24)';
       ctx.beginPath();
-      ctx.arc(eggyX, eggyY, 32, 0, Math.PI * 2);
+      ctx.ellipse(eggyX, eggyY + 12, 24, 11, 0, 0, Math.PI * 2);
       ctx.fill();
       const eggyImg = isSleeping ? assets.getEggy('green', 'sleep') : assets.getEggy('red', 'run1');
-      drawSprite(ctx, eggyImg, eggyX, eggyY, 44, 44, { shadow: true });
+      drawSprite(ctx, eggyImg, eggyX, eggyY + 10, 44, 44, { anchorY: 0.78, shadow: true });
 
       if (isSleeping) {
         const zOff = (t * 20) % 16;
@@ -497,6 +542,9 @@ export function createFeed(progress, bridge) {
           strokeWidth: 3,
         });
       }
+
+      // Foreground South Perimeter 3D Brick Wall
+      drawThinBrickWall(ctx, stL, stB, stR, stB);
 
       // Stalking Fierce Ghost + Metallic Door-Claw Welding Sparks when scratching locked door!
       const patrolSin = Math.sin(hunterPhase);
@@ -561,7 +609,7 @@ export function createFeed(progress, bridge) {
       );
 
       if (!isSleeping) {
-        drawFeedFingerCue(ctx, bedCx + 6, bedCy + 6, t, '点一下锁门装睡');
+        drawFeedFingerCue(ctx, bedCx + 6, bedCy - 12, t, '点一下锁门装睡');
       }
 
       // Title & Horror Status Badge

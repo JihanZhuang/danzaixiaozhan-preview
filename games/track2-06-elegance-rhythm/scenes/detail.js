@@ -41,23 +41,23 @@ const Z_NEAR = 1.0;
 const DIFF_PRESETS = {
   easy: {
     id: 'easy',
-    label: `🌱 轻松畅弹 (${CROATIAN_EASY_3K.length}音)`,
-    leadSec: 1.72,
-    perfectWin: 0.135,
-    greatWin: 0.230,
-    goodWin: 0.310,
-    missAfter: 0.315,
+    label: `🎹 钢琴跟弹 (${CROATIAN_EASY_3K.length}音)`,
+    leadSec: 1.18,
+    perfectWin: 0.115,
+    greatWin: 0.195,
+    goodWin: 0.265,
+    missAfter: 0.270,
     goodKeepsCombo: true,
     chart: CROATIAN_EASY_3K,
   },
   master: {
     id: 'master',
-    label: `🔥 狂想大师 (${CROATIAN_MASTER_3K.length}音)`,
-    leadSec: 1.38,
-    perfectWin: 0.105,
-    greatWin: 0.190,
-    goodWin: 0.265,
-    missAfter: 0.270,
+    label: `🔥 马克西姆原速 (${CROATIAN_MASTER_3K.length}音)`,
+    leadSec: 0.96,
+    perfectWin: 0.092,
+    greatWin: 0.165,
+    goodWin: 0.230,
+    missAfter: 0.235,
     goodKeepsCombo: false,
     chart: CROATIAN_MASTER_3K,
   },
@@ -1564,19 +1564,20 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // Scrolling Warm Gold Beat Grid Lines
-    const firstBeat = Math.max(0, Math.floor((clockT - CROATIAN_PHASE_T0) / CROATIAN_BEAT_SEC));
-    const lastBeat = Math.ceil((clockT + preset.leadSec - CROATIAN_PHASE_T0) / CROATIAN_BEAT_SEC);
-    for (let b = firstBeat; b <= lastBeat; b++) {
-      const bt = CROATIAN_PHASE_T0 + b * CROATIAN_BEAT_SEC;
+    // Scrolling Warm Gold Bar / Beat / 8th-Note Piano Pulse Grid Lines
+    const firstSub = Math.max(0, Math.floor((clockT - CROATIAN_PHASE_T0) / CROATIAN_HALF_BEAT_SEC));
+    const lastSub = Math.ceil((clockT + preset.leadSec - CROATIAN_PHASE_T0) / CROATIAN_HALF_BEAT_SEC);
+    for (let s = firstSub; s <= lastSub; s++) {
+      const bt = CROATIAN_PHASE_T0 + s * CROATIAN_HALF_BEAT_SEC;
       const norm = 1 - (bt - clockT) / preset.leadSec;
       if (norm < 0.02 || norm > 1.02) continue;
       const pr = projectNorm(norm, m);
-      const isBar = b % 4 === 0;
+      const isBar = s % 8 === 0;
+      const isBeat = s % 2 === 0;
       ctx.strokeStyle = isBar
-        ? (isFever ? 'rgba(254, 240, 138, 0.38)' : 'rgba(253, 224, 71, 0.28)')
-        : 'rgba(255, 241, 242, 0.12)';
-      ctx.lineWidth = isBar ? 1.7 : 1.0;
+        ? (isFever ? 'rgba(254, 240, 138, 0.44)' : 'rgba(253, 224, 71, 0.34)')
+        : (isBeat ? 'rgba(255, 241, 242, 0.16)' : 'rgba(255, 241, 242, 0.075)');
+      ctx.lineWidth = isBar ? 1.9 : (isBeat ? 1.1 : 0.75);
       ctx.beginPath();
       ctx.moveTo(m.cx - pr.halfW, pr.y);
       ctx.lineTo(m.cx + pr.halfW, pr.y);

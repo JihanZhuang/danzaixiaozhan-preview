@@ -21,12 +21,16 @@ const KEY_LABELS = ['左琴键 ♪', '中琴键 ♫', '右琴键 ♬'];
 const Z_FAR = 2.58;
 const Z_NEAR = 1.0;
 
-// 4-beat Croatian Rhapsody 3-Key demo motif (G5 -> Eb5 -> C5 -> Glissando!)
+// Energetic 8-note Croatian Rhapsody 8th-note piano motif (matching real ~96 BPM staccato ostinato!)
 const DEMO_NOTES = [
   { beat: 0.0, lane: 2, type: 'tap' },
-  { beat: 1.0, lane: 1, type: 'tap' },
+  { beat: 0.5, lane: 1, type: 'tap' },
+  { beat: 1.0, lane: 2, type: 'tap' },
+  { beat: 1.5, lane: 1, type: 'tap' },
   { beat: 2.0, lane: 0, type: 'tap' },
-  { beat: 3.0, lane: 2, type: 'gold' },
+  { beat: 2.5, lane: 1, type: 'tap' },
+  { beat: 3.0, lane: 2, type: 'tap' },
+  { beat: 3.5, lane: 1, type: 'gold' },
 ];
 
 const FEED_SFX_URLS = {
@@ -723,13 +727,13 @@ export function createFeed(progress, bridge) {
       ctx.stroke();
     }
 
-    // Falling Croatian Rhapsody 3-Key Demo Notes
+    // Falling Croatian Rhapsody 3-Key Demo Notes (snappy 8th-note cadence!)
     const loopPos = ((beatFloat % 4) + 4) % 4;
     for (let i = 0; i < DEMO_NOTES.length; i++) {
       const dn = DEMO_NOTES[i];
       let delta = dn.beat - loopPos;
-      if (delta < -0.18) delta += 4;
-      const norm = 1 - delta / 2.4;
+      if (delta < -0.16) delta += 4;
+      const norm = 1 - delta / 1.85;
       if (norm >= 0.04 && norm <= 1.06) {
         drawNoteBrickFeed(ctx, dn.lane, norm, dn.type === 'gold', m);
       }
