@@ -16,28 +16,33 @@ import {
   CROATIAN_PHASE_T0,
 } from '../beatmap.js';
 
-const LANE_COUNT = 3; // 3-Key Concert Grand Piano Highway: 左键 C | 中键 E♭ | 右键 G
-const KEY_LABELS = ['左琴键 ♪', '中琴键 ♫', '右琴键 ♬'];
+const LANE_COUNT = 3; // 3-Key Concert Grand Piano Highway: 左键 | 中键 | 右键
+const KEY_LABELS = ['左键 ♪', '中键 ♫', '右键 ♬'];
 const Z_FAR = 2.58;
 const Z_NEAR = 1.0;
 
-// Energetic 8-note Croatian Rhapsody 8th-note piano motif (matching real ~96 BPM staccato ostinato!)
+// Clean 96.000 BPM 4-beat groove demo motif (unmistakable 1-2-3-4 rhythm!)
 const DEMO_NOTES = [
-  { beat: 0.0, lane: 2, type: 'tap' },
-  { beat: 0.5, lane: 1, type: 'tap' },
-  { beat: 1.0, lane: 2, type: 'tap' },
-  { beat: 1.5, lane: 1, type: 'tap' },
-  { beat: 2.0, lane: 0, type: 'tap' },
-  { beat: 2.5, lane: 1, type: 'tap' },
-  { beat: 3.0, lane: 2, type: 'tap' },
-  { beat: 3.5, lane: 1, type: 'gold' },
+  { beat: 0.0, lane: 0, type: 'tap' },
+  { beat: 1.0, lane: 1, type: 'tap' },
+  { beat: 2.0, lane: 2, type: 'tap' },
+  { beat: 3.0, lane: 1, type: 'gold' },
+];
+
+// Single rotating Eggy solo dancer roster on the runway!
+const FEED_DANCERS = [
+  { id: 'yellow', name: '蛋小黄', runFrames: ['walk', 'std'], dancePose: 'pose', aura: 'rgba(253, 224, 71, 0.46)', accent: '#F59E0B', beam: '253, 224, 71' },
+  { id: 'pink',   name: '蛋小粉', runFrames: ['walk', 'std'], dancePose: 'pose', aura: 'rgba(244, 114, 182, 0.46)', accent: '#EC4899', beam: '244, 114, 182' },
+  { id: 'blue',   name: '蛋小蓝', runFrames: ['walk', 'std'], dancePose: 'pose', aura: 'rgba(56, 189, 248, 0.46)', accent: '#0284C7', beam: '56, 189, 248' },
+  { id: 'red',    name: '蛋小红', runFrames: ['run1', 'run2'], dancePose: 'cheer', aura: 'rgba(251, 113, 133, 0.48)', accent: '#E11D48', beam: '251, 113, 133' },
+  { id: 'black',  name: '蛋小黑', runFrames: ['walk', 'std'], dancePose: 'pose', aura: 'rgba(192, 132, 252, 0.46)', accent: '#7C3AED', beam: '192, 132, 252' },
 ];
 
 const FEED_SFX_URLS = {
-  tap_clap: './assets/tap_clap.mp3',       // Steinway C5
-  tap_snap: './assets/tap_snap.mp3',       // Steinway Eb5
-  tap_brush: './assets/tap_brush.mp3',     // Steinway G5
-  tap_flourish: './assets/tap_flourish.mp3', // Steinway Cm->C6 arpeggio
+  tap_clap: './assets/tap_clap.mp3',
+  tap_snap: './assets/tap_snap.mp3',
+  tap_brush: './assets/tap_brush.mp3',
+  tap_flourish: './assets/tap_flourish.mp3',
 };
 
 function clamp(v, lo, hi) {
@@ -59,75 +64,14 @@ function fillQuad(ctx, x0Top, x1Top, yTop, x1Bot, x0Bot, yBot, color) {
   ctx.fill();
 }
 
-function drawConcertGrandPianoMini(ctx, cx, cy, scale = 1, keyFlash = 0) {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(scale, scale);
-
-  // Concert grand body shadow & glossy wing
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
-  ctx.beginPath();
-  ctx.ellipse(0, 14, 46, 10, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Raised lid with crimson velvet inner lining
-  ctx.fillStyle = '#7F1D1D';
-  ctx.beginPath();
-  ctx.moveTo(-36, -6);
-  ctx.lineTo(28, -28);
-  ctx.lineTo(34, -4);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = '#0B1120';
-  ctx.strokeStyle = '#FDE047';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.moveTo(-38, -5);
-  ctx.lineTo(26, -30);
-  ctx.lineTo(30, -25);
-  ctx.lineTo(-34, -2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Gold lid prop stick
-  ctx.strokeStyle = '#FACC15';
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  ctx.moveTo(20, -22);
-  ctx.lineTo(26, -2);
-  ctx.stroke();
-
-  // Glossy black piano body
-  ctx.fillStyle = '#0F172A';
-  roundRectPath(ctx, -40, -4, 80, 18, 5);
-  ctx.fill();
-  ctx.strokeStyle = '#FDE047';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  // 88-key ivory & ebony strip
-  ctx.fillStyle = keyFlash > 0.2 ? '#FEF08A' : '#F8FAFC';
-  roundRectPath(ctx, -33, 2, 66, 8, 2);
-  ctx.fill();
-  ctx.fillStyle = '#090D16';
-  for (let i = -28; i <= 26; i += 6) {
-    if ((i + 30) % 18 === 12) continue;
-    ctx.fillRect(i, 2, 3, 4.8);
-  }
-  ctx.restore();
-}
-
 export function createFeed(progress, bridge) {
   const audio = progress.audio || (progress.audio = createAudio());
   const assets = progress._assets || (progress._assets = createAssetBank());
-  assets.getEggy('black', 'std');
-  assets.getEggy('black', 'pose');
-  assets.getEggy('pink', 'std');
-  assets.getEggy('pink', 'pose');
-  assets.getEggy('yellow', 'std');
-  assets.getEggy('yellow', 'pose');
+  for (let i = 0; i < FEED_DANCERS.length; i++) {
+    const d = FEED_DANCERS[i];
+    for (let f = 0; f < d.runFrames.length; f++) assets.getEggy(d.id, d.runFrames[f]);
+    assets.getEggy(d.id, d.dancePose);
+  }
   const juice = createJuice();
 
   const sfxBuffers = Object.create(null);
@@ -161,31 +105,43 @@ export function createFeed(progress, bridge) {
   const laneFlashGold = [false, false, false];
   const laneKeyPress = [0, 0, 0];
   let judgePop = { text: '', sub: '', timer: 0, pop: 0 };
-  let pianistBounce = 0;
-  let grandSpin = 0;
-  const sparks = [];
 
+  // Solo rotating runway dancer state
+  let dancerIdx = 0;
+  let runnerLane = 1;
+  let runnerPosLane = 1.0;
+  let runnerVelLane = 0;
+  let runnerJump = 0;
+  let runnerPoseTimer = 0;
+  let runnerSpinTimer = 0;
+  let swapAnim = 0;
+  let swapBeamTimer = 0;
+  let lastAutoBeatIdx = -1;
+  const runnerTrails = [];
+
+  const sparks = [];
   let ctaRect = { x: 75, y: 585, w: 248, h: 60 };
 
   function getFeedMetrics() {
     const safe = bridge.getSafeRect();
     const cx = viewW * 0.5;
     const ctaH = 60;
-    const ctaY = Math.round(Math.min(safe.bottom - ctaH - 8, viewH * 0.762));
+    const ctaY = Math.round(Math.min(safe.bottom - ctaH - 8, viewH * 0.765));
     const symW = bridge.getSymSafeWidth(ctaY + ctaH * 0.5, 16);
     const bw = Math.min(272, Math.max(192, symW - 8));
     ctaRect = { x: Math.round(cx - bw * 0.5), y: ctaY, w: bw, h: ctaH };
 
     const trialBarY = ctaRect.y - 24;
-    const titleY = safe.top + 28;
-    const subY = safe.top + 65;
+    const titleY = safe.top + 26;
+    const subY = safe.top + 61;
 
-    const midRunwayY = (subY + 112 + trialBarY - 26) * 0.5;
+    const midRunwayY = (subY + 60 + trialBarY - 22) * 0.5;
     const runwaySafeW = bridge.getSymSafeWidth(midRunwayY, 12);
 
-    const vanishY = Math.round(subY + clamp((trialBarY - subY) * 0.31, 98, 138));
-    const keyPadH = 44;
-    const judgeY = Math.round(trialBarY - 22 - keyPadH);
+    // Elevated horizon (no top Eggy crowd!) -> extra-tall, relaxed runway with solo dancer below!
+    const vanishY = Math.round(subY + clamp((trialBarY - subY) * 0.16, 48, 66));
+    const keyPadH = 72;
+    const judgeY = Math.round(trialBarY - 18 - keyPadH);
     const botHalfW = clamp(runwaySafeW * 0.485, 118, 166);
     const topHalfW = botHalfW * (Z_NEAR / Z_FAR);
 
@@ -199,7 +155,7 @@ export function createFeed(progress, bridge) {
       keyPadH,
       topHalfW,
       botHalfW,
-      runwayH: Math.max(130, judgeY - vanishY),
+      runwayH: Math.max(150, judgeY - vanishY),
       trialBarY,
     };
   }
@@ -220,6 +176,13 @@ export function createFeed(progress, bridge) {
     return { x0, x1: x0 + lw, cx: x0 + lw * 0.5, w: lw };
   }
 
+  function runnerXAt(laneFloat, m) {
+    const projJ = projectNorm(1.0, m);
+    const left = m.cx - projJ.halfW;
+    const lw = (projJ.halfW * 2) / LANE_COUNT;
+    return left + (laneFloat + 0.5) * lw;
+  }
+
   let feedPreviewBgm = null;
   function stopFeedPreviewBgm() {
     if (feedPreviewBgm) {
@@ -236,7 +199,7 @@ export function createFeed(progress, bridge) {
           feedPreviewBgm.loop = true;
         }
         if (feedPreviewBgm.paused) {
-          feedPreviewBgm.currentTime = 31.25;
+          feedPreviewBgm.currentTime = 31.335; // Exact Bar 13 main 96 BPM beat drop!
           feedPreviewBgm.volume = 0.72;
           const p = feedPreviewBgm.play();
           if (p && typeof p.catch === 'function') p.catch(() => {});
@@ -301,8 +264,40 @@ export function createFeed(progress, bridge) {
   function update(dt) {
     t += dt;
     juice.update(dt);
-    pianistBounce = Math.max(0, pianistBounce - dt * 3.6);
-    grandSpin = Math.max(0, grandSpin - dt * 2.1);
+
+    // During idle preview (before first tap), solo dancer automatically hops along the 96 BPM 4-beat demo groove!
+    const beatFloat = (t - CROATIAN_PHASE_T0) / CROATIAN_BEAT_SEC;
+    const beatIdx = Math.floor(beatFloat);
+    if (taps === 0 && beatIdx !== lastAutoBeatIdx) {
+      lastAutoBeatIdx = beatIdx;
+      const dn = DEMO_NOTES[((beatIdx % DEMO_NOTES.length) + DEMO_NOTES.length) % DEMO_NOTES.length];
+      if (dn.lane !== runnerLane) {
+        runnerTrails.push({ lanePos: runnerPosLane, dancerIdx, alpha: 0.45 });
+        while (runnerTrails.length > 4) runnerTrails.shift();
+      }
+      runnerLane = dn.lane;
+      runnerJump = 0.55;
+      if (beatIdx > 0 && beatIdx % 8 === 0) {
+        dancerIdx = (dancerIdx + 1) % FEED_DANCERS.length;
+        swapAnim = 0.9;
+        swapBeamTimer = 0.75;
+      }
+    }
+
+    const prevPos = runnerPosLane;
+    runnerPosLane += (runnerLane - runnerPosLane) * (1 - Math.exp(-20 * dt));
+    runnerVelLane = dt > 0.0001 ? (runnerPosLane - prevPos) / dt : 0;
+    runnerJump = Math.max(0, runnerJump - dt * 4.2);
+    if (runnerPoseTimer > 0) runnerPoseTimer = Math.max(0, runnerPoseTimer - dt);
+    if (runnerSpinTimer > 0) runnerSpinTimer = Math.max(0, runnerSpinTimer - dt);
+    if (swapAnim > 0) swapAnim = Math.max(0, swapAnim - dt * 1.9);
+    if (swapBeamTimer > 0) swapBeamTimer = Math.max(0, swapBeamTimer - dt);
+
+    for (let i = runnerTrails.length - 1; i >= 0; i--) {
+      runnerTrails[i].alpha -= dt * 2.8;
+      if (runnerTrails[i].alpha <= 0) runnerTrails.splice(i, 1);
+    }
+
     if (judgePop.timer > 0) {
       judgePop.timer = Math.max(0, judgePop.timer - dt);
       judgePop.pop = Math.max(0, judgePop.pop - dt * 5.0);
@@ -346,40 +341,52 @@ export function createFeed(progress, bridge) {
 
     taps++;
     progress.feedTaps = taps;
-    const isGold = taps % 3 === 0 || activeNote.type === 'gold';
+    const didSwap = taps % 2 === 0;
+    const isGold = didSwap || activeNote.type === 'gold';
 
-    laneFlash[tappedLane] = 1.0;
-    laneFlashGold[tappedLane] = isGold;
-    laneKeyPress[tappedLane] = 1.0;
-    pianistBounce = 1.0;
-    if (isGold) {
-      grandSpin = 1.0;
+    if (Math.abs(tappedLane - runnerPosLane) > 0.25) {
+      runnerTrails.push({ lanePos: runnerPosLane, dancerIdx, alpha: 0.55 });
+      while (runnerTrails.length > 4) runnerTrails.shift();
+    }
+    runnerLane = tappedLane;
+    runnerJump = 1.0;
+    runnerPoseTimer = 0.48;
+
+    if (didSwap) {
+      dancerIdx = (dancerIdx + 1) % FEED_DANCERS.length;
+      swapAnim = 1.0;
+      swapBeamTimer = 0.85;
+      runnerSpinTimer = 0.52;
       for (let k = 0; k < LANE_COUNT; k++) {
         laneFlash[k] = Math.max(laneFlash[k], 0.65);
         laneFlashGold[k] = true;
       }
     }
 
+    laneFlash[tappedLane] = 1.0;
+    laneFlashGold[tappedLane] = isGold;
+    laneKeyPress[tappedLane] = 1.0;
+
     playFeedPianoSfx(tappedLane, isGold);
-    const noteNames = ['♪ C5 低音键!', '♫ E♭5 中音键!', '♬ G5 高音键!'];
+    const curDancer = FEED_DANCERS[dancerIdx % FEED_DANCERS.length];
     judgePop = {
-      text: 'PERFECT!',
-      sub: isGold ? '✨ 克罗地亚黄金琶音!' : noteNames[tappedLane],
-      timer: 0.90,
+      text: didSwap ? `✨ ${curDancer.name}登场!` : 'PERFECT!',
+      sub: didSwap ? '跑道炫酷换人接棒热舞!' : '🎵 稳稳踩在 96 BPM 鼓点上!',
+      timer: 0.95,
       pop: 1.0,
     };
 
     const projJ = projectNorm(1.0, m);
     const edge = laneEdgesAt(tappedLane, projJ, m);
     juice.slash(edge.cx, m.judgeY, 0, isGold ? 132 : 90, isGold ? '#FEF08A' : '#FFFFFF', isGold ? 8 : 6, true);
-    juice.ring(edge.cx, m.judgeY, isGold ? 66 : 50, isGold ? '#FDE047' : '#38BDF8');
+    juice.ring(edge.cx, m.judgeY, isGold ? 70 : 50, isGold ? '#FDE047' : curDancer.accent);
     juice.burst(
       edge.cx,
       m.judgeY,
       isGold ? 16 : 11,
-      isGold ? ['#FDE047', '#FFFBEB', '#F472B6', '#F59E0B'] : ['#38BDF8', '#BAE6FD', '#F472B6', '#FFFFFF'],
+      isGold ? ['#FDE047', '#FFFBEB', curDancer.accent, '#38BDF8'] : ['#38BDF8', '#BAE6FD', '#F472B6', '#FFFFFF'],
     );
-    spawnNoteSparks(edge.cx, m.judgeY - 12, isGold ? 9 : 5);
+    spawnNoteSparks(edge.cx, m.judgeY - 12, isGold ? 10 : 5);
   }
 
   function drawNoteBrickFeed(ctx, lane, norm, isGold, m) {
@@ -436,34 +443,22 @@ export function createFeed(progress, bridge) {
     ctx.restore();
   }
 
-  function drawOutlinedEggy(ctx, img, x, y, size, rimColor, opts = {}) {
-    ctx.save();
-    ctx.fillStyle = rimColor;
-    ctx.beginPath();
-    ctx.arc(x, y + 2, size * 0.43, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    drawSprite(ctx, img, x, y, size, size, opts);
-  }
-
   function drawAdriaticColonnadeFeed(ctx, w, topY, floorY, beatPulse) {
     ctx.save();
-    // Warm sunlit Adriatic sun halo behind the Eggy Orchestra
-    ctx.fillStyle = 'rgba(255, 251, 235, 0.56)';
+    ctx.fillStyle = 'rgba(255, 251, 235, 0.54)';
     ctx.beginPath();
-    ctx.arc(w * 0.5, floorY - 26, 62 + beatPulse * 6, 0, Math.PI * 2);
+    ctx.arc(w * 0.5, floorY - 12, 44 + beatPulse * 10, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = 'rgba(253, 224, 71, 0.24)';
     ctx.beginPath();
-    ctx.arc(w * 0.5, floorY - 26, 88 + beatPulse * 8, 0, Math.PI * 2);
+    ctx.arc(w * 0.5, floorY - 12, 70 + beatPulse * 12, 0, Math.PI * 2);
     ctx.fill();
 
-    // Classical Mediterranean Marble Arches & Fluted Columns
     const archCount = 5;
     const archSpan = Math.min(w - 24, 340);
     const startX = (w - archSpan) * 0.5;
     const colStep = archSpan / archCount;
-    const colH = Math.max(54, floorY - topY - 10);
+    const colH = Math.max(36, floorY - topY - 4);
     const archTopY = floorY - colH;
 
     ctx.fillStyle = 'rgba(255, 250, 240, 0.52)';
@@ -471,20 +466,109 @@ export function createFeed(progress, bridge) {
     ctx.lineWidth = 1.4;
     for (let i = 0; i <= archCount; i++) {
       const px = startX + i * colStep;
-      // Fluted marble pillar
-      ctx.fillRect(px - 5, archTopY + 14, 10, colH - 14);
-      ctx.fillRect(px - 8, archTopY + 10, 16, 5);
-      ctx.fillRect(px - 8, floorY - 5, 16, 5);
+      ctx.fillRect(px - 4.5, archTopY + 10, 9, colH - 10);
+      ctx.fillRect(px - 7, archTopY + 7, 14, 4);
+      ctx.fillRect(px - 7, floorY - 4, 14, 4);
       if (i < archCount) {
         const midX = px + colStep * 0.5;
         ctx.beginPath();
-        ctx.arc(midX, archTopY + 24, colStep * 0.42, Math.PI, 0);
+        ctx.arc(midX, archTopY + 18, colStep * 0.40, Math.PI, 0);
         ctx.stroke();
       }
     }
-    // Marble entablature beam
     ctx.fillStyle = 'rgba(255, 251, 235, 0.60)';
-    ctx.fillRect(startX - 10, archTopY + 4, archSpan + 20, 6);
+    ctx.fillRect(startX - 8, archTopY + 3, archSpan + 16, 5);
+    ctx.restore();
+  }
+
+  function drawRunwayDancerFeed(ctx, m, beatFloat) {
+    const dancer = FEED_DANCERS[dancerIdx % FEED_DANCERS.length];
+    const rx = runnerXAt(runnerPosLane, m);
+    const baseFootY = m.judgeY + 34;
+
+    const beatFrac = ((beatFloat % 1) + 1) % 1;
+    const beatBounce = Math.sin(beatFrac * Math.PI);
+    const runStep = Math.floor(Math.abs(beatFloat * 2)) % dancer.runFrames.length;
+    const sway = Math.sin(beatFloat * Math.PI) * 0.085;
+    const jumpLift = Math.sin(clamp(runnerJump, 0, 1) * Math.PI) * 16;
+    const swapLift = swapAnim > 0 ? Math.sin(swapAnim * Math.PI) * 22 : 0;
+    const totalLift = beatBounce * 5.5 + jumpLift + swapLift;
+
+    const eggySz = 66;
+    const drawY = baseFootY - totalLift;
+
+    ctx.save();
+    if (swapBeamTimer > 0.01) {
+      const bAlpha = Math.min(1, swapBeamTimer / 0.55);
+      const beamHalfW = 26 + (1 - bAlpha) * 20;
+      fillQuad(
+        ctx,
+        rx - beamHalfW * 0.5, rx + beamHalfW * 0.5, m.vanishY,
+        rx + beamHalfW, rx - beamHalfW, baseFootY + 10,
+        `rgba(${dancer.beam}, ${(bAlpha * 0.34).toFixed(3)})`,
+      );
+      fillQuad(
+        ctx,
+        rx - beamHalfW * 0.22, rx + beamHalfW * 0.22, m.vanishY,
+        rx + beamHalfW * 0.40, rx - beamHalfW * 0.40, baseFootY + 6,
+        `rgba(255, 251, 235, ${(bAlpha * 0.42).toFixed(3)})`,
+      );
+    }
+
+    const ringScale = 1 + beatBounce * 0.14 + runnerJump * 0.16;
+    ctx.fillStyle = dancer.aura;
+    ctx.beginPath();
+    ctx.ellipse(rx, baseFootY + 3, 30 * ringScale, 10 * ringScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = swapAnim > 0.1 ? '#FEF08A' : dancer.accent;
+    ctx.lineWidth = swapAnim > 0.1 ? 2.8 : 1.8;
+    ctx.stroke();
+
+    const shScale = Math.max(0.58, 1 - totalLift * 0.012);
+    ctx.fillStyle = 'rgba(15, 6, 12, 0.46)';
+    ctx.beginPath();
+    ctx.ellipse(rx, baseFootY + 4, 21 * shScale, 6.5 * shScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    for (let i = 0; i < runnerTrails.length; i++) {
+      const tr = runnerTrails[i];
+      const td = FEED_DANCERS[tr.dancerIdx % FEED_DANCERS.length];
+      const tx = runnerXAt(tr.lanePos, m);
+      ctx.save();
+      ctx.globalAlpha = clamp(tr.alpha * 0.45, 0, 0.45);
+      drawSprite(ctx, assets.getEggy(td.id, td.dancePose), tx, baseFootY - 4, eggySz * 0.90, eggySz * 0.90, { anchorY: 0.86 });
+      ctx.restore();
+    }
+
+    const poseKey = (runnerPoseTimer > 0.02 || runnerSpinTimer > 0.02 || swapAnim > 0.1)
+      ? dancer.dancePose
+      : dancer.runFrames[runStep];
+    const heroImg = assets.getEggy(dancer.id, poseKey);
+    const dashLean = clamp(runnerVelLane * 0.042, -0.28, 0.28);
+    const spinRot = runnerSpinTimer > 0.01 ? (1 - runnerSpinTimer / 0.52) * Math.PI * 2 : 0;
+    const swapPop = swapAnim > 0.01 ? Math.sin(swapAnim * Math.PI) * 0.28 : 0;
+
+    ctx.fillStyle = swapAnim > 0.15 ? 'rgba(254, 240, 138, 0.50)' : 'rgba(255, 251, 235, 0.36)';
+    ctx.beginPath();
+    ctx.arc(rx, drawY - eggySz * 0.42, eggySz * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+
+    drawSprite(ctx, heroImg, rx, drawY + 5, eggySz, eggySz, {
+      anchorY: 0.88,
+      rot: spinRot + dashLean + sway,
+      scaleX: 1 + (1 - beatBounce) * 0.05 + swapPop,
+      scaleY: 1 - (1 - beatBounce) * 0.04 + swapPop * 0.75,
+      flipX: runnerVelLane < -1.2,
+    });
+
+    if (swapAnim > 0.05) {
+      const rRing = 22 + (1 - swapAnim) * 50;
+      ctx.strokeStyle = `rgba(254, 240, 138, ${(swapAnim * 0.90).toFixed(3)})`;
+      ctx.lineWidth = 3.2 * swapAnim + 1;
+      ctx.beginPath();
+      ctx.arc(rx, drawY - eggySz * 0.42, rRing, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -492,91 +576,38 @@ export function createFeed(progress, bridge) {
     viewW = w;
     viewH = h;
 
-    // Warm Golden Adriatic Sunset Sky & Champagne Marble Concert Hall!
     drawCachedBg(ctx, w, h, '#FFF7E8', '#E9C38F', '#FDE2B6');
 
     const m = getFeedMetrics();
     const beatFloat = (t - CROATIAN_PHASE_T0) / CROATIAN_BEAT_SEC;
-    const beatPulse = Math.abs(Math.sin(beatFloat * Math.PI));
+    const beatPulse = Math.pow(Math.abs(Math.cos(beatFloat * Math.PI)), 2.2);
 
     const stageFloorY = m.vanishY - 2;
     const leftX = m.cx - Math.min(82, m.botHalfW * 0.58);
     const rightX = m.cx + Math.min(82, m.botHalfW * 0.58);
 
-    // Mediterranean Marble Colonnade + Warm Golden Sunbeams
+    // Clean Sunlit Adriatic Marble Colonnade + Beat-Synced Equalizer Skyline (NO 5 top Eggies!)
     drawAdriaticColonnadeFeed(ctx, w, m.subY + 12, stageFloorY, beatPulse);
-    fillQuad(ctx, m.cx - 20, m.cx + 20, m.subY + 10, m.cx + 76, m.cx - 76, stageFloorY, 'rgba(255, 251, 235, 0.34)');
-    fillQuad(ctx, leftX - 14, leftX + 14, m.subY + 14, leftX + 44, leftX - 44, stageFloorY, 'rgba(251, 146, 60, 0.16)');
-    fillQuad(ctx, rightX - 14, rightX + 14, m.subY + 14, rightX + 44, rightX - 44, stageFloorY, 'rgba(244, 114, 182, 0.16)');
+    fillQuad(ctx, m.cx - 18, m.cx + 18, m.subY + 10, m.cx + 72, m.cx - 72, stageFloorY, 'rgba(255, 251, 235, 0.30)');
+    fillQuad(ctx, leftX - 12, leftX + 12, m.subY + 14, leftX + 40, leftX - 40, stageFloorY, 'rgba(251, 146, 60, 0.14)');
+    fillQuad(ctx, rightX - 12, rightX + 12, m.subY + 14, rightX + 40, rightX - 40, stageFloorY, 'rgba(244, 114, 182, 0.14)');
 
-    // Warm Amber-Crimson Concert Equalizer Bars
     const eqCount = 15;
     const eqSpan = m.topHalfW * 2.6;
     const eqStep = eqSpan / eqCount;
     const eqStartX = m.cx - eqSpan * 0.5;
     for (let i = 0; i < eqCount; i++) {
       const wave = Math.abs(Math.sin(beatFloat * Math.PI + i * 0.55));
-      const barH = 6 + beatPulse * 15 + wave * 13;
+      const barH = 5 + beatPulse * 14 + wave * 10;
       const bx = eqStartX + i * eqStep + 1.5;
       const bw = Math.max(3, eqStep - 3);
-      ctx.fillStyle = 'rgba(159, 18, 57, 0.34)';
+      ctx.fillStyle = 'rgba(159, 18, 57, 0.30)';
       ctx.fillRect(bx, stageFloorY - barH, bw, barH);
       ctx.fillStyle = i % 3 === 0 ? '#D97706' : (i % 2 === 0 ? '#E11D48' : '#F59E0B');
-      ctx.fillRect(bx, stageFloorY - barH, bw, Math.min(barH, 4));
+      ctx.fillRect(bx, stageFloorY - barH, bw, Math.min(barH, 3.5));
     }
 
-    const bob = beatPulse * 4.5 + pianistBounce * 6.5;
-    const eggySz = clamp(m.vanishY - (m.subY + 22), 56, 76);
-    const poseKey = (pianistBounce > 0.25 || grandSpin > 0) ? 'pose' : 'std';
-
-    // Left Accompanist: Yellow Eggy (`蛋小黄`)
-    drawOutlinedEggy(
-      ctx,
-      assets.getEggy('yellow', poseKey),
-      leftX,
-      stageFloorY - eggySz * 0.46 - bob * 0.85,
-      eggySz * 0.86,
-      'rgba(255, 255, 255, 0.65)',
-      { rot: -Math.sin(beatFloat * Math.PI) * 0.06, shadow: true },
-    );
-
-    // Right Accompanist: Pink Eggy (`蛋小粉`)
-    drawOutlinedEggy(
-      ctx,
-      assets.getEggy('pink', poseKey),
-      rightX,
-      stageFloorY - eggySz * 0.46 - bob * 0.85,
-      eggySz * 0.86,
-      'rgba(255, 255, 255, 0.65)',
-      { rot: Math.sin(beatFloat * Math.PI) * 0.06, shadow: true },
-    );
-
-    // Center Virtuoso Pianist: Tuxedo Black Eggy (`蛋小黑`) + Concert Grand Piano
-    const py = stageFloorY - eggySz * 0.56 - bob;
-    drawOutlinedEggy(
-      ctx,
-      assets.getEggy('black', poseKey),
-      m.cx,
-      py,
-      eggySz,
-      'rgba(255, 251, 235, 0.78)',
-      { rot: Math.sin(beatFloat * Math.PI * 2) * 0.05, shadow: true },
-    );
-    ctx.fillStyle = '#E11D48';
-    ctx.beginPath();
-    ctx.moveTo(m.cx, py + 9);
-    ctx.lineTo(m.cx - 6, py + 5);
-    ctx.lineTo(m.cx - 6, py + 13);
-    ctx.closePath();
-    ctx.moveTo(m.cx, py + 9);
-    ctx.lineTo(m.cx + 6, py + 5);
-    ctx.lineTo(m.cx + 6, py + 13);
-    ctx.closePath();
-    ctx.fill();
-
-    drawConcertGrandPianoMini(ctx, m.cx, stageFloorY - 9, 0.92, pianistBounce);
-
-    // 3-Key Perspective Mahogany-Velvet Piano Highway + 24K Gold Rails (Ultra-high note contrast!)
+    // 3-Key Perspective Mahogany-Velvet Piano Runway + 24K Gold Rails
     const projTop = projectNorm(0, m);
     const projMid = projectNorm(0.62, m);
     const projBot = projectNorm(1, m);
@@ -592,7 +623,6 @@ export function createFeed(progress, bridge) {
     const endL = m.cx - projEnd.halfW;
     const endR = m.cx + projEnd.halfW;
 
-    // Soft warm golden outer rim shadow
     ctx.strokeStyle = 'rgba(180, 83, 9, 0.34)';
     ctx.lineWidth = 11;
     ctx.beginPath();
@@ -602,7 +632,6 @@ export function createFeed(progress, bridge) {
     ctx.lineTo(endR + 4, projEnd.y);
     ctx.stroke();
 
-    // Rich Espresso-Mahogany Velvet Stage Bed
     fillQuad(ctx, topL, topR, m.vanishY, endR, endL, projEnd.y, '#2B111C');
     fillQuad(ctx, topL + 3, topR - 3, m.vanishY + 2, botR - 3, botL + 3, m.judgeY, '#421A2B');
 
@@ -622,14 +651,14 @@ export function createFeed(progress, bridge) {
       }
     }
 
-    // Warm Golden Beat Grid Lines & 2 Inner Lane Dividers
+    // Crisp 96 BPM Quarter-Note Beat Grid Lines
     const gridOffset = ((beatFloat % 1) + 1) % 1;
     for (let g = 0; g < 3; g++) {
-      const gNorm = (g + gridOffset) / 3;
+      const gNorm = (g + gridOffset) / 2.65;
       if (gNorm < 0.04 || gNorm > 0.98) continue;
       const pr = projectNorm(gNorm, m);
-      ctx.strokeStyle = 'rgba(253, 224, 71, 0.22)';
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.28)';
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(m.cx - pr.halfW, pr.y);
       ctx.lineTo(m.cx + pr.halfW, pr.y);
@@ -647,7 +676,6 @@ export function createFeed(progress, bridge) {
     }
     ctx.stroke();
 
-    // Brushed 24K Gold Highway Rails
     ctx.strokeStyle = '#F59E0B';
     ctx.lineWidth = 3.2;
     ctx.beginPath();
@@ -659,7 +687,7 @@ export function createFeed(progress, bridge) {
     ctx.lineTo(endR, projEnd.y);
     ctx.stroke();
 
-    // 3 Concert Grand Piano Key Pads below `judgeY` with crisp 5px tactile depression
+    // 3 Grand Piano Dance Pads below `judgeY` (labels anchored at bottom lip to clear the runway dancer!)
     for (let k = 0; k < LANE_COUNT; k++) {
       const eJ = laneEdgesAt(k, projBot, m);
       const eE = laneEdgesAt(k, projEnd, m);
@@ -670,7 +698,7 @@ export function createFeed(progress, bridge) {
 
       const yT = m.judgeY + 6 + shift;
       const yB = projEnd.y - 2 + shift;
-      const yM = lerp(yT, yB, 0.74);
+      const yM = lerp(yT, yB, 0.78);
       const x0T = eJ.x0 + 2.5;
       const x1T = eJ.x1 - 2.5;
       const x0B = eE.x0 + 3.5;
@@ -678,11 +706,11 @@ export function createFeed(progress, bridge) {
 
       fillQuad(ctx, x0T, x1T, yT + 2.5, x1B, x0B, yB + 2.5, '#1F0B14');
       fillQuad(
-        ctx, x0T, x1T, yT, lerp(x1T, x1B, 0.74), lerp(x0T, x0B, 0.74), yM,
+        ctx, x0T, x1T, yT, lerp(x1T, x1B, 0.78), lerp(x0T, x0B, 0.78), yM,
         active ? (goldActive ? '#FDE047' : '#38BDF8') : (k === 1 ? '#291522' : '#FFFDF9'),
       );
       fillQuad(
-        ctx, lerp(x0T, x0B, 0.74), lerp(x1T, x1B, 0.74), yM, x1B, x0B, yB,
+        ctx, lerp(x0T, x0B, 0.78), lerp(x1T, x1B, 0.78), yM, x1B, x0B, yB,
         active ? (goldActive ? '#D97706' : '#0284C7') : (k === 1 ? '#180B13' : '#E7D8C5'),
       );
 
@@ -697,17 +725,17 @@ export function createFeed(progress, bridge) {
       ctx.stroke();
 
       const kCx = (eJ.cx + eE.cx) * 0.5;
-      const kCy = (yT + yB) * 0.5 + 0.5;
+      const kCy = yB - 10;
       ctx.fillStyle = active ? '#2B111C' : (k === 1 ? '#FEF08A' : '#451A03');
-      ctx.font = '900 12.5px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+      ctx.font = '900 12px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(KEY_LABELS[k], kCx, kCy);
     }
 
-    // Golden Judgment Bar + 3 Receptor Slots
-    ctx.strokeStyle = 'rgba(253, 224, 71, 0.62)';
-    ctx.lineWidth = 7;
+    // Beat-Pulsing Golden Judgment Bar + 3 Receptor Slots
+    ctx.strokeStyle = `rgba(253, 224, 71, ${(0.48 + beatPulse * 0.30).toFixed(3)})`;
+    ctx.lineWidth = 6.5 + beatPulse * 2.5;
     ctx.beginPath();
     ctx.moveTo(botL, m.judgeY);
     ctx.lineTo(botR, m.judgeY);
@@ -727,17 +755,20 @@ export function createFeed(progress, bridge) {
       ctx.stroke();
     }
 
-    // Falling Croatian Rhapsody 3-Key Demo Notes (snappy 8th-note cadence!)
+    // Relaxed Slower Falling 96 BPM 4-Beat Groove Demo Notes (`leadBeats = 2.65`!)
     const loopPos = ((beatFloat % 4) + 4) % 4;
     for (let i = 0; i < DEMO_NOTES.length; i++) {
       const dn = DEMO_NOTES[i];
       let delta = dn.beat - loopPos;
-      if (delta < -0.16) delta += 4;
-      const norm = 1 - delta / 1.85;
+      if (delta < -0.18) delta += 4;
+      const norm = 1 - delta / 2.65;
       if (norm >= 0.04 && norm <= 1.06) {
         drawNoteBrickFeed(ctx, dn.lane, norm, dn.type === 'gold', m);
       }
     }
+
+    // Single Hero Eggy Running & Dancing RIGHT ON THE LOWER RUNWAY!
+    drawRunwayDancerFeed(ctx, m, beatFloat);
 
     // Floating Musical Note Sparks
     ctx.save();
@@ -752,7 +783,7 @@ export function createFeed(progress, bridge) {
     }
     ctx.restore();
 
-    const centerY = m.vanishY + m.runwayH * 0.36;
+    const centerY = m.vanishY + m.runwayH * 0.34;
     if (taps > 0) {
       ctx.save();
       ctx.textAlign = 'center';
@@ -768,7 +799,7 @@ export function createFeed(progress, bridge) {
         ctx.save();
         ctx.translate(m.cx, centerY + 15);
         ctx.scale(jScale, jScale);
-        ctx.font = '900 23px "Arial Black", "PingFang SC", system-ui, sans-serif';
+        ctx.font = '900 22px "Arial Black", "PingFang SC", system-ui, sans-serif';
         ctx.lineWidth = 6;
         ctx.strokeStyle = '#2B111C';
         ctx.strokeText(judgePop.text, 0, 0);
@@ -785,8 +816,7 @@ export function createFeed(progress, bridge) {
       }
       ctx.restore();
     } else {
-      // Positioned cleanly above the 3 keys (`judgeY - 78`) centered at `m.cx` so ALL 3 piano keys remain 100% unobstructed!
-      drawFeedFingerCue(ctx, m.cx, m.judgeY - 78, t, '点琴键试弹《克罗地亚狂想曲》!', {
+      drawFeedFingerCue(ctx, m.cx, m.vanishY + m.runwayH * 0.56, t, '点三键让蛋仔随拍跑跳换人!', {
         light: true,
         ringColor: '253, 224, 71',
         badgeBg: 'rgba(255, 251, 235, 0.96)',
@@ -795,7 +825,7 @@ export function createFeed(progress, bridge) {
       });
     }
 
-    // Warm Golden Concert Headline + Champagne-Ivory Sub-badge + Trial Bar + Royal Amber CTA
+    // Headline + Sub-badge + Trial Bar + Royal Amber CTA
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -807,19 +837,19 @@ export function createFeed(progress, bridge) {
     ctx.fillStyle = '#7C2D12';
     ctx.fillText('蛋仔节奏秀：克罗地亚狂想曲', m.cx, m.titleY, titleMaxW);
 
-    drawBadge(ctx, m.cx, m.subY, '🎹 三键钢琴神曲 · 马克西姆原声全曲冲SSS!', {
+    drawBadge(ctx, m.cx, m.subY, '🎵 96 BPM 舒缓跟拍 · 单蛋仔跑道热舞炫酷换场!', {
       bg: 'rgba(255, 251, 235, 0.95)',
       color: '#92400E',
       border: '#D97706',
-      fontSize: 12.5,
-      h: 29,
+      fontSize: 12,
+      h: 28,
       maxWidth: bridge.getSymSafeWidth(m.subY, 14),
     });
 
     drawFeedTrialBar(ctx, m.cx, m.trialBarY, taps, 3, {
-      idleText: '👆 点击三轨钢琴键试弹狂想曲主旋律',
-      progressPrefix: '🎹 钢琴卡点',
-      doneText: '👑 琴感拉满! 点下方挑战完整曲目通关',
+      idleText: '👆 点三键让蛋仔随鼓点跑跳 · 连点换新蛋仔',
+      progressPrefix: '🎵 跑道跟拍',
+      doneText: '👑 舞感拉满! 点下方挑战完整曲目通关',
       maxWidth: Math.min(278, bridge.getSymSafeWidth(m.trialBarY, 16)),
       light: true,
       border: '#D97706',
@@ -829,7 +859,7 @@ export function createFeed(progress, bridge) {
     ctx.translate(m.cx, ctaRect.y + ctaRect.h * 0.5);
     ctx.scale(pulse, pulse);
     ctx.translate(-m.cx, -(ctaRect.y + ctaRect.h * 0.5));
-    drawPillButton(ctx, ctaRect, '奏响《克罗地亚狂想曲》', {
+    drawPillButton(ctx, ctaRect, '开跳《克罗地亚狂想曲》', {
       icon: '🎹',
       bg: '#D97706',
       bgBottom: '#9A3412',

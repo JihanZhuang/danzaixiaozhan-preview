@@ -23,8 +23,9 @@ const WORLD_W = BLD_SIZE + PAD * 2; // 672
 const WORLD_H = BLD_SIZE + PAD * 2; // 672
 const WALL_THICK = 8.5;
 const WALL_HALF = WALL_THICK * 0.5;
-const TILT_Y = 0.78;   // ~30-35° oblique architectural tilt foreshortening
-const WALL_H = 26;     // Extruded vertical 3D brick wall height in screen px
+const TILT_Y = 0.78;     // ~30-35° oblique architectural tilt foreshortening
+const WALL_H = 26;       // Extruded vertical 3D brick wall height in screen px
+const WORLD_ZOOM = 1.22; // Crisp zoomed 30° camera locked center on the controlled Eggy!
 const WORLD_VIEW_H = Math.ceil(WORLD_H * TILT_Y + WALL_H + 28);
 
 const ROOM_DEFS = [
@@ -55,7 +56,7 @@ const HUNTER_CHASE_SPEED = 158;   // +16% faster than player -> MUST break LOS o
 const HUNTER_RETREAT_SPEED = 148;
 const VISION_RANGE = 205;
 const VISION_HALF_ANGLE = 0.88;
-const BEDSIDE_DIST = 56;          // Must physically walk right beside the bed inside the room to sleep!
+const BEDSIDE_DIST = 64;          // Must physically walk right beside the bed inside the room to sleep!
 
 const HUNTER_ROSTER = [
   ['clown', 'catgirl'],
@@ -345,23 +346,6 @@ function drawDormBed25D(ctx, bed, room, sleepingHere, isPlayerBeside, t, assets)
   ctx.fillStyle = 'rgba(8, 10, 20, 0.44)';
   roundRectPath(ctx, x + 2, topY + 12, w, flatH + 6, 7);
   ctx.fill();
-
-  if (room.bedBroken) {
-    ctx.fillStyle = '#3B1810';
-    roundRectPath(ctx, x, topY + 6, w, flatH, 7);
-    ctx.fill();
-    ctx.strokeStyle = '#EF4444';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(x + 6, topY + 12);
-    ctx.lineTo(x + w - 6, botY);
-    ctx.moveTo(x + w - 6, topY + 12);
-    ctx.lineTo(x + 6, botY);
-    ctx.stroke();
-    fillFittedText(ctx, '床已毁', bed.x, topY + flatH * 0.55, 44, 10, { weight: 900, color: '#FCA5A5' });
-    ctx.restore();
-    return;
-  }
 
   // Pulsing golden bedside glow ring when player walks right beside the bed!
   if (!sleepingHere && isPlayerBeside) {
@@ -1028,14 +1012,17 @@ export function createDetail(progress, bridge) {
     });
   }
 
+  function worldToScreen(wx, wy, extraSy = 0) {
+    return {
+      x: (wx - camX) * WORLD_ZOOM,
+      y: (toSy(wy) + extraSy - camY) * WORLD_ZOOM,
+    };
+  }
+
   function updateCamera() {
-    const safe = bridge.getSafeRect();
-    const minCamY = -(safe.top + WALL_H + 18);
-    const maxCamY = Math.max(minCamY, WORLD_VIEW_H - viewH + 74);
-    const targetX = clamp(player.x - viewW * 0.5, 0, Math.max(0, WORLD_W - viewW));
-    const targetY = clamp(toSy(player.y) - viewH * 0.54, minCamY, maxCamY);
-    camX += (targetX - camX) * 0.20;
-    camY += (targetY - camY) * 0.20;
+    // Always keep the controlled Eggy dead-center on screen for effortless thumb steering!
+    camX = player.x - (viewW * 0.5) / WORLD_ZOOM;
+    camY = toSy(player.y) - (viewH * 0.50) / WORLD_ZOOM;
   }
 
   function revealNearbyRooms() {
@@ -1095,11 +1082,7 @@ export function createDetail(progress, bridge) {
 
     juice.clear();
     buildThinWallDormitory();
-    const safe = bridge.getSafeRect();
-    const minCamY = -(safe.top + WALL_H + 18);
-    const maxCamY = Math.max(minCamY, WORLD_VIEW_H - viewH + 74);
-    camX = clamp(player.x - viewW * 0.5, 0, Math.max(0, WORLD_W - viewW));
-    camY = clamp(toSy(player.y) - viewH * 0.54, minCamY, maxCamY);
+    updateCamera();
     revealNearbyRooms();
     horrorAudio.ensureBgm(0.74);
     showBanner('🌙 拖动走位冲右上【EXIT】· 遇鬼走到床旁锁门装睡', '#FEF08A', '#DC2626', 2.8);
@@ -1185,7 +1168,7 @@ export function createDetail(progress, bridge) {
   }
 
   function isPlayerBesideBed(rm) {
-    if (!rm || !rm.hasBed || rm.bedBroken || !rm.bed) return false;
+    if (!rm || !rm.hasBed || !rm.bed) return false;
     const insideRoom = player.x >= rm.x + 2 && player.x <= rm.x + rm.w - 2
       && player.y >= rm.y + 2 && player.y <= rm.y + rm.h - 2;
     if (!insideRoom) return false;
@@ -1199,24 +1182,13 @@ export function createDetail(progress, bridge) {
     return null;
   }
 
-  function findCurrentBedRoom() {
-    for (let i = 0; i < rooms.length; i++) {
-      const rm = rooms[i];
-      if (!rm.hasBed || rm.bedBroken) continue;
-      if (player.x >= rm.x + 2 && player.x <= rm.x + rm.w - 2
-        && player.y >= rm.y + 2 && player.y <= rm.y + rm.h - 2) {
-        return rm;
-      }
-    }
-    return null;
-  }
-
   function enterBedSleep(rm) {
-    if (!rm || !rm.hasBed || rm.bedBroken || player.sleeping) return;
+    if (!rm || !rm.hasBed || player.sleeping) return;
     if (!isPlayerBesideBed(rm)) return;
     if (!timerStarted) timerStarted = true;
 
     rm.discovered = true;
+    rm.wasScratched = false;
     player.sleeping = true;
     player.sleepRoom = rm;
     player.x = rm.bed.x;
@@ -1224,11 +1196,13 @@ export function createDetail(progress, bridge) {
     player.vx = 0;
     player.vy = 0;
     rm.doorLocked = true;
+    updateCamera();
 
     vibrateShortSafe();
     horrorAudio.playSfx('lock', 0.92, 1.0);
     juice.punch(5.5, 0, -1, 0.012);
-    juice.ring(rm.bed.x - camX, toSy(rm.bed.y) - camY, 54, '#38BDF8');
+    const bedPt = worldToScreen(rm.bed.x, rm.bed.y);
+    juice.ring(bedPt.x, bedPt.y, 58, '#38BDF8');
 
     for (let i = 0; i < hunters.length; i++) {
       const h = hunters[i];
@@ -1260,17 +1234,17 @@ export function createDetail(progress, bridge) {
 
     if (rm) {
       rm.doorLocked = false;
+      rm.wasScratched = false; // Bed stays reusable unlimited times!
       player.x = rm.doorInside.x;
       player.y = rm.doorInside.y;
-      if (rm.wasScratched) {
-        rm.bedBroken = true;
-      }
     }
+    updateCamera();
     player.speedBoostTimer = Math.max(player.speedBoostTimer, 0.95);
     vibrateShortSafe();
     horrorAudio.playSfx('lock', 0.68, 1.24);
     audio.play('jump', 0.56, 1.15);
-    juice.ring(player.x - camX, toSy(player.y) - camY, 46, '#34D399');
+    const wakePt = worldToScreen(player.x, player.y);
+    juice.ring(wakePt.x, wakePt.y, 50, '#34D399');
     showBanner('⚡ 起床出门！趁猛鬼走远拖动冲向【EXIT】', '#6EE7B7', '#10B981', 1.7);
   }
 
@@ -1373,8 +1347,9 @@ export function createDetail(progress, bridge) {
           h.angle = Math.atan2(rm.doorMid.y - h.y, rm.doorMid.x - h.x);
           if (Math.abs(rm.outDirX) > 0) h.facingX = -rm.outDirX;
           h.inspectTimer -= dt;
-          const dsx = rm.doorMid.x - camX;
-          const dsy = toSy(rm.doorMid.y) - WALL_H * 0.45 - camY;
+          const doorSc = worldToScreen(rm.doorMid.x, rm.doorMid.y, -WALL_H * 0.45);
+          const dsx = doorSc.x;
+          const dsy = doorSc.y;
           if (h.scratchCount === 0 && h.inspectTimer <= 0.85) {
             h.scratchCount = 1;
             rm.wasScratched = true;
@@ -1491,8 +1466,9 @@ export function createDetail(progress, bridge) {
           vibrateShortSafe();
           audio.play('fish_slap', 0.92, 1.04);
           juice.punch(9.5, 0, -1, 0.02);
-          juice.ring(h.x - camX, toSy(h.y) - camY, 78, '#FACC15');
-          juice.burst(h.x - camX, toSy(h.y) - camY, 16, ['#FACC15', '#38BDF8', '#FFFFFF'], 220, 5.5);
+          const hSc = worldToScreen(h.x, h.y);
+          juice.ring(hSc.x, hSc.y, 78, '#FACC15');
+          juice.burst(hSc.x, hSc.y, 16, ['#FACC15', '#38BDF8', '#FFFFFF'], 220, 5.5);
           showBanner(`🐟 护身咸鱼反手拍晕【${h.name}】2.8秒！快冲向出口！`, '#FEF08A', '#FACC15', 2.3);
         } else {
           gameState = 'lost';
@@ -1504,7 +1480,8 @@ export function createDetail(progress, bridge) {
           horrorAudio.playSfx('spot', 0.95, 0.86);
           audio.play('fail', 0.82, 0.94);
           juice.punch(12, 0, 1, 0.026);
-          juice.burst(player.x - camX, toSy(player.y) - camY, 18, ['#DC2626', '#991B1B', '#FFFFFF'], 230, 6);
+          const pSc = worldToScreen(player.x, player.y);
+          juice.burst(pSc.x, pSc.y, 18, ['#DC2626', '#991B1B', '#FFFFFF'], 230, 6);
           return;
         }
       }
@@ -1599,15 +1576,16 @@ export function createDetail(progress, bridge) {
         if (hypot2(player.x, player.y, it.x, it.y) <= 28) {
           it.taken = true;
           vibrateShortSafe();
+          const itSc = worldToScreen(it.x, it.y);
           if (it.kind === 'shoes') {
             player.speedBoostTimer = 4.5;
             audio.play('rocket', 0.65, 1.15);
-            juice.ring(it.x - camX, toSy(it.y) - camY, 48, '#FACC15');
+            juice.ring(itSc.x, itSc.y, 48, '#FACC15');
             showBanner('⚡ 捡到【惊魂溜溜鞋】！移速暴增 4.5 秒，反超猛鬼！', '#FEF08A', '#FACC15', 2.0);
           } else {
             player.hasFishShield = true;
             audio.play('coin', 0.75, 1.08);
-            juice.ring(it.x - camX, toSy(it.y) - camY, 50, '#38BDF8');
+            juice.ring(itSc.x, itSc.y, 50, '#38BDF8');
             showBanner('🐟 捡到【护身咸鱼】！被猛鬼抓到时自动反手拍晕它一次！', '#7DD3FC', '#38BDF8', 2.2);
           }
         }
@@ -1629,8 +1607,9 @@ export function createDetail(progress, bridge) {
         vibrateShortSafe();
         audio.play('win', 0.85, 1.02);
         audio.play('firework', 0.65, 1.05);
-        juice.ring(player.x - camX, toSy(player.y) - camY, 96, '#34D399');
-        juice.burst(player.x - camX, toSy(player.y) - camY, 24, ['#34D399', '#FDE047', '#38BDF8', '#FFFFFF'], 260, 6.5);
+        const winSc = worldToScreen(player.x, player.y);
+        juice.ring(winSc.x, winSc.y, 96, '#34D399');
+        juice.burst(winSc.x, winSc.y, 24, ['#34D399', '#FDE047', '#38BDF8', '#FFFFFF'], 260, 6.5);
         return;
       }
     }
@@ -1642,10 +1621,10 @@ export function createDetail(progress, bridge) {
   function computeHudRects() {
     const safe = bridge.getSafeRect();
     const cx = viewW * 0.5;
-    const btnH = 54;
-    const btnY = Math.round(safe.bottom - btnH - 16);
+    const btnH = 52;
+    const btnY = Math.round(safe.bottom - btnH - 12);
     const symW = bridge.getSymSafeWidth(btnY + btnH * 0.5, 48);
-    const btnW = Math.min(224, Math.max(168, symW));
+    const btnW = Math.min(220, Math.max(168, symW));
     actionBtnRect = { x: Math.round(cx - btnW * 0.5), y: btnY, w: btnW, h: btnH };
   }
 
@@ -1713,12 +1692,12 @@ export function createDetail(progress, bridge) {
 
       // Zero auto-pathfinding! Tapping a bed ONLY works when already standing right beside it!
       if (wasTap && gameState === 'playing' && !player.sleeping) {
-        const wx = pt.x + camX;
-        const wy = (pt.y + camY) / TILT_Y;
+        const wx = pt.x / WORLD_ZOOM + camX;
+        const wy = (pt.y / WORLD_ZOOM + camY) / TILT_Y;
         for (let i = 0; i < rooms.length; i++) {
           const rm = rooms[i];
-          if (!rm.hasBed || rm.bedBroken || !rm.bed) continue;
-          if (hypot2(wx, wy, rm.bed.x, rm.bed.y) <= 44) {
+          if (!rm.hasBed || !rm.bed) continue;
+          if (hypot2(wx, wy, rm.bed.x, rm.bed.y) <= 46) {
             if (isPlayerBesideBed(rm)) {
               enterBedSleep(rm);
             } else {
@@ -1733,14 +1712,52 @@ export function createDetail(progress, bridge) {
 
   function drawWorld(ctx, flicker) {
     ctx.save();
+    ctx.scale(WORLD_ZOOM, WORLD_ZOOM);
     ctx.translate(-camX, -camY);
 
     const cellH = CELL * TILT_Y;
     const bldSy = toSy(PAD);
     const bldSH = BLD_SIZE * TILT_Y;
 
+    // 0. Midnight Moonlit Dormitory Campus Courtyard Surroundings (seamless edge-to-edge when Eggy is dead-center!)
+    const yardPadX = 360;
+    const yardPadY = 360;
+    ctx.fillStyle = '#0D1526';
+    ctx.fillRect(PAD - yardPadX, bldSy - yardPadY, BLD_SIZE + yardPadX * 2, bldSH + yardPadY * 2);
+    // Subtle midnight campus courtyard grid tiles
+    ctx.strokeStyle = 'rgba(51, 65, 85, 0.24)';
+    ctx.lineWidth = 1;
+    const gridStepX = 68;
+    const gridStepY = cellH;
+    for (let gx = PAD - 340; gx <= PAD + BLD_SIZE + 340; gx += gridStepX) {
+      ctx.beginPath();
+      ctx.moveTo(gx, bldSy - yardPadY);
+      ctx.lineTo(gx, bldSy + bldSH + yardPadY);
+      ctx.stroke();
+    }
+    for (let gy = bldSy - gridStepY * 6; gy <= bldSy + bldSH + gridStepY * 6; gy += gridStepY) {
+      ctx.beginPath();
+      ctx.moveTo(PAD - yardPadX, gy);
+      ctx.lineTo(PAD + BLD_SIZE + yardPadX, gy);
+      ctx.stroke();
+    }
+    // Concrete sidewalk apron wrapping the entire dormitory building
+    ctx.fillStyle = '#182438';
+    roundRectPath(ctx, PAD - 36, bldSy - 28, BLD_SIZE + 72, bldSH + 62, 14);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(100, 116, 139, 0.34)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    // Dark iron campus yard bollards along outer sidewalk edge
+    ctx.fillStyle = '#334155';
+    for (let i = 0; i <= 6; i++) {
+      const bx = PAD - 24 + (i / 6) * (BLD_SIZE + 48);
+      ctx.fillRect(bx - 3, bldSy + bldSH + 22, 6, 10);
+      ctx.fillRect(bx - 3, bldSy - 24, 6, 10);
+    }
+
     // 3D Foundation Slab & Outer Moonlit Courtyard Shadow under the 30° Tilted Dormitory Building
-    ctx.fillStyle = 'rgba(4, 7, 16, 0.62)';
+    ctx.fillStyle = 'rgba(4, 7, 16, 0.68)';
     roundRectPath(ctx, PAD - 8, bldSy - WALL_H + 6, BLD_SIZE + 18, bldSH + WALL_H + 14, 10);
     ctx.fill();
     // South building concrete plinth lip (gives unmistakable 3D tabletop diorama depth!)
@@ -2328,7 +2345,7 @@ export function createDetail(progress, bridge) {
       const rh = (rm.r1 - rm.r0 + 1) * cell;
       ctx.fillStyle = !rm.discovered
         ? 'rgba(100, 116, 139, 0.45)'
-        : (rm.hasBed && !rm.bedBroken ? 'rgba(251, 191, 36, 0.72)' : 'rgba(248, 113, 113, 0.48)');
+        : (rm.hasBed ? 'rgba(251, 191, 36, 0.72)' : 'rgba(248, 113, 113, 0.48)');
       ctx.fillRect(rx, ry, rw, rh);
     }
 
@@ -2384,20 +2401,21 @@ export function createDetail(progress, bridge) {
     const minX = safe.left + 32;
     const maxX = safe.right - 32;
     const minY = safe.top + 88;
-    const maxY = safe.bottom - 86;
+    const maxY = safe.bottom - 56;
     const midX = w * 0.5;
     const midY = (minY + maxY) * 0.5;
 
     for (let i = 0; i < hunters.length; i++) {
       const hu = hunters[i];
-      const sx = hu.x - camX;
-      const sy = toSy(hu.y) - camY;
-      const onScreen = sx >= safe.left + 8 && sx <= safe.right - 8 && sy >= safe.top + 42 && sy <= safe.bottom - 62;
+      const hPt = worldToScreen(hu.x, hu.y);
+      const sx = hPt.x;
+      const sy = hPt.y;
+      const onScreen = sx >= safe.left + 8 && sx <= safe.right - 8 && sy >= safe.top + 42 && sy <= safe.bottom - 28;
       if (onScreen) continue;
 
       const dist = hypot2(hu.x, hu.y, player.x, player.y);
       const isChase = hu.state === 'chase';
-      if (!isChase && dist > 360) continue;
+      if (!isChase && dist > 380) continue;
 
       const ang = Math.atan2(sy - midY, sx - midX);
       const cos = Math.cos(ang);
@@ -2438,7 +2456,7 @@ export function createDetail(progress, bridge) {
 
       // Compact distance badge tucked slightly inward from the triangle
       const bx = clamp(ax - cos * 22, safe.left + 44, safe.right - 44);
-      const by = clamp(ay - sin * 18, safe.top + 88, safe.bottom - 88);
+      const by = clamp(ay - sin * 18, safe.top + 88, safe.bottom - 56);
       drawBadge(ctx, bx, by, isChase ? `🚨 ${meters}m` : `👁️ ${meters}m`, {
         bg: isChase ? 'rgba(153, 27, 27, 0.94)' : 'rgba(124, 45, 18, 0.90)',
         color: '#FEF08A',
@@ -2538,9 +2556,8 @@ export function createDetail(progress, bridge) {
       ctx.restore();
     }
 
-    // Bottom Strict Bedside Sleep / Wake-Up Action Pill (ONLY activates when standing right beside a bed!)
+    // Floating Bedside Action Pill ONLY appears when standing beside a bed or sleeping (zero wasted bottom hint bar!)
     const bedsideRoom = findBedsideRoom();
-    const inBedRoom = !bedsideRoom && !player.sleeping ? findCurrentBedRoom() : null;
     if (player.sleeping) {
       drawPillButton(ctx, actionBtnRect, '起床冲向迷宫出口', {
         subLabel: '点击或拖动屏幕立即冲出房门',
@@ -2553,33 +2570,13 @@ export function createDetail(progress, bridge) {
       });
     } else if (bedsideRoom) {
       drawPillButton(ctx, actionBtnRect, `上床装睡 (${bedsideRoom.id}室)`, {
-        subLabel: '已到床旁 · 点击锁门装睡退鬼',
+        subLabel: '点击锁门装睡退鬼（可多次使用）',
         bg: '#2563EB',
         bgBottom: '#1E3A8A',
         text: '#FEF08A',
         border: '#60A5FA',
         fontSize: 16.5,
         shimmer: t,
-      });
-    } else if (inBedRoom) {
-      drawBadge(ctx, cx, actionBtnRect.y + 30, `🛏️ 继续拖动靠近 ${inBedRoom.id}室 单人床旁才能上床装睡`, {
-        bg: 'rgba(30, 58, 138, 0.90)',
-        color: '#FEF08A',
-        border: '#60A5FA',
-        fontSize: 11.4,
-        h: 28,
-        padX: 12,
-        maxWidth: bridge.getSymSafeWidth(actionBtnRect.y + 30, 44),
-      });
-    } else {
-      drawBadge(ctx, cx, actionBtnRect.y + 30, '按住拖动走位 · 猛鬼更快！走到床旁点按钮装睡', {
-        bg: 'rgba(12, 18, 34, 0.88)',
-        color: '#E2E8F0',
-        border: 'rgba(148, 163, 184, 0.42)',
-        fontSize: 11.4,
-        h: 28,
-        padX: 12,
-        maxWidth: bridge.getSymSafeWidth(actionBtnRect.y + 30, 44),
       });
     }
   }
