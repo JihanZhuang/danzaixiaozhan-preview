@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <link rel="icon" href="./favicon.ico">
-  <title>蛋仔派对 × 抖音小站容器 · 21款互动内容预览台</title>
+  <title>蛋仔派对 × 抖音小站容器 · 3款精品互动内容预览台</title>
   <style>
     :root {
       --bg: #080c18;
@@ -761,7 +761,7 @@
 
     <main class="stage">
       <div class="toolbar">
-        <button class="btn-menu" id="btnOpenDrawer">☰ 17款</button>
+        <button class="btn-menu" id="btnOpenDrawer">☰ 3款</button>
         <div class="meta">
           <div class="meta-title">
             <span id="curTitle">加载中...</span>
@@ -867,16 +867,22 @@
     const btnCloseDrawer = document.getElementById('btnCloseDrawer');
     const brandHeading = document.getElementById('brandHeading');
 
-    if (brandHeading) brandHeading.textContent = `🥚 抖音小站容器 · ${GAMES_CATALOG.length}款互动内容`;
+    if (brandHeading) brandHeading.textContent = `🥚 抖音小站容器 · ${GAMES_CATALOG.length}款精品互动`;
     if (btnOpenDrawer) btnOpenDrawer.textContent = `☰ ${GAMES_CATALOG.length}款`;
-    for (const tabBtn of tabsEl.querySelectorAll('.tab')) {
-      const tk = tabBtn.dataset.track;
-      if (tk === 'all') {
-        tabBtn.textContent = `全部(${GAMES_CATALOG.length})`;
+    if (tabsEl) {
+      if (GAMES_CATALOG.length <= 4) {
+        tabsEl.style.display = 'none';
       } else {
-        const cnt = GAMES_CATALOG.filter(g => String(g.track) === tk).length;
-        const cn = tk === '1' ? '一' : (tk === '2' ? '二' : '三');
-        tabBtn.textContent = `赛道${cn}(${cnt})`;
+        for (const tabBtn of tabsEl.querySelectorAll('.tab')) {
+          const tk = tabBtn.dataset.track;
+          if (tk === 'all') {
+            tabBtn.textContent = `全部(${GAMES_CATALOG.length})`;
+          } else {
+            const cnt = GAMES_CATALOG.filter(g => String(g.track) === tk).length;
+            const cn = tk === '1' ? '一' : (tk === '2' ? '二' : '三');
+            tabBtn.textContent = `赛道${cn}(${cnt})`;
+          }
+        }
       }
     }
 
@@ -889,7 +895,6 @@
 
     let filterTrack = 'all';
     let currentGame = GAMES_CATALOG.find(g => g.id === initialId)
-      || GAMES_CATALOG.find(g => g.id === 'track2-08-ashare-king')
       || GAMES_CATALOG[0];
 
     // Active window.dy host state for the mounted iframe

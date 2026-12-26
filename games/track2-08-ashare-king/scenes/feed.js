@@ -274,12 +274,30 @@ export function createFeed(progress, bridge) {
       const isUp = curPrice >= PREV_CLOSE;
       const col = isUp ? UP_RED : DOWN_GREEN;
       const deepCol = isUp ? UP_RED_DEEP : DOWN_GREEN_DEEP;
+      const qPillW = Math.min(242, bridge.getSymSafeWidth(m.stockY, 20));
+      const qPillX = Math.round(m.cx - qPillW * 0.5);
+      ctx.fillStyle = '#FFFFFF';
+      roundRectPath(ctx, qPillX, m.stockY - 12, qPillW, 24, 12);
+      ctx.fill();
+      ctx.strokeStyle = isUp ? 'rgba(230, 46, 61, 0.28)' : 'rgba(0, 168, 107, 0.28)';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      const dotPulse = 0.55 + Math.sin(t * 6.0) * 0.45;
+      ctx.fillStyle = col;
+      ctx.globalAlpha = dotPulse * 0.30;
+      ctx.beginPath();
+      ctx.arc(qPillX + 14, m.stockY, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.arc(qPillX + 14, m.stockY, 2.8, 0, Math.PI * 2);
+      ctx.fill();
       fillFittedText(
         ctx,
         `易中天  ${curPrice.toFixed(2)}  ${dayPct >= 0 ? '+' : ''}${dayPct.toFixed(2)}%`,
-        m.cx,
-        m.stockY,
-        bridge.getSymSafeWidth(m.stockY, 16),
+        m.cx + 6,
+        m.stockY + 0.5,
+        qPillW - 26,
         13.2,
         { weight: 900, color: deepCol },
       );

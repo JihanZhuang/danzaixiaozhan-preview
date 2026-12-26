@@ -106,7 +106,7 @@ export function createFeed(progress, bridge) {
   const laneKeyPress = [0, 0, 0];
   let judgePop = { text: '', sub: '', timer: 0, pop: 0 };
 
-  // Solo rotating runway dancer state
+  // Solo rotating stage dancer on Upper Spotlight Turntable (zero key/note occlusion!)
   let dancerIdx = 0;
   let runnerLane = 1;
   let runnerPosLane = 1.0;
@@ -118,6 +118,7 @@ export function createFeed(progress, bridge) {
   let swapBeamTimer = 0;
   let lastAutoBeatIdx = -1;
   const runnerTrails = [];
+  const stageOrbs = []; // Rising keypress energy orbs shooting from bottom piano key -> Eggy turntable!
 
   const sparks = [];
   let ctaRect = { x: 75, y: 585, w: 248, h: 60 };
@@ -135,12 +136,12 @@ export function createFeed(progress, bridge) {
     const titleY = safe.top + 26;
     const subY = safe.top + 61;
 
-    const midRunwayY = (subY + 60 + trialBarY - 22) * 0.5;
+    const midRunwayY = (subY + 95 + trialBarY - 22) * 0.5;
     const runwaySafeW = bridge.getSymSafeWidth(midRunwayY, 12);
 
-    // Elevated horizon (no top Eggy crowd!) -> extra-tall, relaxed runway with solo dancer below!
-    const vanishY = Math.round(subY + clamp((trialBarY - subY) * 0.16, 48, 66));
-    const keyPadH = 72;
+    // Upper Solo Spotlight Turntable directly above vanishY -> 100% ZERO occlusion on keys & falling notes!
+    const vanishY = Math.round(subY + clamp((trialBarY - subY) * 0.255, 86, 108));
+    const keyPadH = 56;
     const judgeY = Math.round(trialBarY - 18 - keyPadH);
     const botHalfW = clamp(runwaySafeW * 0.485, 118, 166);
     const topHalfW = botHalfW * (Z_NEAR / Z_FAR);
@@ -155,7 +156,7 @@ export function createFeed(progress, bridge) {
       keyPadH,
       topHalfW,
       botHalfW,
-      runwayH: Math.max(150, judgeY - vanishY),
+      runwayH: Math.max(142, judgeY - vanishY),
       trialBarY,
     };
   }
@@ -177,10 +178,8 @@ export function createFeed(progress, bridge) {
   }
 
   function runnerXAt(laneFloat, m) {
-    const projJ = projectNorm(1.0, m);
-    const left = m.cx - projJ.halfW;
-    const lw = (projJ.halfW * 2) / LANE_COUNT;
-    return left + (laneFloat + 0.5) * lw;
+    const stageSpan = Math.min(68, m.topHalfW * 0.92);
+    return m.cx + (laneFloat - 1.0) * stageSpan;
   }
 
   let feedPreviewBgm = null;
@@ -298,6 +297,11 @@ export function createFeed(progress, bridge) {
       if (runnerTrails[i].alpha <= 0) runnerTrails.splice(i, 1);
     }
 
+    for (let i = stageOrbs.length - 1; i >= 0; i--) {
+      stageOrbs[i].p += dt * 5.8;
+      if (stageOrbs[i].p >= 1) stageOrbs.splice(i, 1);
+    }
+
     if (judgePop.timer > 0) {
       judgePop.timer = Math.max(0, judgePop.timer - dt);
       judgePop.pop = Math.max(0, judgePop.pop - dt * 5.0);
@@ -352,6 +356,10 @@ export function createFeed(progress, bridge) {
     runnerJump = 1.0;
     runnerPoseTimer = 0.48;
 
+    // Launch glowing keypress energy orb up the tapped lane straight into the Eggy stage turntable!
+    stageOrbs.push({ lane: tappedLane, p: 0, gold: isGold });
+    while (stageOrbs.length > 10) stageOrbs.shift();
+
     if (didSwap) {
       dancerIdx = (dancerIdx + 1) % FEED_DANCERS.length;
       swapAnim = 1.0;
@@ -371,22 +379,25 @@ export function createFeed(progress, bridge) {
     const curDancer = FEED_DANCERS[dancerIdx % FEED_DANCERS.length];
     judgePop = {
       text: didSwap ? `✨ ${curDancer.name}登场!` : 'PERFECT!',
-      sub: didSwap ? '跑道炫酷换人接棒热舞!' : '🎵 稳稳踩在 96 BPM 鼓点上!',
+      sub: didSwap ? '舞台炫酷换人接棒领舞!' : '🎵 按键光束直连舞台热舞!',
       timer: 0.95,
       pop: 1.0,
     };
 
     const projJ = projectNorm(1.0, m);
     const edge = laneEdgesAt(tappedLane, projJ, m);
+    const stageX = runnerXAt(tappedLane, m);
+    const stageY = m.vanishY - 14;
     juice.slash(edge.cx, m.judgeY, 0, isGold ? 132 : 90, isGold ? '#FEF08A' : '#FFFFFF', isGold ? 8 : 6, true);
-    juice.ring(edge.cx, m.judgeY, isGold ? 70 : 50, isGold ? '#FDE047' : curDancer.accent);
+    juice.ring(edge.cx, m.judgeY, isGold ? 66 : 48, isGold ? '#FDE047' : curDancer.accent);
+    juice.ring(stageX, stageY, isGold ? 54 : 38, isGold ? '#FDE047' : curDancer.accent);
     juice.burst(
       edge.cx,
       m.judgeY,
-      isGold ? 16 : 11,
+      isGold ? 14 : 9,
       isGold ? ['#FDE047', '#FFFBEB', curDancer.accent, '#38BDF8'] : ['#38BDF8', '#BAE6FD', '#F472B6', '#FFFFFF'],
     );
-    spawnNoteSparks(edge.cx, m.judgeY - 12, isGold ? 10 : 5);
+    spawnNoteSparks(stageX, stageY - 12, isGold ? 9 : 4);
   }
 
   function drawNoteBrickFeed(ctx, lane, norm, isGold, m) {
@@ -447,22 +458,22 @@ export function createFeed(progress, bridge) {
     ctx.save();
     ctx.fillStyle = 'rgba(255, 251, 235, 0.54)';
     ctx.beginPath();
-    ctx.arc(w * 0.5, floorY - 12, 44 + beatPulse * 10, 0, Math.PI * 2);
+    ctx.arc(w * 0.5, floorY - 22, 46 + beatPulse * 10, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = 'rgba(253, 224, 71, 0.24)';
     ctx.beginPath();
-    ctx.arc(w * 0.5, floorY - 12, 70 + beatPulse * 12, 0, Math.PI * 2);
+    ctx.arc(w * 0.5, floorY - 22, 72 + beatPulse * 12, 0, Math.PI * 2);
     ctx.fill();
 
     const archCount = 5;
     const archSpan = Math.min(w - 24, 340);
     const startX = (w - archSpan) * 0.5;
     const colStep = archSpan / archCount;
-    const colH = Math.max(36, floorY - topY - 4);
+    const colH = Math.max(46, floorY - topY - 4);
     const archTopY = floorY - colH;
 
-    ctx.fillStyle = 'rgba(255, 250, 240, 0.52)';
-    ctx.strokeStyle = 'rgba(217, 119, 6, 0.28)';
+    ctx.fillStyle = 'rgba(255, 250, 240, 0.50)';
+    ctx.strokeStyle = 'rgba(217, 119, 6, 0.26)';
     ctx.lineWidth = 1.4;
     for (let i = 0; i <= archCount; i++) {
       const px = startX + i * colStep;
@@ -476,58 +487,93 @@ export function createFeed(progress, bridge) {
         ctx.stroke();
       }
     }
-    ctx.fillStyle = 'rgba(255, 251, 235, 0.60)';
+    ctx.fillStyle = 'rgba(255, 251, 235, 0.58)';
     ctx.fillRect(startX - 8, archTopY + 3, archSpan + 16, 5);
     ctx.restore();
   }
 
-  function drawRunwayDancerFeed(ctx, m, beatFloat) {
+  /**
+   * Zero-Occlusion Upper Golden Concert Spotlight Turntable (Single Rotating Eggy)!
+   * Sits cleanly ABOVE the runway horizon (`m.vanishY`) and lights up in 1:1 sync with the 3 bottom piano keys!
+   */
+  function drawUpperStageDancerFeed(ctx, m, beatFloat) {
     const dancer = FEED_DANCERS[dancerIdx % FEED_DANCERS.length];
+    const stageFloorY = m.vanishY - 6;
+    const podiumRx = Math.min(106, m.topHalfW * 1.48);
+    const podiumRy = 13;
     const rx = runnerXAt(runnerPosLane, m);
-    const baseFootY = m.judgeY + 34;
 
     const beatFrac = ((beatFloat % 1) + 1) % 1;
     const beatBounce = Math.sin(beatFrac * Math.PI);
     const runStep = Math.floor(Math.abs(beatFloat * 2)) % dancer.runFrames.length;
     const sway = Math.sin(beatFloat * Math.PI) * 0.085;
     const jumpLift = Math.sin(clamp(runnerJump, 0, 1) * Math.PI) * 16;
-    const swapLift = swapAnim > 0 ? Math.sin(swapAnim * Math.PI) * 22 : 0;
-    const totalLift = beatBounce * 5.5 + jumpLift + swapLift;
+    const swapLift = swapAnim > 0 ? Math.sin(swapAnim * Math.PI) * 20 : 0;
+    const totalLift = beatBounce * 5.0 + jumpLift + swapLift;
 
-    const eggySz = 66;
-    const drawY = baseFootY - totalLift;
+    const eggySz = 68;
+    const drawY = stageFloorY - totalLift;
 
     ctx.save();
+
+    // 1. 3D Golden Concert Spotlight Turntable Podium
+    ctx.fillStyle = '#3B1827';
+    ctx.beginPath();
+    ctx.ellipse(m.cx, stageFloorY + 4, podiumRx + 2, podiumRy + 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#5B213A';
+    ctx.beginPath();
+    ctx.ellipse(m.cx, stageFloorY, podiumRx, podiumRy, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+
+    // 3 Key-Coupled Stage LED Pads directly mirroring Left/Center/Right piano keys!
+    const keyHex = ['#00E5FF', '#F472B6', '#C084FC'];
+    for (let k = 0; k < LANE_COUNT; k++) {
+      const sx = runnerXAt(k, m);
+      const act = Math.max(laneFlash[k], laneKeyPress[k]);
+      const col = laneFlashGold[k] ? '#FDE047' : keyHex[k];
+      ctx.fillStyle = act > 0.12 ? col : 'rgba(255, 251, 235, 0.14)';
+      ctx.beginPath();
+      ctx.ellipse(sx, stageFloorY + 1, 22 + act * 6, 5.5 + act * 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (act > 0.12) {
+        fillQuad(
+          ctx,
+          sx - 12, sx + 12, m.subY + 14,
+          sx + 26, sx - 26, stageFloorY + 2,
+          laneFlashGold[k]
+            ? `rgba(253, 224, 71, ${(act * 0.28).toFixed(3)})`
+            : `rgba(${k === 0 ? '0, 229, 255' : (k === 1 ? '244, 114, 182' : '192, 132, 252')}, ${(act * 0.24).toFixed(3)})`,
+        );
+      }
+    }
+
+    // 2. Vertical Character-Swap Spotlight Pillar
     if (swapBeamTimer > 0.01) {
       const bAlpha = Math.min(1, swapBeamTimer / 0.55);
-      const beamHalfW = 26 + (1 - bAlpha) * 20;
+      const beamHalfW = 24 + (1 - bAlpha) * 18;
       fillQuad(
         ctx,
-        rx - beamHalfW * 0.5, rx + beamHalfW * 0.5, m.vanishY,
-        rx + beamHalfW, rx - beamHalfW, baseFootY + 10,
-        `rgba(${dancer.beam}, ${(bAlpha * 0.34).toFixed(3)})`,
+        rx - beamHalfW * 0.55, rx + beamHalfW * 0.55, m.subY + 12,
+        rx + beamHalfW, rx - beamHalfW, stageFloorY + 4,
+        `rgba(${dancer.beam}, ${(bAlpha * 0.36).toFixed(3)})`,
       );
       fillQuad(
         ctx,
-        rx - beamHalfW * 0.22, rx + beamHalfW * 0.22, m.vanishY,
-        rx + beamHalfW * 0.40, rx - beamHalfW * 0.40, baseFootY + 6,
-        `rgba(255, 251, 235, ${(bAlpha * 0.42).toFixed(3)})`,
+        rx - beamHalfW * 0.24, rx + beamHalfW * 0.24, m.subY + 12,
+        rx + beamHalfW * 0.42, rx - beamHalfW * 0.42, stageFloorY + 2,
+        `rgba(255, 251, 235, ${(bAlpha * 0.48).toFixed(3)})`,
       );
     }
 
-    const ringScale = 1 + beatBounce * 0.14 + runnerJump * 0.16;
-    ctx.fillStyle = dancer.aura;
-    ctx.beginPath();
-    ctx.ellipse(rx, baseFootY + 3, 30 * ringScale, 10 * ringScale, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = swapAnim > 0.1 ? '#FEF08A' : dancer.accent;
-    ctx.lineWidth = swapAnim > 0.1 ? 2.8 : 1.8;
-    ctx.stroke();
-
-    const shScale = Math.max(0.58, 1 - totalLift * 0.012);
+    // 3. Soft contact shadow + dancing afterimages on the podium
+    const shScale = Math.max(0.56, 1 - totalLift * 0.012);
     ctx.fillStyle = 'rgba(15, 6, 12, 0.46)';
     ctx.beginPath();
-    ctx.ellipse(rx, baseFootY + 4, 21 * shScale, 6.5 * shScale, 0, 0, Math.PI * 2);
+    ctx.ellipse(rx, stageFloorY + 1, 20 * shScale, 6 * shScale, 0, 0, Math.PI * 2);
     ctx.fill();
 
     for (let i = 0; i < runnerTrails.length; i++) {
@@ -536,7 +582,7 @@ export function createFeed(progress, bridge) {
       const tx = runnerXAt(tr.lanePos, m);
       ctx.save();
       ctx.globalAlpha = clamp(tr.alpha * 0.45, 0, 0.45);
-      drawSprite(ctx, assets.getEggy(td.id, td.dancePose), tx, baseFootY - 4, eggySz * 0.90, eggySz * 0.90, { anchorY: 0.86 });
+      drawSprite(ctx, assets.getEggy(td.id, td.dancePose), tx, stageFloorY - 2, eggySz * 0.88, eggySz * 0.88, { anchorY: 0.88 });
       ctx.restore();
     }
 
@@ -544,17 +590,17 @@ export function createFeed(progress, bridge) {
       ? dancer.dancePose
       : dancer.runFrames[runStep];
     const heroImg = assets.getEggy(dancer.id, poseKey);
-    const dashLean = clamp(runnerVelLane * 0.042, -0.28, 0.28);
+    const dashLean = clamp(runnerVelLane * 0.042, -0.26, 0.26);
     const spinRot = runnerSpinTimer > 0.01 ? (1 - runnerSpinTimer / 0.52) * Math.PI * 2 : 0;
     const swapPop = swapAnim > 0.01 ? Math.sin(swapAnim * Math.PI) * 0.28 : 0;
 
-    ctx.fillStyle = swapAnim > 0.15 ? 'rgba(254, 240, 138, 0.50)' : 'rgba(255, 251, 235, 0.36)';
+    ctx.fillStyle = swapAnim > 0.15 ? 'rgba(254, 240, 138, 0.52)' : 'rgba(255, 251, 235, 0.34)';
     ctx.beginPath();
-    ctx.arc(rx, drawY - eggySz * 0.42, eggySz * 0.42, 0, Math.PI * 2);
+    ctx.arc(rx, drawY - eggySz * 0.44, eggySz * 0.40, 0, Math.PI * 2);
     ctx.fill();
 
-    drawSprite(ctx, heroImg, rx, drawY + 5, eggySz, eggySz, {
-      anchorY: 0.88,
+    drawSprite(ctx, heroImg, rx, drawY + 2, eggySz, eggySz, {
+      anchorY: 0.90,
       rot: spinRot + dashLean + sway,
       scaleX: 1 + (1 - beatBounce) * 0.05 + swapPop,
       scaleY: 1 - (1 - beatBounce) * 0.04 + swapPop * 0.75,
@@ -562,11 +608,11 @@ export function createFeed(progress, bridge) {
     });
 
     if (swapAnim > 0.05) {
-      const rRing = 22 + (1 - swapAnim) * 50;
+      const rRing = 20 + (1 - swapAnim) * 46;
       ctx.strokeStyle = `rgba(254, 240, 138, ${(swapAnim * 0.90).toFixed(3)})`;
-      ctx.lineWidth = 3.2 * swapAnim + 1;
+      ctx.lineWidth = 3.0 * swapAnim + 1;
       ctx.beginPath();
-      ctx.arc(rx, drawY - eggySz * 0.42, rRing, 0, Math.PI * 2);
+      ctx.arc(rx, drawY - eggySz * 0.44, rRing, 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.restore();
@@ -582,13 +628,13 @@ export function createFeed(progress, bridge) {
     const beatFloat = (t - CROATIAN_PHASE_T0) / CROATIAN_BEAT_SEC;
     const beatPulse = Math.pow(Math.abs(Math.cos(beatFloat * Math.PI)), 2.2);
 
-    const stageFloorY = m.vanishY - 2;
+    const stageFloorY = m.vanishY - 6;
     const leftX = m.cx - Math.min(82, m.botHalfW * 0.58);
     const rightX = m.cx + Math.min(82, m.botHalfW * 0.58);
 
-    // Clean Sunlit Adriatic Marble Colonnade + Beat-Synced Equalizer Skyline (NO 5 top Eggies!)
-    drawAdriaticColonnadeFeed(ctx, w, m.subY + 12, stageFloorY, beatPulse);
-    fillQuad(ctx, m.cx - 18, m.cx + 18, m.subY + 10, m.cx + 72, m.cx - 72, stageFloorY, 'rgba(255, 251, 235, 0.30)');
+    // Sunlit Adriatic Marble Colonnade + Equalizer + Upper Solo Spotlight Turntable!
+    drawAdriaticColonnadeFeed(ctx, w, m.subY + 10, stageFloorY, beatPulse);
+    fillQuad(ctx, m.cx - 18, m.cx + 18, m.subY + 10, m.cx + 72, m.cx - 72, stageFloorY, 'rgba(255, 251, 235, 0.28)');
     fillQuad(ctx, leftX - 12, leftX + 12, m.subY + 14, leftX + 40, leftX - 40, stageFloorY, 'rgba(251, 146, 60, 0.14)');
     fillQuad(ctx, rightX - 12, rightX + 12, m.subY + 14, rightX + 40, rightX - 40, stageFloorY, 'rgba(244, 114, 182, 0.14)');
 
@@ -601,13 +647,15 @@ export function createFeed(progress, bridge) {
       const barH = 5 + beatPulse * 14 + wave * 10;
       const bx = eqStartX + i * eqStep + 1.5;
       const bw = Math.max(3, eqStep - 3);
-      ctx.fillStyle = 'rgba(159, 18, 57, 0.30)';
+      ctx.fillStyle = 'rgba(159, 18, 57, 0.26)';
       ctx.fillRect(bx, stageFloorY - barH, bw, barH);
       ctx.fillStyle = i % 3 === 0 ? '#D97706' : (i % 2 === 0 ? '#E11D48' : '#F59E0B');
       ctx.fillRect(bx, stageFloorY - barH, bw, Math.min(barH, 3.5));
     }
 
-    // 3-Key Perspective Mahogany-Velvet Piano Runway + 24K Gold Rails
+    drawUpperStageDancerFeed(ctx, m, beatFloat);
+
+    // 3-Key Perspective Mahogany-Velvet Piano Runway + 24K Gold Rails (100% Unobstructed!)
     const projTop = projectNorm(0, m);
     const projMid = projectNorm(0.62, m);
     const projBot = projectNorm(1, m);
@@ -646,8 +694,15 @@ export function createFeed(progress, bridge) {
       if (laneFlash[k] > 0.01) {
         const a = laneFlash[k];
         const rgb = laneFlashGold[k] ? '253, 224, 71' : laneCols[k];
-        fillQuad(ctx, eTop.x0, eTop.x1, m.vanishY, eBot.x1, eBot.x0, m.judgeY, `rgba(${rgb}, ${a * 0.16})`);
-        fillQuad(ctx, eMid.x0, eMid.x1, projMid.y, eBot.x1, eBot.x0, m.judgeY, `rgba(${rgb}, ${a * 0.28})`);
+        fillQuad(ctx, eTop.x0, eTop.x1, m.vanishY, eBot.x1, eBot.x0, m.judgeY, `rgba(${rgb}, ${a * 0.22})`);
+        fillQuad(ctx, eMid.x0, eMid.x1, projMid.y, eBot.x1, eBot.x0, m.judgeY, `rgba(${rgb}, ${a * 0.34})`);
+        // Luminous center energy conduit beam connecting pressed key directly up to the Eggy turntable!
+        ctx.strokeStyle = `rgba(${rgb}, ${(a * 0.85).toFixed(3)})`;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(eBot.cx, m.judgeY);
+        ctx.lineTo(eTop.cx, m.vanishY - 4);
+        ctx.stroke();
       }
     }
 
@@ -687,18 +742,18 @@ export function createFeed(progress, bridge) {
     ctx.lineTo(endR, projEnd.y);
     ctx.stroke();
 
-    // 3 Grand Piano Dance Pads below `judgeY` (labels anchored at bottom lip to clear the runway dancer!)
+    // 3 Unobstructed Grand Piano Keys below `judgeY`
     for (let k = 0; k < LANE_COUNT; k++) {
       const eJ = laneEdgesAt(k, projBot, m);
       const eE = laneEdgesAt(k, projEnd, m);
       const press = laneKeyPress[k];
       const active = press > 0.2;
       const goldActive = active && laneFlashGold[k];
-      const shift = press * 5.0;
+      const shift = press * 4.5;
 
       const yT = m.judgeY + 6 + shift;
       const yB = projEnd.y - 2 + shift;
-      const yM = lerp(yT, yB, 0.78);
+      const yM = lerp(yT, yB, 0.76);
       const x0T = eJ.x0 + 2.5;
       const x1T = eJ.x1 - 2.5;
       const x0B = eE.x0 + 3.5;
@@ -706,11 +761,11 @@ export function createFeed(progress, bridge) {
 
       fillQuad(ctx, x0T, x1T, yT + 2.5, x1B, x0B, yB + 2.5, '#1F0B14');
       fillQuad(
-        ctx, x0T, x1T, yT, lerp(x1T, x1B, 0.78), lerp(x0T, x0B, 0.78), yM,
-        active ? (goldActive ? '#FDE047' : '#38BDF8') : (k === 1 ? '#291522' : '#FFFDF9'),
+        ctx, x0T, x1T, yT, lerp(x1T, x1B, 0.76), lerp(x0T, x0B, 0.76), yM,
+        active ? (goldActive ? '#FDE047' : (k === 0 ? '#00E5FF' : (k === 1 ? '#F472B6' : '#C084FC'))) : (k === 1 ? '#291522' : '#FFFDF9'),
       );
       fillQuad(
-        ctx, lerp(x0T, x0B, 0.78), lerp(x1T, x1B, 0.78), yM, x1B, x0B, yB,
+        ctx, lerp(x0T, x0B, 0.76), lerp(x1T, x1B, 0.76), yM, x1B, x0B, yB,
         active ? (goldActive ? '#D97706' : '#0284C7') : (k === 1 ? '#180B13' : '#E7D8C5'),
       );
 
@@ -725,9 +780,9 @@ export function createFeed(progress, bridge) {
       ctx.stroke();
 
       const kCx = (eJ.cx + eE.cx) * 0.5;
-      const kCy = yB - 10;
+      const kCy = lerp(yT, yM, 0.54);
       ctx.fillStyle = active ? '#2B111C' : (k === 1 ? '#FEF08A' : '#451A03');
-      ctx.font = '900 12px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+      ctx.font = '900 13px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(KEY_LABELS[k], kCx, kCy);
@@ -755,6 +810,23 @@ export function createFeed(progress, bridge) {
       ctx.stroke();
     }
 
+    // Rising Keypress Energy Orbs zipping straight from Piano Key -> Upper Eggy Stage!
+    for (let i = 0; i < stageOrbs.length; i++) {
+      const orb = stageOrbs[i];
+      const norm = 1.0 - orb.p;
+      const pr = projectNorm(clamp(norm, 0, 1), m);
+      const ed = laneEdgesAt(orb.lane, pr, m);
+      const col = orb.gold ? '#FDE047' : (orb.lane === 0 ? '#00E5FF' : (orb.lane === 1 ? '#F472B6' : '#C084FC'));
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(ed.cx, pr.y, Math.max(4, 9.5 * pr.scale), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(ed.cx, pr.y, Math.max(2, 4.5 * pr.scale), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     // Relaxed Slower Falling 96 BPM 4-Beat Groove Demo Notes (`leadBeats = 2.65`!)
     const loopPos = ((beatFloat % 4) + 4) % 4;
     for (let i = 0; i < DEMO_NOTES.length; i++) {
@@ -766,9 +838,6 @@ export function createFeed(progress, bridge) {
         drawNoteBrickFeed(ctx, dn.lane, norm, dn.type === 'gold', m);
       }
     }
-
-    // Single Hero Eggy Running & Dancing RIGHT ON THE LOWER RUNWAY!
-    drawRunwayDancerFeed(ctx, m, beatFloat);
 
     // Floating Musical Note Sparks
     ctx.save();
@@ -783,40 +852,40 @@ export function createFeed(progress, bridge) {
     }
     ctx.restore();
 
-    const centerY = m.vanishY + m.runwayH * 0.34;
+    const centerY = m.vanishY + m.runwayH * 0.40;
     if (taps > 0) {
       ctx.save();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = '900 25px "Arial Black", "PingFang SC", system-ui, sans-serif';
-      ctx.lineWidth = 6.5;
+      ctx.font = '900 24px "Arial Black", "PingFang SC", system-ui, sans-serif';
+      ctx.lineWidth = 6;
       ctx.strokeStyle = '#2B111C';
-      ctx.strokeText(`COMBO ×${taps}`, m.cx, centerY - 13);
+      ctx.strokeText(`COMBO ×${taps}`, m.cx, centerY - 12);
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(`COMBO ×${taps}`, m.cx, centerY - 13);
+      ctx.fillText(`COMBO ×${taps}`, m.cx, centerY - 12);
       if (judgePop.timer > 0) {
-        const jScale = 1 + Math.sin(judgePop.pop * Math.PI) * 0.25;
+        const jScale = 1 + Math.sin(judgePop.pop * Math.PI) * 0.24;
         ctx.save();
         ctx.translate(m.cx, centerY + 15);
         ctx.scale(jScale, jScale);
-        ctx.font = '900 22px "Arial Black", "PingFang SC", system-ui, sans-serif';
-        ctx.lineWidth = 6;
+        ctx.font = '900 21px "Arial Black", "PingFang SC", system-ui, sans-serif';
+        ctx.lineWidth = 5.5;
         ctx.strokeStyle = '#2B111C';
         ctx.strokeText(judgePop.text, 0, 0);
         ctx.fillStyle = '#FDE047';
         ctx.fillText(judgePop.text, 0, 0);
         if (judgePop.sub) {
-          ctx.font = '900 12px "PingFang SC", system-ui, sans-serif';
+          ctx.font = '900 11.5px "PingFang SC", system-ui, sans-serif';
           ctx.lineWidth = 3.5;
-          ctx.strokeText(judgePop.sub, 0, 19);
+          ctx.strokeText(judgePop.sub, 0, 18);
           ctx.fillStyle = '#FEF08A';
-          ctx.fillText(judgePop.sub, 0, 19);
+          ctx.fillText(judgePop.sub, 0, 18);
         }
         ctx.restore();
       }
       ctx.restore();
     } else {
-      drawFeedFingerCue(ctx, m.cx, m.vanishY + m.runwayH * 0.56, t, '点三键让蛋仔随拍跑跳换人!', {
+      drawFeedFingerCue(ctx, m.cx, m.judgeY + 26, t, '点琴键发射光束 · 蛋仔在舞台领舞!', {
         light: true,
         ringColor: '253, 224, 71',
         badgeBg: 'rgba(255, 251, 235, 0.96)',
@@ -837,7 +906,7 @@ export function createFeed(progress, bridge) {
     ctx.fillStyle = '#7C2D12';
     ctx.fillText('蛋仔节奏秀：克罗地亚狂想曲', m.cx, m.titleY, titleMaxW);
 
-    drawBadge(ctx, m.cx, m.subY, '🎵 96 BPM 舒缓跟拍 · 单蛋仔跑道热舞炫酷换场!', {
+    drawBadge(ctx, m.cx, m.subY, '🎵 96 BPM 舒缓跟拍 · 按键光束直连聚光舞台领舞!', {
       bg: 'rgba(255, 251, 235, 0.95)',
       color: '#92400E',
       border: '#D97706',
@@ -847,8 +916,8 @@ export function createFeed(progress, bridge) {
     });
 
     drawFeedTrialBar(ctx, m.cx, m.trialBarY, taps, 3, {
-      idleText: '👆 点三键让蛋仔随鼓点跑跳 · 连点换新蛋仔',
-      progressPrefix: '🎵 跑道跟拍',
+      idleText: '👆 点三键打亮舞台聚光灯 · 连点换新蛋仔',
+      progressPrefix: '🎵 舞台连击',
       doneText: '👑 舞感拉满! 点下方挑战完整曲目通关',
       maxWidth: Math.min(278, bridge.getSymSafeWidth(m.trialBarY, 16)),
       light: true,

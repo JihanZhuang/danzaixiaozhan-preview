@@ -13,9 +13,9 @@ import {
 } from '../../../shared/canvas-ui.js';
 import { ensureHorrorAudio } from '../horror-audio.js';
 
-const FEED_WALL_H = 18;
+const FEED_WALL_H = 14;
 
-function drawThinBrickWall(ctx, x1, y1, x2, y2, thick = 8.5) {
+function drawThinBrickWall(ctx, x1, y1, x2, y2, thick = 7.5) {
   const horiz = Math.abs(y2 - y1) < 1;
   const half = thick * 0.5;
   ctx.save();
@@ -25,35 +25,35 @@ function drawThinBrickWall(ctx, x1, y1, x2, y2, thick = 8.5) {
     const baseY = y1;
     const roofY = baseY - FEED_WALL_H;
     // South floor AO drop shadow
-    ctx.fillStyle = 'rgba(6, 10, 22, 0.44)';
-    ctx.fillRect(lx + 1, baseY, w, 6.5);
-    // 18px Tall Front-Facing Vertical Brick Facade!
+    ctx.fillStyle = 'rgba(6, 10, 22, 0.40)';
+    ctx.fillRect(lx + 1, baseY, w, 5.5);
+    // 14px Tall Front-Facing Vertical Brick Facade!
     ctx.fillStyle = '#334563';
     ctx.fillRect(lx, roofY + half, w, FEED_WALL_H);
     ctx.fillStyle = '#24324A';
-    ctx.fillRect(lx, baseY - 4.5, w, 4.5);
+    ctx.fillRect(lx, baseY - 3.5, w, 3.5);
     // Staggered brick mortar lines
     ctx.fillStyle = '#1D293E';
-    ctx.fillRect(lx, roofY + half + 6, w, 1.1);
-    ctx.fillRect(lx, roofY + half + 12, w, 1.1);
+    ctx.fillRect(lx, roofY + half + 5, w, 1.0);
+    ctx.fillRect(lx, roofY + half + 10, w, 1.0);
     for (let bx = lx + 12; bx < lx + w - 5; bx += 15) {
-      ctx.fillRect(bx, roofY + half, 1.1, 6);
-      ctx.fillRect(bx + 7, roofY + half + 6, 1.1, 6);
+      ctx.fillRect(bx, roofY + half, 1.0, 5);
+      ctx.fillRect(bx + 7, roofY + half + 5, 1.0, 5);
     }
     // Moonlit stone cornice cap on roof
     ctx.fillStyle = '#7E95B8';
     roundRectPath(ctx, lx, roofY - half, w, thick, 2.0);
     ctx.fill();
     ctx.fillStyle = '#AFC3E0';
-    ctx.fillRect(lx + 1.5, roofY - half + 1, Math.max(2, w - 3), 1.8);
+    ctx.fillRect(lx + 1.5, roofY - half + 1, Math.max(2, w - 3), 1.6);
   } else {
     const yTop = Math.min(y1, y2);
     const yBot = Math.max(y1, y2);
     const spanY = Math.max(4, yBot - yTop);
     const lx = x1 - half;
     // Floor cast shadow on East side
-    ctx.fillStyle = 'rgba(6, 10, 22, 0.34)';
-    ctx.fillRect(lx + thick, yTop - 2, 5.5, spanY + 4);
+    ctx.fillStyle = 'rgba(6, 10, 22, 0.30)';
+    ctx.fillRect(lx + thick, yTop - 2, 4.5, spanY + 4);
     // Vertical wall side extrusion + south brick end-cap
     ctx.fillStyle = '#2B3B56';
     ctx.fillRect(lx, yTop - FEED_WALL_H, thick, spanY + FEED_WALL_H);
@@ -64,25 +64,8 @@ function drawThinBrickWall(ctx, x1, y1, x2, y2, thick = 8.5) {
     roundRectPath(ctx, lx, yTop - FEED_WALL_H - half, thick, spanY + thick, 2.0);
     ctx.fill();
     ctx.fillStyle = '#B0C4E0';
-    ctx.fillRect(lx + 1.2, yTop - FEED_WALL_H - half + 1.5, 1.8, Math.max(2, spanY + thick - 3));
+    ctx.fillRect(lx + 1.2, yTop - FEED_WALL_H - half + 1.5, 1.6, Math.max(2, spanY + thick - 3));
   }
-  ctx.restore();
-}
-
-function drawClawMarks(ctx, cx, cy, rot = -0.35) {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(1, 0.80);
-  ctx.rotate(rot);
-  ctx.strokeStyle = 'rgba(239, 68, 68, 0.56)';
-  ctx.lineWidth = 2.2;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  for (let i = -1; i <= 1; i++) {
-    ctx.moveTo(-10, i * 4.5);
-    ctx.lineTo(10, i * 4.5 + 1.5);
-  }
-  ctx.stroke();
   ctx.restore();
 }
 
@@ -372,29 +355,23 @@ export function createFeed(progress, bridge) {
       const roomW = Math.round(stSize * 0.44);
       const roomH = Math.round(stSize * 0.43);
 
-      // 2. Top-Left Cold Empty Haunted Room (`202室 · 无床物产房`) — eerie cold teal-slate + prop fish!
+      // 2. Top-Left Cold Empty Haunted Room (`202室 · 无床物产房`) — clean floor + prop fish!
       ctx.fillStyle = '#1B3140';
       ctx.fillRect(stL + 4, stT + 4, roomW - 4, roomH - 4);
-      ctx.strokeStyle = 'rgba(12, 22, 34, 0.48)';
+      ctx.strokeStyle = 'rgba(12, 22, 34, 0.44)';
       for (let py = stT + 18; py < stT + roomH; py += 14) {
         ctx.beginPath();
         ctx.moveTo(stL + 5, py);
         ctx.lineTo(stL + roomW - 2, py);
         ctx.stroke();
       }
-      drawClawMarks(ctx, stL + roomW * 0.48, stT + roomH * 0.48, -0.3);
-      // Glowing Salted Fish prop + hazard ring inside 202
-      const fishY = stT + roomH * 0.66 + Math.sin(t * 5) * 2.5;
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+      // Glowing Salted Fish prop inside 202
+      const fishY = stT + roomH * 0.64 + Math.sin(t * 5) * 2.5;
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
       ctx.beginPath();
-      ctx.arc(stL + roomW * 0.52, fishY, 17, 0, Math.PI * 2);
+      ctx.arc(stL + roomW * 0.52, fishY, 15, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(248, 113, 113, 0.55)';
-      ctx.lineWidth = 1.4;
-      ctx.setLineDash([4, 3]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      drawSprite(ctx, assets.getProp('prop_fish'), stL + roomW * 0.52, fishY, 28, 28);
+      drawSprite(ctx, assets.getProp('prop_fish'), stL + roomW * 0.52, fishY, 26, 26);
       fillFittedText(ctx, '202室·无床捡道具', stL + roomW * 0.5, stT + 17, roomW - 14, 11, {
         weight: 900,
         color: '#FCA5A5',
@@ -458,23 +435,9 @@ export function createFeed(progress, bridge) {
         strokeWidth: 3,
       });
 
-      // Winding S-curve escape guide dots through the thin-wall corridor
       const bafX1 = stL + roomW + 34;
       const bafX2 = stR - 4;
       const bafY = stT + Math.round(stSize * 0.36);
-      ctx.save();
-      ctx.strokeStyle = 'rgba(52, 211, 153, 0.45)';
-      ctx.lineWidth = 2.2;
-      ctx.setLineDash([5, 5]);
-      ctx.beginPath();
-      ctx.moveTo(stL + roomW + 20, rBotY + roomH * 0.46);
-      ctx.lineTo(stR - 26, rBotY + roomH * 0.46);
-      ctx.lineTo(stR - 26, bafY + 22);
-      ctx.lineTo(stL + roomW + 18, bafY + 22);
-      ctx.lineTo(stL + roomW + 18, stT + 44);
-      ctx.lineTo(exitX + exitW * 0.5, stT + 44);
-      ctx.stroke();
-      ctx.restore();
 
       // 5. 30° Oblique 2.5D Extruded Brick Partition Walls (Back-to-Front Painter's Order!)
       drawThinBrickWall(ctx, stL, stT, stR, stT);
@@ -497,45 +460,44 @@ export function createFeed(progress, bridge) {
         ctx.fillStyle = '#475569';
         ctx.beginPath();
         ctx.moveTo(doorX - 1, doorY + 2);
-        ctx.lineTo(doorX - 20, doorY + 12);
-        ctx.lineTo(doorX - 20, doorY + 12 - FEED_WALL_H + 3);
+        ctx.lineTo(doorX - 18, doorY + 10);
+        ctx.lineTo(doorX - 18, doorY + 10 - FEED_WALL_H + 3);
         ctx.lineTo(doorX - 1, doorY + 2 - FEED_WALL_H + 3);
         ctx.closePath();
         ctx.fill();
         ctx.strokeStyle = '#94A3B8';
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.5;
         ctx.stroke();
       } else {
         const curH = doorH * doorClosed;
         ctx.fillStyle = '#0369A1';
-        ctx.fillRect(doorX - 4.5, doorY - FEED_WALL_H + 2, 9, curH + FEED_WALL_H - 2);
+        ctx.fillRect(doorX - 4, doorY - FEED_WALL_H + 2, 8, curH + FEED_WALL_H - 2);
         ctx.fillStyle = '#38BDF8';
-        roundRectPath(ctx, doorX - 3.8, doorY - FEED_WALL_H + 1, 7.6, curH + 2, 2.5);
+        roundRectPath(ctx, doorX - 3.2, doorY - FEED_WALL_H + 1, 6.4, curH + 2, 2.2);
         ctx.fill();
         ctx.strokeStyle = '#BAE6FD';
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = 1.3;
         ctx.stroke();
       }
       drawThinBrickWall(ctx, doorX, doorY + doorH, doorX, stB);
-      drawClawMarks(ctx, doorX + 16, doorY + 21, -0.25);
 
-      // Bed & Upright Eggy Protagonist inside 101室
+      // Bed & Upright Eggy Protagonist inside 101室 (nimble Eggy standing cleanly inside a floor tile!)
       const bedCx = stL + roomW * 0.40;
       const bedCy = rBotY + roomH * 0.56;
-      drawDormBed(ctx, bedCx, bedCy, 46, 60, isSleeping, t);
+      drawDormBed(ctx, bedCx, bedCy, 42, 54, isSleeping, t);
 
-      const eggyX = isSleeping ? bedCx : stL + roomW * 0.74;
-      const eggyY = isSleeping ? bedCy - 4 : bedCy + 6 + Math.sin(t * 7) * 2.2;
+      const eggyX = isSleeping ? bedCx : stL + roomW * 0.75;
+      const eggyY = isSleeping ? bedCy - 4 : bedCy + 6 + Math.sin(t * 7) * 2.0;
       ctx.fillStyle = isSleeping ? 'rgba(56, 189, 248, 0.22)' : 'rgba(253, 224, 71, 0.24)';
       ctx.beginPath();
-      ctx.ellipse(eggyX, eggyY + 12, 24, 11, 0, 0, Math.PI * 2);
+      ctx.ellipse(eggyX, eggyY + 10, 18, 8, 0, 0, Math.PI * 2);
       ctx.fill();
       const eggyImg = isSleeping ? assets.getEggy('green', 'sleep') : assets.getEggy('red', 'run1');
-      drawSprite(ctx, eggyImg, eggyX, eggyY + 10, 44, 44, { anchorY: 0.78, shadow: true });
+      drawSprite(ctx, eggyImg, eggyX, eggyY + 8, 34, 34, { anchorY: 0.78, shadow: true });
 
       if (isSleeping) {
         const zOff = (t * 20) % 16;
-        fillFittedText(ctx, 'Zzz...', bedCx + 20, bedCy - 26 - zOff * 0.35, 56, 13, {
+        fillFittedText(ctx, 'Zzz...', bedCx + 18, bedCy - 24 - zOff * 0.35, 52, 12.5, {
           weight: 900,
           color: '#BAE6FD',
           strokeColor: '#0F172A',
@@ -555,7 +517,6 @@ export function createFeed(progress, bridge) {
       if (scratchShake > 0.25 && isSleeping) {
         hx = doorX + 26 + Math.sin(t * 46) * 3.2;
         hy = doorY + 21;
-        // Welding sparks flying off the locked iron door!
         ctx.save();
         ctx.strokeStyle = '#FDE047';
         ctx.lineWidth = 2.0;
@@ -570,26 +531,29 @@ export function createFeed(progress, bridge) {
       }
 
       if (hunterRetreatTimer <= 0) {
-        ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.20)';
         ctx.beginPath();
         ctx.moveTo(hx, hy);
         ctx.lineTo(doorX + 3, doorY - 8);
         ctx.lineTo(doorX + 3, doorY + doorH + 10);
         ctx.closePath();
         ctx.fill();
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.42)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
       }
-      ctx.fillStyle = 'rgba(220, 38, 38, 0.26)';
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.24)';
       ctx.beginPath();
-      ctx.arc(hx, hy + 2, 30, 0, Math.PI * 2);
+      ctx.arc(hx, hy + 2, 24, 0, Math.PI * 2);
       ctx.fill();
-      drawSprite(ctx, assets.getHunter('clown'), hx, hy, 64, 64, {
+      drawSprite(ctx, assets.getHunter('clown'), hx, hy, 54, 54, {
         flipX: true,
         rot: Math.sin(t * 6) * 0.06,
       });
       ctx.fillStyle = '#FF2E4D';
       ctx.beginPath();
-      ctx.arc(hx - 7, hy - 10, 2.5, 0, Math.PI * 2);
-      ctx.arc(hx - 1, hy - 10, 2.5, 0, Math.PI * 2);
+      ctx.arc(hx - 6, hy - 8, 2.2, 0, Math.PI * 2);
+      ctx.arc(hx - 1, hy - 8, 2.2, 0, Math.PI * 2);
       ctx.fill();
 
       drawBadge(
