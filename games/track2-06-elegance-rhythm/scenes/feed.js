@@ -66,7 +66,7 @@ function fillQuad(ctx, x0Top, x1Top, yTop, x1Bot, x0Bot, yBot, color) {
 }
 
 export function createFeed(progress, bridge) {
-  const audio = progress.audio || (progress.audio = createAudio());
+  const audio = progress.audio || (progress.audio = createAudio('../../shared/sfx/', { feedSfx: [] }));
   const assets = progress._assets || (progress._assets = createAssetBank());
   const FEED_CRITICAL_SPRITES = [
     ['eggies', 'yellow_walk'],
@@ -127,7 +127,7 @@ export function createFeed(progress, bridge) {
       preloadExtraDancers();
       warmupFeedSfx();
       tryStartFeedPreviewBgm(0.56);
-    }, 160);
+    }, 260);
   }
 
   let viewW = 390;

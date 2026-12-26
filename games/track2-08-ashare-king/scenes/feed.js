@@ -54,7 +54,7 @@ function drawDashedLine(ctx, x0, y0, x1, y1, dash = 5, gap = 4) {
 }
 
 export function createFeed(progress, bridge) {
-  const audio = progress.audio || (progress.audio = createAudio('../../shared/sfx/'));
+  const audio = progress.audio || (progress.audio = createAudio('../../shared/sfx/', { feedSfx: ['coin'] }));
   const assets = progress.assets || (progress.assets = createAssetBank('../../shared/assets/'));
   const marketAudio = ensureMarketAudio(progress, audio);
   const juice = createJuice();
@@ -73,7 +73,7 @@ export function createFeed(progress, bridge) {
     setTimeout(() => {
       assets.preload(FEED_EXTRA_SPRITES);
       marketAudio.ensureBgm(0.36);
-    }, 160);
+    }, 260);
   }
 
   let viewW = 390;

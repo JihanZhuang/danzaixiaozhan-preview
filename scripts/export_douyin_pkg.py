@@ -249,6 +249,7 @@ def export_game(game_id: str):
     # Ensure index.html includes portrait orientation meta & douyin-interact-bridge-sdk.js
     idx_path = dst / "index.html"
     idx_html = idx_path.read_text(encoding="utf-8")
+    idx_html = re.sub(r"^[ \t]*<link\s+rel=\"(?:modulepreload|preload)\"[^>]*>\r?\n", "", idx_html, flags=re.MULTILINE)
     if 'name="openplay-orientation"' not in idx_html:
         idx_html = idx_html.replace(
             "</head>",

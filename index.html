@@ -975,16 +975,16 @@
         notifySceneChange(nextScene) {
           const snap = getSnap();
           for (const fn of safeListeners) {
-            try { fn(snap); } catch (_) {}
+            try { fn(snap); } catch (err) { console.error('[preview safe]', err); }
           }
           for (const fn of lifecycleListeners) {
-            try { fn({ type: 'scene', scene: nextScene, visible: true }); } catch (_) {}
+            try { fn({ type: 'scene', scene: nextScene, visible: true }); } catch (err) { console.error('[preview lifecycle]', err); }
           }
         },
         notifySafeArea() {
           const snap = getSnap();
           for (const fn of safeListeners) {
-            try { fn(snap); } catch (_) {}
+            try { fn(snap); } catch (err) { console.error('[preview safe]', err); }
           }
         },
       };
@@ -995,7 +995,7 @@
         onLifecycleChange(fn) {
           if (typeof fn !== 'function') return () => {};
           lifecycleListeners.add(fn);
-          try { fn({ type: 'init', scene: currentScene, visible: true }); } catch (_) {}
+          try { fn({ type: 'init', scene: currentScene, visible: true }); } catch (err) { console.error('[preview init]', err); }
           return () => lifecycleListeners.delete(fn);
         },
         watchSafeArea(fn) {
@@ -1137,7 +1137,7 @@
       curTitle.textContent = `${game.icon} ${game.title}`;
       curSub.textContent = `${game.trackName} · ${game.engine} · 抖音小站容器`;
       syncContainerChrome();
-      frameEl.src = `./${game.path}?scene=${currentScene}&_t=${Date.now()}`;
+      frameEl.src = `./${game.path}?scene=${currentScene}&v=20261226f`;
       renderList();
       syncUrlParams();
     }

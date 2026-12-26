@@ -168,7 +168,7 @@ function drawDormBed(ctx, cx, cy, w, h, sleeping, t) {
 }
 
 export function createFeed(progress, bridge) {
-  const audio = progress.audio || (progress.audio = createAudio('../../shared/sfx/'));
+  const audio = progress.audio || (progress.audio = createAudio('../../shared/sfx/', { feedSfx: [] }));
   const horrorAudio = ensureHorrorAudio(progress, audio);
   const assets = progress.assets || (progress.assets = createAssetBank('../../shared/assets/'));
   const juice = createJuice();
@@ -181,8 +181,8 @@ export function createFeed(progress, bridge) {
   ];
   assets.preload(FEED_CRITICAL_SPRITES);
 
-  // Non-blocking container BGM playback slightly after first paint so Feed PNGs win network priority
-  setTimeout(() => { horrorAudio.ensureBgm(0.62); }, 100);
+  // Non-blocking container BGM playback after first paint so Feed PNGs win network priority
+  setTimeout(() => { horrorAudio.ensureBgm(0.62); }, 260);
 
   let viewW = 390;
   let viewH = 844;

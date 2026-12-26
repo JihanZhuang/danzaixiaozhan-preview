@@ -355,7 +355,7 @@ export function drawBadge(ctx, cx, cy, text, opts = {}) {
   const limitW = maxWidth > 0 ? maxWidth : Math.max(120, canvasLogicW - 16);
   const innerLimit = Math.max(24, limitW - padX * 2);
 
-  const { tw } = getCachedFittedFont(
+  const { sz: effSize, tw } = getCachedFittedFont(
     ctx,
     str,
     innerLimit,

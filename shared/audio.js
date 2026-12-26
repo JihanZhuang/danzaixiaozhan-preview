@@ -24,7 +24,8 @@ const DETAIL_SFX_LIST = [
 const DETAIL_SFX_MAP = {};
 const SFX_NAMES = new Set(SFX_LIST);
 
-export function createAudio(basePath = '../../shared/sfx/') {
+export function createAudio(basePath = '../../shared/sfx/', opts = {}) {
+  const activeFeedSfx = Array.isArray(opts?.feedSfx) ? opts.feedSfx : FEED_SFX_LIST;
   const rawBytes = new Map();
   const fetching = new Map();
   const buffers = new Map();
@@ -127,8 +128,8 @@ export function createAudio(basePath = '../../shared/sfx/') {
     if (typeof window === 'undefined' || feedWarmupStarted) return;
     feedWarmupStarted = true;
     bindInterruptHooks();
-    for (let i = 0; i < FEED_SFX_LIST.length; i++) {
-      prefetchSfx(FEED_SFX_LIST[i]);
+    for (let i = 0; i < activeFeedSfx.length; i++) {
+      prefetchSfx(activeFeedSfx[i]);
     }
   }
 
@@ -172,8 +173,8 @@ export function createAudio(basePath = '../../shared/sfx/') {
     if (ac && typeof ac.resume === 'function') {
       try { ac.resume(); } catch (_) {}
     }
-    for (let i = 0; i < FEED_SFX_LIST.length; i++) {
-      prefetchSfx(FEED_SFX_LIST[i]);
+    for (let i = 0; i < activeFeedSfx.length; i++) {
+      prefetchSfx(activeFeedSfx[i]);
     }
     if (detailWarmupStarted) {
       for (let i = 0; i < DETAIL_SFX_LIST.length; i++) {
@@ -232,9 +233,9 @@ export function createAudio(basePath = '../../shared/sfx/') {
     play(name, volume, PENTATONIC_RATIOS[idx], 18);
   }
 
-  // Defer Feed-only SFX raw fetch until after Feed first frame paints (zero cold-start contention!)
-  if (typeof window !== 'undefined' && FEED_SFX_LIST.length > 0) {
-    setTimeout(preloadFeed, 180);
+  // Defer Feed-only SFX raw fetch until well after Feed first frame paints (zero cold-start contention!)
+  if (typeof window !== 'undefined' && activeFeedSfx.length > 0) {
+    setTimeout(preloadFeed, 320);
   }
 
   return {
