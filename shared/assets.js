@@ -25,7 +25,7 @@ export const EGGY_INFO = {
   },
   red: {
     id: 'red', name: '蛋小红', color: '#FF595E', dark: '#B91C1C', light: '#FFC9C9',
-    poses: { std: 'red_std', pose: 'red_cheer', sit: 'red_sit', look: 'red_wink', walk: 'red_run1', happy: 'red_wave', angry: 'red_angry', run2: 'red_run2', run3: 'red_run3' },
+    poses: { std: 'red_std', pose: 'red_cheer', cheer: 'red_cheer', sit: 'red_sit', look: 'red_wink', walk: 'red_run1', run1: 'red_run1', happy: 'red_wave', angry: 'red_angry', run2: 'red_run2', run3: 'red_run3' },
   },
 };
 
@@ -73,7 +73,13 @@ export const SURVIVORS = [
   { id: 'alchemist', name: '炼金师', icon: '⚗️' },
 ];
 
+// Populated automatically by export_douyin_pkg.py in Douyin builds so Detail-only
+// sprites live in the `detail/` subpackage while Feed sprites stay in the main package.
+const DETAIL_ASSET_MAP = {};
+
 export function assetUrl(category, id, basePath = '../../shared/assets/') {
+  const key = `${category}/${id}`;
+  if (DETAIL_ASSET_MAP[key]) return DETAIL_ASSET_MAP[key];
   return `${basePath}${category}/${id}.png`;
 }
 
@@ -89,6 +95,25 @@ export function createAssetBank(basePath = '../../shared/assets/') {
     img.src = assetUrl(category, id, basePath);
     cache.set(key, img);
     return img;
+  }
+
+  function isLoaded(category, id) {
+    const img = cache.get(`${category}/${id}`);
+    if (!img) return false;
+    if (loadedSet.has(img)) return true;
+    if (img.complete && img.naturalWidth > 0) {
+      loadedSet.add(img);
+      return true;
+    }
+    return false;
+  }
+
+  function allLoaded(specs) {
+    if (!Array.isArray(specs) || specs.length === 0) return true;
+    for (let i = 0; i < specs.length; i++) {
+      if (!isLoaded(specs[i][0], specs[i][1])) return false;
+    }
+    return true;
   }
 
   function preload(specs) {
@@ -126,5 +151,5 @@ export function createAssetBank(basePath = '../../shared/assets/') {
     return get('props', propId);
   }
 
-  return { get, preload, getEggy, getHunter, getSurvivor, getProp };
+  return { get, isLoaded, allLoaded, preload, getEggy, getHunter, getSurvivor, getProp };
 }

@@ -59,15 +59,22 @@ export function createFeed(progress, bridge) {
   const marketAudio = ensureMarketAudio(progress, audio);
   const juice = createJuice();
 
-  assets.preload([
-    ['eggies', 'yellow_pose'],
-    ['eggies', 'yellow_look'],
-    ['eggies', 'red_cheer'],
+  const FEED_CRITICAL_SPRITES = [
     ['eggies', 'red_run1'],
     ['eggies', 'red_run2'],
+  ];
+  const FEED_EXTRA_SPRITES = [
+    ['eggies', 'red_cheer'],
     ['eggies', 'green_happy'],
     ['eggies', 'pink_pose'],
-  ]);
+  ];
+  assets.preload(FEED_CRITICAL_SPRITES);
+  if (typeof window !== 'undefined') {
+    setTimeout(() => {
+      assets.preload(FEED_EXTRA_SPRITES);
+      marketAudio.ensureBgm(0.36);
+    }, 160);
+  }
 
   let viewW = 390;
   let viewH = 844;
@@ -75,6 +82,8 @@ export function createFeed(progress, bridge) {
   let taps = 0;
   let entering = false;
   let ctaRect = { x: 65, y: 610, w: 260, h: 62 };
+  let cachedLayout = null;
+  let cachedLayoutKey = '';
 
   const dailySeries = [
     { o: 20.6, h: 21.1, l: 20.3, c: 20.9, v: 0.45 },
@@ -94,6 +103,8 @@ export function createFeed(progress, bridge) {
 
   const PREV_CLOSE = 24.20;
   const DAY_MINUTES = 240;
+  const liveDayCandle = { o: PREV_CLOSE * 0.992, h: PREV_CLOSE * 1.01, l: PREV_CLOSE * 0.98, c: PREV_CLOSE, v: 0.78, live: true };
+  const allDays = [...dailySeries, liveDayCandle];
   const points = [];
   const pins = [];
   let dayMin = 0;
@@ -138,6 +149,8 @@ export function createFeed(progress, bridge) {
 
   function getLayout(w, h) {
     const safe = bridge.getSafeRect();
+    const key = `${Math.round(w)}|${Math.round(h)}|${Math.round(safe.top)}|${Math.round(safe.bottom)}`;
+    if (cachedLayout && cachedLayoutKey === key) return cachedLayout;
     const cx = w * 0.5;
     const ctaH = 62;
     const idealCtaY = Math.round(h * 0.78 - ctaH * 0.5);
@@ -151,14 +164,17 @@ export function createFeed(progress, bridge) {
     const stockY = safe.top + 82;
     const chartTop = stockY + 18;
     const chartBot = ctaRect.y - 18;
-    return { safe, cx, titleY, assetY, stockY, chartTop, chartBot };
+    cachedLayoutKey = key;
+    cachedLayout = { safe, cx, titleY, assetY, stockY, chartTop, chartBot };
+    return cachedLayout;
   }
 
   return {
-    playable() { return true; },
+    playable() { return assets.allLoaded(FEED_CRITICAL_SPRITES); },
     layout(w, h) {
       viewW = w;
       viewH = h;
+      cachedLayoutKey = '';
       getLayout(w, h);
     },
     update(dt) {
@@ -190,7 +206,7 @@ export function createFeed(progress, bridge) {
     pointer(type, pt) {
       if (type !== 'pointerdown') return;
       audio.unlock();
-      marketAudio.preloadAll();
+      marketAudio.preloadFeed();
       const m = getLayout(viewW, viewH);
 
       if (hitRect(pt, ctaRect)) {
@@ -540,14 +556,10 @@ export function createFeed(progress, bridge) {
       const kTop = splitY + 21;
       const kBot = m.chartBot - 16;
       const vBot = m.chartBot - 3;
-      const allDays = dailySeries.concat([{
-        o: PREV_CLOSE * 0.992,
-        h: Math.max(PREV_CLOSE * 1.01, curPrice),
-        l: Math.min(PREV_CLOSE * 0.98, curPrice),
-        c: curPrice,
-        v: 0.78,
-        live: true,
-      }]);
+      liveDayCandle.o = PREV_CLOSE * 0.992;
+      liveDayCandle.h = Math.max(PREV_CLOSE * 1.01, curPrice);
+      liveDayCandle.l = Math.min(PREV_CLOSE * 0.98, curPrice);
+      liveDayCandle.c = curPrice;
       const stepK = plotW / allDays.length;
       const bodyW = clamp(stepK * 0.60, 4, 8.5);
       const mapKy = (p) => clamp(kBot - ((p - 20.1) / 5.4) * (kBot - kTop), kTop + 2, kBot - 2);

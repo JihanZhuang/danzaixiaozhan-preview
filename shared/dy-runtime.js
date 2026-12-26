@@ -37,7 +37,9 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
     active: null,
     feed: null,
     detail: null,
+    detailMod: null,
     detailLoading: null,
+    detailPrefetchScheduled: false,
     readySent: false,
     rafId: null,
     lastTime: 0,
@@ -206,6 +208,51 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
     ctx.setTransform(eff, 0, 0, eff, 0, 0);
   }
 
+  const bootTs = performance.now();
+  const FEED_READY_MAX_WAIT_MS = 180;
+
+  function loadDetailModule() {
+    if (state.detailMod) return Promise.resolve(state.detailMod);
+    if (state.detailLoading) return state.detailLoading;
+    state.detailLoading = loadDetail()
+      .then((mod) => {
+        state.detailMod = mod;
+        return mod;
+      })
+      .catch((err) => {
+        console.error('Detail scene load failed:', err);
+        return null;
+      })
+      .finally(() => {
+        state.detailLoading = null;
+      });
+    return state.detailLoading;
+  }
+
+  function scheduleDetailPreload() {
+    if (state.detailPrefetchScheduled || state.detailMod || state.detailLoading) return;
+    if (state.sceneName !== 'feed') return;
+    state.detailPrefetchScheduled = true;
+    setTimeout(() => {
+      if (state.visible && state.sceneName === 'feed' && !state.detailMod && !state.detailLoading) {
+        loadDetailModule();
+      }
+    }, 450);
+  }
+
+  function maybeReportReady() {
+    if (state.readySent || !state.active) return;
+    const isPlayable = !state.active.playable || state.active.playable();
+    const feedDeadlineReached = state.sceneName === 'feed' && (performance.now() - bootTs >= FEED_READY_MAX_WAIT_MS);
+    if (isPlayable || feedDeadlineReached) {
+      state.readySent = true;
+      try { readyFn(); } catch (_) {}
+      if (state.sceneName === 'feed') {
+        scheduleDetailPreload();
+      }
+    }
+  }
+
   function mount(scene) {
     if (state.active !== scene) {
       state.active?.cancel?.();
@@ -216,10 +263,7 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
     if (state.visible && state.active) {
       prepareCleanFrame();
       state.active.draw?.(ctx, state.width, state.height, bridge);
-      if (!state.readySent && (!state.active.playable || state.active.playable())) {
-        state.readySent = true;
-        try { readyFn(); } catch (_) {}
-      }
+      maybeReportReady();
     }
   }
 
@@ -234,16 +278,18 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
       mount(state.detail);
       return;
     }
-    if (state.detailLoading) return;
-    state.detailLoading = loadDetail()
-      .then((mod) => {
-        state.detail = mod.createDetail(progress, bridge);
-        if (state.visible && state.sceneName === 'detail') {
-          mount(state.detail);
-        }
-      })
-      .catch((err) => console.error('Detail scene load failed:', err))
-      .finally(() => { state.detailLoading = null; });
+    if (state.detailMod) {
+      state.detail = state.detailMod.createDetail(progress, bridge);
+      mount(state.detail);
+      return;
+    }
+    loadDetailModule().then((mod) => {
+      if (!mod) return;
+      if (!state.detail) state.detail = mod.createDetail(progress, bridge);
+      if (state.visible && state.sceneName === 'detail') {
+        mount(state.detail);
+      }
+    });
   }
 
   function loop(now) {
@@ -255,10 +301,7 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
       state.active.update?.(dt, now / 1000);
       prepareCleanFrame();
       state.active.draw?.(ctx, state.width, state.height, bridge);
-      if (!state.readySent && (!state.active.playable || state.active.playable())) {
-        state.readySent = true;
-        try { readyFn(); } catch (_) {}
-      }
+      maybeReportReady();
     }
     state.rafId = requestAnimationFrame(loop);
   }

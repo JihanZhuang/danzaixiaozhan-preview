@@ -14,7 +14,7 @@ import {
 import {
   CROATIAN_BEAT_SEC,
   CROATIAN_PHASE_T0,
-} from '../beatmap.js';
+} from '../rhythm-meta.js';
 
 const LANE_COUNT = 3; // 3-Key Concert Grand Piano Highway: 左键 | 中键 | 右键
 const KEY_LABELS = ['左键 ♪', '中键 ♫', '右键 ♬'];
@@ -44,6 +44,7 @@ const FEED_SFX_URLS = {
   tap_brush: './assets/tap_brush.mp3',
   tap_flourish: './assets/tap_flourish.mp3',
 };
+const FEED_PREVIEW_BGM_URL = './assets/feed_preview_bgm.mp3';
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -67,32 +68,66 @@ function fillQuad(ctx, x0Top, x1Top, yTop, x1Bot, x0Bot, yBot, color) {
 export function createFeed(progress, bridge) {
   const audio = progress.audio || (progress.audio = createAudio());
   const assets = progress._assets || (progress._assets = createAssetBank());
-  for (let i = 0; i < FEED_DANCERS.length; i++) {
-    const d = FEED_DANCERS[i];
-    for (let f = 0; f < d.runFrames.length; f++) assets.getEggy(d.id, d.runFrames[f]);
-    assets.getEggy(d.id, d.dancePose);
-  }
+  const FEED_CRITICAL_SPRITES = [
+    ['eggies', 'yellow_walk'],
+    ['eggies', 'yellow_std'],
+    ['eggies', 'yellow_pose'],
+  ];
+  // Frame-0 critical path: ONLY load Dancer 0 (3 tiny PNGs); defer Dancers 1–4 + tap SFX until after first paint!
+  assets.preload(FEED_CRITICAL_SPRITES);
   const juice = createJuice();
 
+  const sfxRawBytes = Object.create(null);
   const sfxBuffers = Object.create(null);
   const sfxHtml = Object.create(null);
-  for (const [key, url] of Object.entries(FEED_SFX_URLS)) {
-    if (typeof Audio !== 'undefined') {
-      try { sfxHtml[key] = new Audio(url); } catch (_) {}
+  let sfxFetchStarted = false;
+  let extraDancersPreloaded = false;
+
+  function preloadExtraDancers() {
+    if (extraDancersPreloaded) return;
+    extraDancersPreloaded = true;
+    for (let i = 1; i < FEED_DANCERS.length; i++) {
+      const d = FEED_DANCERS[i];
+      for (let f = 0; f < d.runFrames.length; f++) assets.getEggy(d.id, d.runFrames[f]);
+      assets.getEggy(d.id, d.dancePose);
     }
-    if (typeof fetch === 'function') {
-      fetch(url)
-        .then((r) => (r.ok ? r.arrayBuffer() : null))
-        .then((arr) => {
-          const ac = audio?.getContext?.();
-          if (arr && ac) {
-            ac.decodeAudioData(arr.slice(0)).then((buf) => {
-              if (buf) sfxBuffers[key] = buf;
-            }).catch(() => {});
-          }
-        })
-        .catch(() => {});
+  }
+
+  function decodeLoadedFeedSfx() {
+    if (!audio?.unlocked) return;
+    const ac = audio?.getContext?.();
+    if (!ac || typeof ac.decodeAudioData !== 'function') return;
+    for (const key of Object.keys(FEED_SFX_URLS)) {
+      if (sfxBuffers[key] || !sfxRawBytes[key]) continue;
+      ac.decodeAudioData(sfxRawBytes[key].slice(0)).then((buf) => {
+        if (buf) sfxBuffers[key] = buf;
+      }).catch(() => {});
     }
+  }
+
+  function warmupFeedSfx() {
+    if (!sfxFetchStarted && typeof fetch === 'function') {
+      sfxFetchStarted = true;
+      for (const [key, url] of Object.entries(FEED_SFX_URLS)) {
+        fetch(url)
+          .then((r) => (r.ok ? r.arrayBuffer() : null))
+          .then((arr) => {
+            if (!arr) return;
+            sfxRawBytes[key] = arr;
+            if (audio?.unlocked) decodeLoadedFeedSfx();
+          })
+          .catch(() => {});
+      }
+    }
+    if (audio?.unlocked) decodeLoadedFeedSfx();
+  }
+
+  if (typeof window !== 'undefined') {
+    setTimeout(() => {
+      preloadExtraDancers();
+      warmupFeedSfx();
+      tryStartFeedPreviewBgm(0.56);
+    }, 160);
   }
 
   let viewW = 390;
@@ -122,9 +157,13 @@ export function createFeed(progress, bridge) {
 
   const sparks = [];
   let ctaRect = { x: 75, y: 585, w: 248, h: 60 };
+  let cachedMetrics = null;
+  let cachedMetricsKey = '';
 
   function getFeedMetrics() {
     const safe = bridge.getSafeRect();
+    const key = `${Math.round(viewW)}|${Math.round(viewH)}|${Math.round(safe.top)}|${Math.round(safe.bottom)}`;
+    if (cachedMetrics && cachedMetricsKey === key) return cachedMetrics;
     const cx = viewW * 0.5;
     const ctaH = 60;
     const ctaY = Math.round(Math.min(safe.bottom - ctaH - 8, viewH * 0.765));
@@ -146,7 +185,8 @@ export function createFeed(progress, bridge) {
     const botHalfW = clamp(runwaySafeW * 0.485, 118, 166);
     const topHalfW = botHalfW * (Z_NEAR / Z_FAR);
 
-    return {
+    cachedMetricsKey = key;
+    cachedMetrics = {
       safe,
       cx,
       titleY,
@@ -159,6 +199,7 @@ export function createFeed(progress, bridge) {
       runwayH: Math.max(142, judgeY - vanishY),
       trialBarY,
     };
+    return cachedMetrics;
   }
 
   function projectNorm(norm, m) {
@@ -189,27 +230,31 @@ export function createFeed(progress, bridge) {
     }
   }
 
+  function tryStartFeedPreviewBgm(vol = 0.72) {
+    if (audio.muted || typeof Audio === 'undefined') return;
+    try {
+      if (!feedPreviewBgm) {
+        feedPreviewBgm = new Audio(FEED_PREVIEW_BGM_URL);
+        feedPreviewBgm.loop = true;
+      }
+      if (feedPreviewBgm.paused) {
+        feedPreviewBgm.volume = vol;
+        const p = feedPreviewBgm.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+    } catch (_) {}
+  }
+
   function playFeedPianoSfx(lane, isGold, startPreview = true) {
     if (audio.muted) return;
-    if (startPreview && typeof Audio !== 'undefined') {
-      try {
-        if (!feedPreviewBgm) {
-          feedPreviewBgm = new Audio('./assets/elegance_bgm.mp3');
-          feedPreviewBgm.loop = true;
-        }
-        if (feedPreviewBgm.paused) {
-          feedPreviewBgm.currentTime = 31.335; // Exact Bar 13 main 96 BPM beat drop!
-          feedPreviewBgm.volume = 0.72;
-          const p = feedPreviewBgm.play();
-          if (p && typeof p.catch === 'function') p.catch(() => {});
-        }
-      } catch (_) {}
+    warmupFeedSfx();
+    if (startPreview) {
+      tryStartFeedPreviewBgm(0.72);
     }
     const key = isGold ? 'tap_flourish' : (lane === 0 ? 'tap_clap' : (lane === 1 ? 'tap_snap' : 'tap_brush'));
-    const ac = audio?.getContext?.();
+    const ac = audio?.unlocked ? audio?.getContext?.() : null;
     if (ac && sfxBuffers[key]) {
       try {
-        try { ac.resume(); } catch (_) {}
         const src = ac.createBufferSource();
         const gain = ac.createGain();
         src.buffer = sfxBuffers[key];
@@ -219,6 +264,9 @@ export function createFeed(progress, bridge) {
         src.start(0);
         return;
       } catch (_) {}
+    }
+    if (!sfxHtml[key] && typeof Audio !== 'undefined' && FEED_SFX_URLS[key]) {
+      try { sfxHtml[key] = new Audio(FEED_SFX_URLS[key]); } catch (_) {}
     }
     const el = sfxHtml[key];
     if (el) {
@@ -231,7 +279,6 @@ export function createFeed(progress, bridge) {
         return;
       } catch (_) {}
     }
-    audio.play(isGold ? 'combo' : 'pop', 0.45);
   }
 
   function spawnNoteSparks(cx, cy, count = 8) {
@@ -257,6 +304,7 @@ export function createFeed(progress, bridge) {
   function layout(w, h) {
     viewW = w;
     viewH = h;
+    cachedMetricsKey = '';
     getFeedMetrics();
   }
 
@@ -277,6 +325,7 @@ export function createFeed(progress, bridge) {
       runnerLane = dn.lane;
       runnerJump = 0.55;
       if (beatIdx > 0 && beatIdx % 8 === 0) {
+        preloadExtraDancers();
         dancerIdx = (dancerIdx + 1) % FEED_DANCERS.length;
         swapAnim = 0.9;
         swapBeamTimer = 0.75;
@@ -323,6 +372,8 @@ export function createFeed(progress, bridge) {
   function pointer(type, pt) {
     if (type !== 'pointerdown') return;
     audio.unlock();
+    preloadExtraDancers();
+    warmupFeedSfx();
     const m = getFeedMetrics();
 
     if (hitRect(pt, ctaRect)) {
@@ -835,7 +886,7 @@ export function createFeed(progress, bridge) {
       const headNorm = clamp(1 - snakeDelta / 2.65, 0, 1.02);
       const tailNorm = clamp(1 - (snakeDelta + 1.15) / 2.65, 0, 1.0);
       if (headNorm > tailNorm + 0.06 && headNorm > 0.08 && tailNorm < 0.96) {
-        const slices = 10;
+        const slices = 8;
         const ptsL = [];
         const ptsR = [];
         for (let s = 0; s <= slices; s++) {
@@ -851,9 +902,14 @@ export function createFeed(progress, bridge) {
           ptsL.push({ x: x0, y: pr.y });
           ptsR.push({ x: x1, y: pr.y });
         }
-        for (let s = 0; s < slices; s++) {
-          fillQuad(ctx, ptsL[s].x, ptsR[s].x, ptsL[s].y, ptsR[s + 1].x, ptsL[s + 1].x, ptsL[s + 1].y, 'rgba(6, 182, 212, 0.52)');
-        }
+        ctx.fillStyle = 'rgba(6, 182, 212, 0.52)';
+        ctx.beginPath();
+        ctx.moveTo(ptsL[0].x, ptsL[0].y);
+        for (let s = 1; s <= slices; s++) ctx.lineTo(ptsL[s].x, ptsL[s].y);
+        for (let s = slices; s >= 0; s--) ctx.lineTo(ptsR[s].x, ptsR[s].y);
+        ctx.closePath();
+        ctx.fill();
+
         ctx.strokeStyle = '#67E8F9';
         ctx.lineWidth = 2.0;
         ctx.beginPath();
@@ -861,8 +917,6 @@ export function createFeed(progress, bridge) {
           if (s === 0) ctx.moveTo(ptsL[s].x, ptsL[s].y);
           else ctx.lineTo(ptsL[s].x, ptsL[s].y);
         }
-        ctx.stroke();
-        ctx.beginPath();
         for (let s = 0; s <= slices; s++) {
           if (s === 0) ctx.moveTo(ptsR[s].x, ptsR[s].y);
           else ctx.lineTo(ptsR[s].x, ptsR[s].y);
@@ -991,7 +1045,7 @@ export function createFeed(progress, bridge) {
   }
 
   return {
-    playable() { return true; },
+    playable() { return assets.allLoaded(FEED_CRITICAL_SPRITES); },
     layout,
     update,
     pointer,

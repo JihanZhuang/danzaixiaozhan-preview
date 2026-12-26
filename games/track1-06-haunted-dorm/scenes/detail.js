@@ -512,6 +512,8 @@ function drawDormIronDoor25D(ctx, rm) {
 export function createDetail(progress, bridge) {
   const audio = progress.audio || (progress.audio = createAudio('../../shared/sfx/'));
   const horrorAudio = ensureHorrorAudio(progress, audio);
+  audio.preloadDetail?.();
+  horrorAudio.preloadDetail?.();
   const assets = progress.assets || (progress.assets = createAssetBank('../../shared/assets/'));
   const juice = createJuice();
 

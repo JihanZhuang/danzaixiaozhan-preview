@@ -1,26 +1,26 @@
 /**
- * Pre-baked 44.1 kHz Offline-Rendered Horror Audio Engine for `蛋仔猛鬼宿舍`.
+ * Pre-baked 44.1 kHz Offline-Rendered Horror Audio Engine for `蛋仔猛鬼宿舍` (Feed Cold-Start Optimized).
  * - Zero runtime oscillators or synthesis (100% compliant with Douyin `common.runtime-audio`).
- * - Eagerly fetches & decodes 5 eerie horror MP3 assets into WebAudio RAM buffers (+ HTMLAudio fallback):
- *   1. `haunted_bgm`: 24s seamless D-harmonic-minor creepy Music Box + Tremolo Horror Strings + Night Wind + Floor Creaks
- *   2. `ghost_spot`: Dissonant horror string screech jump-scare when spotted
- *   3. `door_lock`: Heavy rusty iron dormitory door slam & deadbolt clank
- *   4. `door_claw`: Metallic ghost claws screeching & pounding on locked iron door
- *   5. `ghost_heart`: Deep double-heartbeat + eerie ghost breath whisper
+ * - Zero Feed first-frame contention:
+ *   * BGM streams cleanly via lightweight HTML `<audio>` without blocking main thread on 24s decodeAudioData.
+ *   * Feed SFX (`lock`, `claw`, `heart`) defer raw-byte fetch until 180ms after first paint, and only
+ *     decode via WebAudio once `sharedAudio.unlocked` is true (never creates AudioContext on Feed cold-start!).
+ *   * Detail-only jump-scare SFX (`spot`) lives in `./detail/assets/ghost_spot.mp3` and loads lazily via `preloadDetail()`.
+ *   * HTMLAudio fallback pools are created lazily only if WebAudio buffer is not ready yet.
  */
 const HORROR_FILES = {
   bgm: './assets/haunted_bgm.mp3',
-  spot: './assets/ghost_spot.mp3',
+  spot: './detail/assets/ghost_spot.mp3',
   lock: './assets/door_lock.mp3',
   claw: './assets/door_claw.mp3',
   heart: './assets/ghost_heart.mp3',
 };
 
-const HORROR_KEYS = ['lock', 'claw', 'spot', 'heart', 'bgm'];
+const FEED_HORROR_KEYS = ['lock', 'claw', 'heart'];
+const DETAIL_HORROR_KEYS = ['spot'];
 
 export function ensureHorrorAudio(progress, sharedAudio) {
   if (progress._horrorAudio) {
-    progress._horrorAudio.preloadAll();
     return progress._horrorAudio;
   }
 
@@ -31,15 +31,16 @@ export function ensureHorrorAudio(progress, sharedAudio) {
   const htmlPools = Object.create(null);
   const lastPlayedAt = Object.create(null);
 
-  let bgmSource = null;
-  let bgmGainNode = null;
   let bgmHtml = null;
   let bgmWanted = false;
   let bgmVolume = 0.72;
   let interrupted = false;
   let hooksBound = false;
+  let feedWarmStarted = false;
+  let detailWarmStarted = false;
 
   function getAc() {
+    if (!sharedAudio?.unlocked) return null;
     return sharedAudio?.getContext?.() || null;
   }
 
@@ -88,7 +89,7 @@ export function ensureHorrorAudio(progress, sharedAudio) {
     }
     if (htmlPools[key]) return;
     const list = [];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
       try {
         list.push(new Audio(url));
       } catch (_) {}
@@ -99,26 +100,20 @@ export function ensureHorrorAudio(progress, sharedAudio) {
   function decodeKey(key, arr) {
     if (!arr || buffers[key] || decoding[key]) return;
     const ac = getAc();
-    if (!ac) return;
+    if (!ac || typeof ac.decodeAudioData !== 'function') return;
     decoding[key] = true;
     ac.decodeAudioData(arr.slice(0))
       .then((buf) => {
-        if (buf) {
-          buffers[key] = buf;
-          if (key === 'bgm' && bgmWanted && !bgmSource && !isMuted() && !interrupted) {
-            startBgmInternal();
-          }
-        }
+        if (buf) buffers[key] = buf;
       })
       .catch(() => {})
       .finally(() => { decoding[key] = false; });
   }
 
   function prefetchKey(key) {
-    warmHtml(key);
     if (buffers[key]) return;
     if (rawBytes[key]) {
-      decodeKey(key, rawBytes[key]);
+      if (sharedAudio?.unlocked) decodeKey(key, rawBytes[key]);
       return;
     }
     if (fetching[key] || typeof fetch !== 'function') return;
@@ -130,29 +125,31 @@ export function ensureHorrorAudio(progress, sharedAudio) {
       .then((arr) => {
         if (!arr) return;
         rawBytes[key] = arr;
-        decodeKey(key, arr);
+        if (sharedAudio?.unlocked) decodeKey(key, arr);
       })
       .catch(() => {})
       .finally(() => { fetching[key] = false; });
   }
 
-  function preloadAll() {
+  function preloadFeed() {
     bindHooks();
-    for (let i = 0; i < HORROR_KEYS.length; i++) {
-      prefetchKey(HORROR_KEYS[i]);
+    if (feedWarmStarted && !sharedAudio?.unlocked) return;
+    feedWarmStarted = true;
+    for (let i = 0; i < FEED_HORROR_KEYS.length; i++) {
+      prefetchKey(FEED_HORROR_KEYS[i]);
+    }
+  }
+
+  function preloadDetail() {
+    bindHooks();
+    preloadFeed();
+    detailWarmStarted = true;
+    for (let i = 0; i < DETAIL_HORROR_KEYS.length; i++) {
+      prefetchKey(DETAIL_HORROR_KEYS[i]);
     }
   }
 
   function stopBgmNodesOnly() {
-    if (bgmSource) {
-      try { bgmSource.stop(0); } catch (_) {}
-      try { bgmSource.disconnect(); } catch (_) {}
-      bgmSource = null;
-    }
-    if (bgmGainNode) {
-      try { bgmGainNode.disconnect(); } catch (_) {}
-      bgmGainNode = null;
-    }
     if (bgmHtml) {
       try { bgmHtml.pause(); } catch (_) {}
     }
@@ -160,27 +157,7 @@ export function ensureHorrorAudio(progress, sharedAudio) {
 
   function startBgmInternal() {
     if (isMuted() || interrupted || !bgmWanted) return;
-    const ac = getAc();
-    if (ac && sharedAudio?.unlocked && buffers.bgm) {
-      if (bgmSource) return;
-      if (bgmHtml) {
-        try { bgmHtml.pause(); } catch (_) {}
-      }
-      try {
-        try { ac.resume(); } catch (_) {}
-        const src = ac.createBufferSource();
-        const g = ac.createGain();
-        src.buffer = buffers.bgm;
-        src.loop = true;
-        g.gain.value = bgmVolume;
-        src.connect(g);
-        g.connect(ac.destination);
-        src.start(0);
-        bgmSource = src;
-        bgmGainNode = g;
-        return;
-      } catch (_) {}
-    }
+    bindHooks();
     warmHtml('bgm');
     if (bgmHtml && bgmHtml.paused) {
       try {
@@ -199,16 +176,8 @@ export function ensureHorrorAudio(progress, sharedAudio) {
       stopBgmNodesOnly();
       return;
     }
-    if (bgmGainNode) {
-      bgmGainNode.gain.value = bgmVolume;
-      return;
-    }
     if (bgmHtml && !bgmHtml.paused) {
       bgmHtml.volume = bgmVolume;
-      const ac = getAc();
-      if (ac && sharedAudio?.unlocked && buffers.bgm) {
-        startBgmInternal();
-      }
       return;
     }
     startBgmInternal();
@@ -238,7 +207,6 @@ export function ensureHorrorAudio(progress, sharedAudio) {
     const clampedRate = Math.max(0.68, Math.min(1.55, rate));
     const ac = getAc();
     if (ac) {
-      try { ac.resume(); } catch (_) {}
       const buf = buffers[key];
       if (buf) {
         try {
@@ -272,14 +240,20 @@ export function ensureHorrorAudio(progress, sharedAudio) {
     } catch (_) {}
   }
 
-  preloadAll();
+  // Defer Feed SFX raw-byte prefetch until after first frame paints (zero cold-start contention!)
+  if (typeof window !== 'undefined') {
+    setTimeout(preloadFeed, 180);
+  }
 
   const api = {
-    preloadAll,
+    preloadFeed,
+    preloadDetail,
+    preloadAll: preloadDetail,
     ensureBgm,
     stopBgm,
     syncMuteState,
     playSfx,
+    get detailWarm() { return detailWarmStarted; },
   };
   progress._horrorAudio = api;
   return api;

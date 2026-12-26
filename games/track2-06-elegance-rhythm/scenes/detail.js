@@ -27,7 +27,7 @@ const CROATIAN_AUDIO_FILES = {
   tap_snap: './assets/tap_snap.mp3',          // Crisp Crystal Percussion M
   tap_brush: './assets/tap_brush.mp3',        // Crisp Crystal Percussion R
   tap_flourish: './assets/tap_flourish.mp3',  // Diamond Glissando Shimmer
-  bgm: './assets/elegance_bgm.mp3',           // Authentic 03:29 Maksim Croatian Rhapsody (BV1eX4y187UZ)
+  bgm: './detail/assets/elegance_bgm.mp3',    // Authentic 03:29 Maksim Croatian Rhapsody (detail subpackage!)
 };
 
 const BGM_GAIN = 0.96;
@@ -647,6 +647,7 @@ function drawConcertGrandPiano(ctx, cx, cy, scale = 1, keyFlash = 0, activeLane 
 
 export function createDetail(progress, bridge) {
   const audio = progress.audio || (progress.audio = createAudio());
+  audio.preloadDetail?.();
   const assets = progress._assets || (progress._assets = createAssetBank());
   for (let i = 0; i < DANCER_ROSTER.length; i++) {
     const d = DANCER_ROSTER[i];

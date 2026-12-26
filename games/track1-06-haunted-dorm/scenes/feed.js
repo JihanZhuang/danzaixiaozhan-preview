@@ -173,17 +173,16 @@ export function createFeed(progress, bridge) {
   const assets = progress.assets || (progress.assets = createAssetBank('../../shared/assets/'));
   const juice = createJuice();
 
-  assets.preload([
-    ['eggies', 'yellow_walk'],
+  const FEED_CRITICAL_SPRITES = [
     ['eggies', 'red_run1'],
     ['eggies', 'green_sleep'],
     ['hunters', 'clown'],
-    ['hunters', 'catgirl'],
     ['props', 'prop_fish'],
-  ]);
+  ];
+  assets.preload(FEED_CRITICAL_SPRITES);
 
-  // Attempt non-blocking container BGM playback when Feed becomes visible
-  horrorAudio.ensureBgm(0.62);
+  // Non-blocking container BGM playback slightly after first paint so Feed PNGs win network priority
+  setTimeout(() => { horrorAudio.ensureBgm(0.62); }, 100);
 
   let viewW = 390;
   let viewH = 844;
@@ -191,6 +190,8 @@ export function createFeed(progress, bridge) {
   let taps = 0;
   let entering = false;
   let ctaRect = { x: 65, y: 610, w: 260, h: 62 };
+  let cachedLayout = null;
+  let cachedLayoutKey = '';
 
   let sleepTimer = 0;
   let doorClosed = 0;
@@ -201,6 +202,8 @@ export function createFeed(progress, bridge) {
 
   function getLayout(w, h) {
     const safe = bridge.getSafeRect();
+    const key = `${Math.round(w)}|${Math.round(h)}|${Math.round(safe.top)}|${Math.round(safe.bottom)}`;
+    if (cachedLayout && cachedLayoutKey === key) return cachedLayout;
     const cx = w * 0.5;
     const ctaH = 62;
     const idealCtaY = Math.round(h * 0.78 - ctaH * 0.5);
@@ -213,14 +216,17 @@ export function createFeed(progress, bridge) {
     const badgeY = safe.top + 56;
     const stageTop = badgeY + 22;
     const stageBot = ctaRect.y - 16;
-    return { safe, cx, titleY, badgeY, stageTop, stageBot };
+    cachedLayoutKey = key;
+    cachedLayout = { safe, cx, titleY, badgeY, stageTop, stageBot };
+    return cachedLayout;
   }
 
   return {
-    playable() { return true; },
+    playable() { return assets.allLoaded(FEED_CRITICAL_SPRITES); },
     layout(w, h) {
       viewW = w;
       viewH = h;
+      cachedLayoutKey = '';
       getLayout(w, h);
     },
     update(dt) {
@@ -249,6 +255,7 @@ export function createFeed(progress, bridge) {
     pointer(type, pt) {
       if (type !== 'pointerdown') return;
       audio.unlock();
+      horrorAudio.preloadFeed();
       horrorAudio.ensureBgm(0.68);
       const m = getLayout(viewW, viewH);
 

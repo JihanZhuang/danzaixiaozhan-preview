@@ -265,25 +265,23 @@ export function createDetail(progress, bridge) {
   const audio = progress.audio || (progress.audio = createAudio('../../shared/sfx/'));
   const assets = progress.assets || (progress.assets = createAssetBank('../../shared/assets/'));
   const marketAudio = ensureMarketAudio(progress, audio);
+  audio.preloadDetail?.();
+  marketAudio.preloadDetail?.();
   const juice = createJuice();
 
   assets.preload([
     ['eggies', 'yellow_pose'],
-    ['eggies', 'yellow_look'],
     ['eggies', 'yellow_walk'],
     ['eggies', 'red_cheer'],
-    ['eggies', 'red_wave'],
     ['eggies', 'red_angry'],
     ['eggies', 'red_run1'],
     ['eggies', 'red_run2'],
     ['eggies', 'red_run3'],
     ['eggies', 'blue_sit'],
-    ['eggies', 'blue_look'],
     ['eggies', 'green_sleep'],
     ['eggies', 'green_happy'],
     ['eggies', 'pink_pose'],
     ['eggies', 'pink_look'],
-    ['eggies', 'black_sit'],
   ]);
 
   let viewW = 390;

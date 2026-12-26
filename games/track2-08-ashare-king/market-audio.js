@@ -1,18 +1,22 @@
 /**
  * Offline-Rendered Financial Marimba BGM & Trade Cha-Ching/Stop-Loss SFX Engine (`蛋仔炒股王`).
- * - Zero runtime oscillators, zero `.preload`, zero `AudioContext.state` reads (100% Douyin SDK compliant).
+ * - Feed Cold-Start Optimized:
+ *   * Streams BGM via lightweight HTML `<audio>` (no blocking 16s decodeAudioData on Feed boot).
+ *   * Defers Feed SFX (`win`) raw-byte fetch until 180ms after first paint without creating AudioContext pre-gesture.
+ *   * Loads Detail-only `trade_loss.mp3` lazily from `./detail/assets/trade_loss.mp3` via `preloadDetail()`.
+ *   * Zero runtime oscillators, zero `.preload`, zero `AudioContext.state` reads (100% Douyin SDK compliant).
  */
 const MARKET_FILES = {
   bgm: './assets/market_bgm.mp3',
   win: './assets/trade_win.mp3',
-  loss: './assets/trade_loss.mp3',
+  loss: './detail/assets/trade_loss.mp3',
 };
 
-const MARKET_KEYS = ['win', 'loss', 'bgm'];
+const FEED_MARKET_KEYS = ['win'];
+const DETAIL_MARKET_KEYS = ['loss'];
 
 export function ensureMarketAudio(progress, sharedAudio) {
   if (progress._marketAudio) {
-    progress._marketAudio.preloadAll();
     return progress._marketAudio;
   }
 
@@ -23,15 +27,15 @@ export function ensureMarketAudio(progress, sharedAudio) {
   const htmlPools = Object.create(null);
   const lastPlayedAt = Object.create(null);
 
-  let bgmSource = null;
-  let bgmGainNode = null;
   let bgmHtml = null;
   let bgmWanted = false;
   let bgmVolume = 0.44;
   let interrupted = false;
   let hooksBound = false;
+  let feedWarmStarted = false;
 
   function getAc() {
+    if (!sharedAudio?.unlocked) return null;
     return sharedAudio?.getContext?.() || null;
   }
 
@@ -40,15 +44,6 @@ export function ensureMarketAudio(progress, sharedAudio) {
   }
 
   function stopBgmNodesOnly() {
-    if (bgmSource) {
-      try { bgmSource.stop(0); } catch (_) {}
-      try { bgmSource.disconnect(); } catch (_) {}
-      bgmSource = null;
-    }
-    if (bgmGainNode) {
-      try { bgmGainNode.disconnect(); } catch (_) {}
-      bgmGainNode = null;
-    }
     if (bgmHtml) {
       try { bgmHtml.pause(); } catch (_) {}
     }
@@ -93,7 +88,7 @@ export function ensureMarketAudio(progress, sharedAudio) {
     }
     if (htmlPools[key]) return;
     const list = [];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
       try { list.push(new Audio(url)); } catch (_) {}
     }
     if (list.length > 0) htmlPools[key] = { list, idx: 0 };
@@ -102,26 +97,20 @@ export function ensureMarketAudio(progress, sharedAudio) {
   function decodeKey(key, arr) {
     if (!arr || buffers[key] || decoding[key]) return;
     const ac = getAc();
-    if (!ac) return;
+    if (!ac || typeof ac.decodeAudioData !== 'function') return;
     decoding[key] = true;
     ac.decodeAudioData(arr.slice(0))
       .then((buf) => {
-        if (buf) {
-          buffers[key] = buf;
-          if (key === 'bgm' && bgmWanted && !bgmSource && !isMuted() && !interrupted) {
-            startBgmInternal();
-          }
-        }
+        if (buf) buffers[key] = buf;
       })
       .catch(() => {})
       .finally(() => { decoding[key] = false; });
   }
 
   function prefetchKey(key) {
-    warmHtml(key);
     if (buffers[key]) return;
     if (rawBytes[key]) {
-      decodeKey(key, rawBytes[key]);
+      if (sharedAudio?.unlocked) decodeKey(key, rawBytes[key]);
       return;
     }
     if (fetching[key] || typeof fetch !== 'function') return;
@@ -133,38 +122,28 @@ export function ensureMarketAudio(progress, sharedAudio) {
       .then((arr) => {
         if (!arr) return;
         rawBytes[key] = arr;
-        decodeKey(key, arr);
+        if (sharedAudio?.unlocked) decodeKey(key, arr);
       })
       .catch(() => {})
       .finally(() => { fetching[key] = false; });
   }
 
-  function preloadAll() {
+  function preloadFeed() {
     bindHooks();
-    for (let i = 0; i < MARKET_KEYS.length; i++) prefetchKey(MARKET_KEYS[i]);
+    if (feedWarmStarted && !sharedAudio?.unlocked) return;
+    feedWarmStarted = true;
+    for (let i = 0; i < FEED_MARKET_KEYS.length; i++) prefetchKey(FEED_MARKET_KEYS[i]);
+  }
+
+  function preloadDetail() {
+    bindHooks();
+    preloadFeed();
+    for (let i = 0; i < DETAIL_MARKET_KEYS.length; i++) prefetchKey(DETAIL_MARKET_KEYS[i]);
   }
 
   function startBgmInternal() {
     if (isMuted() || interrupted || !bgmWanted) return;
-    const ac = getAc();
-    if (ac && sharedAudio?.unlocked && buffers.bgm) {
-      if (bgmSource) return;
-      if (bgmHtml) { try { bgmHtml.pause(); } catch (_) {} }
-      try {
-        try { ac.resume(); } catch (_) {}
-        const src = ac.createBufferSource();
-        const g = ac.createGain();
-        src.buffer = buffers.bgm;
-        src.loop = true;
-        g.gain.value = bgmVolume;
-        src.connect(g);
-        g.connect(ac.destination);
-        src.start(0);
-        bgmSource = src;
-        bgmGainNode = g;
-        return;
-      } catch (_) {}
-    }
+    bindHooks();
     warmHtml('bgm');
     if (bgmHtml && bgmHtml.paused) {
       try {
@@ -180,11 +159,8 @@ export function ensureMarketAudio(progress, sharedAudio) {
     bgmWanted = true;
     bgmVolume = Math.max(0.1, Math.min(0.88, vol));
     if (isMuted()) { stopBgmNodesOnly(); return; }
-    if (bgmGainNode) { bgmGainNode.gain.value = bgmVolume; return; }
     if (bgmHtml && !bgmHtml.paused) {
       bgmHtml.volume = bgmVolume;
-      const ac = getAc();
-      if (ac && sharedAudio?.unlocked && buffers.bgm) startBgmInternal();
       return;
     }
     startBgmInternal();
@@ -206,7 +182,6 @@ export function ensureMarketAudio(progress, sharedAudio) {
     const clampedRate = Math.max(0.75, Math.min(1.60, rate));
     const ac = getAc();
     if (ac) {
-      try { ac.resume(); } catch (_) {}
       const buf = buffers[key];
       if (buf) {
         try {
@@ -239,8 +214,10 @@ export function ensureMarketAudio(progress, sharedAudio) {
     } catch (_) {}
   }
 
-  preloadAll();
-  const api = { preloadAll, ensureBgm, stopBgm, playSfx };
+  if (typeof window !== 'undefined') {
+    setTimeout(preloadFeed, 180);
+  }
+  const api = { preloadFeed, preloadDetail, preloadAll: preloadDetail, ensureBgm, stopBgm, playSfx };
   progress._marketAudio = api;
   return api;
 }
