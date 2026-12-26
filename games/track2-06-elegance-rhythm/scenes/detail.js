@@ -38,28 +38,278 @@ const KEY_LABELS = ['左键 ♪', '中键 ♫', '右键 ♬'];
 const Z_FAR = 2.68;
 const Z_NEAR = 1.0;
 
+function makeSnakePath(lanes, dur) {
+  if (!lanes || lanes.length < 2) {
+    const ln = lanes && lanes.length === 1 ? lanes[0] : 1;
+    return { path: [{ dt: 0, lane: ln }, { dt: dur, lane: ln }], bendTimes: [] };
+  }
+  if (lanes.length === 2) {
+    const [a, b] = lanes;
+    const tHold1 = +(dur * 0.28).toFixed(3);
+    const tBendEnd = +(dur * 0.68).toFixed(3);
+    return {
+      path: [
+        { dt: 0, lane: a },
+        { dt: tHold1, lane: a },
+        { dt: tBendEnd, lane: b },
+        { dt: dur, lane: b },
+      ],
+      bendTimes: [tBendEnd],
+    };
+  }
+  const [a, b, c] = lanes;
+  const t1 = +(dur * 0.16).toFixed(3);
+  const t2 = +(dur * 0.44).toFixed(3);
+  const t3 = +(dur * 0.58).toFixed(3);
+  const t4 = +(dur * 0.84).toFixed(3);
+  return {
+    path: [
+      { dt: 0, lane: a },
+      { dt: t1, lane: a },
+      { dt: t2, lane: b },
+      { dt: t3, lane: b },
+      { dt: t4, lane: c },
+      { dt: dur, lane: c },
+    ],
+    bendTimes: [t2, t4],
+  };
+}
+
+function getSnakeLaneAt(note, tSec) {
+  const path = note && note.path;
+  if (!path || path.length === 0) return note ? note.lane : 1;
+  const dt = clamp(tSec - note.time, 0, note.dur || 0.001);
+  if (dt <= path[0].dt) return path[0].lane;
+  for (let i = 1; i < path.length; i++) {
+    if (dt <= path[i].dt) {
+      const p0 = path[i - 1];
+      const p1 = path[i];
+      const span = Math.max(0.0001, p1.dt - p0.dt);
+      return p0.lane + (p1.lane - p0.lane) * ((dt - p0.dt) / span);
+    }
+  }
+  return path[path.length - 1].lane;
+}
+
+function enrichChartWithPatterns(rawChart, isMaster) {
+  const src = rawChart.map((n) => ({ ...n }));
+  const out = [];
+  let snakeCount = 0;
+  let flickCount = 0;
+  let chordCount = 0;
+  let rapidCount = 0;
+
+  const twoLaneSnakes = [
+    [0, 1],
+    [2, 1],
+    [1, 2],
+    [1, 0],
+    [0, 1],
+    [2, 1],
+  ];
+  const threeLaneSnakes = [
+    [0, 1, 2],
+    [2, 1, 0],
+    [0, 1, 0],
+    [2, 1, 2],
+    [1, 0, 1],
+    [1, 2, 1],
+  ];
+
+  for (let i = 0; i < src.length; i++) {
+    const n = src[i];
+    const nextN = i + 1 < src.length ? src[i + 1] : null;
+    const prevOut = out.length > 0 ? out[out.length - 1] : null;
+    const prevEnd = prevOut ? (prevOut.time + (prevOut.dur || 0)) : -99;
+    const prevGap = n.time - prevEnd;
+    const nextGap = nextN ? (nextN.time - n.time) : 2.2;
+
+    // 1. Opening Signature Showcase (first 30s) — experience flick, snake-bend, chord & rapid right away!
+    if (Math.abs(n.time - 2.585) < 0.03 && nextGap >= 0.55) {
+      out.push({ ...n, type: 'flick', lane: 2, slideDir: -1 });
+      flickCount++;
+      continue;
+    }
+    if (Math.abs(n.time - 3.835) < 0.03) {
+      // In Master mode, merge beat 3.835 + 4.460 into ONE beat-locked 0->1 snake!
+      let skipNext = false;
+      let dur = 0.96;
+      if (isMaster && nextN && Math.abs(nextN.time - 4.460) < 0.03) {
+        const afterNext = i + 2 < src.length ? src[i + 2].time : n.time + 1.5;
+        dur = Math.min(0.98, afterNext - n.time - 0.24);
+        skipNext = true;
+      } else {
+        dur = Math.min(0.96, nextGap - 0.24);
+      }
+      if (dur >= 0.65) {
+        const sp = makeSnakePath([0, 1], dur);
+        out.push({
+          ...n,
+          lane: 0,
+          type: 'snake',
+          dur,
+          path: sp.path,
+          bendTimes: sp.bendTimes,
+          cue: '〰️ 长按画折线 · 按住左键顺折线滑到中键!',
+        });
+        snakeCount++;
+        if (skipNext) i++;
+        continue;
+      }
+    }
+    if (Math.abs(n.time - 6.335) < 0.03 && nextGap >= 0.55) {
+      out.push({ ...n, type: 'flick', lane: 1, slideDir: 1 });
+      flickCount++;
+      continue;
+    }
+    if (Math.abs(n.time - 7.585) < 0.03) {
+      let skipNext = false;
+      let dur = 0.96;
+      if (isMaster && nextN && Math.abs(nextN.time - 8.210) < 0.03) {
+        const afterNext = i + 2 < src.length ? src[i + 2].time : n.time + 1.5;
+        dur = Math.min(0.98, afterNext - n.time - 0.24);
+        skipNext = true;
+      } else {
+        dur = Math.min(0.96, nextGap - 0.24);
+      }
+      if (dur >= 0.65) {
+        const sp = makeSnakePath([2, 1], dur);
+        out.push({ ...n, lane: 2, type: 'snake', dur, path: sp.path, bendTimes: sp.bendTimes });
+        snakeCount++;
+        if (skipNext) i++;
+        continue;
+      }
+    }
+    if (Math.abs(n.time - 8.835) < 0.03 && nextGap >= 0.55 && prevGap >= 0.22) {
+      out.push({ ...n, type: 'chord', lane: 0, pairLane: 2, cue: '✨ 双键黄金和弦 · 点亮双轨星光!' });
+      chordCount++;
+      continue;
+    }
+
+    // 2. Transform Hold Notes (Easy + Master) into Snake 折线 (2-bend & 3-bend S-curve) & Rapid Star Drums!
+    if (n.type === 'hold' && n.dur > 0) {
+      const safeDur = Math.min(Math.max(n.dur, 0.94), nextGap - 0.20);
+      // Final curtain-call long hold -> celebratory sweeping 0->1->2 golden snake!
+      if (n.time >= 205.0 && safeDur >= 0.80) {
+        const sp = makeSnakePath([0, 1, 2], safeDur);
+        out.push({ ...n, lane: 0, type: 'snake', dur: safeDur, path: sp.path, bendTimes: sp.bendTimes });
+        snakeCount++;
+        continue;
+      }
+      if (safeDur >= 0.66) {
+        const slot = (snakeCount + rapidCount) % 5;
+        if ((slot === 3 || Math.abs(n.time - 25.085) < 0.05) && n.time >= 22 && safeDur >= 0.72) {
+          // Climax Staccato Rapid Star Drum!
+          const rDur = Math.min(0.92, safeDur);
+          out.push({
+            ...n,
+            type: 'rapid',
+            dur: rDur,
+            hitsTarget: isMaster ? 5 : 4,
+            cue: n.cue || (rapidCount === 0 ? '⭐ 高潮连打星键 · 狂点音符拉满连击!' : ''),
+          });
+          rapidCount++;
+          continue;
+        }
+        if (slot !== 4) {
+          const useThree = (n.time >= 14.5 && (snakeCount % 2 === 0 || n.time >= 60)) && safeDur >= 0.84;
+          const seq = useThree
+            ? threeLaneSnakes[snakeCount % threeLaneSnakes.length]
+            : twoLaneSnakes[snakeCount % twoLaneSnakes.length];
+          const sp = makeSnakePath(seq, safeDur);
+          out.push({
+            ...n,
+            lane: seq[0],
+            type: 'snake',
+            dur: safeDur,
+            path: sp.path,
+            bendTimes: sp.bendTimes,
+          });
+          snakeCount++;
+          continue;
+        }
+      }
+      out.push(n);
+      continue;
+    }
+
+    // 3. Weave beat-locked merged Snakes (单折 & S形双折) & Rapid Star Drums across Acts 1/2/3 in BOTH Easy & Master!
+    if (n.type === 'tap' && n.time > 14 && n.time < 201 && prevGap >= 0.24 && nextN && nextN.type === 'tap' && !nextN.cue) {
+      const afterNext = i + 2 < src.length ? src[i + 2] : null;
+      const mergeSpan = afterNext ? (afterNext.time - n.time) : 1.3;
+      const stride = isMaster ? 17 : 15;
+      if (i % stride === 6 && mergeSpan >= 1.12 && mergeSpan <= 1.55) {
+        const dur = Math.min(1.00, mergeSpan - 0.22);
+        if ((snakeCount + rapidCount) % 4 === 3 && n.time >= 24) {
+          out.push({
+            ...n,
+            type: 'rapid',
+            dur: Math.min(0.90, dur),
+            hitsTarget: isMaster ? 5 : 4,
+            cue: rapidCount === 0 ? '⭐ 高潮连打星键 · 狂点音符拉满连击!' : '',
+          });
+          rapidCount++;
+        } else {
+          const seq = n.time >= 45
+            ? threeLaneSnakes[snakeCount % threeLaneSnakes.length]
+            : twoLaneSnakes[snakeCount % twoLaneSnakes.length];
+          const sp = makeSnakePath(seq, dur);
+          out.push({ ...n, lane: seq[0], type: 'snake', dur, path: sp.path, bendTimes: sp.bendTimes });
+          snakeCount++;
+        }
+        i++; // consumed merged next beat cleanly!
+        continue;
+      }
+    }
+
+    // 4. Musical Accents across the full 03:29 track: Directional Flicks (◀/▶) & Twin-Key Golden Chords!
+    if (n.type === 'tap' && n.time > 11 && prevGap >= 0.44 && nextGap >= 0.54) {
+      const barPhase = ((n.time - CROATIAN_PHASE_T0) % (CROATIAN_BEAT_SEC * 4) + CROATIAN_BEAT_SEC * 4) % (CROATIAN_BEAT_SEC * 4);
+      const isDownbeat = barPhase < 0.08 || barPhase > CROATIAN_BEAT_SEC * 4 - 0.08;
+      if (isDownbeat && i % 6 === 0) {
+        const pairLane = n.lane === 0 ? 2 : (n.lane === 2 ? 0 : (chordCount % 2 === 0 ? 2 : 0));
+        out.push({ ...n, type: 'chord', pairLane });
+        chordCount++;
+        continue;
+      }
+      if (i % 8 === 4) {
+        const slideDir = n.lane === 0 ? 1 : (n.lane === 2 ? -1 : (flickCount % 2 === 0 ? 1 : -1));
+        out.push({ ...n, type: 'flick', slideDir });
+        flickCount++;
+        continue;
+      }
+    }
+
+    out.push(n);
+  }
+  return out;
+}
+
+const ENHANCED_EASY_3K = enrichChartWithPatterns(CROATIAN_EASY_3K, false);
+const ENHANCED_MASTER_3K = enrichChartWithPatterns(CROATIAN_MASTER_3K, true);
+
 const DIFF_PRESETS = {
   easy: {
     id: 'easy',
-    label: `🎹 舒缓跟拍 (${CROATIAN_EASY_3K.length}音)`,
+    label: `🎹 舒缓跟拍 (${ENHANCED_EASY_3K.length}音)`,
     leadSec: 1.85,
-    perfectWin: 0.130,
-    greatWin: 0.215,
-    goodWin: 0.285,
-    missAfter: 0.290,
+    perfectWin: 0.135,
+    greatWin: 0.220,
+    goodWin: 0.290,
+    missAfter: 0.295,
     goodKeepsCombo: true,
-    chart: CROATIAN_EASY_3K,
+    chart: ENHANCED_EASY_3K,
   },
   master: {
     id: 'master',
-    label: `🔥 钢琴进阶 (${CROATIAN_MASTER_3K.length}音)`,
+    label: `🔥 钢琴进阶 (${ENHANCED_MASTER_3K.length}音)`,
     leadSec: 1.48,
-    perfectWin: 0.105,
-    greatWin: 0.185,
-    goodWin: 0.250,
-    missAfter: 0.255,
+    perfectWin: 0.110,
+    greatWin: 0.190,
+    goodWin: 0.255,
+    missAfter: 0.260,
     goodKeepsCombo: false,
-    chart: CROATIAN_MASTER_3K,
+    chart: ENHANCED_MASTER_3K,
   },
 };
 
@@ -524,11 +774,13 @@ export function createDetail(progress, bridge) {
   let comboPop = 0;
   let stageBanner = { text: '', color: '#FDE047', timer: 0 };
 
-  // Note states: 0 = pending, 1 = holding, 2 = hit/done, 3 = missed
+  // Note states: 0 = pending, 1 = holding/active(hold|snake|rapid), 2 = hit/done, 3 = missed
   let activeChart = DIFF_PRESETS[diffKey].chart;
   let noteStates = new Uint8Array(activeChart.length);
   let holdTickTimers = new Float32Array(activeChart.length);
   let holdElapsed = new Float32Array(activeChart.length);
+  let snakeBendPassed = new Uint8Array(activeChart.length);
+  let rapidHits = new Uint8Array(activeChart.length);
 
   // 3-Lane visual & pointer state
   const laneFlash = [0, 0, 0];
@@ -536,7 +788,7 @@ export function createDetail(progress, bridge) {
   const laneKeyPress = [0, 0, 0];
   const laneHitPop = [0, 0, 0];
   const laneMissFlash = [0, 0, 0];
-  const activePointers = new Map(); // pointerId -> { lane, lastX }
+  const activePointers = new Map(); // pointerId -> { lane, laneFloat, startX, lastX }
 
   // Scheduled golden glissando cascade steps [{ timeLeft, lane }]
   const glissQueue = [];
@@ -544,12 +796,12 @@ export function createDetail(progress, bridge) {
   // Single Rotating Hero Eggy on Upper Golden Concert Spotlight Turntable (ZERO key/note occlusion!)
   let dancerIdx = 0;
   let hitsSinceSwap = 0;
-  let runnerLane = 1;       // Target lane 0 | 1 | 2 mapped onto upper stage podium
+  let runnerLane = 1;       // Target lane 0..2 mapped onto upper stage podium (supports smooth float for snake!)
   let runnerPosLane = 1.0;  // Smooth spring-interpolated stage coordinate [0..2]
   let runnerVelLane = 0;
   let runnerJump = 0;       // 0..1 celebratory leap on hits
   let runnerPoseTimer = 0;  // Holds celebratory dance pose right after tapping
-  let runnerSpinTimer = 0;  // Full spin flourish on glissando / swap / FEVER
+  let runnerSpinTimer = 0;  // Full spin flourish on glissando / swap / FEVER / snake bend
   let swapAnim = 0;         // 1..0 elastic pop-in animation when swapping Eggies
   let swapBeamTimer = 0;    // Vertical spotlight pillar when swapping Eggies
   let stageFlash = 0;
@@ -625,6 +877,16 @@ export function createDetail(progress, bridge) {
     return { x0, x1, cx: (x0 + x1) * 0.5, w: laneW };
   }
 
+  // Continuous lane coordinate [0..2] for smooth 3D folded snake ribbons!
+  function laneEdgesAtFloat(laneFloat, proj, m) {
+    const leftEdge = m.cx - proj.halfW;
+    const laneW = (proj.halfW * 2) / LANE_COUNT;
+    const clampedF = clamp(laneFloat, 0, LANE_COUNT - 1);
+    const x0 = leftEdge + clampedF * laneW;
+    const x1 = x0 + laneW;
+    return { x0, x1, cx: (x0 + x1) * 0.5, w: laneW };
+  }
+
   function runnerXAt(laneFloat, m) {
     const stageSpan = Math.min(76, m.topHalfW * 0.96);
     return m.cx + (laneFloat - 1.0) * stageSpan;
@@ -639,6 +901,12 @@ export function createDetail(progress, bridge) {
     const left = m.cx - m.botHalfW;
     const rel = (px - left) / Math.max(1, m.botHalfW * 2);
     return clamp(Math.floor(rel * LANE_COUNT), 0, LANE_COUNT - 1);
+  }
+
+  function xToLaneFloat(px, m) {
+    const left = m.cx - m.botHalfW;
+    const laneW = Math.max(1, (m.botHalfW * 2) / LANE_COUNT);
+    return clamp((px - left) / laneW - 0.5, 0, LANE_COUNT - 1);
   }
 
   function spawnNoteSparks(cx, cy, count = 10, goldFocus = false) {
@@ -718,14 +986,19 @@ export function createDetail(progress, bridge) {
     }
   }
 
-  function playPianoHitSfx(lane, ntype, tier) {
-    const rate = currentAct === 3 ? 1.0595 : 1.0; // +1 semitone in Act 3 C# minor!
-    if (ntype === 'gliss') {
-      croatianAudio.playSfx('tap_flourish', 0.60, rate, 8);
+  function playPianoHitSfx(lane, ntype, tier, extraRate = 1.0) {
+    const baseRate = (currentAct === 3 ? 1.0595 : 1.0) * extraRate; // +1 semitone in Act 3 C# minor!
+    if (ntype === 'gliss' || ntype === 'flick' || ntype === 'snake_bend') {
+      croatianAudio.playSfx('tap_flourish', 0.60, baseRate, 8);
+      return;
+    }
+    if (ntype === 'chord') {
+      croatianAudio.playSfx('tap_flourish', 0.48, baseRate * 1.02, 8);
+      croatianAudio.playSfx('tap_snap', 0.50, baseRate, 8);
       return;
     }
     const key = lane === 0 ? 'tap_clap' : (lane === 1 ? 'tap_snap' : 'tap_brush');
-    croatianAudio.playSfx(key, tier === 'PERFECT' ? 0.54 : 0.42, rate, 8);
+    croatianAudio.playSfx(key, tier === 'PERFECT' ? 0.54 : 0.42, baseRate, 8);
   }
 
   function showCenterJudge(text, color, border, sub = '') {
@@ -745,9 +1018,14 @@ export function createDetail(progress, bridge) {
     juice.slash((e0.cx + e1.cx) * 0.5, m.judgeY, step * 0.08, Math.abs(e1.cx - e0.cx) + 95, '#FEF08A', 10, true);
   }
 
-  function awardHit(noteIdx, tier, m, isHoldTick = false, isGliss = false, timingOffsetSec = 0) {
+  function awardHit(noteIdx, tier, m, isHoldTick = false, isGliss = false, timingOffsetSec = 0, customSub = '') {
     const note = activeChart[noteIdx];
-    const lane = note.lane;
+    const isSnake = note.type === 'snake';
+    const isFlick = note.type === 'flick';
+    const isChord = note.type === 'chord' && typeof note.pairLane === 'number';
+    const isRapid = note.type === 'rapid';
+    const laneFloat = isSnake ? getSnakeLaneAt(note, songTime) : note.lane;
+    const lane = clamp(Math.round(laneFloat), 0, LANE_COUNT - 1);
     const preset = getPreset();
 
     if (tier === 'PERFECT') perfectCount++;
@@ -764,7 +1042,8 @@ export function createDetail(progress, bridge) {
 
     let justEnteredFever = false;
     if (feverTimer <= 0) {
-      feverGauge = clamp(feverGauge + (isHoldTick ? 0.06 : (isGliss ? 0.24 : 0.125)), 0, 1);
+      const gain = isHoldTick ? 0.06 : (isGliss ? 0.24 : (isChord || isFlick || isSnake ? 0.16 : 0.125));
+      feverGauge = clamp(feverGauge + gain, 0, 1);
       if (feverGauge >= 1) {
         feverGauge = 0;
         feverTimer = 7.0;
@@ -777,20 +1056,34 @@ export function createDetail(progress, bridge) {
     const isFever = feverTimer > 0;
     const feverMult = isFever ? 2 : 1;
     const basePts = isHoldTick
-      ? 180
-      : (isGliss ? 460 : (tier === 'PERFECT' ? 350 : (tier === 'GREAT' ? 240 : 150)));
+      ? (isSnake ? 210 : 180)
+      : (isGliss
+        ? 460
+        : (isChord
+          ? 480
+          : (isFlick
+            ? 420
+            : (tier === 'PERFECT' ? 350 : (tier === 'GREAT' ? 240 : 150)))));
     score += Math.round((basePts + Math.min(combo, 90) * 16) * feverMult);
 
     laneFlash[lane] = 1.0;
-    laneFlashGold[lane] = isGliss || isFever;
+    laneFlashGold[lane] = isGliss || isChord || isFlick || isSnake || isFever;
     laneHitPop[lane] = 1.0;
+    if (isChord) {
+      laneFlash[note.pairLane] = 1.0;
+      laneFlashGold[note.pairLane] = true;
+      laneHitPop[note.pairLane] = 1.0;
+    }
 
     const projJ = projectNorm(1.0, m);
-    const edge = laneEdgesAt(lane, projJ, m);
+    const edge = isSnake ? laneEdgesAtFloat(laneFloat, projJ, m) : laneEdgesAt(lane, projJ, m);
 
     if (!isHoldTick) {
       playPianoHitSfx(lane, isGliss ? 'gliss' : note.type, tier);
-      moveRunnerToLane(lane, m, true, isGliss, isFever);
+      moveRunnerToLane(laneFloat, m, true, isGliss || isFlick || isChord, isFever);
+      if (isChord) {
+        spawnStageOrb(note.pairLane, true, true);
+      }
 
       // Rotate to next solo Eggy dancer with flashy swap spectacle every 10 hits (or on golden glissando)!
       hitsSinceSwap++;
@@ -806,20 +1099,45 @@ export function createDetail(progress, bridge) {
         juice.burst(edge.cx, m.judgeY, 18, ['#FDE047', '#FFFBEB', '#F59E0B', '#FB7185'], 290, 7.5);
         juice.punch(5.5, toLane > lane ? 1 : -1, 0.35, 0.014);
         spawnNoteSparks(edge.cx, m.judgeY - 22, 12, true);
+      } else if (isFlick) {
+        const dir = note.slideDir || 1;
+        juice.slash(edge.cx, m.judgeY, dir * 0.24, 136, '#FB923C', 9.0, true);
+        juice.ring(edge.cx, m.judgeY, 64, '#FB923C');
+        juice.burst(edge.cx, m.judgeY, 14, ['#FB923C', '#FDE047', '#FFFBEB', '#F97316'], 270, 6.8);
+        juice.punch(4.5, dir, -0.2, 0.011);
+        spawnNoteSparks(edge.cx, m.judgeY - 18, 9, true);
+      } else if (isChord) {
+        const ePair = laneEdgesAt(note.pairLane, projJ, m);
+        const midX = (edge.cx + ePair.cx) * 0.5;
+        juice.slash(midX, m.judgeY, 0, Math.abs(ePair.cx - edge.cx) + 88, '#FDE047', 8.5, true);
+        juice.ring(edge.cx, m.judgeY, 58, '#FDE047');
+        juice.ring(ePair.cx, m.judgeY, 58, '#FDE047');
+        juice.burst(edge.cx, m.judgeY, 11, ['#FDE047', '#FFFBEB', '#F59E0B'], 250, 6.6);
+        juice.burst(ePair.cx, m.judgeY, 11, ['#FDE047', '#FFFBEB', '#F59E0B'], 250, 6.6);
+        juice.punch(4.8, 0, 1, 0.012);
+        spawnNoteSparks(midX, m.judgeY - 20, 10, true);
+      } else if (isRapid) {
+        juice.ring(edge.cx, m.judgeY, 66, '#F43F5E');
+        juice.burst(edge.cx, m.judgeY, 15, ['#F43F5E', '#FDE047', '#FFFBEB', '#FB7185'], 265, 6.8);
+        juice.punch(4.0, 0, 1, 0.010);
+        spawnNoteSparks(edge.cx, m.judgeY - 18, 9, true);
       } else {
         const laneMainCol = lane === 0 ? '#00E5FF' : (lane === 1 ? '#F472B6' : '#C084FC');
+        const mainAccent = isSnake ? '#22D3EE' : (note.type === 'hold' ? '#34D399' : (isFever ? '#FDE047' : laneMainCol));
         if (tier === 'PERFECT') {
-          juice.slash(edge.cx, m.judgeY, 0, 96, isFever ? '#FEF08A' : '#FFFFFF', 6.5, true);
+          juice.slash(edge.cx, m.judgeY, 0, 96, isFever || isSnake ? '#FEF08A' : '#FFFFFF', 6.5, true);
           juice.punch(3.0, 0, 1, 0.008);
         }
-        juice.ring(edge.cx, m.judgeY, note.type === 'hold' ? 58 : 50, note.type === 'hold' ? '#34D399' : (isFever ? '#FDE047' : laneMainCol));
+        juice.ring(edge.cx, m.judgeY, (note.type === 'hold' || isSnake) ? 60 : 50, mainAccent);
         juice.burst(
           edge.cx,
           m.judgeY,
-          11,
-          note.type === 'hold'
-            ? ['#34D399', '#A7F3D0', '#FDE047', '#FFFFFF']
-            : (isFever ? ['#FDE047', '#FEF08A', '#38BDF8', '#FFFFFF'] : [laneMainCol, '#FFFBEB', '#FDE047']),
+          12,
+          isSnake
+            ? ['#22D3EE', '#FDE047', '#A5F3FC', '#FFFFFF']
+            : (note.type === 'hold'
+              ? ['#34D399', '#A7F3D0', '#FDE047', '#FFFFFF']
+              : (isFever ? ['#FDE047', '#FEF08A', '#38BDF8', '#FFFFFF'] : [laneMainCol, '#FFFBEB', '#FDE047'])),
           240,
           6.2,
         );
@@ -843,19 +1161,35 @@ export function createDetail(progress, bridge) {
         }
       }
     } else {
-      runnerLane = lane;
+      runnerLane = laneFloat;
       runnerPoseTimer = Math.max(runnerPoseTimer, 0.25);
-      juice.burst(edge.cx, m.judgeY, 5, ['#34D399', '#A7F3D0', '#FEF08A'], 180, 5.0);
+      juice.burst(
+        edge.cx,
+        m.judgeY,
+        6,
+        isSnake ? ['#22D3EE', '#FDE047', '#FFFBEB'] : ['#34D399', '#A7F3D0', '#FEF08A'],
+        190,
+        5.2,
+      );
     }
 
     let timingHint = '';
-    if (!isHoldTick && !isGliss && tier !== 'PERFECT' && Math.abs(timingOffsetSec) > 0.055) {
+    if (!isHoldTick && !isGliss && !isFlick && !isChord && !isRapid && tier !== 'PERFECT' && Math.abs(timingOffsetSec) > 0.055) {
       timingHint = timingOffsetSec < 0 ? '⚡ 偏快一点' : '⏳ 偏慢一点';
     }
 
-    const subText = isGliss
+    const defaultSub = isGliss
       ? (isFever ? '✨ 黄金刮奏 ×2!' : '✨ 黄金钢琴刮奏!')
-      : (timingHint || (isFever ? 'FEVER ×2' : ''));
+      : (isFlick
+        ? (note.slideDir < 0 ? '⚡ 左滑华彩!' : '⚡ 右滑华彩!')
+        : (isChord
+          ? '✨ 双键黄金和弦!'
+          : (isSnake && !isHoldTick
+            ? '〰️ 顺折线滑动!'
+            : (isRapid && !isHoldTick
+              ? '⭐ 狂点连打!'
+              : (timingHint || (isFever ? 'FEVER ×2' : ''))))));
+    const subText = customSub || defaultSub;
 
     if (tier === 'PERFECT') showCenterJudge('PERFECT', '#FDE047', '#FFFBEB', subText);
     else if (tier === 'GREAT') showCenterJudge('GREAT', '#34D399', '#ECFDF5', subText);
@@ -902,6 +1236,8 @@ export function createDetail(progress, bridge) {
     noteStates = new Uint8Array(activeChart.length);
     holdTickTimers = new Float32Array(activeChart.length);
     holdElapsed = new Float32Array(activeChart.length);
+    snakeBendPassed = new Uint8Array(activeChart.length);
+    rapidHits = new Uint8Array(activeChart.length);
 
     songTime = 0;
     finishTimer = 0;
@@ -942,9 +1278,9 @@ export function createDetail(progress, bridge) {
     centerJudge = { text: '', sub: '', color: '#FDE047', border: '#FFFBEB', timer: 0, pop: 0 };
     comboPop = 0;
     stageBanner = {
-      text: `✨ 【${getCurrentDancer().name}】就位聚光舞台 · 按下琴键点亮光束领舞!`,
+      text: `✨ 【${getCurrentDancer().name}】登场 · 点按 / 轻滑 / 长按画折线 / 双键和弦!`,
       color: '#92400E',
-      timer: 2.2,
+      timer: 2.3,
     };
     activePointers.clear();
     sparks.length = 0;
@@ -975,6 +1311,72 @@ export function createDetail(progress, bridge) {
     return activePointers.size > 0;
   }
 
+  function getMinPointerDistToLane(targetLaneFloat) {
+    let best = Infinity;
+    for (const info of activePointers.values()) {
+      const d = Math.abs(info.laneFloat - targetLaneFloat);
+      if (d < best) best = d;
+    }
+    return best;
+  }
+
+  function pumpActiveRapid(m) {
+    for (let i = 0; i < activeChart.length; i++) {
+      if (noteStates[i] !== 1) continue;
+      const n = activeChart[i];
+      if (n.type !== 'rapid') continue;
+      rapidHits[i] = Math.min(25, rapidHits[i] + 1);
+      const cnt = rapidHits[i];
+      const isFever = feverTimer > 0;
+      combo++;
+      if (combo > maxCombo) maxCombo = combo;
+      comboPop = 1.0;
+      score += Math.round((150 + cnt * 28) * (isFever ? 2 : 1));
+      laneFlash[n.lane] = 1.0;
+      laneFlashGold[n.lane] = true;
+      laneHitPop[n.lane] = 1.0;
+      moveRunnerToLane(n.lane, m, true, cnt >= (n.hitsTarget || 4), isFever);
+      playPianoHitSfx(n.lane, 'rapid', 'PERFECT', 1.0 + Math.min(0.32, cnt * 0.055));
+      const projJ = projectNorm(1.0, m);
+      const edge = laneEdgesAt(n.lane, projJ, m);
+      juice.ring(edge.cx, m.judgeY, 54 + Math.min(34, cnt * 7), '#FDE047');
+      juice.burst(edge.cx, m.judgeY, 10, ['#F43F5E', '#FDE047', '#FFFBEB', '#FB7185'], 260, 6.2);
+      juice.punch(3.5, 0, -1, 0.008);
+      spawnNoteSparks(edge.cx, m.judgeY - 16, 6, true);
+      const reached = cnt >= (n.hitsTarget || 4);
+      showCenterJudge(reached ? 'MAX!!' : 'PERFECT', '#FDE047', '#FFFBEB', `⭐ 星键连打 ×${cnt}!`);
+      return true;
+    }
+    return false;
+  }
+
+  function trySwipeFlick(swipeDir, px, m) {
+    const preset = getPreset();
+    let bestIdx = -1;
+    let bestAbs = Infinity;
+    for (let i = 0; i < activeChart.length; i++) {
+      if (noteStates[i] !== 0) continue;
+      const n = activeChart[i];
+      if (n.type !== 'flick' && n.type !== 'gliss') continue;
+      const diff = Math.abs(n.time - songTime);
+      if (diff > preset.greatWin * 1.15) continue;
+      if (n.type === 'flick' && n.slideDir && n.slideDir !== swipeDir) continue;
+      if (diff < bestAbs) {
+        bestAbs = diff;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx < 0) return false;
+    const hitNote = activeChart[bestIdx];
+    noteStates[bestIdx] = 2;
+    if (hitNote.type === 'gliss') {
+      awardHit(bestIdx, 'PERFECT', m, false, true, songTime - hitNote.time);
+    } else {
+      awardHit(bestIdx, 'PERFECT', m, false, false, songTime - hitNote.time, swipeDir < 0 ? '⚡ 华丽左滑!' : '⚡ 华丽右滑!');
+    }
+    return true;
+  }
+
   function tryHitLane(targetLane, px, isSweep, m) {
     const preset = getPreset();
     const maxWin = preset.goodWin;
@@ -990,9 +1392,11 @@ export function createDetail(progress, bridge) {
 
       if (n.type === 'gliss') {
         if (!isSweep && n.lane !== targetLane && Math.abs(n.lane - targetLane) > 1) continue;
+      } else if (n.type === 'chord') {
+        if (n.lane !== targetLane && n.pairLane !== targetLane) continue;
       } else {
         if (n.lane !== targetLane) continue;
-        if (isSweep && diff > preset.perfectWin * 1.15) continue;
+        if (isSweep && n.type !== 'flick' && diff > preset.perfectWin * 1.15) continue;
       }
 
       if (diff < bestAbs) {
@@ -1011,7 +1415,7 @@ export function createDetail(progress, bridge) {
           for (let i = 0; i < activeChart.length; i++) {
             if (noteStates[i] !== 0) continue;
             const n = activeChart[i];
-            if (n.lane !== adj) continue;
+            if (n.lane !== adj && n.pairLane !== adj) continue;
             const diff = Math.abs(n.time - songTime);
             if (diff <= preset.greatWin && diff < bestAbs) {
               bestAbs = diff;
@@ -1035,19 +1439,25 @@ export function createDetail(progress, bridge) {
 
     const hitNote = activeChart[bestIdx];
     const isGliss = hitNote.type === 'gliss';
+    const isFlick = hitNote.type === 'flick';
     const signedOffset = songTime - hitNote.time;
     let tier = 'GOOD';
-    if (bestAbs <= preset.perfectWin || (isGliss && (isSweep || bestAbs <= preset.greatWin))) {
+    if (bestAbs <= preset.perfectWin || ((isGliss || isFlick) && (isSweep || bestAbs <= preset.greatWin))) {
       tier = 'PERFECT';
     } else if (bestAbs <= preset.greatWin) {
       tier = 'GREAT';
     }
 
-    if (hitNote.type === 'hold' && hitNote.dur > 0) {
+    if ((hitNote.type === 'hold' || hitNote.type === 'snake') && hitNote.dur > 0) {
       noteStates[bestIdx] = 1;
       holdElapsed[bestIdx] = 0;
       holdTickTimers[bestIdx] = 0;
+      snakeBendPassed[bestIdx] = 0;
       awardHit(bestIdx, tier, m, false, false, signedOffset);
+    } else if (hitNote.type === 'rapid' && hitNote.dur > 0) {
+      noteStates[bestIdx] = 1;
+      rapidHits[bestIdx] = 1;
+      awardHit(bestIdx, tier, m, false, false, signedOffset, '⭐ 星键连打 ×1!');
     } else {
       noteStates[bestIdx] = 2;
       awardHit(bestIdx, tier, m, false, isGliss, signedOffset);
@@ -1125,8 +1535,13 @@ export function createDetail(progress, bridge) {
       }
 
       const lane = xToLane(pt.x, m);
-      activePointers.set(pt.id ?? 0, { lane, lastX: pt.x });
+      const laneFloat = xToLaneFloat(pt.x, m);
+      activePointers.set(pt.id ?? 0, { lane, laneFloat, startX: pt.x, lastX: pt.x });
       laneKeyPress[lane] = 1.0;
+
+      // If a climax rapid star drum is active on the judge line, every tap pumps it!
+      if (pumpActiveRapid(m)) return;
+
       tryHitLane(lane, pt.x, false, m);
       return;
     }
@@ -1137,14 +1552,25 @@ export function createDetail(progress, bridge) {
       const info = activePointers.get(pid);
       if (!info) return;
 
+      const stepDx = pt.x - info.lastX;
+      const totalDx = pt.x - info.startX;
       const lane = xToLane(pt.x, m);
+      info.laneFloat = xToLaneFloat(pt.x, m);
       info.lastX = pt.x;
+
+      if (Math.abs(stepDx) >= 12 || Math.abs(totalDx) >= 22) {
+        const swipeDir = Math.abs(stepDx) >= 6 ? Math.sign(stepDx) : Math.sign(totalDx);
+        if (swipeDir !== 0 && trySwipeFlick(swipeDir, pt.x, m)) {
+          info.startX = pt.x;
+        }
+      }
+
       if (lane !== info.lane) {
         info.lane = lane;
         laneKeyPress[lane] = 1.0;
         laneFlash[lane] = Math.max(laneFlash[lane], 0.82);
         laneFlashGold[lane] = true;
-        moveRunnerToLane(lane, m, false, false, false);
+        moveRunnerToLane(info.laneFloat, m, false, false, false);
         tryHitLane(lane, pt.x, true, m);
       }
       return;
@@ -1295,7 +1721,81 @@ export function createDetail(progress, bridge) {
 
       if (st === 1) {
         const endT = n.time + n.dur;
+
+        if (n.type === 'rapid') {
+          laneFlash[n.lane] = 0.92;
+          laneFlashGold[n.lane] = true;
+          if (songTime >= endT - 0.03) {
+            noteStates[i] = 2;
+            const hits = Math.max(1, rapidHits[i]);
+            awardHit(i, 'PERFECT', m, false, false, 0, `⭐ 连打×${hits} 华丽收尾!`);
+          }
+          continue;
+        }
+
+        const isSnake = n.type === 'snake';
         const keepAlive = isAnyFingerPressed();
+
+        if (isSnake) {
+          const curLaneF = getSnakeLaneAt(n, songTime);
+          const nearLane = clamp(Math.round(curLaneF), 0, LANE_COUNT - 1);
+          const fingerDist = getMinPointerDistToLane(curLaneF);
+          const wellTracked = keepAlive && fingerDist <= 0.95;
+
+          if (keepAlive) {
+            holdElapsed[i] += dt;
+            holdTickTimers[i] += dt;
+            runnerLane = curLaneF;
+            laneFlash[nearLane] = 0.95;
+            laneFlashGold[nearLane] = wellTracked || feverTimer > 0;
+            laneKeyPress[nearLane] = 1.0;
+
+            // Corner Bend Bonus Burst! Celebrate every corner turn on beat!
+            const bends = n.bendTimes || [];
+            const elapsedRel = songTime - n.time;
+            if (snakeBendPassed[i] < bends.length && elapsedRel >= bends[snakeBendPassed[i]]) {
+              snakeBendPassed[i]++;
+              const projJ = projectNorm(1.0, m);
+              const eCur = laneEdgesAtFloat(curLaneF, projJ, m);
+              playPianoHitSfx(nearLane, 'snake_bend', 'PERFECT', 1.0 + snakeBendPassed[i] * 0.06);
+              runnerSpinTimer = Math.max(runnerSpinTimer, 0.36);
+              runnerJump = Math.max(runnerJump, 0.85);
+              spawnStageOrb(nearLane, true, true);
+              juice.ring(eCur.cx, m.judgeY, 68, '#FDE047');
+              juice.burst(eCur.cx, m.judgeY, 12, ['#22D3EE', '#FDE047', '#FFFBEB', '#34D399'], 250, 6.2);
+              spawnNoteSparks(eCur.cx, m.judgeY - 16, 7, true);
+              score += (feverTimer > 0 ? 440 : 220);
+              combo++;
+              if (combo > maxCombo) maxCombo = combo;
+              comboPop = 1.0;
+              showCenterJudge(
+                'PERFECT',
+                '#FDE047',
+                '#FFFBEB',
+                snakeBendPassed[i] >= 2 ? '✨ S形连弯滑行!' : '✨ 折线丝滑过弯!',
+              );
+            }
+
+            if (holdTickTimers[i] >= CROATIAN_HALF_BEAT_SEC && songTime < endT - 0.05) {
+              holdTickTimers[i] -= CROATIAN_HALF_BEAT_SEC;
+              awardHit(i, wellTracked ? 'PERFECT' : 'GREAT', m, true, false, 0, wellTracked ? '〰️ 折线完美贴合!' : '👉 顺折线滑动!');
+            }
+          }
+          if (songTime >= endT - 0.04) {
+            noteStates[i] = 2;
+            awardHit(i, 'PERFECT', m, false, false, 0, '✨ 折线华丽完奏!');
+          } else if (!keepAlive) {
+            if (holdElapsed[i] >= n.dur * 0.45 || endT - songTime <= 0.30) {
+              noteStates[i] = 2;
+              awardHit(i, 'GREAT', m, false, false, 0, '〰️ 折线完成!');
+            } else if (songTime - n.time > 0.30) {
+              noteStates[i] = 2;
+            }
+          }
+          continue;
+        }
+
+        // Standard Straight Hold
         if (keepAlive) {
           holdElapsed[i] += dt;
           holdTickTimers[i] += dt;
@@ -1320,12 +1820,13 @@ export function createDetail(progress, bridge) {
         }
       } else if (st === 0) {
         const autoWin = n.type === 'gliss' ? preset.perfectWin * 1.25 : preset.perfectWin * 0.85;
-        if ((n.type === 'gliss' || n.type === 'hold') && Math.abs(songTime - n.time) <= autoWin) {
+        if ((n.type === 'gliss' || n.type === 'hold' || n.type === 'snake') && Math.abs(songTime - n.time) <= autoWin) {
           if (n.type === 'gliss' ? isAnyFingerPressed() : isLaneCurrentlyHeld(n.lane)) {
-            if (n.type === 'hold' && n.dur > 0) {
+            if ((n.type === 'hold' || n.type === 'snake') && n.dur > 0) {
               noteStates[i] = 1;
               holdElapsed[i] = 0;
               holdTickTimers[i] = 0;
+              snakeBendPassed[i] = 0;
               awardHit(i, 'PERFECT', m, false, false);
             } else {
               noteStates[i] = 2;
@@ -1340,6 +1841,9 @@ export function createDetail(progress, bridge) {
           missCount++;
           combo = 0;
           laneMissFlash[n.lane] = 0.72;
+          if (n.type === 'chord' && typeof n.pairLane === 'number') {
+            laneMissFlash[n.pairLane] = 0.72;
+          }
           showCenterJudge('MISS', '#94A3B8', '#475569', '');
         }
       }
@@ -1619,11 +2123,148 @@ export function createDetail(progress, bridge) {
     ctx.restore();
   }
 
-  function drawNoteBrick3D(ctx, lane, norm, type, slideTo, inSweet, m) {
+  function drawSnakeRibbon3D(ctx, note, tailNorm, headNorm, isHeld, preset, m) {
+    const slices = 18;
+    const leftPts = [];
+    const rightPts = [];
+    const midPts = [];
+
+    for (let s = 0; s <= slices; s++) {
+      const f = s / slices;
+      const norm = lerp(tailNorm, headNorm, f);
+      const tAt = songTime + (1 - norm) * preset.leadSec;
+      const laneF = getSnakeLaneAt(note, tAt);
+      const pr = projectNorm(norm, m);
+      const ed = laneEdgesAtFloat(laneF, pr, m);
+      const inset = ed.w * 0.17;
+      const coreInset = ed.w * 0.34;
+      leftPts.push({ x: ed.x0 + inset, y: pr.y, cx0: ed.x0 + coreInset, cx1: ed.x1 - coreInset, scale: pr.scale });
+      rightPts.push({ x: ed.x1 - inset, y: pr.y });
+      midPts.push({ x: ed.cx, y: pr.y, scale: pr.scale });
+    }
+
+    ctx.save();
+    // 1. Multi-slice 3D perspective folded ribbon body & glowing core
+    for (let s = 0; s < slices; s++) {
+      const aL = leftPts[s];
+      const aR = rightPts[s];
+      const bL = leftPts[s + 1];
+      const bR = rightPts[s + 1];
+
+      fillQuad(
+        ctx,
+        aL.x, aR.x, aL.y,
+        bR.x, bL.x, bL.y,
+        isHeld ? 'rgba(250, 204, 21, 0.76)' : 'rgba(6, 182, 212, 0.56)',
+      );
+      fillQuad(
+        ctx,
+        aL.cx0, aL.cx1, aL.y,
+        bL.cx1, bL.cx0, bL.y,
+        isHeld ? 'rgba(255, 251, 235, 0.72)' : 'rgba(103, 232, 249, 0.48)',
+      );
+    }
+
+    // 2. Smooth neon outer folded rails
+    ctx.strokeStyle = isHeld ? '#FEF9C3' : '#22D3EE';
+    ctx.lineWidth = isHeld ? 2.8 : 2.1;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let s = 0; s <= slices; s++) {
+      if (s === 0) ctx.moveTo(leftPts[s].x, leftPts[s].y);
+      else ctx.lineTo(leftPts[s].x, leftPts[s].y);
+    }
+    ctx.stroke();
+
+    ctx.beginPath();
+    for (let s = 0; s <= slices; s++) {
+      if (s === 0) ctx.moveTo(rightPts[s].x, rightPts[s].y);
+      else ctx.lineTo(rightPts[s].x, rightPts[s].y);
+    }
+    ctx.stroke();
+
+    // 3. Center luminous zig-zag spine
+    ctx.strokeStyle = isHeld ? '#FFFBEB' : '#ECFEFF';
+    ctx.lineWidth = isHeld ? 3.6 : 2.4;
+    ctx.beginPath();
+    for (let s = 0; s <= slices; s++) {
+      const jitter = (isHeld && s > 0 && s < slices) ? Math.sin(uiTime * 40 + s * 1.9) * 2.8 * midPts[s].scale : 0;
+      if (s === 0) ctx.moveTo(midPts[s].x, midPts[s].y);
+      else ctx.lineTo(midPts[s].x + jitter, midPts[s].y);
+    }
+    ctx.stroke();
+
+    // 4. Diamond Corner Bend Nodes (◆) + Diagonal Direction Chevrons (▶ / ◀)!
+    const path = note.path || [];
+    for (let pIdx = 1; pIdx < path.length; pIdx++) {
+      const p0 = path[pIdx - 1];
+      const p1 = path[pIdx];
+      const tNode = note.time + p1.dt;
+      const nNode = 1 - (tNode - songTime) / preset.leadSec;
+
+      // Diagonal slide chevron at midpoint of any lane-change segment
+      if (p1.lane !== p0.lane) {
+        const tMid = note.time + (p0.dt + p1.dt) * 0.5;
+        const nMid = 1 - (tMid - songTime) / preset.leadSec;
+        if (nMid > 0.05 && nMid < 0.99) {
+          const prM = projectNorm(nMid, m);
+          const edM = laneEdgesAtFloat((p0.lane + p1.lane) * 0.5, prM, m);
+          const dirRight = p1.lane > p0.lane;
+          ctx.fillStyle = '#FFFBEB';
+          ctx.strokeStyle = '#083344';
+          ctx.lineWidth = 2.6;
+          ctx.font = `900 ${Math.max(10, Math.round(14 * prM.scale))}px system-ui, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const chev = dirRight ? '▶▶' : '◀◀';
+          ctx.strokeText(chev, edM.cx, prM.y);
+          ctx.fillText(chev, edM.cx, prM.y);
+        }
+      }
+
+      // Glowing corner diamond node at every bend vertex (not final tail cap)
+      if (pIdx < path.length - 1 && nNode > 0.04 && nNode < 0.99) {
+        const prN = projectNorm(nNode, m);
+        const edN = laneEdgesAtFloat(p1.lane, prN, m);
+        const r = Math.max(5.5, 11.5 * prN.scale);
+        ctx.fillStyle = isHeld ? '#FDE047' : '#FFFBEB';
+        ctx.strokeStyle = isHeld ? '#B45309' : '#0891B2';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(edN.cx, prN.y - r);
+        ctx.lineTo(edN.cx + r, prN.y);
+        ctx.lineTo(edN.cx, prN.y + r);
+        ctx.lineTo(edN.cx - r, prN.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // 5. Tail End Cap Ring
+    const pCap = projectNorm(tailNorm, m);
+    const eCap = laneEdgesAtFloat(getSnakeLaneAt(note, songTime + (1 - tailNorm) * preset.leadSec), pCap, m);
+    ctx.fillStyle = isHeld ? '#FEF08A' : '#A5F3FC';
+    ctx.beginPath();
+    ctx.arc(eCap.cx, pCap.y, Math.max(4, 9 * pCap.scale), 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawNoteBrick3D(ctx, note, norm, inSweet, isHeld, rapidCnt, m) {
+    const type = note.type;
+    const isSnake = type === 'snake';
+    const isFlick = type === 'flick';
+    const isChord = type === 'chord' && typeof note.pairLane === 'number';
+    const isRapid = type === 'rapid';
+
+    const laneFloat = (isSnake && isHeld) ? getSnakeLaneAt(note, songTime) : note.lane;
+    const lane = clamp(Math.round(laneFloat), 0, LANE_COUNT - 1);
     const pr = projectNorm(norm, m);
-    const edge = laneEdgesAt(lane, pr, m);
+    const edge = isSnake ? laneEdgesAtFloat(laneFloat, pr, m) : laneEdgesAt(lane, pr, m);
     const bw = edge.w * 0.88;
-    const bh = Math.max(10, 26 * pr.scale);
+    const bh = Math.max(10, (isRapid ? 30 : 26) * pr.scale);
     const x = edge.cx - bw * 0.5;
     const y = pr.y - bh * 0.5;
     const rad = Math.max(3.5, 6.5 * pr.scale);
@@ -1646,19 +2287,70 @@ export function createDetail(progress, bridge) {
       shadeHex = '#059669';
       bevelHex = '#064E3B';
       glowCol = 'rgba(52, 211, 153, 0.38)';
-    } else if (type === 'gliss') {
+    } else if (isSnake) {
+      specHex = isHeld ? '#FEF9C3' : '#CFFAFE';
+      faceHex = isHeld ? '#FACC15' : '#06B6D4';
+      shadeHex = isHeld ? '#D97706' : '#0891B2';
+      bevelHex = isHeld ? '#78350F' : '#164E63';
+      glowCol = isHeld ? 'rgba(250, 204, 21, 0.54)' : 'rgba(34, 211, 238, 0.46)';
+    } else if (isFlick) {
+      specHex = '#FFEDD5';
+      faceHex = '#FB923C';
+      shadeHex = '#EA580C';
+      bevelHex = '#7C2D12';
+      glowCol = 'rgba(251, 146, 60, 0.48)';
+    } else if (isChord || type === 'gliss') {
       specHex = '#FEF9C3';
       faceHex = '#FDE047';
       shadeHex = '#D97706';
       bevelHex = '#78350F';
       glowCol = 'rgba(253, 224, 71, 0.46)';
+    } else if (isRapid) {
+      specHex = '#FFE4E6';
+      faceHex = '#F43F5E';
+      shadeHex = '#BE123C';
+      bevelHex = '#881337';
+      glowCol = 'rgba(244, 63, 94, 0.52)';
     }
+
+    const drawSingleCapsule = (capX, capCx, capW) => {
+      ctx.fillStyle = inSweet ? 'rgba(255, 255, 255, 0.48)' : glowCol;
+      roundRectPath(ctx, capX - 3, y - 2.5, capW + 6, bh + 6.5, rad + 2);
+      ctx.fill();
+
+      const lipH = Math.max(2.5, 4.8 * pr.scale);
+      ctx.fillStyle = bevelHex;
+      roundRectPath(ctx, capX, y + lipH, capW, bh, rad);
+      ctx.fill();
+
+      ctx.fillStyle = shadeHex;
+      roundRectPath(ctx, capX, y, capW, bh, rad);
+      ctx.fill();
+
+      ctx.fillStyle = faceHex;
+      roundRectPath(ctx, capX, y, capW, Math.max(6, bh * 0.76), rad);
+      ctx.fill();
+
+      const specPad = Math.max(3.5, 6 * pr.scale);
+      if (capW > specPad * 2 + 4) {
+        ctx.fillStyle = specHex;
+        roundRectPath(ctx, capX + specPad, y + Math.max(1.5, 2 * pr.scale), capW - specPad * 2, Math.max(2, bh * 0.22), Math.max(1.5, rad * 0.5));
+        ctx.fill();
+      }
+
+      ctx.strokeStyle = inSweet ? '#FFFFFF' : specHex;
+      ctx.lineWidth = Math.max(1.4, 2.2 * pr.scale);
+      roundRectPath(ctx, capX, y, capW, bh, rad);
+      ctx.stroke();
+
+      return capCx;
+    };
 
     ctx.save();
 
-    // Golden 3-Key Glissando Bridge across all 3 piano lanes!
+    // 1. Golden 3-Key Glissando Bridge across all 3 piano lanes!
     if (type === 'gliss' && norm > 0.12) {
-      const targetLn = (typeof slideTo === 'number' && slideTo >= 0) ? slideTo : (lane === 0 ? 2 : 0);
+      const targetLn = (typeof note.slideTo === 'number' && note.slideTo >= 0) ? note.slideTo : (lane === 0 ? 2 : 0);
       const eTarget = laneEdgesAt(targetLn, pr, m);
       const bx0 = Math.min(edge.cx, eTarget.cx);
       const bx1 = Math.max(edge.cx, eTarget.cx);
@@ -1670,7 +2362,6 @@ export function createDetail(progress, bridge) {
       ctx.lineWidth = Math.max(1.2, 2.0 * pr.scale);
       ctx.stroke();
 
-      // Ghost golden mini-gems on intermediate & end lanes
       const step = targetLn >= lane ? 1 : -1;
       for (let ln = lane + step; step > 0 ? ln <= targetLn : ln >= targetLn; ln += step) {
         const eSub = laneEdgesAt(ln, pr, m);
@@ -1685,37 +2376,54 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    ctx.fillStyle = inSweet ? 'rgba(255, 255, 255, 0.48)' : glowCol;
-    roundRectPath(ctx, x - 3, y - 2.5, bw + 6, bh + 6.5, rad + 2);
-    ctx.fill();
+    // 2. Twin-Key Golden Chord Connector Bar + Paired Brick!
+    if (isChord) {
+      const ePair = laneEdgesAt(note.pairLane, pr, m);
+      const bx0 = Math.min(edge.cx, ePair.cx);
+      const bx1 = Math.max(edge.cx, ePair.cx);
+      const barH = Math.max(5, bh * 0.36);
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.78)';
+      roundRectPath(ctx, bx0, pr.y - barH * 0.5, bx1 - bx0, barH, barH * 0.5);
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = Math.max(1.2, 1.8 * pr.scale);
+      ctx.stroke();
 
-    const lipH = Math.max(2.5, 4.8 * pr.scale);
-    ctx.fillStyle = bevelHex;
-    roundRectPath(ctx, x, y + lipH, bw, bh, rad);
-    ctx.fill();
-
-    ctx.fillStyle = shadeHex;
-    roundRectPath(ctx, x, y, bw, bh, rad);
-    ctx.fill();
-
-    ctx.fillStyle = faceHex;
-    roundRectPath(ctx, x, y, bw, Math.max(6, bh * 0.76), rad);
-    ctx.fill();
-
-    const specPad = Math.max(3.5, 6 * pr.scale);
-    if (bw > specPad * 2 + 4) {
-      ctx.fillStyle = specHex;
-      roundRectPath(ctx, x + specPad, y + Math.max(1.5, 2 * pr.scale), bw - specPad * 2, Math.max(2, bh * 0.22), Math.max(1.5, rad * 0.5));
+      const pairW = ePair.w * 0.88;
+      drawSingleCapsule(ePair.cx - pairW * 0.5, ePair.cx, pairW);
+      // Center shimmer badge on pair brick
+      const pw = pairW * 0.50;
+      const ph = Math.max(3, bh * 0.28);
+      ctx.fillStyle = '#FFFBEB';
+      roundRectPath(ctx, ePair.cx - pw * 0.5, pr.y - ph * 0.5, pw, ph, ph * 0.5);
       ctx.fill();
     }
 
-    ctx.strokeStyle = inSweet ? '#FFFFFF' : specHex;
-    ctx.lineWidth = Math.max(1.4, 2.2 * pr.scale);
-    roundRectPath(ctx, x, y, bw, bh, rad);
-    ctx.stroke();
+    // 3. Directional Flick Protruding Neon Arrow Wing!
+    if (isFlick && norm > 0.14) {
+      const dir = note.slideDir || 1;
+      const wingW = Math.max(12, 26 * pr.scale);
+      const wingH = Math.max(10, bh * 0.92);
+      const tipX = dir > 0 ? (x + bw + wingW) : (x - wingW);
+      const baseX = dir > 0 ? (x + bw - 2) : (x + 2);
+      ctx.fillStyle = '#FDE047';
+      ctx.strokeStyle = '#7C2D12';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(baseX, pr.y - wingH * 0.56);
+      ctx.lineTo(tipX, pr.y);
+      ctx.lineTo(baseX, pr.y + wingH * 0.56);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
 
+    // 4. Primary 3D Capsule
+    drawSingleCapsule(x, edge.cx, bw);
+
+    // 5. Iconic Center Emblem / Pill per Note Type
     if (type === 'gliss') {
-      const goRight = (typeof slideTo === 'number' ? slideTo : 2) >= lane;
+      const goRight = (typeof note.slideTo === 'number' ? note.slideTo : 2) >= lane;
       const glissLabel = goRight ? (pr.scale >= 0.56 ? '刮奏 ▶▶' : '▶▶') : (pr.scale >= 0.56 ? '◀◀ 刮奏' : '◀◀');
       const pillW = Math.min(bw * 0.84, Math.max(28, 78 * pr.scale));
       const pillH = Math.max(8, bh * 0.62);
@@ -1727,6 +2435,65 @@ export function createDetail(progress, bridge) {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(glissLabel, edge.cx, pr.y + 0.5, pillW - 4);
+    } else if (isFlick) {
+      const dir = note.slideDir || 1;
+      const flickLabel = dir < 0 ? (pr.scale >= 0.52 ? '◀ 左滑' : '◀') : (pr.scale >= 0.52 ? '右滑 ▶' : '▶');
+      const pillW = Math.min(bw * 0.82, Math.max(24, 70 * pr.scale));
+      const pillH = Math.max(8, bh * 0.64);
+      ctx.fillStyle = '#431407';
+      roundRectPath(ctx, edge.cx - pillW * 0.5, pr.y - pillH * 0.5, pillW, pillH, pillH * 0.5);
+      ctx.fill();
+      ctx.fillStyle = '#FEF08A';
+      ctx.font = `900 ${Math.max(8.5, Math.round(12 * pr.scale))}px "PingFang SC", system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(flickLabel, edge.cx, pr.y + 0.5, pillW - 4);
+    } else if (isSnake) {
+      const pEnd = note.path && note.path.length >= 3 ? note.path[2].lane : lane;
+      const dirRight = pEnd >= note.lane;
+      const snakeLabel = isHeld
+        ? '〰️ 滑动'
+        : (pr.scale >= 0.52 ? (dirRight ? '折线 ▶' : '◀ 折线') : '〰️');
+      const pillW = Math.min(bw * 0.84, Math.max(26, 72 * pr.scale));
+      const pillH = Math.max(8, bh * 0.64);
+      ctx.fillStyle = isHeld ? '#78350F' : '#083344';
+      roundRectPath(ctx, edge.cx - pillW * 0.5, pr.y - pillH * 0.5, pillW, pillH, pillH * 0.5);
+      ctx.fill();
+      ctx.fillStyle = '#FEF9C3';
+      ctx.font = `900 ${Math.max(8.5, Math.round(11.8 * pr.scale))}px "PingFang SC", system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(snakeLabel, edge.cx, pr.y + 0.5, pillW - 4);
+    } else if (isChord) {
+      const ePair = laneEdgesAt(note.pairLane, pr, m);
+      const midX = (edge.cx + ePair.cx) * 0.5;
+      const pillW = Math.max(36, 54 * pr.scale);
+      const pillH = Math.max(11, 18 * pr.scale);
+      ctx.fillStyle = '#451A03';
+      roundRectPath(ctx, midX - pillW * 0.5, pr.y - pillH * 0.5, pillW, pillH, pillH * 0.5);
+      ctx.fill();
+      ctx.strokeStyle = '#FEF08A';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.fillStyle = '#FEF9C3';
+      ctx.font = `900 ${Math.max(8.5, Math.round(11 * pr.scale))}px "PingFang SC", system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('双键 ♫', midX, pr.y + 0.5, pillW - 6);
+    } else if (isRapid) {
+      const pulse = 1 + Math.sin(uiTime * 22) * 0.12;
+      drawFivePointStar(ctx, edge.cx, pr.y, Math.max(8, 16 * pr.scale) * pulse, Math.max(3.5, 7 * pr.scale) * pulse, '#FEF08A');
+      const rLabel = isHeld ? `连打 ×${Math.max(1, rapidCnt)}` : (pr.scale >= 0.52 ? '★ 连打' : '★');
+      const pillW = Math.min(bw * 0.86, Math.max(28, 76 * pr.scale));
+      const pillH = Math.max(9, bh * 0.58);
+      ctx.fillStyle = 'rgba(136, 19, 55, 0.90)';
+      roundRectPath(ctx, edge.cx - pillW * 0.5, pr.y - pillH * 0.5, pillW, pillH, pillH * 0.5);
+      ctx.fill();
+      ctx.fillStyle = '#FEF08A';
+      ctx.font = `900 ${Math.max(8.5, Math.round(11.5 * pr.scale))}px "PingFang SC", system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(rLabel, edge.cx, pr.y + 0.5, pillW - 4);
     } else {
       const coreW = bw * 0.52;
       const coreH = Math.max(3, bh * 0.26);
@@ -1906,9 +2673,13 @@ export function createDetail(progress, bridge) {
     if (phase === 'playing') {
       for (let i = 0; i < activeChart.length; i++) {
         if (noteStates[i] !== 0) continue;
-        const dtNote = activeChart[i].time - songTime;
+        const n = activeChart[i];
+        const dtNote = n.time - songTime;
         if (dtNote >= -0.08 && dtNote <= 0.36) {
-          imminentLane[activeChart[i].lane] = true;
+          imminentLane[n.lane] = true;
+          if (n.type === 'chord' && typeof n.pairLane === 'number') {
+            imminentLane[n.pairLane] = true;
+          }
         }
       }
     }
@@ -1970,11 +2741,12 @@ export function createDetail(progress, bridge) {
       return;
     }
 
+    // Pass 1: Straight Hold Ribbons & 3D Folded Snake Ribbons!
     for (let i = 0; i < activeChart.length; i++) {
       const st = noteStates[i];
       if (st === 2 || st === 3) continue;
       const n = activeChart[i];
-      if (n.type !== 'hold' || !(n.dur > 0)) continue;
+      if ((n.type !== 'hold' && n.type !== 'snake') || !(n.dur > 0)) continue;
 
       const headNormRaw = 1 - (n.time - songTime) / preset.leadSec;
       const tailNormRaw = 1 - (n.time + n.dur - songTime) / preset.leadSec;
@@ -1983,10 +2755,15 @@ export function createDetail(progress, bridge) {
       const headNorm = st === 1 ? 1.0 : clamp(headNormRaw, 0, 1.05);
       const tailNorm = clamp(tailNormRaw, 0, 1.0);
       if (headNorm > tailNorm + 0.01) {
-        drawHoldRibbon3D(ctx, n.lane, tailNorm, headNorm, st === 1, m);
+        if (n.type === 'snake') {
+          drawSnakeRibbon3D(ctx, n, tailNorm, headNorm, st === 1, preset, m);
+        } else {
+          drawHoldRibbon3D(ctx, n.lane, tailNorm, headNorm, st === 1, m);
+        }
       }
     }
 
+    // Pass 2: 3D Note Head Capsules (tap / hold / snake / flick / chord / rapid / gliss)
     for (let i = activeChart.length - 1; i >= 0; i--) {
       const st = noteStates[i];
       if (st === 2) continue;
@@ -1995,12 +2772,11 @@ export function createDetail(progress, bridge) {
       if (st !== 1 && (rawNorm < 0.01 || rawNorm > 1.045)) continue;
 
       if (st === 3) {
-        // Missed notes dissolve smoothly just below the judge line without overlapping piano key labels
         const fade = clamp(1 - (rawNorm - 0.995) / 0.05, 0, 0.42);
         if (fade > 0.03) {
           ctx.save();
           ctx.globalAlpha = fade;
-          drawNoteBrick3D(ctx, n.lane, rawNorm, n.type, n.slideTo, false, m);
+          drawNoteBrick3D(ctx, n, rawNorm, false, false, 0, m);
           ctx.restore();
         }
         continue;
@@ -2008,7 +2784,7 @@ export function createDetail(progress, bridge) {
 
       const drawNorm = st === 1 ? 1.0 : rawNorm;
       const inSweet = st === 1 || Math.abs(n.time - songTime) <= preset.perfectWin;
-      drawNoteBrick3D(ctx, n.lane, drawNorm, n.type, n.slideTo, inSweet, m);
+      drawNoteBrick3D(ctx, n, drawNorm, inSweet, st === 1, rapidHits[i], m);
     }
 
     ctx.restore();
@@ -2127,14 +2903,14 @@ export function createDetail(progress, bridge) {
       }
 
       const legY = startBtnRect.y - 28;
-      drawBadge(ctx, cx, legY, '🎵 96 BPM 清晰鼓点 · 按键发射光束点亮舞台 · 10连击换人!', {
+      drawBadge(ctx, cx, legY, '🎵 点按 · 左右轻滑 · 长按画折线 · 双键和弦 · 连打星键!', {
         bg: 'rgba(255, 251, 235, 0.95)',
         color: '#92400E',
         border: '#D97706',
-        fontSize: 11.2,
+        fontSize: 10.8,
         h: 27,
-        padX: 11,
-        maxWidth: safe.width - 12,
+        padX: 10,
+        maxWidth: safe.width - 10,
       });
 
       const pulse = 1 + Math.sin(uiTime * 5.0) * 0.028;

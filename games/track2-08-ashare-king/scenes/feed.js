@@ -256,16 +256,15 @@ export function createFeed(progress, bridge) {
       });
 
       const profit = Math.round(targetEquity - 1000);
-      const posVal = taps > 0 ? taps * 1000 + profit : 0;
       const assetStr = taps > 0
-        ? `持仓 ¥${formatMoney(posVal)} · 浮盈 +¥${profit}`
-        : '初始本金 ¥1,000 · 持仓 ¥0 (空仓)';
+        ? `总盈亏 +¥${profit} · 总资产 ¥${formatMoney(displayEquity)}`
+        : '总盈亏 +¥0.00 · 初始本金 ¥1,000';
       drawBadge(ctx, m.cx, m.assetY, assetStr, {
         bg: '#FFFFFF',
         color: taps > 0 ? UP_RED_DEEP : INK_DARK,
         border: taps > 0 ? UP_RED : '#CBD5E1',
-        fontSize: 14.5,
-        padX: 15,
+        fontSize: 14.0,
+        padX: 14,
         h: 31,
         maxWidth: bridge.getSymSafeWidth(m.assetY, 14),
       });
@@ -274,7 +273,7 @@ export function createFeed(progress, bridge) {
       const isUp = curPrice >= PREV_CLOSE;
       const col = isUp ? UP_RED : DOWN_GREEN;
       const deepCol = isUp ? UP_RED_DEEP : DOWN_GREEN_DEEP;
-      const qPillW = Math.min(242, bridge.getSymSafeWidth(m.stockY, 20));
+      const qPillW = Math.min(258, bridge.getSymSafeWidth(m.stockY, 16));
       const qPillX = Math.round(m.cx - qPillW * 0.5);
       ctx.fillStyle = '#FFFFFF';
       roundRectPath(ctx, qPillX, m.stockY - 12, qPillW, 24, 12);
@@ -286,19 +285,19 @@ export function createFeed(progress, bridge) {
       ctx.fillStyle = col;
       ctx.globalAlpha = dotPulse * 0.30;
       ctx.beginPath();
-      ctx.arc(qPillX + 14, m.stockY, 5.5, 0, Math.PI * 2);
+      ctx.arc(qPillX + 13, m.stockY, 5.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
       ctx.beginPath();
-      ctx.arc(qPillX + 14, m.stockY, 2.8, 0, Math.PI * 2);
+      ctx.arc(qPillX + 13, m.stockY, 2.8, 0, Math.PI * 2);
       ctx.fill();
       fillFittedText(
         ctx,
-        `易中天  ${curPrice.toFixed(2)}  ${dayPct >= 0 ? '+' : ''}${dayPct.toFixed(2)}%`,
+        `易中天 SH600888 · ${curPrice.toFixed(2)} ${dayPct >= 0 ? '+' : ''}${dayPct.toFixed(2)}%`,
         m.cx + 6,
         m.stockY + 0.5,
-        qPillW - 26,
-        13.2,
+        qPillW - 24,
+        12.4,
         { weight: 900, color: deepCol },
       );
 
@@ -332,10 +331,27 @@ export function createFeed(progress, bridge) {
       ctx.stroke();
 
       // === UPPER PANE: 今日分时图 ===
-      const mainT = m.chartTop + 16;
+      const mainT = m.chartTop + 19;
       const mainB = splitY - 16;
-      fillFittedText(ctx, '今日分时', plotL + 2, m.chartTop + 9, 52, 8.8, { align: 'left', color: SLATE_MUTED, weight: 800 });
-      fillFittedText(ctx, `均价 ${curVwap.toFixed(2)}`, plotL + 48, m.chartTop + 9, 72, 8.5, { align: 'left', color: VWAP_AMBER, weight: 800 });
+      fillFittedText(ctx, '今日分时', plotL + 2, m.chartTop + 10, 48, 8.8, { align: 'left', color: SLATE_MUTED, weight: 800 });
+      fillFittedText(ctx, `均价 ${curVwap.toFixed(2)}`, plotL + 46, m.chartTop + 10, 68, 8.5, { align: 'left', color: VWAP_AMBER, weight: 800 });
+      const feedBid = clamp(0.54 + Math.sin(t * 1.4) * 0.16 + boostImpulse * 0.14, 0.18, 0.86);
+      const feedWeibi = Math.round((feedBid * 2 - 1) * 100);
+      fillFittedText(ctx, `委比 ${feedWeibi >= 0 ? '+' : ''}${feedWeibi}%`, plotR - 2, m.chartTop + 10, 52, 8.2, {
+        align: 'right',
+        color: feedWeibi >= 0 ? UP_RED_DEEP : DOWN_GREEN_DEEP,
+        weight: 800,
+      });
+      const fbW = 32;
+      const fbX = plotR - 55 - fbW;
+      if (fbX > plotL + 114) {
+        ctx.fillStyle = DOWN_GREEN;
+        roundRectPath(ctx, fbX, m.chartTop + 7.5, fbW, 5, 2.5);
+        ctx.fill();
+        ctx.fillStyle = UP_RED;
+        roundRectPath(ctx, fbX, m.chartTop + 7.5, Math.max(4, fbW * feedBid), 5, 2.5);
+        ctx.fill();
+      }
       const spanPct = 0.085;
       const hiP = PREV_CLOSE * (1 + spanPct);
       const loP = PREV_CLOSE * (1 - spanPct);
