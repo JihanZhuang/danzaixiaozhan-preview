@@ -105,7 +105,9 @@ const _fitTextCache = new Map();
 
 function getCachedFittedFont(ctx, str, maxWidth, fontSize, weight, family, minSize) {
   const mwKey = maxWidth > 0 ? Math.round(maxWidth) : 0;
-  const key = `${str}|${mwKey}|${fontSize}|${weight}|${minSize}|${family.charCodeAt(1) || 0}`;
+  // Digit-normalize cache key: '8' is the widest tabular numeral, giving 100% cache hits & zero badge jitter on live counters!
+  const shape = str.replace(/[0-9]/g, '8');
+  const key = `${shape}|${mwKey}|${fontSize}|${weight}|${minSize}|${family.charCodeAt(1) || 0}`;
   let hit = _fitTextCache.get(key);
   if (hit) {
     ctx.font = hit.font;
@@ -114,7 +116,7 @@ function getCachedFittedFont(ctx, str, maxWidth, fontSize, weight, family, minSi
   let sz = fontSize;
   let font = `${weight} ${sz}px ${family}`;
   ctx.font = font;
-  let tw = ctx.measureText(str).width;
+  let tw = ctx.measureText(shape).width;
   if (maxWidth > 0 && tw > maxWidth) {
     // Jump near target ratio first to minimize measureText iterations!
     const est = Math.max(minSize, Math.floor((sz * (maxWidth / Math.max(1, tw))) * 2) / 2);
@@ -122,13 +124,13 @@ function getCachedFittedFont(ctx, str, maxWidth, fontSize, weight, family, minSi
       sz = est;
       font = `${weight} ${sz}px ${family}`;
       ctx.font = font;
-      tw = ctx.measureText(str).width;
+      tw = ctx.measureText(shape).width;
     }
     while (tw > maxWidth && sz > minSize) {
       sz = Math.max(minSize, sz - (sz > 22 ? 1.5 : 0.75));
       font = `${weight} ${sz}px ${family}`;
       ctx.font = font;
-      tw = ctx.measureText(str).width;
+      tw = ctx.measureText(shape).width;
     }
   }
   hit = { sz, tw, font };
@@ -470,9 +472,9 @@ export function createJuice() {
   }
 
   function slash(x, y, angle = 0, len = 88, color = '#FFFBEB', width = 7, cross = true) {
-    if (slashes.length >= 20) slashes.shift();
+    if (slashes.length >= 10) slashes.shift();
     slashes.push({ x, y, angle, len, color, width, life: 0.16, maxLife: 0.16 });
-    if (cross && slashes.length < 20) {
+    if (cross && slashes.length < 10) {
       slashes.push({
         x, y,
         angle: angle + Math.PI * 0.5,
@@ -486,7 +488,7 @@ export function createJuice() {
   }
 
   function burst(x, y, count = 16, colors = ['#FFD43B', '#FF6B6B', '#4CC9F0', '#FFFFFF'], speed = 260, size = 7) {
-    const allowed = Math.min(count, Math.max(4, 118 - particles.length));
+    const allowed = Math.min(count, Math.max(0, 48 - particles.length));
     for (let i = 0; i < allowed; i++) {
       const a = Math.random() * Math.PI * 2;
       const sp = speed * (0.35 + Math.random() * 0.88);
@@ -497,18 +499,18 @@ export function createJuice() {
         g: 540,
         r: size * (0.5 + Math.random() * 0.82),
         color: colors[i % colors.length],
-        life: 0.42 + Math.random() * 0.44,
-        maxLife: 0.86,
+        life: 0.36 + Math.random() * 0.34,
+        maxLife: 0.70,
         rot: Math.random() * Math.PI * 2,
         vrot: (Math.random() - 0.5) * 11,
-        shape: i % 5 === 0 ? 'star' : (Math.random() < 0.45 ? 'rect' : 'circle'),
+        shape: i % 5 === 0 ? 'star' : (i % 2 === 0 ? 'rect' : 'circle'),
       });
     }
   }
 
   function ring(x, y, maxR = 90, color = '#FFD43B') {
-    if (rings.length >= 18) rings.shift();
-    rings.push({ x, y, r: 10, maxR, color, life: 0.34, maxLife: 0.34 });
+    if (rings.length >= 10) rings.shift();
+    rings.push({ x, y, r: 10, maxR, color, life: 0.30, maxLife: 0.30 });
   }
 
   function floatText(x, y, text, color = '#FFF59D', size = 28) {
@@ -522,8 +524,8 @@ export function createJuice() {
         }
       }
     }
-    if (texts.length >= 12) texts.shift();
-    texts.push({ x, y, vy: -95, text, color, size, life: 0.85, maxLife: 0.85, measuredW: -1 });
+    if (texts.length >= 8) texts.shift();
+    texts.push({ x, y, vy: -95, text, color, size, life: 0.80, maxLife: 0.80, measuredW: -1 });
   }
 
   function update(dt) {
@@ -622,15 +624,18 @@ export function createJuice() {
       ctx.restore();
     }
 
-    for (const r of rings) {
-      const a = Math.max(0, r.life / r.maxLife);
+    if (rings.length > 0) {
       ctx.save();
-      ctx.globalAlpha = a * 0.88;
-      ctx.strokeStyle = r.color;
-      ctx.lineWidth = 4.5 * a + 1.2;
-      ctx.beginPath();
-      ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
-      ctx.stroke();
+      for (let i = 0; i < rings.length; i++) {
+        const r = rings[i];
+        const a = Math.max(0, r.life / r.maxLife);
+        ctx.globalAlpha = a * 0.88;
+        ctx.strokeStyle = r.color;
+        ctx.lineWidth = 4.5 * a + 1.2;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -658,56 +663,64 @@ export function createJuice() {
       ctx.restore();
     }
 
-    for (const p of particles) {
-      const a = Math.max(0, Math.min(1, p.life / 0.35));
+    // Batched zero-save/restore particle renderer (eliminates up to 118 save/restore calls per frame!)
+    if (particles.length > 0) {
       ctx.save();
-      ctx.globalAlpha = a;
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.rot);
-      ctx.fillStyle = p.color;
-      if (p.shape === 'rect') {
-        ctx.fillRect(-p.r, -p.r * 0.6, p.r * 2, p.r * 1.2);
-      } else if (p.shape === 'star') {
-        ctx.beginPath();
-        ctx.moveTo(0, -p.r * 1.35);
-        ctx.lineTo(p.r * 0.38, -p.r * 0.38);
-        ctx.lineTo(p.r * 1.35, 0);
-        ctx.lineTo(p.r * 0.38, p.r * 0.38);
-        ctx.lineTo(0, p.r * 1.35);
-        ctx.lineTo(-p.r * 0.38, p.r * 0.38);
-        ctx.lineTo(-p.r * 1.35, 0);
-        ctx.lineTo(-p.r * 0.38, -p.r * 0.38);
-        ctx.closePath();
-        ctx.fill();
-      } else {
-        ctx.beginPath();
-        ctx.arc(0, 0, p.r, 0, Math.PI * 2);
-        ctx.fill();
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        const a = Math.max(0, Math.min(1, p.life / 0.32));
+        ctx.globalAlpha = a;
+        ctx.fillStyle = p.color;
+        const r = p.r;
+        if (p.shape === 'rect') {
+          ctx.fillRect(p.x - r, p.y - r * 0.65, r * 2, r * 1.3);
+        } else if (p.shape === 'star') {
+          const d = r * 1.25;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y - d);
+          ctx.lineTo(p.x + d * 0.42, p.y);
+          ctx.lineTo(p.x, p.y + d);
+          ctx.lineTo(p.x - d * 0.42, p.y);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       ctx.restore();
     }
 
     const cw = sz.w;
-    for (const t of texts) {
+    for (let i = 0; i < texts.length; i++) {
+      const t = texts[i];
       const a = Math.max(0, Math.min(1, t.life / 0.35));
       const pop = 1 + Math.max(0, (t.life / t.maxLife - 0.72) * 1.75);
-      ctx.save();
-      ctx.globalAlpha = a;
-      ctx.font = `900 ${t.size}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
-      if (t.measuredW < 0) {
-        t.measuredW = ctx.measureText(t.text).width;
-      }
       const maxTextW = Math.max(120, cw - 24);
+      if (t.measuredW < 0) {
+        t.measuredW = getCachedFittedFont(
+          ctx,
+          t.text,
+          maxTextW,
+          t.size,
+          900,
+          '"PingFang SC", "Microsoft YaHei", system-ui, sans-serif',
+          11,
+        ).tw;
+      }
       const effW = Math.min(maxTextW, t.measuredW);
       const halfW = (effW * pop) * 0.5 + 10;
       const drawX = cw > halfW * 2 ? Math.max(halfW, Math.min(cw - halfW, t.x)) : cw * 0.5;
+      ctx.save();
+      ctx.globalAlpha = a;
       ctx.translate(drawX, t.y);
       ctx.scale(pop, pop);
       fillFittedText(ctx, t.text, 0, 0, maxTextW, t.size, {
         weight: 900,
         color: t.color,
         strokeColor: 'rgba(15,23,42,0.88)',
-        strokeWidth: 6,
+        strokeWidth: 5.5,
         minSize: 11,
       });
       ctx.restore();

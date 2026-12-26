@@ -195,17 +195,14 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
 
   function prepareCleanFrame() {
     setCtxLogicalSize(ctx, state.width, state.height);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const eff = state.dpr * state.uiScale;
+    ctx.setTransform(eff, 0, 0, eff, 0, 0);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
     ctx.shadowBlur = 0;
     ctx.shadowColor = 'rgba(0,0,0,0)';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = '#0B1020';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    const eff = state.dpr * state.uiScale;
-    ctx.setTransform(eff, 0, 0, eff, 0, 0);
   }
 
   const bootTs = performance.now();
@@ -351,7 +348,7 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
       } else if (type === 'pointerup' || type === 'pointercancel') {
         activePointers.delete(pid);
       }
-      const pt = pointFromEvent(ev, type === 'pointerdown');
+      const pt = pointFromEvent(ev, false);
       state.active.pointer?.(type, pt, ev);
     }, { passive: false });
   }

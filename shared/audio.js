@@ -165,7 +165,9 @@ export function createAudio(basePath = '../../shared/sfx/', opts = {}) {
     return pool;
   }
 
+  let unlockWarmedDetail = false;
   function unlock() {
+    if (unlocked && !interrupted && (!detailWarmupStarted || unlockWarmedDetail)) return;
     bindInterruptHooks();
     unlocked = true;
     interrupted = false;
@@ -177,6 +179,7 @@ export function createAudio(basePath = '../../shared/sfx/', opts = {}) {
       prefetchSfx(activeFeedSfx[i]);
     }
     if (detailWarmupStarted) {
+      unlockWarmedDetail = true;
       for (let i = 0; i < DETAIL_SFX_LIST.length; i++) {
         prefetchSfx(DETAIL_SFX_LIST[i]);
       }

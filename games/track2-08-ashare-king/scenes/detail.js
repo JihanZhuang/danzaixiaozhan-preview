@@ -60,7 +60,11 @@ function smoothstep(x) {
   return c * c * (3 - 2 * c);
 }
 
+let lastVibrateLightMs = 0;
 function vibrateLight() {
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  if (now - lastVibrateLightMs < 90) return;
+  lastVibrateLightMs = now;
   try {
     if (typeof dy !== 'undefined' && typeof dy.vibrateShort === 'function') {
       dy.vibrateShort({});
@@ -140,35 +144,50 @@ function drawDashedSegment(ctx, x0, y0, x1, y1, dash = 5, gap = 4) {
   ctx.stroke();
 }
 
-// Draw a two-tone label + value inline (e.g. "总资产 " in slate + "¥1,024.50" in bold white/red/green)
+const _twoToneCache = new Map();
+// Draw a two-tone label + value inline (digit-normalized cache -> zero per-frame measureText!)
 function drawTwoToneMetric(ctx, label, value, x, y, maxWidth, fontSize, labelColor, valueColor, align = 'left') {
   const family = '"PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
-  let sz = fontSize;
-  let lw = 0;
-  let vw = 0;
-  while (sz > 8.2) {
-    ctx.font = `700 ${sz}px ${family}`;
-    lw = ctx.measureText(label).width;
-    ctx.font = `900 ${sz}px "Arial Black", ${family}`;
-    vw = ctx.measureText(value).width;
-    if (maxWidth <= 0 || lw + vw <= maxWidth) break;
-    sz -= 0.6;
+  const vShape = String(value).replace(/[0-9]/g, '8');
+  const key = `${label}|${vShape}|${Math.round(maxWidth)}|${fontSize}`;
+  let cached = _twoToneCache.get(key);
+  if (!cached) {
+    let sz = fontSize;
+    let lw = 0;
+    let vw = 0;
+    while (sz > 8.2) {
+      ctx.font = `700 ${sz}px ${family}`;
+      lw = ctx.measureText(label).width;
+      ctx.font = `900 ${sz}px "Arial Black", ${family}`;
+      vw = ctx.measureText(vShape).width;
+      if (maxWidth <= 0 || lw + vw <= maxWidth) break;
+      sz -= 0.6;
+    }
+    cached = {
+      lw,
+      totalW: lw + vw,
+      lFont: `700 ${sz}px ${family}`,
+      vFont: `900 ${sz}px "Arial Black", ${family}`,
+    };
+    if (_twoToneCache.size >= 256) {
+      _twoToneCache.delete(_twoToneCache.keys().next().value);
+    }
+    _twoToneCache.set(key, cached);
   }
-  const totalW = lw + vw;
   let startX = x;
-  if (align === 'center') startX = x - totalW * 0.5;
-  else if (align === 'right') startX = x - totalW;
+  if (align === 'center') startX = x - cached.totalW * 0.5;
+  else if (align === 'right') startX = x - cached.totalW;
 
   ctx.save();
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.font = `700 ${sz}px ${family}`;
+  ctx.font = cached.lFont;
   ctx.fillStyle = labelColor;
   ctx.fillText(label, startX, y);
 
-  ctx.font = `900 ${sz}px "Arial Black", ${family}`;
+  ctx.font = cached.vFont;
   ctx.fillStyle = valueColor;
-  ctx.fillText(value, startX + lw, y);
+  ctx.fillText(value, startX + cached.lw, y);
   ctx.restore();
 }
 
@@ -818,10 +837,9 @@ export function createDetail(progress, bridge) {
       profitStreak++;
       const streakRate = 1.0 + Math.min(0.32, (profitStreak - 1) * 0.07);
       marketAudio.playSfx('win', 0.90, streakRate);
-      juice.hitStop(0.036);
-      juice.punch(sellAllNow ? 7.5 : 5.5, 0, -1, 0.016);
-      juice.ring(liveHeadX, liveHeadY, sellAllNow ? 78 : 56, GOLD);
-      juice.burst(liveHeadX, liveHeadY, sellAllNow || profitStreak >= 2 ? 22 : 14, [UP_RED, GOLD, '#FDE047', '#F59E0B'], 235, 5.8);
+      juice.punch(sellAllNow ? 7.0 : 5.0, 0, -1, 0);
+      juice.ring(liveHeadX, liveHeadY, sellAllNow ? 74 : 54, GOLD);
+      juice.burst(liveHeadX, liveHeadY, sellAllNow || profitStreak >= 2 ? 16 : 10, [UP_RED, GOLD, '#FDE047', '#F59E0B'], 235, 5.6);
       edgePulse = { color: GOLD, alpha: sellAllNow ? 0.34 : 0.22 };
 
       curveAction = {
@@ -842,10 +860,9 @@ export function createDetail(progress, bridge) {
       profitStreak = 0;
       shockTimer = 1.25;
       marketAudio.playSfx('loss', 0.86, 1.0);
-      juice.hitStop(0.025);
-      juice.punch(6.5, 0, 1, 0.014);
-      juice.ring(liveHeadX, liveHeadY, 56, DOWN_GREEN);
-      juice.burst(liveHeadX, liveHeadY, 12, [DOWN_GREEN, DOWN_GREEN_DEEP, '#94A3B8'], 185, 5.0);
+      juice.punch(6.0, 0, 1, 0);
+      juice.ring(liveHeadX, liveHeadY, 54, DOWN_GREEN);
+      juice.burst(liveHeadX, liveHeadY, 10, [DOWN_GREEN, DOWN_GREEN_DEEP, '#94A3B8'], 185, 5.0);
       edgePulse = { color: DOWN_GREEN, alpha: 0.28 };
 
       curveAction = {

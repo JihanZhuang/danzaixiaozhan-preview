@@ -727,7 +727,7 @@ export function createDetail(progress, bridge) {
       : ['#38BDF8', '#F472B6', '#C084FC', '#FDE047', '#FFFBEB'];
     const glyphs = ['♪', '♫', '♬', '✦'];
     for (let i = 0; i < count; i++) {
-      if (sparks.length >= 30) sparks.shift();
+      if (sparks.length >= 16) sparks.shift();
       const ang = -Math.PI * 0.90 + Math.random() * Math.PI * 0.80;
       const spd = 85 + Math.random() * 155;
       sparks.push({
@@ -1143,6 +1143,7 @@ export function createDetail(progress, bridge) {
     return best;
   }
 
+  let lastRapidFxMs = 0;
   function pumpActiveRapid(m) {
     for (let i = chartHeadIdx; i < activeChart.length; i++) {
       const n = activeChart[i];
@@ -1159,14 +1160,20 @@ export function createDetail(progress, bridge) {
       laneFlash[n.lane] = 1.0;
       laneFlashGold[n.lane] = true;
       laneHitPop[n.lane] = 1.0;
-      moveRunnerToLane(n.lane, m, true, cnt >= (n.hitsTarget || 4), isFever);
-      playPianoHitSfx(n.lane, 'rapid', 'PERFECT', 1.0 + Math.min(0.32, cnt * 0.055));
-      const projJ = projectNorm(1.0, m);
-      const edge = laneEdgesAt(n.lane, projJ, m);
-      juice.ring(edge.cx, m.judgeY, 54 + Math.min(34, cnt * 7), '#FDE047');
-      juice.burst(edge.cx, m.judgeY, 10, ['#F43F5E', '#FDE047', '#FFFBEB', '#FB7185'], 260, 6.2);
-      juice.punch(3.5, 0, -1, 0.008);
-      spawnNoteSparks(edge.cx, m.judgeY - 16, 6, true);
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const emitFx = (nowMs - lastRapidFxMs) >= 75;
+      if (emitFx) {
+        lastRapidFxMs = nowMs;
+        moveRunnerToLane(n.lane, m, true, cnt >= (n.hitsTarget || 4), isFever);
+        const projJ = projectNorm(1.0, m);
+        const edge = laneEdgesAt(n.lane, projJ, m);
+        juice.ring(edge.cx, m.judgeY, 52 + Math.min(28, cnt * 5), '#FDE047');
+        juice.burst(edge.cx, m.judgeY, 5, ['#F43F5E', '#FDE047', '#FFFBEB', '#FB7185'], 240, 5.8);
+        juice.punch(2.4, 0, -1, 0);
+        spawnNoteSparks(edge.cx, m.judgeY - 16, 3, true);
+      } else {
+        runnerJump = Math.max(runnerJump, 0.72);
+      }
       const reached = cnt >= (n.hitsTarget || 4);
       showCenterJudge(reached ? 'MAX!!' : 'PERFECT', '#FDE047', '#FFFBEB', `⭐ 星键连打 ×${cnt}!`);
       return true;
@@ -1692,7 +1699,6 @@ export function createDetail(progress, bridge) {
         oc.width = Math.max(1, Math.ceil(w));
         oc.height = cH;
         const octx = oc.getContext('2d');
-        octx.clearRect(0, 0, oc.width, oc.height);
         const archCount = 5;
         const archSpan = Math.min(w - 20, 354);
         const startX = (w - archSpan) * 0.5;
@@ -2262,7 +2268,9 @@ export function createDetail(progress, bridge) {
         const flow = ((uiTime * 3.4) % 1);
         const flowX = edge.cx + (eTarget.cx - edge.cx) * (0.26 + flow * 0.48);
         ctx.fillStyle = '#FFFBEB';
-        ctx.font = `900 ${Math.max(9, Math.round(13.5 * pr.scale))}px "PingFang SC", system-ui, sans-serif`;
+        ctx.font = pr.scale < 0.72
+          ? '900 10px "PingFang SC", system-ui, sans-serif'
+          : '900 13px "PingFang SC", system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(dir > 0 ? '▶' : '◀', flowX, pr.y + 0.5);
@@ -2274,7 +2282,11 @@ export function createDetail(progress, bridge) {
     // 4. Primary 3D Capsule
     drawSingleCapsule(x, edge.cx, bw);
 
-    // 5. Iconic Center Emblem / Pill per Note Type
+    const notePillFont = pr.scale < 0.72
+      ? '900 10px "PingFang SC", system-ui, sans-serif'
+      : '900 12px "PingFang SC", system-ui, sans-serif';
+
+    // 5. Iconic Center Emblem / Pill per Note Type (quantized constant font -> 100% glyph-atlas cache hit!)
     if (type === 'gliss') {
       const goRight = (typeof note.slideTo === 'number' ? note.slideTo : 2) >= lane;
       const glissLabel = goRight ? (pr.scale >= 0.56 ? '3键刮奏 ▶▶' : '▶▶') : (pr.scale >= 0.56 ? '◀◀ 3键刮奏' : '◀◀');
@@ -2284,7 +2296,7 @@ export function createDetail(progress, bridge) {
       roundRectPath(ctx, edge.cx - pillW * 0.5, pr.y - pillH * 0.5, pillW, pillH, pillH * 0.5);
       ctx.fill();
       ctx.fillStyle = '#FEF9C3';
-      ctx.font = `900 ${Math.max(8.5, Math.round(11.5 * pr.scale))}px "PingFang SC", system-ui, sans-serif`;
+      ctx.font = notePillFont;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(glissLabel, edge.cx, pr.y + 0.5, pillW - 4);
@@ -2297,7 +2309,7 @@ export function createDetail(progress, bridge) {
       roundRectPath(ctx, edge.cx - pillW * 0.5, pr.y - pillH * 0.5, pillW, pillH, pillH * 0.5);
       ctx.fill();
       ctx.fillStyle = '#FEF08A';
-      ctx.font = `900 ${Math.max(8.5, Math.round(11.5 * pr.scale))}px "PingFang SC", system-ui, sans-serif`;
+      ctx.font = notePillFont;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(flickLabel, edge.cx, pr.y + 0.5, pillW - 4);
@@ -2313,7 +2325,7 @@ export function createDetail(progress, bridge) {
       roundRectPath(ctx, edge.cx - pillW * 0.5, pr.y - pillH * 0.5, pillW, pillH, pillH * 0.5);
       ctx.fill();
       ctx.fillStyle = '#FEF9C3';
-      ctx.font = `900 ${Math.max(8.5, Math.round(11.8 * pr.scale))}px "PingFang SC", system-ui, sans-serif`;
+      ctx.font = notePillFont;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(snakeLabel, edge.cx, pr.y + 0.5, pillW - 4);
@@ -2329,7 +2341,7 @@ export function createDetail(progress, bridge) {
       ctx.lineWidth = 1.4;
       ctx.stroke();
       ctx.fillStyle = '#FEF9C3';
-      ctx.font = `900 ${Math.max(8.5, Math.round(11 * pr.scale))}px "PingFang SC", system-ui, sans-serif`;
+      ctx.font = notePillFont;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('双键 ♫', midX, pr.y + 0.5, pillW - 6);
@@ -2343,7 +2355,7 @@ export function createDetail(progress, bridge) {
       roundRectPath(ctx, edge.cx - pillW * 0.5, pr.y - pillH * 0.5, pillW, pillH, pillH * 0.5);
       ctx.fill();
       ctx.fillStyle = '#FEF08A';
-      ctx.font = `900 ${Math.max(8.5, Math.round(11.5 * pr.scale))}px "PingFang SC", system-ui, sans-serif`;
+      ctx.font = notePillFont;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(rLabel, edge.cx, pr.y + 0.5, pillW - 4);
@@ -2467,6 +2479,9 @@ export function createDetail(progress, bridge) {
     ctx.stroke();
 
     // 3 Unobstructed Sleek Grand Piano Keys below `judgeY` (ZERO Eggy occlusion!)
+    ctx.font = '900 14px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
     for (let k = 0; k < LANE_COUNT; k++) {
       const eJ = laneEdgesAt(k, projBot, m);
       const eEnd = laneEdgesAt(k, projEnd, m);
@@ -2515,9 +2530,6 @@ export function createDetail(progress, bridge) {
       const keyCx = (eJ.cx + eEnd.cx) * 0.5 - (k === 2 ? 12 : 0);
       const keyCy = lerp(padTopY, padMidY, 0.54);
       ctx.fillStyle = active ? '#2B111C' : (isCenterEbony ? '#FEF08A' : '#451A03');
-      ctx.font = '900 14px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
       ctx.fillText(KEY_LABELS[k], keyCx, keyCy);
     }
 
@@ -2556,21 +2568,20 @@ export function createDetail(progress, bridge) {
       const pop = laneHitPop[k];
       const slotW = eJ.w * (0.86 + pop * 0.06);
       const slotH = 19 + pop * 6;
+      const sx = eJ.cx - slotW * 0.5;
+      const sy = m.judgeY - slotH * 0.5;
 
-      ctx.save();
-      ctx.translate(eJ.cx, m.judgeY);
       if (imminentLane[k] || pop > 0.1) {
         ctx.fillStyle = 'rgba(253, 224, 71, 0.36)';
-        roundRectPath(ctx, -slotW * 0.5 - 3, -slotH * 0.5 - 3, slotW + 6, slotH + 6, 8);
+        roundRectPath(ctx, sx - 3, sy - 3, slotW + 6, slotH + 6, 8);
         ctx.fill();
       }
       ctx.fillStyle = '#2B111C';
-      roundRectPath(ctx, -slotW * 0.5, -slotH * 0.5, slotW, slotH, 6);
+      roundRectPath(ctx, sx, sy, slotW, slotH, 6);
       ctx.fill();
       ctx.strokeStyle = (pop > 0.15 || imminentLane[k]) ? '#FFFBEB' : '#F59E0B';
       ctx.lineWidth = (pop > 0.15 || imminentLane[k]) ? 2.6 : 1.9;
       ctx.stroke();
-      ctx.restore();
     }
 
     // Rising Keypress Energy Orbs zipping straight from Piano Key -> Upper Spotlight Turntable!
@@ -2913,15 +2924,32 @@ export function createDetail(progress, bridge) {
   }
 
   function drawSparks(ctx) {
+    if (sparks.length === 0) return;
     ctx.save();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
     for (let i = 0; i < sparks.length; i++) {
       const p = sparks[i];
       ctx.globalAlpha = Math.min(1, p.life * 1.8);
-      ctx.font = `900 ${Math.round(p.size)}px system-ui, sans-serif`;
       ctx.fillStyle = p.col;
-      ctx.fillText(p.glyph, p.x, p.y);
+      const r = p.size * 0.42;
+      if ((i & 1) === 0) {
+        // Fast 4-point musical sparkle diamond (ZERO font parsing / glyph rasterization!)
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y - r);
+        ctx.lineTo(p.x + r * 0.36, p.y - r * 0.36);
+        ctx.lineTo(p.x + r, p.y);
+        ctx.lineTo(p.x + r * 0.36, p.y + r * 0.36);
+        ctx.lineTo(p.x, p.y + r);
+        ctx.lineTo(p.x - r * 0.36, p.y + r * 0.36);
+        ctx.lineTo(p.x - r, p.y);
+        ctx.lineTo(p.x - r * 0.36, p.y - r * 0.36);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        // Crisp glowing music-note dot
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r * 0.52, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }

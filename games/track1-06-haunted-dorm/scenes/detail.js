@@ -146,7 +146,11 @@ function edgeToSegment(c1, r1, c2, r2) {
   return { x1: x, y1: PAD + r1 * CELL, x2: x, y2: PAD + (r1 + 1) * CELL, horiz: false };
 }
 
+let lastVibrateMs = 0;
 function vibrateShortSafe() {
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  if (now - lastVibrateMs < 90) return;
+  lastVibrateMs = now;
   try {
     if (typeof dy !== 'undefined' && typeof dy.vibrateShort === 'function') {
       dy.vibrateShort({});
@@ -197,7 +201,6 @@ function drawCobweb(ctx, x, y, size, flipX = 1, flipY = 1) {
  */
 function drawBrickWall25D(ctx, seg, thick = WALL_THICK) {
   const half = thick * 0.5;
-  ctx.save();
   if (seg.horiz) {
     const lx = Math.min(seg.x1, seg.x2) - half;
     const w = Math.abs(seg.x2 - seg.x1) + thick;
@@ -214,24 +217,26 @@ function drawBrickWall25D(ctx, seg, thick = WALL_THICK) {
     ctx.fillStyle = '#24324A';
     ctx.fillRect(lx, baseY - 4, w, 4);
 
-    // Staggered brick mortar lines
+    // Staggered brick mortar lines (batched into 1 single fill call instead of ~24 fillRect calls!)
     ctx.fillStyle = '#1D293E';
     const row1 = roofY + half + 5;
     const row2 = roofY + half + 10.5;
-    ctx.fillRect(lx, row1, w, 1.0);
-    ctx.fillRect(lx, row2, w, 1.0);
+    const botH = Math.max(2, baseY - 4 - row2);
+    ctx.beginPath();
+    ctx.rect(lx, row1, w, 1.0);
+    ctx.rect(lx, row2, w, 1.0);
     for (let bx = lx + 12; bx < lx + w - 5; bx += 16) {
-      ctx.fillRect(bx, roofY + half, 1.0, 5);
-      ctx.fillRect(bx, row2, 1.0, Math.max(2, baseY - 4 - row2));
+      ctx.rect(bx, roofY + half, 1.0, 5);
+      ctx.rect(bx, row2, 1.0, botH);
     }
     for (let bx = lx + 4; bx < lx + w - 5; bx += 16) {
-      ctx.fillRect(bx, row1, 1.0, 5.5);
+      ctx.rect(bx, row1, 1.0, 5.5);
     }
+    ctx.fill();
 
     // Moonlit Stone Top Roof Cap
     ctx.fillStyle = '#7E95B8';
-    roundRectPath(ctx, lx, roofY - half, w, thick, 2.0);
-    ctx.fill();
+    ctx.fillRect(lx, roofY - half, w, thick);
     ctx.fillStyle = '#AFC3E0';
     ctx.fillRect(lx + 1.5, roofY - half + 1, Math.max(2, w - 3), 1.8);
     ctx.fillStyle = '#4B6080';
@@ -258,16 +263,16 @@ function drawBrickWall25D(ctx, seg, thick = WALL_THICK) {
 
     // Moonlit Stone Top Cap ridge
     ctx.fillStyle = '#7E95B8';
-    roundRectPath(ctx, lx, yTop - WALL_H - half, thick, spanY + thick, 2.0);
-    ctx.fill();
+    ctx.fillRect(lx, yTop - WALL_H - half, thick, spanY + thick);
     ctx.fillStyle = '#B0C4E0';
     ctx.fillRect(lx + 1.1, yTop - WALL_H - half + 1.5, 1.8, Math.max(2, spanY + thick - 3));
     ctx.fillStyle = '#4A5E7E';
+    ctx.beginPath();
     for (let by = yTop - WALL_H + 10; by < yBot - WALL_H - 4; by += 15) {
-      ctx.fillRect(lx + 1, by, thick - 2, 1.0);
+      ctx.rect(lx + 1, by, thick - 2, 1.0);
     }
+    ctx.fill();
   }
-  ctx.restore();
 }
 
 /**
@@ -275,7 +280,6 @@ function drawBrickWall25D(ctx, seg, thick = WALL_THICK) {
  */
 function drawDormDesk25D(ctx, x, y) {
   const sy = toSy(y);
-  ctx.save();
   ctx.fillStyle = 'rgba(12, 8, 4, 0.34)';
   roundRectPath(ctx, x + 2, sy + 7, 30, 10, 3);
   ctx.fill();
@@ -321,7 +325,6 @@ function drawDormDesk25D(ctx, x, y) {
   ctx.strokeStyle = '#F59E0B';
   ctx.lineWidth = 1;
   ctx.stroke();
-  ctx.restore();
 }
 
 /**
@@ -696,6 +699,7 @@ export function createDetail(progress, bridge) {
   const dustPuffs = [];
   let sealedChecksCount = 0;
   let minimapWallCache = null;
+  let floorCache = null;
 
   // Zero-closure pooled 2.5D depth-sort buffer (eliminates ~140 closure allocations/frame!)
   const solidPool = [];
@@ -880,6 +884,7 @@ export function createDetail(progress, bridge) {
     exploredCount = explored.length;
     sealedChecksCount = 0;
     minimapWallCache = null;
+    floorCache = null;
 
     // 4 Outer Building Perimeter Thin Brick Walls (split vertical walls per row for exact 2.5D depth sorting!)
     const L = PAD;
@@ -2101,13 +2106,110 @@ export function createDetail(progress, bridge) {
     }
     ctx.stroke();
 
-    // Concrete sidewalk apron wrapping the dormitory building
-    ctx.fillStyle = '#182438';
-    roundRectPath(ctx, PAD - 32, bldSy - 24, BLD_SIZE + 64, bldSH + 54, 14);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(100, 116, 139, 0.32)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
+    // Pre-render the ENTIRE static building apron + 13x13 corridor checkerboard + 16 room floors ONCE per run!
+    const fcPadL = 36;
+    const fcPadT = 28;
+    const fcW = BLD_SIZE + 72;
+    const fcH = bldSH + 68;
+    const fcOx = PAD - fcPadL;
+    const fcOy = bldSy - fcPadT;
+    if (!floorCache && typeof document !== 'undefined' && document.createElement) {
+      const oc = document.createElement('canvas');
+      const sc = 1.25;
+      oc.width = Math.ceil(fcW * sc);
+      oc.height = Math.ceil(fcH * sc);
+      const fctx = oc.getContext('2d');
+      fctx.save();
+      fctx.scale(sc, sc);
+      fctx.translate(-fcOx, -fcOy);
+
+      // Concrete sidewalk apron wrapping the dormitory building
+      fctx.fillStyle = '#182438';
+      roundRectPath(fctx, PAD - 32, bldSy - 24, BLD_SIZE + 64, bldSH + 54, 14);
+      fctx.fill();
+      fctx.strokeStyle = 'rgba(100, 116, 139, 0.32)';
+      fctx.lineWidth = 1.5;
+      fctx.stroke();
+
+      // 3D Foundation Slab & Outer Shadow under the Tilted Dormitory Building
+      fctx.fillStyle = 'rgba(4, 7, 16, 0.64)';
+      roundRectPath(fctx, PAD - 7, bldSy - WALL_H + 5, BLD_SIZE + 16, bldSH + WALL_H + 12, 9);
+      fctx.fill();
+      fctx.fillStyle = '#141E30';
+      fctx.fillRect(PAD - 4, bldSy + bldSH, BLD_SIZE + 8, 10);
+
+      // 1A. Clean Cold-Moonlit Dormitory Corridor Checkerboard Tile Floor
+      fctx.beginPath();
+      for (let r = 0; r < GRID_N; r++) {
+        const ty = toSy(PAD + r * CELL);
+        const rowOff = r * GRID_N;
+        for (let c = 0; c < GRID_N; c++) {
+          if (roomCellOwner[rowOff + c]) continue;
+          const tx = PAD + c * CELL;
+          const checker = (c + r) % 2 === 0;
+          fctx.fillStyle = checker ? '#253957' : '#20324C';
+          fctx.fillRect(tx, ty, CELL, cellH + 0.6);
+          fctx.rect(tx, ty, CELL, cellH);
+          if ((r === 2 || r === 6 || r === 10) && (c === 3 || c === 6 || c === 9)) {
+            fctx.fillStyle = 'rgba(186, 230, 253, 0.065)';
+            fctx.fillRect(tx + 14, ty + 2, 36, cellH - 4);
+          }
+        }
+      }
+      fctx.strokeStyle = '#142034';
+      fctx.lineWidth = 1;
+      fctx.stroke();
+
+      // 1C. Furnished 2x2 Dormitory Room Floors (static planks, tungsten glows, rugs & cobwebs!)
+      for (let i = 0; i < rooms.length; i++) {
+        const rm = rooms[i];
+        const rSy = toSy(rm.y);
+        const rSH = rm.h * TILT_Y;
+        if (rm.hasBed) {
+          fctx.fillStyle = '#573E2B';
+          fctx.fillRect(rm.x, rSy, rm.w, rSH + 0.6);
+          fctx.strokeStyle = 'rgba(36, 20, 10, 0.40)';
+          fctx.lineWidth = 1;
+          fctx.beginPath();
+          for (let py = rSy + 12; py < rSy + rSH; py += 12) {
+            fctx.moveTo(rm.x + 3, py);
+            fctx.lineTo(rm.x + rm.w - 3, py);
+          }
+          fctx.stroke();
+          fctx.fillStyle = 'rgba(251, 191, 36, 0.14)';
+          roundRectPath(fctx, rm.x + 4, rSy + 4, rm.w - 8, rSH - 8, 5);
+          fctx.fill();
+          const lampGx = clamp(rm.desk.x + 20, rm.x + 24, rm.x + rm.w - 24);
+          const lampGy = clamp(toSy(rm.desk.y) + 8, rSy + 20, rSy + rSH - 20);
+          fctx.fillStyle = 'rgba(254, 240, 138, 0.15)';
+          fctx.beginPath();
+          fctx.ellipse(lampGx, lampGy, 26, 20, 0, 0, Math.PI * 2);
+          fctx.fill();
+          fctx.fillStyle = 'rgba(245, 158, 11, 0.24)';
+          roundRectPath(fctx, rm.x + rm.w * 0.5 - 18, rSy + rSH * 0.5 - 12, 42, 36, 6);
+          fctx.fill();
+          fctx.strokeStyle = 'rgba(253, 224, 71, 0.30)';
+          fctx.lineWidth = 1.1;
+          fctx.stroke();
+          drawCobweb(fctx, rm.x + 5, rm.y + 5, 15, 1, 1);
+        } else {
+          fctx.fillStyle = '#1B3140';
+          fctx.fillRect(rm.x, rSy, rm.w, rSH + 0.6);
+          fctx.strokeStyle = 'rgba(10, 24, 34, 0.48)';
+          fctx.lineWidth = 1;
+          fctx.beginPath();
+          for (let py = rSy + 12; py < rSy + rSH; py += 12) {
+            fctx.moveTo(rm.x + 3, py);
+            fctx.lineTo(rm.x + rm.w - 3, py);
+          }
+          fctx.stroke();
+          drawCobweb(fctx, rm.x + 5, rm.y + 5, 20, 1, 1);
+          drawCobweb(fctx, rm.x + rm.w - 5, rm.y + rm.h - 5, 16, -1, -1);
+        }
+      }
+      fctx.restore();
+      floorCache = oc;
+    }
 
     // Moonlit campus courtyard landscaping (only when south/side perimeter is within frustum!)
     const southEdgeY = bldSy + bldSH + 30;
@@ -2167,50 +2269,9 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // 3D Foundation Slab & Outer Shadow under the Tilted Dormitory Building
-    ctx.fillStyle = 'rgba(4, 7, 16, 0.64)';
-    roundRectPath(ctx, PAD - 7, bldSy - WALL_H + 5, BLD_SIZE + 16, bldSH + WALL_H + 12, 9);
-    ctx.fill();
-    ctx.fillStyle = '#141E30';
-    ctx.fillRect(PAD - 4, bldSy + bldSH, BLD_SIZE + 8, 10);
-
-    // =========================================================================
-    // PASS 1: HIGH-ALTITUDE 30° OBLIQUE FORESHORTENED GROUND PLANE (FRUSTUM-CULLED!)
-    // =========================================================================
-    const rStart = clamp(Math.floor((visMinY - PAD) / CELL), 0, GRID_N - 1);
-    const rEnd = clamp(Math.floor((visMaxY - PAD) / CELL), 0, GRID_N - 1);
-    const cStart = clamp(Math.floor((visMinX - PAD) / CELL), 0, GRID_N - 1);
-    const cEnd = clamp(Math.floor((visMaxX - PAD) / CELL), 0, GRID_N - 1);
-
-    // 1A. Clean Cold-Moonlit Dormitory Corridor Checkerboard Tile Floor (ONLY visible cells!)
-    for (let r = rStart; r <= rEnd; r++) {
-      const ty = toSy(PAD + r * CELL);
-      const rowOff = r * GRID_N;
-      for (let c = cStart; c <= cEnd; c++) {
-        if (roomCellOwner[rowOff + c]) continue;
-        const tx = PAD + c * CELL;
-        const isExplored = explored[rowOff + c] === 1;
-        const checker = (c + r) % 2 === 0;
-        ctx.fillStyle = isExplored
-          ? (checker ? '#253957' : '#20324C')
-          : (checker ? '#182438' : '#141F30');
-        ctx.fillRect(tx, ty, CELL, cellH + 0.6);
-        ctx.strokeStyle = isExplored ? '#142034' : '#0E1726';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(tx, ty, CELL, cellH);
-
-        // Subtle pale moonlight window shafts across select explored corridor rows
-        if (isExplored && (r === 2 || r === 6 || r === 10) && (c === 3 || c === 6 || c === 9)) {
-          ctx.fillStyle = 'rgba(186, 230, 253, 0.065)';
-          ctx.beginPath();
-          ctx.moveTo(tx + 8, ty + 2);
-          ctx.lineTo(tx + 44, ty + 2);
-          ctx.lineTo(tx + 64, ty + cellH - 2);
-          ctx.lineTo(tx + 28, ty + cellH - 2);
-          ctx.closePath();
-          ctx.fill();
-        }
-      }
+    // Blit entire static building apron + 13x13 corridor tiles + 16 room floors in ONE drawImage call!
+    if (floorCache) {
+      ctx.drawImage(floorCache, fcOx, fcOy, fcW, fcH);
     }
 
     // 1B. 4 Outer Corner Emergency Exit Alcoves (Frustum-culled!)
@@ -2220,20 +2281,7 @@ export function createDetail(progress, bridge) {
       if (alc.x + alc.w < visMinX || alc.x > visMaxX || alc.y + alc.h < visMinY || alc.y > visMaxY) continue;
       const exSy = toSy(alc.y);
       const exSH = alc.h * TILT_Y;
-      if (!alc.discovered) {
-        ctx.fillStyle = 'rgba(30, 41, 59, 0.55)';
-        roundRectPath(ctx, alc.x, exSy, alc.w, exSH, 7);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(100, 116, 139, 0.45)';
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-        fillFittedText(ctx, '❓安全门', alc.cx, exSy + exSH * 0.52, alc.w - 6, 10.2, {
-          weight: 900,
-          color: '#94A3B8',
-          strokeColor: '#0F172A',
-          strokeWidth: 2.5,
-        });
-      } else if (alc.isTrueExit) {
+      if (alc.isTrueExit) {
         ctx.fillStyle = 'rgba(16, 185, 129, 0.30)';
         roundRectPath(ctx, alc.x, exSy, alc.w, exSH, 7);
         ctx.fill();
@@ -2243,17 +2291,12 @@ export function createDetail(progress, bridge) {
         fillFittedText(ctx, '🚪 EXIT', alc.cx, exSy + exSH * 0.35, alc.w - 6, 11.8, {
           weight: 900,
           color: '#A7F3D0',
-          strokeColor: '#022C22',
-          strokeWidth: 3.2,
         });
         fillFittedText(ctx, '逃生出口', alc.cx, exSy + exSH * 0.72, alc.w - 6, 10.2, {
           weight: 900,
           color: '#6EE7B7',
-          strokeColor: '#022C22',
-          strokeWidth: 2.8,
         });
       } else {
-        // Barricaded Sealed Emergency Door
         ctx.fillStyle = 'rgba(51, 65, 85, 0.42)';
         roundRectPath(ctx, alc.x, exSy, alc.w, exSH, 7);
         ctx.fill();
@@ -2271,90 +2314,29 @@ export function createDetail(progress, bridge) {
         fillFittedText(ctx, '已封死', alc.cx, exSy + exSH * 0.52, alc.w - 6, 10.5, {
           weight: 900,
           color: '#FCA5A5',
-          strokeColor: '#1E1B24',
-          strokeWidth: 2.8,
         });
       }
     }
 
-    // 1C. Furnished 2x2 Dormitory Room Floors (Frustum-culled + single batched plank stroke!)
+    // 1C-Dynamic. Active sleeping-room blue calm aura + unlocked doorway light spill
     for (let i = 0; i < rooms.length; i++) {
       const rm = rooms[i];
       if (rm.x + rm.w < visMinX || rm.x > visMaxX || rm.y + rm.h < visMinY || rm.y > visMaxY) continue;
-      const sleepingHere = player.sleeping && player.sleepRoom === rm;
-      const rSy = toSy(rm.y);
-      const rSH = rm.h * TILT_Y;
-
-      if (!rm.discovered) {
-        ctx.fillStyle = '#1B273B';
-        ctx.fillRect(rm.x, rSy, rm.w, rSH + 0.6);
-        ctx.strokeStyle = 'rgba(100, 116, 139, 0.16)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let py = rSy + 13; py < rSy + rSH; py += 13) {
-          ctx.moveTo(rm.x + 4, py);
-          ctx.lineTo(rm.x + rm.w - 4, py);
-        }
-        ctx.stroke();
-      } else if (rm.hasBed) {
-        ctx.fillStyle = sleepingHere ? '#473324' : '#573E2B';
-        ctx.fillRect(rm.x, rSy, rm.w, rSH + 0.6);
-        ctx.strokeStyle = 'rgba(36, 20, 10, 0.40)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let py = rSy + 12; py < rSy + rSH; py += 12) {
-          ctx.moveTo(rm.x + 3, py);
-          ctx.lineTo(rm.x + rm.w - 3, py);
-        }
-        ctx.stroke();
-        // Room-bounded warm tungsten glow
-        ctx.fillStyle = sleepingHere ? 'rgba(251, 191, 36, 0.09)' : 'rgba(251, 191, 36, 0.14)';
-        roundRectPath(ctx, rm.x + 4, rSy + 4, rm.w - 8, rSH - 8, 5);
-        ctx.fill();
-        const lampGx = clamp(rm.desk.x + 20, rm.x + 24, rm.x + rm.w - 24);
-        const lampGy = clamp(toSy(rm.desk.y) + 8, rSy + 20, rSy + rSH - 20);
-        ctx.fillStyle = sleepingHere ? 'rgba(254, 240, 138, 0.08)' : 'rgba(254, 240, 138, 0.15)';
-        ctx.beginPath();
-        ctx.ellipse(lampGx, lampGy, 26, 20, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Cozy amber-terracotta dorm bedside rug
-        ctx.fillStyle = sleepingHere ? 'rgba(56, 189, 248, 0.20)' : 'rgba(245, 158, 11, 0.24)';
-        roundRectPath(ctx, rm.x + rm.w * 0.5 - 18, rSy + rSH * 0.5 - 12, 42, 36, 6);
-        ctx.fill();
-        ctx.strokeStyle = sleepingHere ? 'rgba(125, 211, 252, 0.32)' : 'rgba(253, 224, 71, 0.30)';
-        ctx.lineWidth = 1.1;
-        ctx.stroke();
-        drawCobweb(ctx, rm.x + 5, rm.y + 5, 15, 1, 1);
-      } else {
-        // Clean Haunted Cold Teal-Slate Empty Supply Dormitory Room
-        ctx.fillStyle = '#1B3140';
-        ctx.fillRect(rm.x, rSy, rm.w, rSH + 0.6);
-        ctx.strokeStyle = 'rgba(10, 24, 34, 0.48)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let py = rSy + 12; py < rSy + rSH; py += 12) {
-          ctx.moveTo(rm.x + 3, py);
-          ctx.lineTo(rm.x + rm.w - 3, py);
-        }
-        ctx.stroke();
-        drawCobweb(ctx, rm.x + 5, rm.y + 5, 20, 1, 1);
-        drawCobweb(ctx, rm.x + rm.w - 5, rm.y + rm.h - 5, 16, -1, -1);
+      if (player.sleeping && player.sleepRoom === rm) {
+        const rSy = toSy(rm.y);
+        const rSH = rm.h * TILT_Y;
+        ctx.fillStyle = 'rgba(14, 116, 144, 0.24)';
+        ctx.fillRect(rm.x + 2, rSy + 2, rm.w - 4, rSH - 4);
       }
-
-      // Subtle Doorway Light Spill for instant entrance readability
       if (!rm.doorLocked) {
         const dmX = rm.doorMid.x;
         const dmSy = toSy(rm.doorMid.y);
-        ctx.fillStyle = (rm.discovered && rm.hasBed)
-          ? 'rgba(251, 191, 36, 0.22)'
-          : 'rgba(148, 163, 184, 0.16)';
+        ctx.fillStyle = rm.hasBed ? 'rgba(251, 191, 36, 0.22)' : 'rgba(148, 163, 184, 0.16)';
         if (rm.doorSeg.horiz) {
-          roundRectPath(ctx, dmX - 16, dmSy - 7, 32, 14, 4);
+          ctx.fillRect(dmX - 15, dmSy - 6, 30, 12);
         } else {
-          roundRectPath(ctx, dmX - 9, dmSy - 14, 18, 28, 4);
+          ctx.fillRect(dmX - 8, dmSy - 13, 16, 26);
         }
-        ctx.fill();
       }
     }
 
@@ -2531,19 +2513,25 @@ export function createDetail(progress, bridge) {
     // =========================================================================
     // PASS 3: TOP ROOF CORNICE CAPS, DOOR SPARKS & ROOM SIGNBOARDS (FRUSTUM-CULLED!)
     // =========================================================================
+    // PASS 3: TOP ROOF CORNICE CAPS (batched into 2 fill calls!) & ROOM SIGNBOARDS
+    ctx.fillStyle = '#52688A';
+    ctx.beginPath();
     for (let i = 0; i < pillarPoints.length; i++) {
       const p = pillarPoints[i];
       if (p.x < visMinX || p.x > visMaxX || p.y < visMinY || p.y > visMaxY) continue;
-      const py = toSy(p.y) - WALL_H;
-      ctx.fillStyle = '#52688A';
-      roundRectPath(ctx, p.x - 4.2, py - 3.2, 8.4, 8.4, 2.0);
-      ctx.fill();
-      ctx.fillStyle = '#9BB1D1';
-      roundRectPath(ctx, p.x - 4.0, py - 4.2, 8.0, 7.6, 2.0);
-      ctx.fill();
+      ctx.rect(p.x - 4.2, toSy(p.y) - WALL_H - 3.2, 8.4, 8.4);
     }
+    ctx.fill();
+    ctx.fillStyle = '#9BB1D1';
+    ctx.beginPath();
+    for (let i = 0; i < pillarPoints.length; i++) {
+      const p = pillarPoints[i];
+      if (p.x < visMinX || p.x > visMaxX || p.y < visMinY || p.y > visMaxY) continue;
+      ctx.rect(p.x - 4.0, toSy(p.y) - WALL_H - 4.2, 8.0, 7.6);
+    }
+    ctx.fill();
 
-    // Crisp Room Signboards (mounted neatly along each room's north cornice — Frustum-culled!)
+    // Crisp Room Signboards (dark pill + plain fillText — zero expensive scaled strokeText!)
     for (let i = 0; i < rooms.length; i++) {
       const rm = rooms[i];
       if (rm.x + rm.w < visMinX || rm.x > visMaxX || rm.y + rm.h < visMinY || rm.y > visMaxY) continue;
@@ -2551,36 +2539,40 @@ export function createDetail(progress, bridge) {
       const rSy = toSy(rm.y);
       let label = '';
       let col = '#CBD5E1';
-      let strokeCol = '#0F172A';
+      let pillBg = 'rgba(15, 23, 42, 0.80)';
       if (rm.doorBroken) {
-        label = `💥 ${rm.id}室 · 门已破`;
+        label = `${rm.id}室 · 门已破`;
         col = '#FCA5A5';
+        pillBg = 'rgba(69, 10, 10, 0.86)';
       } else if (sleepingHere) {
-        label = `🛡️ ${rm.id}室 · 装睡回血`;
+        label = `${rm.id}室 · 装睡回血`;
         col = '#BAE6FD';
-        strokeCol = '#0C4A6E';
+        pillBg = 'rgba(12, 74, 110, 0.88)';
       } else if (rm.hasBed) {
         if (rm.bedBroken) {
-          label = `🪑 ${rm.id}室 · 床已塌`;
+          label = `${rm.id}室 · 床已塌`;
           col = '#CBD5E1';
         } else if (rm.bedKind === 'single') {
-          label = `🛏️ ${rm.id}室 · 一次床`;
+          label = `${rm.id}室 · 一次床`;
           col = '#FDBA74';
-          strokeCol = '#431407';
+          pillBg = 'rgba(67, 20, 7, 0.84)';
         } else {
-          label = `🛏️ ${rm.id}室 · 反复床`;
+          label = `${rm.id}室 · 反复床`;
           col = '#FEF08A';
-          strokeCol = '#1E120A';
+          pillBg = 'rgba(30, 18, 10, 0.84)';
         }
       } else {
-        label = `🚪 ${rm.id}室 · 无床仅锁门`;
+        label = `${rm.id}室 · 无床仅锁门`;
         col = '#94A3B8';
       }
-      fillFittedText(ctx, label, rm.x + rm.w * 0.5, rSy - WALL_H - 8, rm.w - 4, 10.4, {
+      const lx = rm.x + rm.w * 0.5;
+      const ly = rSy - WALL_H - 8;
+      const pw = Math.min(rm.w - 4, label.length * 10.2 + 12);
+      ctx.fillStyle = pillBg;
+      ctx.fillRect(lx - pw * 0.5, ly - 7.5, pw, 15);
+      fillFittedText(ctx, label, lx, ly, pw - 6, 10.2, {
         weight: 900,
         color: col,
-        strokeColor: strokeCol,
-        strokeWidth: 3.0,
       });
     }
 
@@ -3076,7 +3068,8 @@ export function createDetail(progress, bridge) {
     draw(ctx, w, h) {
       viewW = w;
       viewH = h;
-      drawCachedBg(ctx, w, h, '#0E1525', '#152036', '#0D1422');
+      ctx.fillStyle = '#0D1526';
+      ctx.fillRect(0, 0, w, h);
 
       const flicker = (Math.sin(t * 17) > 0.93 || Math.sin(t * 8.1) < -0.95) ? 0.45 : 1.0;
 
