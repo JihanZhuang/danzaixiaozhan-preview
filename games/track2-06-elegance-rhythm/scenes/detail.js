@@ -19,7 +19,6 @@ import {
   CROATIAN_DURATION,
   CROATIAN_ENERGY,
   CROATIAN_EASY_3K,
-  CROATIAN_MASTER_3K,
 } from '../beatmap.js';
 
 const CROATIAN_AUDIO_FILES = {
@@ -86,7 +85,7 @@ function getSnakeLaneAt(note, tSec) {
   return path[path.length - 1].lane;
 }
 
-function enrichChartWithPatterns(rawChart, isMaster) {
+function enrichChartWithPatterns(rawChart) {
   const src = rawChart.map((n) => ({ ...n }));
   const out = [];
   let snakeCount = 0;
@@ -119,23 +118,14 @@ function enrichChartWithPatterns(rawChart, isMaster) {
     const prevGap = n.time - prevEnd;
     const nextGap = nextN ? (nextN.time - n.time) : 2.2;
 
-    // 1. Opening Signature Showcase (first 30s) — experience flick, snake-bend, chord & rapid right away!
+    // 1. Opening Signature Showcase (first 30s) — 2-key flick, snake-bend, chord & rapid right away!
     if (Math.abs(n.time - 2.585) < 0.03 && nextGap >= 0.55) {
-      out.push({ ...n, type: 'flick', lane: 2, slideDir: -1 });
+      out.push({ ...n, type: 'flick', lane: 2, slideDir: -1, slideTo: 1, cue: '◀◀ 左滑两键 · 从右键滑到中键!' });
       flickCount++;
       continue;
     }
     if (Math.abs(n.time - 3.835) < 0.03) {
-      // In Master mode, merge beat 3.835 + 4.460 into ONE beat-locked 0->1 snake!
-      let skipNext = false;
-      let dur = 0.96;
-      if (isMaster && nextN && Math.abs(nextN.time - 4.460) < 0.03) {
-        const afterNext = i + 2 < src.length ? src[i + 2].time : n.time + 1.5;
-        dur = Math.min(0.98, afterNext - n.time - 0.24);
-        skipNext = true;
-      } else {
-        dur = Math.min(0.96, nextGap - 0.24);
-      }
+      const dur = Math.min(0.96, nextGap - 0.24);
       if (dur >= 0.65) {
         const sp = makeSnakePath([0, 1], dur);
         out.push({
@@ -148,30 +138,20 @@ function enrichChartWithPatterns(rawChart, isMaster) {
           cue: '〰️ 长按画折线 · 按住左键顺折线滑到中键!',
         });
         snakeCount++;
-        if (skipNext) i++;
         continue;
       }
     }
     if (Math.abs(n.time - 6.335) < 0.03 && nextGap >= 0.55) {
-      out.push({ ...n, type: 'flick', lane: 1, slideDir: 1 });
+      out.push({ ...n, type: 'flick', lane: 1, slideDir: 1, slideTo: 2, cue: '▶▶ 右滑两键 · 从中键滑到右键!' });
       flickCount++;
       continue;
     }
     if (Math.abs(n.time - 7.585) < 0.03) {
-      let skipNext = false;
-      let dur = 0.96;
-      if (isMaster && nextN && Math.abs(nextN.time - 8.210) < 0.03) {
-        const afterNext = i + 2 < src.length ? src[i + 2].time : n.time + 1.5;
-        dur = Math.min(0.98, afterNext - n.time - 0.24);
-        skipNext = true;
-      } else {
-        dur = Math.min(0.96, nextGap - 0.24);
-      }
+      const dur = Math.min(0.96, nextGap - 0.24);
       if (dur >= 0.65) {
         const sp = makeSnakePath([2, 1], dur);
         out.push({ ...n, lane: 2, type: 'snake', dur, path: sp.path, bendTimes: sp.bendTimes });
         snakeCount++;
-        if (skipNext) i++;
         continue;
       }
     }
@@ -181,10 +161,9 @@ function enrichChartWithPatterns(rawChart, isMaster) {
       continue;
     }
 
-    // 2. Transform Hold Notes (Easy + Master) into Snake 折线 (2-bend & 3-bend S-curve) & Rapid Star Drums!
+    // 2. Transform Hold Notes into Snake 折线 (2-bend & 3-bend S-curve) & Rapid Star Drums!
     if (n.type === 'hold' && n.dur > 0) {
       const safeDur = Math.min(Math.max(n.dur, 0.94), nextGap - 0.20);
-      // Final curtain-call long hold -> celebratory sweeping 0->1->2 golden snake!
       if (n.time >= 205.0 && safeDur >= 0.80) {
         const sp = makeSnakePath([0, 1, 2], safeDur);
         out.push({ ...n, lane: 0, type: 'snake', dur: safeDur, path: sp.path, bendTimes: sp.bendTimes });
@@ -194,13 +173,12 @@ function enrichChartWithPatterns(rawChart, isMaster) {
       if (safeDur >= 0.66) {
         const slot = (snakeCount + rapidCount) % 5;
         if ((slot === 3 || Math.abs(n.time - 25.085) < 0.05) && n.time >= 22 && safeDur >= 0.72) {
-          // Climax Staccato Rapid Star Drum!
           const rDur = Math.min(0.92, safeDur);
           out.push({
             ...n,
             type: 'rapid',
             dur: rDur,
-            hitsTarget: isMaster ? 5 : 4,
+            hitsTarget: 4,
             cue: n.cue || (rapidCount === 0 ? '⭐ 高潮连打星键 · 狂点音符拉满连击!' : ''),
           });
           rapidCount++;
@@ -228,19 +206,18 @@ function enrichChartWithPatterns(rawChart, isMaster) {
       continue;
     }
 
-    // 3. Weave beat-locked merged Snakes (单折 & S形双折) & Rapid Star Drums across Acts 1/2/3 in BOTH Easy & Master!
+    // 3. Weave beat-locked merged Snakes & Rapid Star Drums across Acts 1/2/3!
     if (n.type === 'tap' && n.time > 14 && n.time < 201 && prevGap >= 0.24 && nextN && nextN.type === 'tap' && !nextN.cue) {
       const afterNext = i + 2 < src.length ? src[i + 2] : null;
       const mergeSpan = afterNext ? (afterNext.time - n.time) : 1.3;
-      const stride = isMaster ? 17 : 15;
-      if (i % stride === 6 && mergeSpan >= 1.12 && mergeSpan <= 1.55) {
+      if (i % 15 === 6 && mergeSpan >= 1.12 && mergeSpan <= 1.55) {
         const dur = Math.min(1.00, mergeSpan - 0.22);
         if ((snakeCount + rapidCount) % 4 === 3 && n.time >= 24) {
           out.push({
             ...n,
             type: 'rapid',
             dur: Math.min(0.90, dur),
-            hitsTarget: isMaster ? 5 : 4,
+            hitsTarget: 4,
             cue: rapidCount === 0 ? '⭐ 高潮连打星键 · 狂点音符拉满连击!' : '',
           });
           rapidCount++;
@@ -252,12 +229,12 @@ function enrichChartWithPatterns(rawChart, isMaster) {
           out.push({ ...n, lane: seq[0], type: 'snake', dur, path: sp.path, bendTimes: sp.bendTimes });
           snakeCount++;
         }
-        i++; // consumed merged next beat cleanly!
+        i++;
         continue;
       }
     }
 
-    // 4. Musical Accents across the full 03:29 track: Directional Flicks (◀/▶) & Twin-Key Golden Chords!
+    // 4. Musical Accents across the full 03:29 track: 2-Key Directional Flicks (◀/▶) & Twin-Key Golden Chords!
     if (n.type === 'tap' && n.time > 11 && prevGap >= 0.44 && nextGap >= 0.54) {
       const barPhase = ((n.time - CROATIAN_PHASE_T0) % (CROATIAN_BEAT_SEC * 4) + CROATIAN_BEAT_SEC * 4) % (CROATIAN_BEAT_SEC * 4);
       const isDownbeat = barPhase < 0.08 || barPhase > CROATIAN_BEAT_SEC * 4 - 0.08;
@@ -269,7 +246,8 @@ function enrichChartWithPatterns(rawChart, isMaster) {
       }
       if (i % 8 === 4) {
         const slideDir = n.lane === 0 ? 1 : (n.lane === 2 ? -1 : (flickCount % 2 === 0 ? 1 : -1));
-        out.push({ ...n, type: 'flick', slideDir });
+        const slideTo = Math.max(0, Math.min(LANE_COUNT - 1, n.lane + slideDir));
+        out.push({ ...n, type: 'flick', slideDir, slideTo });
         flickCount++;
         continue;
       }
@@ -281,32 +259,19 @@ function enrichChartWithPatterns(rawChart, isMaster) {
   return out;
 }
 
-const ENHANCED_EASY_3K = enrichChartWithPatterns(CROATIAN_EASY_3K, false);
-const ENHANCED_MASTER_3K = enrichChartWithPatterns(CROATIAN_MASTER_3K, true);
+const ENHANCED_EASY_3K = enrichChartWithPatterns(CROATIAN_EASY_3K);
 
-const DIFF_PRESETS = {
-  easy: {
-    id: 'easy',
-    label: `🎹 舒缓跟拍 (${ENHANCED_EASY_3K.length}音)`,
-    leadSec: 1.85,
-    perfectWin: 0.135,
-    greatWin: 0.220,
-    goodWin: 0.290,
-    missAfter: 0.295,
-    goodKeepsCombo: true,
-    chart: ENHANCED_EASY_3K,
-  },
-  master: {
-    id: 'master',
-    label: `🔥 钢琴进阶 (${ENHANCED_MASTER_3K.length}音)`,
-    leadSec: 1.48,
-    perfectWin: 0.110,
-    greatWin: 0.190,
-    goodWin: 0.255,
-    missAfter: 0.260,
-    goodKeepsCombo: false,
-    chart: ENHANCED_MASTER_3K,
-  },
+// Single Soothing Mode Only (舒缓跟拍版)
+const SOOTHING_PRESET = {
+  id: 'easy',
+  label: `🎹 舒缓跟拍版 (${ENHANCED_EASY_3K.length}音)`,
+  leadSec: 1.85,
+  perfectWin: 0.135,
+  greatWin: 0.220,
+  goodWin: 0.290,
+  missAfter: 0.295,
+  goodKeepsCombo: true,
+  chart: ENHANCED_EASY_3K,
 };
 
 // Rotating Solo Eggy Dancer Roster — ONLY ONE Eggy performs on the runway at a time!
@@ -586,8 +551,6 @@ export function createDetail(progress, bridge) {
   let viewH = 844;
   let layoutReady = false;
 
-  let diffKey = progress.eleganceDiff === 'master' ? 'master' : 'easy';
-
   // Phase: 'ready' -> 'playing' -> 'finishing' (1.1s curtain-call fireworks) -> 'over'
   let phase = 'ready';
   let finishTimer = 0;
@@ -613,7 +576,7 @@ export function createDetail(progress, bridge) {
   let stageBanner = { text: '', color: '#FDE047', timer: 0 };
 
   // Note states: 0 = pending, 1 = holding/active(hold|snake|rapid), 2 = hit/done, 3 = missed
-  let activeChart = DIFF_PRESETS[diffKey].chart;
+  let activeChart = SOOTHING_PRESET.chart;
   let noteStates = new Uint8Array(activeChart.length);
   let holdTickTimers = new Float32Array(activeChart.length);
   let holdElapsed = new Float32Array(activeChart.length);
@@ -661,16 +624,11 @@ export function createDetail(progress, bridge) {
 
   // UI Hitboxes
   let cashOutRect = null;
-  let diffPillRects = [
-    { x: 24, y: 80, w: 146, h: 32 },
-    { x: 178, y: 80, w: 146, h: 32 },
-  ];
   let startBtnRect = { x: 65, y: 520, w: 260, h: 58 };
   let resultBtnRect = null;
-  let resultExtraBtnRect = null;
 
   function getPreset() {
-    return DIFF_PRESETS[diffKey] || DIFF_PRESETS.easy;
+    return SOOTHING_PRESET;
   }
 
   function getCurrentDancer() {
@@ -923,10 +881,17 @@ export function createDetail(progress, bridge) {
     laneFlash[lane] = 1.0;
     laneFlashGold[lane] = isGliss || isChord || isFlick || isSnake || isFever;
     laneHitPop[lane] = 1.0;
+    const flickToLane = isFlick
+      ? clamp((typeof note.slideTo === 'number' ? note.slideTo : lane + (note.slideDir || 1)), 0, LANE_COUNT - 1)
+      : lane;
     if (isChord) {
       laneFlash[note.pairLane] = 1.0;
       laneFlashGold[note.pairLane] = true;
       laneHitPop[note.pairLane] = 1.0;
+    } else if (isFlick && flickToLane !== lane) {
+      laneFlash[flickToLane] = 1.0;
+      laneFlashGold[flickToLane] = true;
+      laneHitPop[flickToLane] = 1.0;
     }
 
     const projJ = projectNorm(1.0, m);
@@ -935,9 +900,11 @@ export function createDetail(progress, bridge) {
     let shouldSwap = false;
     if (!isHoldTick) {
       playPianoHitSfx(lane, isGliss ? 'gliss' : note.type, tier);
-      moveRunnerToLane(laneFloat, m, true, isGliss || isFlick || isChord, isFever);
+      moveRunnerToLane(isFlick ? flickToLane : laneFloat, m, true, isGliss || isFlick || isChord, isFever);
       if (isChord) {
         spawnStageOrb(note.pairLane, true, true);
+      } else if (isFlick && flickToLane !== lane) {
+        spawnStageOrb(flickToLane, true, true);
       }
 
       // Rotate to next solo Eggy dancer with flashy swap spectacle every 10 hits (or on golden glissando)!
@@ -956,11 +923,15 @@ export function createDetail(progress, bridge) {
         spawnNoteSparks(edge.cx, m.judgeY - 22, 12, true);
       } else if (isFlick) {
         const dir = note.slideDir || 1;
-        juice.slash(edge.cx, m.judgeY, dir * 0.24, 136, '#FB923C', 9.0, true);
-        juice.ring(edge.cx, m.judgeY, 64, '#FB923C');
-        juice.burst(edge.cx, m.judgeY, 14, ['#FB923C', '#FDE047', '#FFFBEB', '#F97316'], 270, 6.8);
+        const eTo = laneEdgesAt(flickToLane, projJ, m);
+        const midX = (edge.cx + eTo.cx) * 0.5;
+        juice.slash(midX, m.judgeY, dir * 0.14, Math.abs(eTo.cx - edge.cx) + 92, '#FB923C', 9.0, true);
+        juice.ring(edge.cx, m.judgeY, 58, '#FB923C');
+        juice.ring(eTo.cx, m.judgeY, 64, '#FDE047');
+        juice.burst(edge.cx, m.judgeY, 10, ['#FB923C', '#FDE047', '#FFFBEB'], 250, 6.4);
+        juice.burst(eTo.cx, m.judgeY, 12, ['#FDE047', '#FB923C', '#FFFBEB', '#F97316'], 270, 6.8);
         juice.punch(4.5, dir, -0.2, 0.011);
-        spawnNoteSparks(edge.cx, m.judgeY - 18, 9, true);
+        spawnNoteSparks(midX, m.judgeY - 18, 10, true);
       } else if (isChord) {
         const ePair = laneEdgesAt(note.pairLane, projJ, m);
         const midX = (edge.cx + ePair.cx) * 0.5;
@@ -1329,13 +1300,6 @@ export function createDetail(progress, bridge) {
     const m = getHighwayMetrics();
     const { safe, cx } = m;
 
-    const diffY = m.vanishY + 18;
-    const diffW = Math.min(148, Math.floor((safe.width - 24) * 0.5));
-    diffPillRects = [
-      { x: Math.round(cx - diffW - 5), y: diffY, w: diffW, h: 34 },
-      { x: Math.round(cx + 5), y: diffY, w: diffW, h: 34 },
-    ];
-
     const btnW = Math.min(268, safe.width - 28);
     startBtnRect = {
       x: Math.round(cx - btnW * 0.5),
@@ -1361,26 +1325,10 @@ export function createDetail(progress, bridge) {
           resetShow(true);
           return;
         }
-        if (resultExtraBtnRect && hitRect(pt, resultExtraBtnRect)) {
-          diffKey = diffKey === 'easy' ? 'master' : 'easy';
-          progress.eleganceDiff = diffKey;
-          croatianAudio.playSfx('tap_flourish', 0.55, 1.05, 10);
-          resetShow(true);
-          return;
-        }
         return;
       }
 
       if (phase === 'ready') {
-        for (let i = 0; i < 2; i++) {
-          if (hitRect(pt, diffPillRects[i])) {
-            diffKey = i === 0 ? 'easy' : 'master';
-            progress.eleganceDiff = diffKey;
-            croatianAudio.playSfx('tap_snap', 0.48, 1.04, 10);
-            resetShow(false);
-            return;
-          }
-        }
         croatianAudio.playSfx('tap_flourish', 0.54, 1.0, 10);
         resetShow(true);
         return;
@@ -2265,23 +2213,62 @@ export function createDetail(progress, bridge) {
       ctx.fill();
     }
 
-    // 3. Directional Flick Protruding Neon Arrow Wing!
-    if (isFlick && norm > 0.14) {
+    // 3. 2-Key Connected Directional Flick Bridge (spans start key -> adjacent target key, unmistakably showing 2 keys!)
+    if (isFlick && norm > 0.12) {
       const dir = note.slideDir || 1;
-      const wingW = Math.max(12, 26 * pr.scale);
-      const wingH = Math.max(10, bh * 0.92);
-      const tipX = dir > 0 ? (x + bw + wingW) : (x - wingW);
-      const baseX = dir > 0 ? (x + bw - 2) : (x + 2);
-      ctx.fillStyle = '#FDE047';
-      ctx.strokeStyle = '#7C2D12';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(baseX, pr.y - wingH * 0.56);
-      ctx.lineTo(tipX, pr.y);
-      ctx.lineTo(baseX, pr.y + wingH * 0.56);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+      const targetLn = clamp(
+        (typeof note.slideTo === 'number' && note.slideTo >= 0) ? note.slideTo : (lane + dir),
+        0,
+        LANE_COUNT - 1,
+      );
+      if (targetLn !== lane) {
+        const eTarget = laneEdgesAt(targetLn, pr, m);
+        const bx0 = Math.min(edge.cx, eTarget.cx);
+        const bx1 = Math.max(edge.cx, eTarget.cx);
+        const bridgeH = Math.max(6.5, bh * 0.56);
+
+        // Glowing orange-gold connecting slide rail between the 2 adjacent keys
+        ctx.fillStyle = 'rgba(251, 146, 60, 0.42)';
+        roundRectPath(ctx, bx0, pr.y - bridgeH * 0.5, bx1 - bx0, bridgeH, bridgeH * 0.5);
+        ctx.fill();
+        ctx.strokeStyle = '#FEF08A';
+        ctx.lineWidth = Math.max(1.4, 2.2 * pr.scale);
+        ctx.stroke();
+
+        // 2nd Key Destination Target Pad cleanly sitting in the neighbor lane!
+        const sw = eTarget.w * 0.78;
+        const sh = Math.max(8, bh * 0.78);
+        const sx = eTarget.cx - sw * 0.5;
+        const sy = pr.y - sh * 0.5;
+        const sRad = Math.max(3, rad * 0.85);
+        ctx.fillStyle = 'rgba(251, 146, 60, 0.36)';
+        roundRectPath(ctx, sx - 2.5, sy - 2, sw + 5, sh + 4, sRad + 1.5);
+        ctx.fill();
+        ctx.fillStyle = '#9A3412';
+        roundRectPath(ctx, sx, sy + Math.max(2, 3.5 * pr.scale), sw, sh, sRad);
+        ctx.fill();
+        ctx.fillStyle = '#EA580C';
+        roundRectPath(ctx, sx, sy, sw, sh, sRad);
+        ctx.fill();
+        ctx.fillStyle = '#FB923C';
+        roundRectPath(ctx, sx, sy, sw, Math.max(5, sh * 0.74), sRad);
+        ctx.fill();
+        ctx.strokeStyle = '#FEF08A';
+        ctx.lineWidth = Math.max(1.3, 2.0 * pr.scale);
+        roundRectPath(ctx, sx, sy, sw, sh, sRad);
+        ctx.stroke();
+
+        // Animated directional chevron gliding along the 2-key rail + bold target arrow on 2nd key
+        const flow = ((uiTime * 3.4) % 1);
+        const flowX = edge.cx + (eTarget.cx - edge.cx) * (0.26 + flow * 0.48);
+        ctx.fillStyle = '#FFFBEB';
+        ctx.font = `900 ${Math.max(9, Math.round(13.5 * pr.scale))}px "PingFang SC", system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(dir > 0 ? '▶' : '◀', flowX, pr.y + 0.5);
+        ctx.fillStyle = '#FEF08A';
+        ctx.fillText(dir > 0 ? '▶▶' : '◀◀', eTarget.cx, pr.y + 0.5, sw - 4);
+      }
     }
 
     // 4. Primary 3D Capsule
@@ -2290,27 +2277,27 @@ export function createDetail(progress, bridge) {
     // 5. Iconic Center Emblem / Pill per Note Type
     if (type === 'gliss') {
       const goRight = (typeof note.slideTo === 'number' ? note.slideTo : 2) >= lane;
-      const glissLabel = goRight ? (pr.scale >= 0.56 ? '刮奏 ▶▶' : '▶▶') : (pr.scale >= 0.56 ? '◀◀ 刮奏' : '◀◀');
-      const pillW = Math.min(bw * 0.84, Math.max(28, 78 * pr.scale));
+      const glissLabel = goRight ? (pr.scale >= 0.56 ? '3键刮奏 ▶▶' : '▶▶') : (pr.scale >= 0.56 ? '◀◀ 3键刮奏' : '◀◀');
+      const pillW = Math.min(bw * 0.88, Math.max(28, 84 * pr.scale));
       const pillH = Math.max(8, bh * 0.62);
       ctx.fillStyle = '#451A03';
       roundRectPath(ctx, edge.cx - pillW * 0.5, pr.y - pillH * 0.5, pillW, pillH, pillH * 0.5);
       ctx.fill();
       ctx.fillStyle = '#FEF9C3';
-      ctx.font = `900 ${Math.max(8.5, Math.round(12 * pr.scale))}px "PingFang SC", system-ui, sans-serif`;
+      ctx.font = `900 ${Math.max(8.5, Math.round(11.5 * pr.scale))}px "PingFang SC", system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(glissLabel, edge.cx, pr.y + 0.5, pillW - 4);
     } else if (isFlick) {
       const dir = note.slideDir || 1;
-      const flickLabel = dir < 0 ? (pr.scale >= 0.52 ? '◀ 左滑' : '◀') : (pr.scale >= 0.52 ? '右滑 ▶' : '▶');
-      const pillW = Math.min(bw * 0.82, Math.max(24, 70 * pr.scale));
+      const flickLabel = dir < 0 ? (pr.scale >= 0.50 ? '◀ 左滑2键' : '◀') : (pr.scale >= 0.50 ? '右滑2键 ▶' : '▶');
+      const pillW = Math.min(bw * 0.86, Math.max(24, 78 * pr.scale));
       const pillH = Math.max(8, bh * 0.64);
       ctx.fillStyle = '#431407';
       roundRectPath(ctx, edge.cx - pillW * 0.5, pr.y - pillH * 0.5, pillW, pillH, pillH * 0.5);
       ctx.fill();
       ctx.fillStyle = '#FEF08A';
-      ctx.font = `900 ${Math.max(8.5, Math.round(12 * pr.scale))}px "PingFang SC", system-ui, sans-serif`;
+      ctx.font = `900 ${Math.max(8.5, Math.round(11.5 * pr.scale))}px "PingFang SC", system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(flickLabel, edge.cx, pr.y + 0.5, pillW - 4);
@@ -2770,23 +2757,18 @@ export function createDetail(progress, bridge) {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      const diffs = [DIFF_PRESETS.easy, DIFF_PRESETS.master];
-      for (let i = 0; i < 2; i++) {
-        const r = diffPillRects[i];
-        const active = diffKey === diffs[i].id;
-        ctx.fillStyle = active ? (i === 0 ? '#D97706' : '#E11D48') : 'rgba(255, 251, 235, 0.94)';
-        roundRectPath(ctx, r.x, r.y, r.w, r.h, 16);
-        ctx.fill();
-        ctx.strokeStyle = active ? '#FEF08A' : '#D97706';
-        ctx.lineWidth = active ? 2.2 : 1.4;
-        ctx.stroke();
-        ctx.fillStyle = active ? '#FFFBEB' : '#78350F';
-        ctx.font = '900 12.5px "PingFang SC", system-ui, sans-serif';
-        ctx.fillText(diffs[i].label, r.x + r.w * 0.5, r.y + r.h * 0.5 + 0.5);
-      }
+      drawBadge(ctx, cx, m.vanishY + 34, SOOTHING_PRESET.label, {
+        bg: '#D97706',
+        color: '#FFFBEB',
+        border: '#FEF08A',
+        fontSize: 13.5,
+        h: 34,
+        padX: 16,
+        maxWidth: safe.width - 24,
+      });
 
       const legY = startBtnRect.y - 28;
-      drawBadge(ctx, cx, legY, '🎵 点按 · 左右轻滑 · 长按画折线 · 双键和弦 · 连打星键!', {
+      drawBadge(ctx, cx, legY, '🎵 点按 · 左右滑2键 · 长按折线 · 双键和弦 · 3键刮奏!', {
         bg: 'rgba(255, 251, 235, 0.95)',
         color: '#92400E',
         border: '#D97706',
@@ -2987,14 +2969,11 @@ export function createDetail(progress, bridge) {
         img: grade.img,
         accent: grade.accent,
         btnLabel: '再跳一曲!',
-        extraBtnLabel: diffKey === 'easy' ? '🔥 挑战钢琴进阶谱面' : '🎹 切换舒缓跟拍谱面',
         theme: 'light',
       });
       resultBtnRect = res.btnRect;
-      resultExtraBtnRect = res.extraRect;
     } else {
       resultBtnRect = null;
-      resultExtraBtnRect = null;
     }
   }
 

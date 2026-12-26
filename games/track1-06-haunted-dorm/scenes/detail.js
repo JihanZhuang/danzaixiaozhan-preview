@@ -1482,6 +1482,25 @@ export function createDetail(progress, bridge) {
       h.x += (cc.x - h.x) * Math.min(1, dt * 12);
       h.y += (cc.y - h.y) * Math.min(1, dt * 12);
     }
+    const realDx = h.x - prevX;
+    if (Math.abs(realDx) > 0.25) {
+      h.facingX = realDx >= 0 ? 1 : -1;
+    } else if (Math.abs(dx) > 1.5) {
+      h.facingX = dx >= 0 ? 1 : -1;
+    }
+  }
+
+  // Verified natural horizontal facing per hunter PNG (-1 = naturally faces left, +1 = naturally faces right)
+  const HUNTER_NATURAL_FACING = {
+    clown: -1,
+    catgirl: -1,
+    heather: -1,
+    belinda: -1,
+    stella: 1,
+  };
+  function getHunterFlipX(h) {
+    const nat = HUNTER_NATURAL_FACING[h.id] || -1;
+    return (nat * h.facingX) < 0;
   }
 
   function updateHunters(dt) {
@@ -1500,7 +1519,7 @@ export function createDetail(progress, bridge) {
       if (h.doorIgnoreCooldown > 0) h.doorIgnoreCooldown = Math.max(0, h.doorIgnoreCooldown - dt);
 
       if (h.state === 'chase') {
-        h.trail.push({ x: h.x, y: h.y, life: 0.28, flipX: h.facingX < 0 });
+        h.trail.push({ x: h.x, y: h.y, life: 0.28, flipX: getHunterFlipX(h) });
         if (h.trail.length > 6) h.trail.shift();
       }
       for (let tr = h.trail.length - 1; tr >= 0; tr--) {
@@ -1809,6 +1828,7 @@ export function createDetail(progress, bridge) {
         if (!timerStarted) timerStarted = true;
         const dirX = mx / len;
         const dirY = my / len;
+        const mag = clamp(len, 0, 1);
 
         // Seamless Outward Door Auto-Open: dragging outward toward a locked room's door unlocks it immediately!
         const roomBefore = getPlayerInsideRoom(2);
@@ -1822,36 +1842,38 @@ export function createDetail(progress, bridge) {
           }
         }
 
+        // Crisp zero-drift analog response: fine micro-control near doorways, full speed on normal drag!
+        const speedScale = 0.48 + 0.52 * mag;
         const boostMult = player.speedBoostTimer > 0 ? 1.28 : 1.0;
-        const spd = PLAYER_BASE_SPEED * boostMult;
+        const spd = PLAYER_BASE_SPEED * boostMult * speedScale;
         player.vx = dirX * spd;
         player.vy = dirY * spd;
-        if (Math.abs(player.vx) > 8) player.facingX = player.vx >= 0 ? 1 : -1;
-        player.runAnim += simDt * (player.speedBoostTimer > 0 ? 15 : 11);
+        if (Math.abs(dirX) > 0.14) player.facingX = dirX >= 0 ? 1 : -1;
+        player.runAnim += simDt * (player.speedBoostTimer > 0 ? 15 : (9 + 3.5 * mag));
         const prevPx = player.x;
         const prevPy = player.y;
         player.x += player.vx * simDt;
         player.y += player.vy * simDt;
         resolveCircleThinWalls(player, PLAYER_R, true);
 
-        // AAA doorway corner-slide assist: glide smoothly past doorframe jambs instead of snagging when rushing into a room!
+        // Gentle doorway corner-slide assist ONLY when actively pushing straight into an open doorway
         const movedDist = hypot2(prevPx, prevPy, player.x, player.y);
-        if (movedDist < spd * simDt * 0.65) {
+        if (movedDist < spd * simDt * 0.55) {
           for (let i = 0; i < rooms.length; i++) {
             const rm = rooms[i];
             if (rm.doorLocked && !rm.doorBroken) continue;
             const dDoor = hypot2(player.x, player.y, rm.doorMid.x, rm.doorMid.y);
-            if (dDoor > 46) continue;
-            const pushHorizWall = rm.doorSeg.horiz && Math.abs(dirY) > 0.35;
-            const pushVertWall = !rm.doorSeg.horiz && Math.abs(dirX) > 0.35;
+            if (dDoor > 30) continue;
+            const pushHorizWall = rm.doorSeg.horiz && Math.abs(dirY) > 0.72;
+            const pushVertWall = !rm.doorSeg.horiz && Math.abs(dirX) > 0.72;
             if (pushVertWall && Math.abs(player.y - rm.doorMid.y) > 4) {
               const slideDir = Math.sign(rm.doorMid.y - player.y);
-              player.y += slideDir * Math.min(Math.abs(rm.doorMid.y - player.y), spd * 0.85 * simDt);
+              player.y += slideDir * Math.min(Math.abs(rm.doorMid.y - player.y), spd * 0.75 * simDt);
               resolveCircleThinWalls(player, PLAYER_R, true);
               break;
             } else if (pushHorizWall && Math.abs(player.x - rm.doorMid.x) > 4) {
               const slideDir = Math.sign(rm.doorMid.x - player.x);
-              player.x += slideDir * Math.min(Math.abs(rm.doorMid.x - player.x), spd * 0.85 * simDt);
+              player.x += slideDir * Math.min(Math.abs(rm.doorMid.x - player.x), spd * 0.75 * simDt);
               resolveCircleThinWalls(player, PLAYER_R, true);
               break;
             }
@@ -1978,13 +2000,34 @@ export function createDetail(progress, bridge) {
       const rawDx = pt.x - joy.startX;
       const rawDy = pt.y - joy.startY;
       const dist = Math.hypot(rawDx, rawDy);
-      if (dist > 4) {
+      const JOY_DEADZONE = 6;
+      const JOY_MAX_R = 32;
+      if (dist <= JOY_DEADZONE) {
+        joy.dx = 0;
+        joy.dy = 0;
+      } else {
         joy.moved = true;
         if (player.sleeping) wakeUpFromBed();
-        const maxR = 34;
-        const clamped = Math.min(maxR, dist);
-        joy.dx = (rawDx / dist) * (clamped / maxR);
-        joy.dy = (rawDy / dist) * (clamped / maxR);
+        const nx = rawDx / dist;
+        const ny = rawDy / dist;
+        // Dynamic follow-anchor joystick: base slides smoothly behind thumb so instant direction reversals never drift!
+        if (dist > JOY_MAX_R) {
+          joy.startX = pt.x - nx * JOY_MAX_R;
+          joy.startY = pt.y - ny * JOY_MAX_R;
+        }
+        const effMag = clamp((dist - JOY_DEADZONE) / (JOY_MAX_R - JOY_DEADZONE), 0, 1);
+        // Subtle cardinal corridor snap (±11°) keeps hallway running razor-straight without diagonal wall drift!
+        let sx = nx;
+        let sy = ny;
+        if (Math.abs(nx) > 0.98) {
+          sx = Math.sign(nx);
+          sy = 0;
+        } else if (Math.abs(ny) > 0.98) {
+          sx = 0;
+          sy = Math.sign(ny);
+        }
+        joy.dx = sx * effMag;
+        joy.dy = sy * effMag;
       }
       return;
     }
@@ -2429,7 +2472,8 @@ export function createDetail(progress, bridge) {
         }
         case 5: {
           const psy = toSy(player.y);
-          const eggyPose = Math.hypot(player.vx, player.vy) > 12
+          const isMoving = Math.hypot(player.vx, player.vy) > 12;
+          const eggyPose = isMoving
             ? ['red', ['run1', 'run2', 'run3'][Math.floor(player.runAnim) % 3]]
             : ['yellow', 'std'];
           ctx.fillStyle = 'rgba(4, 8, 18, 0.44)';
@@ -2440,8 +2484,9 @@ export function createDetail(progress, bridge) {
           ctx.beginPath();
           ctx.ellipse(player.x, psy + 1.5, 13.5, 6.8, 0, 0, Math.PI * 2);
           ctx.fill();
+          // red_run1/2/3 PNGs naturally face LEFT -> flipX=true when moving RIGHT (facingX > 0)
           drawSprite(ctx, assets.getEggy(eggyPose[0], eggyPose[1]), player.x, psy + 3, 32, 32, {
-            flipX: player.facingX < 0,
+            flipX: isMoving ? (player.facingX > 0) : false,
             anchorY: 0.86,
           });
           break;
@@ -2467,7 +2512,7 @@ export function createDetail(progress, bridge) {
           ctx.fill();
 
           drawSprite(ctx, assets.getHunter(h.id), h.x, hsy + 4, 48, 48, {
-            flipX: h.facingX < 0,
+            flipX: getHunterFlipX(h),
             rot: Math.sin(t * 6 + s.idx) * 0.06,
             anchorY: 0.85,
           });
@@ -2918,22 +2963,39 @@ export function createDetail(progress, bridge) {
       ctx.restore();
     }
 
-    // Sleek Tactile Virtual Joystick visual feedback
+    // Crisp Tactile Dynamic Follow-Anchor Virtual Joystick with directional chevron
     if (joy.active && joy.moved) {
       ctx.save();
       ctx.fillStyle = 'rgba(15, 23, 42, 0.36)';
       ctx.beginPath();
-      ctx.arc(joy.startX, joy.startY, 34, 0, Math.PI * 2);
+      ctx.arc(joy.startX, joy.startY, 32, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.50)';
       ctx.lineWidth = 1.8;
       ctx.stroke();
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.80)';
+
+      const jLen = Math.hypot(joy.dx, joy.dy);
+      if (jLen > 0.08) {
+        const jAng = Math.atan2(joy.dy, joy.dx);
+        ctx.save();
+        ctx.translate(joy.startX, joy.startY);
+        ctx.rotate(jAng);
+        ctx.fillStyle = '#FDE047';
+        ctx.beginPath();
+        ctx.moveTo(39, 0);
+        ctx.lineTo(31, -5.5);
+        ctx.lineTo(31, 5.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.88)';
       ctx.beginPath();
-      ctx.arc(joy.startX + joy.dx * 30, joy.startY + joy.dy * 30, 14, 0, Math.PI * 2);
+      ctx.arc(joy.startX + joy.dx * 28, joy.startY + joy.dy * 28, 13, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#FEF08A';
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.6;
       ctx.stroke();
       ctx.restore();
     }

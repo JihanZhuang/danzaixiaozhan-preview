@@ -20,7 +20,7 @@ export const GAMES_CATALOG = [
     short: '克罗地亚狂想曲',
     engine: 'Canvas 2D',
     icon: '🎹',
-    desc: '100% 纯音乐版马克西姆《克罗地亚狂想曲》！Feed 页极简纯单击三键一眼上手，进游戏解锁单手轻滑、折线滑条与双键和弦，单只蛋仔随节奏在金色舞台炫酷换人！',
+    desc: '100% 纯音乐舒缓跟拍版《克罗地亚狂想曲》！Feed 页极简纯单击一眼上手，进游戏享跨双键连桥左/右滑、折线滑条、双键和弦与三键刮奏！',
     path: 'games/track2-06-elegance-rhythm/index.html',
   },
   {

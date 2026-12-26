@@ -574,7 +574,7 @@ export function createFeed(progress, bridge) {
       ctx.arc(hx, hy + 2, 24, 0, Math.PI * 2);
       ctx.fill();
       drawSprite(ctx, assets.getHunter('clown'), hx, hy, 54, 54, {
-        flipX: true,
+        flipX: false,
         rot: Math.sin(t * 6) * 0.06,
       });
       ctx.fillStyle = '#FF2E4D';

@@ -609,13 +609,14 @@ export function createFeed(progress, bridge) {
       const prevY = pctToY(prevSample.pct);
       const slopeAng = Math.atan2(liveY - prevY, Math.max(4, liveX - prevX));
 
+      // Verified facing so Eggy ALWAYS faces RIGHT while riding the stock curve (red_run1/2 & green_happy naturally face left)
       const eggVariants = [
-        assets.getEggy('red', Math.floor(t * 11) % 2 === 0 ? 'run1' : 'run2'),
-        assets.getEggy('red', 'cheer'),
-        assets.getEggy('green', 'happy'),
-        assets.getEggy('pink', 'pose'),
+        { img: assets.getEggy('red', Math.floor(t * 11) % 2 === 0 ? 'run1' : 'run2'), flipX: true },
+        { img: assets.getEggy('red', 'cheer'), flipX: false },
+        { img: assets.getEggy('green', 'happy'), flipX: true },
+        { img: assets.getEggy('pink', 'pose'), flipX: false },
       ];
-      const eggImg = taps > 0 ? eggVariants[taps % eggVariants.length] : eggVariants[0];
+      const eggSpec = taps > 0 ? eggVariants[taps % eggVariants.length] : eggVariants[0];
       const bounceOff = 14 + Math.sin(t * 6.5) * 2.5 + Math.sin(eggyBounce * Math.PI) * 10;
       const ex = clamp(liveX, plotL + 22, plotR - 22);
       const ey = clamp(liveY - bounceOff, plotT + 8, plotB - 14);
@@ -632,13 +633,14 @@ export function createFeed(progress, bridge) {
       ctx.stroke();
       ctx.restore();
 
-      // Eggy glow & sprite
+      // Eggy glow & sprite (always facing RIGHT!)
       ctx.fillStyle = live.side === 'red' ? 'rgba(230, 46, 61, 0.22)' : 'rgba(0, 168, 107, 0.22)';
       ctx.beginPath();
       ctx.arc(ex, ey + 2, 20, 0, Math.PI * 2);
       ctx.fill();
-      drawSprite(ctx, eggImg, ex, ey, 42, 42, {
+      drawSprite(ctx, eggSpec.img, ex, ey, 42, 42, {
         shadow: true,
+        flipX: eggSpec.flipX,
         rot: clamp(slopeAng * 0.55, -0.35, 0.35),
       });
 

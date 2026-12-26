@@ -1679,9 +1679,20 @@ export function createDetail(progress, bridge) {
     let eggyBubbleBg = '#FFF1F2';
     let saddleColor = isDayUp ? UP_RED : DOWN_GREEN;
 
+    let surferFlipX = false;
+    const setSurfer = (color, pose) => {
+      surferImg = assets.getEggy(color, pose);
+      // Naturally left-facing PNGs must flip horizontally so Eggy ALWAYS faces RIGHT along the chart
+      surferFlipX = (
+        (color === 'red' && (pose === 'walk' || pose === 'run1' || pose === 'run2' || pose === 'run3'))
+        || (color === 'green' && pose === 'happy')
+        || (color === 'pink' && pose === 'look')
+      );
+    };
+
     const actProg = curveAction.timer > 0 ? (1 - curveAction.timer / Math.max(0.1, curveAction.maxTimer)) : 0;
     if (curveAction.mode === 'buy_leap' && curveAction.timer > 0) {
-      surferImg = assets.getEggy('red', 'cheer');
+      setSurfer('red', 'cheer');
       actionJumpN = -Math.sin(actProg * Math.PI) * 13;
       eggyTilt = clamp(lineAng * 0.7 - 0.18, -0.62, 0.45);
       eggyStatusBubble = curveAction.text || '🚀追涨杀入!';
@@ -1689,14 +1700,16 @@ export function createDetail(progress, bridge) {
       eggyBubbleBg = '#FFF1F2';
       saddleColor = GOLD;
     } else if (curveAction.mode === 'sell_win' && curveAction.timer > 0) {
-      surferImg = (Math.floor(t * 8) % 2 === 0) ? assets.getEggy('green', 'happy') : assets.getEggy('red', 'cheer');
+      if (Math.floor(t * 8) % 2 === 0) setSurfer('green', 'happy');
+      else setSurfer('red', 'cheer');
       actionJumpN = -Math.abs(Math.sin(actProg * Math.PI * 2)) * 12;
       eggyStatusBubble = curveAction.text;
       eggyBubbleCol = '#B45309';
       eggyBubbleBg = '#FFFBEB';
       saddleColor = GOLD;
     } else if (curveAction.mode === 'sell_loss' && curveAction.timer > 0) {
-      surferImg = actProg < 0.6 ? assets.getEggy('red', 'angry') : assets.getEggy('blue', 'sit');
+      if (actProg < 0.6) setSurfer('red', 'angry');
+      else setSurfer('blue', 'sit');
       actionWobbleX = Math.sin(t * 36) * 2.8;
       eggyTilt = clamp(lineAng * 0.8 + 0.22, -0.35, 0.65);
       eggyStatusBubble = curveAction.text || '💸杀跌割肉!';
@@ -1705,7 +1718,7 @@ export function createDetail(progress, bridge) {
       saddleColor = DOWN_GREEN;
     } else if (isClimbing) {
       const runKey = ['walk', 'run2', 'run3'][Math.floor(t * 13) % 3];
-      surferImg = assets.getEggy('red', runKey);
+      setSurfer('red', runKey);
       actionJumpN = -Math.abs(Math.sin(t * 13)) * 3.0;
       saddleColor = UP_RED;
       eggyStatusBubble = pf.hasShares
@@ -1714,7 +1727,8 @@ export function createDetail(progress, bridge) {
       eggyBubbleCol = UP_RED_DEEP;
       eggyBubbleBg = '#FFF1F2';
     } else if (isPlunging) {
-      surferImg = pf.hasShares ? assets.getEggy('red', 'angry') : assets.getEggy('blue', 'sit');
+      if (pf.hasShares) setSurfer('red', 'angry');
+      else setSurfer('blue', 'sit');
       actionWobbleX = Math.sin(t * 24) * 1.5;
       saddleColor = DOWN_GREEN;
       eggyStatusBubble = pf.hasShares
@@ -1723,32 +1737,34 @@ export function createDetail(progress, bridge) {
       eggyBubbleCol = DOWN_GREEN_DEEP;
       eggyBubbleBg = '#ECFDF5';
     } else if (pf.hasShares && pf.holdPct <= -5.5) {
-      surferImg = assets.getEggy('green', 'sleep');
+      setSurfer('green', 'sleep');
       eggyStatusBubble = `躺平 ${pf.holdPct.toFixed(1)}%`;
       eggyBubbleCol = DOWN_GREEN_DEEP;
       eggyBubbleBg = '#ECFDF5';
       saddleColor = DOWN_GREEN;
     } else if (pf.hasShares) {
       if (pf.holdDiff >= 0.5) {
-        surferImg = (Math.floor(t * 2.5) % 2 === 0) ? assets.getEggy('pink', 'pose') : assets.getEggy('green', 'happy');
+        if (Math.floor(t * 2.5) % 2 === 0) setSurfer('pink', 'pose');
+        else setSurfer('green', 'happy');
         eggyStatusBubble = `骑线赚 +¥${formatCompactYuan(pf.holdDiff)}`;
         eggyBubbleCol = '#B45309';
         eggyBubbleBg = '#FFFBEB';
         saddleColor = UP_RED;
       } else if (pf.holdDiff <= -0.5) {
-        surferImg = assets.getEggy('blue', 'sit');
+        setSurfer('blue', 'sit');
         eggyStatusBubble = `骑线亏 ¥${formatCompactYuan(Math.abs(pf.holdDiff))}`;
         eggyBubbleCol = DOWN_GREEN_DEEP;
         eggyBubbleBg = '#ECFDF5';
         saddleColor = DOWN_GREEN;
       } else {
-        surferImg = assets.getEggy('yellow', 'walk');
+        setSurfer('yellow', 'walk');
         eggyStatusBubble = '骑线盯盘';
         eggyBubbleCol = INK_DARK;
         eggyBubbleBg = '#F8FAFC';
       }
     } else {
-      surferImg = (Math.floor(t * 1.4) % 2 === 0) ? assets.getEggy('yellow', 'walk') : assets.getEggy('pink', 'look');
+      if (Math.floor(t * 1.4) % 2 === 0) setSurfer('yellow', 'walk');
+      else setSurfer('pink', 'look');
       eggyStatusBubble = opCount === 0 ? '骑线蹲买点' : '空仓跟线';
       eggyBubbleCol = SLATE_MUTED;
       eggyBubbleBg = '#F8FAFC';
@@ -1791,7 +1807,7 @@ export function createDetail(progress, bridge) {
     ctx.stroke();
     ctx.restore();
 
-    // Soft daylight halo + Eggy riding astride the line
+    // Soft daylight halo + Eggy riding astride the line (always facing RIGHT!)
     ctx.save();
     ctx.fillStyle = isPlunging
       ? 'rgba(0, 168, 107, 0.18)'
@@ -1803,6 +1819,7 @@ export function createDetail(progress, bridge) {
 
     drawSprite(ctx, surferImg, eggX, eggY, 33, 33, {
       shadow: true,
+      flipX: surferFlipX,
       rot: eggyTilt,
     });
 
