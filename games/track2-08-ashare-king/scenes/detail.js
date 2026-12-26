@@ -290,6 +290,7 @@ export function createDetail(progress, bridge) {
   let viewH = 844;
   let t = 0;
   let lastLayout = null;
+  let lastLayoutKey = '';
 
   let speedMult = 1; // 1x (~26.4s/day) | 2x (~13.2s/day)
 
@@ -308,6 +309,9 @@ export function createDetail(progress, bridge) {
   let tickFlash = 0;
   let edgePulse = { color: UP_RED, alpha: 0 };
   let bestMilestone = 0;
+  let bestSoldNetProfit = 0;
+  let worstSoldNetProfit = 0;
+  let shareHint = { text: '', isHigh: true, timer: 0, maxTimer: 5.5 };
   let hitLimitUpToday = false;
   let hitLimitDownToday = false;
   let limitStamp = { text: '', sub: '', color: UP_RED, timer: 0, maxTimer: 1.8 };
@@ -319,15 +323,25 @@ export function createDetail(progress, bridge) {
   let heldBtn = null;
   const btnPress = { buy1k: 0, sell1k: 0, buyAll: 0, sellAll: 0, share: 0 };
 
-  // Non-blocking Chart Banner Toast (smart anti-overlap vertical anchor inside Intraday chart!)
-  let chartBanner = { text: '', color: INK_DARK, bg: 'rgba(255, 255, 255, 0.96)', border: GOLD, timer: 0, maxTimer: 1.7 };
   const chartPopups = [];
 
   // Interactive Chart Scrubbing (Detail safe-zone touch & drag)
   const scrub = { active: false, pane: null, x: 0, pointerId: -1 };
 
-  // Historical Daily Candlesticks
+  // Historical Daily Candlesticks + reusable live candle record (zero per-frame array copies!)
   const dailyCandles = [];
+  const liveCandleObj = {
+    playedDay: 1,
+    prevClose: 24.0,
+    open: 24.0,
+    high: 24.0,
+    low: 24.0,
+    close: 24.0,
+    volume: 1.5,
+    hasBuy: false,
+    hasSell: false,
+    isLive: true,
+  };
 
   // Live Trading Day Intraday State
   let dayMinute = 0;
@@ -341,6 +355,7 @@ export function createDetail(progress, bridge) {
   let todayVol = 0;
   let todayHasBuy = false;
   let todayHasSell = false;
+  let dayMaxAbsDev = 0.025;
 
   let prevQuotePrice = 24.0;
   let quotePrice = 24.0;
@@ -362,7 +377,6 @@ export function createDetail(progress, bridge) {
   let tickVel = 0;
   let bidRatio = 0.52;        // 0.12..0.88 live Level-2 buying vs selling pressure (委比)
   let targetBidRatio = 0.52;
-  let tapeAlertCooldown = 4.5;
 
   const todayPoints = [];
   const todayVolBuckets = [];
@@ -432,33 +446,6 @@ export function createDetail(progress, bridge) {
     }
 
     targetBidRatio = clamp(0.50 + waveDrift * 95 + (Math.random() - 0.5) * 0.08, 0.14, 0.88);
-
-    // Authentic Level-2 institutional order-flow alert when sharp momentum wave kicks in (never interrupts trade banners!)
-    if (!silent && chartBanner.timer <= 0 && tapeAlertCooldown <= 0 && Math.abs(waveDrift) >= 0.0023) {
-      tapeAlertCooldown = 6.5;
-      if (waveDrift > 0) {
-        const upMsg = dayMinute >= 195
-          ? '⚡ 尾盘抢筹异动 · 主力大单连续扫货!'
-          : (quotePrice >= currentVwap ? '⚡ 主力大单拉升 · 委买盘骤增!' : '📢 低位承接放量 · 资金快速回流!');
-        showChartBanner(upMsg, UP_RED_DEEP, UP_RED, 2.0);
-      } else {
-        const dnMsg = devPct > 0.035
-          ? '⚠️ 高位获利盘涌出 · 大单集中抛压!'
-          : '⚠️ 盘口委卖压盘 · 资金短线流出!';
-        showChartBanner(dnMsg, DOWN_GREEN_DEEP, DOWN_GREEN, 2.0);
-      }
-    }
-  }
-
-  function showChartBanner(text, color = UP_RED_DEEP, border = UP_RED, duration = 1.65) {
-    chartBanner = {
-      text,
-      color,
-      bg: 'rgba(255, 255, 255, 0.96)',
-      border,
-      timer: duration,
-      maxTimer: duration,
-    };
   }
 
   function spawnChartPopup(text, color, x = liveHeadX, y = liveHeadY) {
@@ -508,6 +495,8 @@ export function createDetail(progress, bridge) {
 
     if (quotePrice > todayHigh) todayHigh = quotePrice;
     if (quotePrice < todayLow) todayLow = quotePrice;
+    const curAbsDev = Math.abs(quotePrice - prevClose) / Math.max(0.01, prevClose);
+    if (curAbsDev > dayMaxAbsDev) dayMaxAbsDev = curAbsDev;
 
     const moveRatio = Math.abs(quotePrice - prevQuotePrice) / Math.max(0.01, prevClose);
     const sessionBoost = (dayMinute <= 26 || dayMinute >= 214) ? 1.55 : 1.0;
@@ -543,7 +532,6 @@ export function createDetail(progress, bridge) {
         edgePulse = { color: UP_RED, alpha: 0.42 };
         juice.ring(liveHeadX, liveHeadY, 76, GOLD);
         limitStamp = { text: '涨停封板!', sub: '+10.00% 冲锋', color: UP_RED, timer: 1.85, maxTimer: 1.85 };
-        showChartBanner(`🔥 ${STOCK_NAME}强势涨停 +10.00%！封板起飞`, UP_RED_DEEP, UP_RED, 2.3);
       } else if (!hitLimitDownToday && quotePrice <= limitDown + 0.005) {
         hitLimitDownToday = true;
         marketAudio.playSfx('loss', 0.82, 0.94);
@@ -551,7 +539,6 @@ export function createDetail(progress, bridge) {
         juice.hitStop(0.030);
         edgePulse = { color: DOWN_GREEN, alpha: 0.34 };
         limitStamp = { text: '跌停砸盘!', sub: '-10.00% 抄底?', color: DOWN_GREEN_DEEP, timer: 1.85, maxTimer: 1.85 };
-        showChartBanner(`❄️ ${STOCK_NAME}触及跌停 -10.00%！抄底还是避险`, DOWN_GREEN_DEEP, DOWN_GREEN, 2.3);
       }
     } else {
       animPrice = quotePrice;
@@ -594,6 +581,7 @@ export function createDetail(progress, bridge) {
     todayVol = 1.5;
     todayHasBuy = false;
     todayHasSell = false;
+    dayMaxAbsDev = Math.max(0.025, Math.abs(todayOpen - prevClose) / prevClose);
     hitLimitUpToday = false;
     hitLimitDownToday = false;
     liveSlope = 0;
@@ -627,12 +615,7 @@ export function createDetail(progress, bridge) {
     }
 
     if (!silentSeed) {
-      let maxAbsDev = 0.024;
-      for (let i = 0; i < todayPoints.length; i++) {
-        const d = Math.abs(todayPoints[i].price - prevClose) / prevClose;
-        if (d > maxAbsDev) maxAbsDev = d;
-      }
-      displaySpanPct = clamp(maxAbsDev * 1.35, 0.032, 0.106);
+      displaySpanPct = clamp(dayMaxAbsDev * 1.35, 0.032, 0.106);
     }
   }
 
@@ -667,13 +650,14 @@ export function createDetail(progress, bridge) {
     shockTimer = 0;
     tickFlash = 0;
     bestMilestone = 0;
+    bestSoldNetProfit = 0;
+    worstSoldNetProfit = 0;
+    shareHint = { text: '', isHigh: true, timer: 0, maxTimer: 5.5 };
     bidRatio = 0.52;
     targetBidRatio = 0.52;
-    tapeAlertCooldown = 4.5;
     edgePulse = { color: UP_RED, alpha: 0 };
     limitStamp = { text: '', sub: '', color: UP_RED, timer: 0, maxTimer: 1.8 };
     curveAction = { mode: 'idle', timer: 0, maxTimer: 1.0, text: '', color: UP_RED_DEEP };
-    chartBanner = { text: '', color: INK_DARK, bg: 'rgba(255, 255, 255, 0.96)', border: GOLD, timer: 0, maxTimer: 1.6 };
     chartPopups.length = 0;
     scrub.active = false;
     juice.clear();
@@ -712,7 +696,6 @@ export function createDetail(progress, bridge) {
         bestMilestone = mVal;
         marketAudio.playSfx('win', 0.90, 1.16);
         juice.burst(viewW * 0.5, 130, 18, [UP_RED, GOLD, '#FDE047', '#FFFFFF'], 230, 5.5);
-        showChartBanner(`👑 总收益率突破 +${mVal}%！点右下角【分享】晒战绩`, '#B45309', GOLD, 2.5);
         return true;
       }
     }
@@ -754,35 +737,16 @@ export function createDetail(progress, bridge) {
     if (!pfBefore.hasShares) {
       curveAction = { mode: 'buy_leap', timer: 1.0, maxTimer: 1.0, text: `🚀建仓 ${boughtShares}股!`, color: UP_RED_DEEP };
       spawnChartPopup(`🚀 成交 ${boughtShares}股 @${formatPrice(fillPrice)}`, UP_RED_DEEP);
-      showChartBanner(
-        `🚀 委托成交 买入 ${boughtShares}股 (@${formatPrice(fillPrice)}) · 持仓成本 ${formatPrice(pfAfter.avgCost)}`,
-        UP_RED_DEEP,
-        UP_RED,
-        1.85,
-      );
     } else if (pfBefore.holdDiff >= 0.5) {
       curveAction = { mode: 'buy_leap', timer: 1.0, maxTimer: 1.0, text: `🔥加仓 +${boughtShares}股!`, color: UP_RED_DEEP };
       spawnChartPopup(`🔥 浮盈加仓 ${boughtShares}股 · 均价${formatPrice(pfAfter.avgCost)}`, UP_RED_DEEP);
-      showChartBanner(
-        `🔥 赚钱顺势加仓 ${boughtShares}股 (@${formatPrice(fillPrice)}) · 浮盈 ${formatSignedMoney(pfBefore.holdDiff)}`,
-        UP_RED_DEEP,
-        UP_RED,
-        1.9,
-      );
     } else if (pfBefore.holdDiff <= -0.5) {
       curveAction = { mode: 'buy_leap', timer: 1.0, maxTimer: 1.0, text: `🛡️补仓 +${boughtShares}股!`, color: '#1D4ED8' };
       spawnChartPopup(`🛡️ 低吸补仓 ${boughtShares}股 · 摊薄均价!`, '#1D4ED8');
-      showChartBanner(
-        `🛡️ 逢低补仓 ${boughtShares}股 (@${formatPrice(fillPrice)}) · 新均价 ${formatPrice(pfAfter.avgCost)}`,
-        '#1D4ED8',
-        MA10_CYAN,
-        1.9,
-      );
     } else {
       const tag = isMargin ? '融资加仓' : '加仓买入';
       curveAction = { mode: 'buy_leap', timer: 0.95, maxTimer: 0.95, text: `▲${tag} ${boughtShares}股`, color: UP_RED_DEEP };
       spawnChartPopup(`▲ ${tag} ${boughtShares}股 @${formatPrice(fillPrice)}`, UP_RED_DEEP);
-      showChartBanner(`▲ ${tag} ${boughtShares}股 (@${formatPrice(fillPrice)}) · 均价 ${formatPrice(pfAfter.avgCost)}`, UP_RED_DEEP, UP_RED, 1.75);
     }
   }
 
@@ -803,7 +767,6 @@ export function createDetail(progress, bridge) {
     const posValue = shares * fillPrice;
     if (shares <= 0.00001 || posValue < 0.5) {
       audio.play('click', 0.42, 0.82);
-      showChartBanner('当前空仓无股可卖 · 点左下角【买入 1k】委托建仓', SLATE_MUTED, '#CBD5E1', 1.5);
       return;
     }
 
@@ -813,7 +776,6 @@ export function createDetail(progress, bridge) {
     const soldShares = Math.max(1, Math.round(shares * frac));
     const soldCost = costBasisTotal * frac;
     const realizedDiff = sellAmt - soldCost;
-    const realizedPct = soldCost > 0.01 ? (realizedDiff / soldCost) * 100 : 0;
 
     if (sellAllNow) {
       shares = 0;
@@ -832,6 +794,15 @@ export function createDetail(progress, bridge) {
 
     const pfAfter = getPortfolio();
     progress.score = Math.max(progress.score || 0, Math.round(pfAfter.equity));
+
+    // Trigger concise Share-Button callout ONLY when post-sell Total P&L sets a new high or new low record!
+    if (pfAfter.netProfit > bestSoldNetProfit + 0.05) {
+      bestSoldNetProfit = pfAfter.netProfit;
+      shareHint = { text: '🏆 新高晒单', isHigh: true, timer: 5.5, maxTimer: 5.5 };
+    } else if (pfAfter.netProfit < worstSoldNetProfit - 0.05) {
+      worstSoldNetProfit = pfAfter.netProfit;
+      shareHint = { text: '😭 新低晒单', isHigh: false, timer: 5.5, maxTimer: 5.5 };
+    }
 
     todayPins.push({
       min: dayMinute,
@@ -866,16 +837,7 @@ export function createDetail(progress, bridge) {
           : `💰 卖出${soldShares}股 · 落袋 ${formatSignedMoney(realizedDiff)}`,
         '#B45309',
       );
-
-      if (!checkProfitMilestone(pfAfter)) {
-        const act = profitStreak >= 2 ? `🔥 连盈×${profitStreak} 股神落袋` : (sellAllNow ? '清仓止盈成交' : '减仓止盈成交');
-        showChartBanner(
-          `💰 ${act} ${soldShares}股 (@${formatPrice(fillPrice)}) · 净赚 ${formatSignedMoney(realizedDiff)} (${formatSignedPct(realizedPct)})`,
-          '#B45309',
-          GOLD,
-          2.2,
-        );
-      }
+      checkProfitMilestone(pfAfter);
     } else if (realizedDiff <= -0.05) {
       profitStreak = 0;
       shockTimer = 1.25;
@@ -894,19 +856,10 @@ export function createDetail(progress, bridge) {
         color: DOWN_GREEN_DEEP,
       };
       spawnChartPopup(`💸 卖出${soldShares}股 · 割肉 ${formatSignedMoney(realizedDiff)}`, DOWN_GREEN_DEEP);
-
-      const act = sellAllNow ? '清仓止损成交' : '减仓止损成交';
-      showChartBanner(
-        `💸 ${act} ${soldShares}股 (@${formatPrice(fillPrice)}) · 亏损 ${formatSignedMoney(realizedDiff)} (${formatSignedPct(realizedPct)})`,
-        DOWN_GREEN_DEEP,
-        DOWN_GREEN,
-        2.2,
-      );
     } else {
       audio.play('pop', 0.60, 1.05);
       curveAction = { mode: 'buy_leap', timer: 0.95, maxTimer: 0.95, text: '⚖️保本平出!', color: INK_DARK };
       spawnChartPopup(`⚖️ 平出${soldShares}股 · 保本 ¥0.00`, INK_DARK);
-      showChartBanner(`⚖️ 委托成交 卖出${soldShares}股 (@${formatPrice(fillPrice)}) · 保本 ¥0.00`, INK_DARK, '#94A3B8', 1.85);
     }
   }
 
@@ -924,6 +877,8 @@ export function createDetail(progress, bridge) {
     viewW = w;
     viewH = h;
     const safe = bridge.getSafeRect();
+    const lKey = `${w}|${h}|${safe.top}|${safe.bottom}|${safe.left}|${safe.right}`;
+    if (lastLayout && lastLayoutKey === lKey) return lastLayout;
     const cx = w * 0.5;
 
     // === ZONE A: 2x2 EQUAL-AREA 4-METRIC GRID (总盈亏 | 总资产 / 持仓市值 | 持仓盈亏) + REAL BROKERAGE QUOTE BAR ===
@@ -984,6 +939,7 @@ export function createDetail(progress, bridge) {
     const dailyTop = intradayBot + paneGap;
     const dailyBot = chartBot;
 
+    lastLayoutKey = lKey;
     lastLayout = {
       safe,
       cx,
@@ -1017,7 +973,7 @@ export function createDetail(progress, bridge) {
     if (pnlPop > 0) pnlPop = Math.max(0, pnlPop - simDt * 5.5);
     if (shockTimer > 0) shockTimer = Math.max(0, shockTimer - simDt * 1.4);
     if (limitStamp.timer > 0) limitStamp.timer = Math.max(0, limitStamp.timer - simDt);
-    if (tapeAlertCooldown > 0) tapeAlertCooldown = Math.max(0, tapeAlertCooldown - simDt);
+    if (shareHint.timer > 0) shareHint.timer = Math.max(0, shareHint.timer - simDt);
     bidRatio += (targetBidRatio - bidRatio) * (1 - Math.exp(-3.6 * simDt));
     if (curveAction.timer > 0) {
       curveAction.timer = Math.max(0, curveAction.timer - simDt);
@@ -1027,7 +983,6 @@ export function createDetail(progress, bridge) {
     else tickFlash = 0;
     if (edgePulse.alpha > 0.005) edgePulse.alpha *= Math.exp(-5.0 * simDt);
     else edgePulse.alpha = 0;
-    if (chartBanner.timer > 0) chartBanner.timer = Math.max(0, chartBanner.timer - simDt);
 
     btnPress.buy1k = heldBtn === 'buy1k' ? 1 : Math.max(0, btnPress.buy1k - simDt * 7.5);
     btnPress.sell1k = heldBtn === 'sell1k' ? 1 : Math.max(0, btnPress.sell1k - simDt * 7.5);
@@ -1049,21 +1004,10 @@ export function createDetail(progress, bridge) {
       animMin = DAY_MINUTES;
       closeHoldTimer += simDt;
       if (closeHoldTimer >= 0.58) {
-        const closedPct = prevClose > 0 ? ((quotePrice - prevClose) / prevClose) * 100 : 0;
         const finishedDay = playedDays;
         archiveCompletedDay(finishedDay);
         playedDays++;
         beginNewTradingDay(quotePrice, 3, false);
-        const openGapPct = prevClose > 0 ? ((todayOpen - prevClose) / prevClose) * 100 : 0;
-        const gapNote = shares > 0.00001
-          ? ` · 隔夜${openGapPct >= 0 ? '高开' : '低开'} ${formatSignedPct(openGapPct)}`
-          : ` · 收盘 ${formatSignedPct(closedPct)}`;
-        showChartBanner(
-          `● 进入第 ${playedDays} 天实盘${gapNote}`,
-          openGapPct >= 0 ? UP_RED_DEEP : DOWN_GREEN_DEEP,
-          openGapPct >= 0 ? UP_RED : DOWN_GREEN,
-          1.9,
-        );
       }
     } else {
       tickTimer += simDt;
@@ -1077,12 +1021,7 @@ export function createDetail(progress, bridge) {
       animMin = prevQuoteMin + (quoteMin - prevQuoteMin) * ease;
     }
 
-    let maxAbsDev = 0.025;
-    for (let i = 0; i < todayPoints.length; i++) {
-      const d = Math.abs(todayPoints[i].price - prevClose) / prevClose;
-      if (d > maxAbsDev) maxAbsDev = d;
-    }
-    const targetSpan = clamp(maxAbsDev * 1.32, 0.032, 0.106);
+    const targetSpan = clamp(dayMaxAbsDev * 1.32, 0.032, 0.106);
     displaySpanPct += (targetSpan - displaySpanPct) * (1 - Math.exp(-5.5 * simDt));
   }
 
@@ -1521,10 +1460,6 @@ export function createDetail(progress, bridge) {
     liveHeadX = liveX;
     liveHeadY = liveY;
 
-    // Smart Anti-Overlap Banner Vertical Slot (anchors opposite the live curve inside plot area!)
-    const bannerInBottom = liveY < mainT + mainH * 0.48;
-    const bannerY = bannerInBottom ? (mainB - 13) : (mainT + 14);
-
     // Soft Intraday Mountain Fill
     ctx.save();
     ctx.fillStyle = curveCol;
@@ -1560,13 +1495,8 @@ export function createDetail(progress, bridge) {
 
       const arrow = rawCostY < mainT + 6 ? '▲' : (rawCostY > mainB - 6 ? '▼' : '');
       const costBadgeX = liveX < plotL + plotW * 0.52 ? plotR - 62 : plotL + 62;
-      let costBadgeY = costY;
-      // Nudge costBadge away if it would overlap the active chartBanner!
-      if (chartBanner.timer > 0 && Math.abs(costBadgeY - bannerY) < 22) {
-        costBadgeY = bannerInBottom ? Math.max(mainT + 20, bannerY - 24) : Math.min(mainB - 14, bannerY + 24);
-      }
       const costLabel = `${arrow}成本 ${formatPrice(pf.avgCost)} · ${winHold ? '盈 +¥' : '亏 ¥'}${formatCompactYuan(Math.abs(pf.holdDiff))}`;
-      drawBadge(ctx, costBadgeX, costBadgeY, costLabel, {
+      drawBadge(ctx, costBadgeX, costY, costLabel, {
         bg: winHold ? '#FFF1F2' : '#ECFDF5',
         color: badgeTextCol,
         border: badgeBorder,
@@ -1886,8 +1816,8 @@ export function createDetail(progress, bridge) {
     ctx.fill();
     ctx.restore();
 
-    // Only render Eggy mini bubble when no banner/popup/scrub is active -> ZERO visual stacking!
-    if (eggyStatusBubble && !scrub.active && chartPopups.length === 0 && chartBanner.timer <= 0) {
+    // Only render Eggy mini bubble when no popup/scrub is active -> ZERO visual stacking!
+    if (eggyStatusBubble && !scrub.active && chartPopups.length === 0) {
       const placeBelow = eggY < mainT + 44;
       const bubY = placeBelow ? eggY + 23 : eggY - 22;
       const clampedBubX = clamp(eggX - 4, plotL + 44, plotR - 44);
@@ -1925,7 +1855,7 @@ export function createDetail(progress, bridge) {
       ctx.restore();
     }
 
-    // Interactive Crosshair Scrub Overlay OR Smart Anti-Overlap Chart Banner
+    // Interactive Crosshair Scrub Overlay (NO small banners cluttering the chart!)
     if (scrub.active && scrub.pane === 'intraday' && todayPoints.length > 0) {
       const targetMin = clamp(((scrub.x - plotL) / plotW) * DAY_MINUTES, 0, dayMinute);
       let best = todayPoints[todayPoints.length - 1];
@@ -1968,24 +1898,9 @@ export function createDetail(progress, bridge) {
           noClamp: true,
         },
       );
-    } else if (chartBanner.timer > 0 && chartBanner.text) {
-      const fade = clamp(chartBanner.timer / 0.30, 0, 1);
-      ctx.save();
-      ctx.globalAlpha = fade;
-      drawBadge(ctx, plotL + plotW * 0.5, bannerY, chartBanner.text, {
-        bg: chartBanner.bg,
-        color: chartBanner.color,
-        border: chartBanner.border,
-        fontSize: 10.6,
-        padX: 10,
-        h: 21,
-        maxWidth: plotW - 8,
-        noClamp: true,
-      });
-      ctx.restore();
     }
 
-    // Chart-scoped Prominent Floating Profit/Loss Popups (White halo + anti-overlap against Eggy & banner!)
+    // Chart-scoped Prominent Floating Profit/Loss Popups (White halo + anti-overlap against Eggy!)
     for (let i = 0; i < chartPopups.length; i++) {
       const p = chartPopups[i];
       const alpha = clamp(p.life / 0.28, 0, 1);
@@ -1994,9 +1909,6 @@ export function createDetail(progress, bridge) {
       if (Math.abs(px - eggX) < 92 && Math.abs(py - eggY) < 32) {
         const roomAbove = eggY - (mainT + 26);
         py = roomAbove >= 36 ? Math.max(mainT + 24, eggY - 36) : Math.min(mainB - 22, eggY + 36);
-      }
-      if (chartBanner.timer > 0 && Math.abs(py - bannerY) < 22) {
-        py = bannerInBottom ? Math.min(py, bannerY - 24) : Math.max(py, bannerY + 24);
       }
       ctx.save();
       ctx.globalAlpha = alpha;
@@ -2029,21 +1941,21 @@ export function createDetail(progress, bridge) {
     ctx.restore();
   }
 
-  function getAllDailyCandlesWithLive() {
-    const list = dailyCandles.slice();
-    list.push({
-      playedDay: playedDays,
-      prevClose,
-      open: todayOpen,
-      high: Math.max(todayHigh, animPrice),
-      low: Math.min(todayLow, animPrice),
-      close: animPrice,
-      volume: todayVol,
-      hasBuy: todayHasBuy,
-      hasSell: todayHasSell,
-      isLive: true,
-    });
-    return list;
+  function syncLiveCandleObj() {
+    liveCandleObj.playedDay = playedDays;
+    liveCandleObj.prevClose = prevClose;
+    liveCandleObj.open = todayOpen;
+    liveCandleObj.high = Math.max(todayHigh, animPrice);
+    liveCandleObj.low = Math.min(todayLow, animPrice);
+    liveCandleObj.close = animPrice;
+    liveCandleObj.volume = todayVol;
+    liveCandleObj.hasBuy = todayHasBuy;
+    liveCandleObj.hasSell = todayHasSell;
+    liveCandleObj.isLive = true;
+  }
+
+  function getCandleAt(globalIdx) {
+    return globalIdx < dailyCandles.length ? dailyCandles[globalIdx] : liveCandleObj;
   }
 
   function drawLowerDailyKPane(ctx, w, topY, botY, pf) {
@@ -2072,10 +1984,12 @@ export function createDetail(progress, bridge) {
     const mainB = volT - 6;
     const mainH = Math.max(68, mainB - mainT);
 
-    const all = getAllDailyCandlesWithLive();
+    syncLiveCandleObj();
+    const totalLen = dailyCandles.length + 1;
     const maxVis = 24;
-    const vis = all.slice(Math.max(0, all.length - maxVis));
-    if (vis.length === 0) {
+    const baseIdx = Math.max(0, totalLen - maxVis);
+    const visLen = totalLen - baseIdx;
+    if (visLen === 0) {
       ctx.restore();
       return;
     }
@@ -2083,10 +1997,11 @@ export function createDetail(progress, bridge) {
     let lo = Infinity;
     let hi = -Infinity;
     let maxVol = 1.0;
-    for (let i = 0; i < vis.length; i++) {
-      if (vis[i].low < lo) lo = vis[i].low;
-      if (vis[i].high > hi) hi = vis[i].high;
-      if (vis[i].volume > maxVol) maxVol = vis[i].volume;
+    for (let i = 0; i < visLen; i++) {
+      const ci = getCandleAt(baseIdx + i);
+      if (ci.low < lo) lo = ci.low;
+      if (ci.high > hi) hi = ci.high;
+      if (ci.volume > maxVol) maxVol = ci.volume;
     }
     if (pf.hasShares && pf.avgCost > 0) {
       lo = Math.min(lo, pf.avgCost);
@@ -2104,8 +2019,8 @@ export function createDetail(progress, bridge) {
     fillFittedText(ctx, 'MA5', plotL + 49, topY + 11, 28, 8.8, { weight: 800, align: 'left', color: AMBER });
     fillFittedText(ctx, 'MA10', plotL + 75, topY + 11, 34, 8.8, { weight: 800, align: 'left', color: MA10_CYAN });
 
-    const liveHigh = Math.max(todayHigh, animPrice);
-    const liveLow = Math.min(todayLow, animPrice);
+    const liveHigh = liveCandleObj.high;
+    const liveLow = liveCandleObj.low;
     const ohlcRightX = plotR - 2;
     const ohlcAvailW = ohlcRightX - (plotL + 110);
     if (ohlcAvailW >= 120) {
@@ -2163,13 +2078,13 @@ export function createDetail(progress, bridge) {
       ctx.restore();
     }
 
-    const slotCount = Math.max(vis.length, 22);
+    const slotCount = Math.max(visLen, 22);
     const stepX = plotW / slotCount;
     const bodyW = clamp(stepX * 0.64, 4.0, 9.0);
-    const xStart = plotL + (slotCount - vis.length) * stepX;
+    const xStart = plotL + (slotCount - visLen) * stepX;
 
-    for (let i = 0; i < vis.length; i++) {
-      const c = vis[i];
+    for (let i = 0; i < visLen; i++) {
+      const c = getCandleAt(baseIdx + i);
       const cxC = xStart + (i + 0.5) * stepX;
       const isUp = c.close >= c.open;
       const col = isUp ? UP_RED : DOWN_GREEN;
@@ -2219,13 +2134,12 @@ export function createDetail(progress, bridge) {
       ctx.strokeStyle = color;
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      const baseIdx = all.length - vis.length;
-      for (let i = 0; i < vis.length; i++) {
+      for (let i = 0; i < visLen; i++) {
         const gi = baseIdx + i;
         let sum = 0;
         let cnt = 0;
         for (let k = Math.max(0, gi - period + 1); k <= gi; k++) {
-          sum += all[k].close;
+          sum += getCandleAt(k).close;
           cnt++;
         }
         const mx = xStart + (i + 0.5) * stepX;
@@ -2251,9 +2165,9 @@ export function createDetail(progress, bridge) {
     ctx.restore();
 
     // Interactive Crosshair Scrub Overlay (Lower Daily K)
-    if (scrub.active && scrub.pane === 'daily' && vis.length > 0) {
-      const idx = clamp(Math.floor((scrub.x - xStart) / stepX), 0, vis.length - 1);
-      const c = vis[idx];
+    if (scrub.active && scrub.pane === 'daily' && visLen > 0) {
+      const idx = clamp(Math.floor((scrub.x - xStart) / stepX), 0, visLen - 1);
+      const c = getCandleAt(baseIdx + idx);
       const sx = xStart + (idx + 0.5) * stepX;
       const sy = priceToY(c.close);
       const pct = c.prevClose > 0 ? ((c.close - c.prevClose) / c.prevClose) * 100 : 0;
@@ -2292,7 +2206,10 @@ export function createDetail(progress, bridge) {
 
     const timeY = botY - 5;
     fillFittedText(ctx, '过往历史日K (按住查价)', plotL + 2, timeY, 130, 8.6, { weight: 700, align: 'left', color: SLATE_MUTED });
-    fillFittedText(ctx, `今日 (第${playedDays}天)`, plotR - 2, timeY, 86, 8.8, { weight: 800, align: 'right', color: UP_RED_DEEP });
+    const todayLabelRightX = (shareHint.timer > 0 && !shareOpen)
+      ? Math.min(plotR - 2, shareBtnRect.x - 14)
+      : (plotR - 2);
+    fillFittedText(ctx, `今日 (第${playedDays}天)`, todayLabelRightX, timeY, 86, 8.8, { weight: 800, align: 'right', color: UP_RED_DEEP });
 
     // Right Axis Live Price Pill
     const tagY = clamp(ly, mainT + 10, mainB - 10);
@@ -2367,7 +2284,7 @@ export function createDetail(progress, bridge) {
       drawMatteDisabledPill(ctx, sell1kRect, '卖出 1k', '暂无持仓', 16.0, 22);
     }
 
-    // 3. Bottom-Right Ergonomic 分享 Button (Daylight Porcelain-White & Gold Accent!)
+    // 3. Bottom-Right Ergonomic 分享 Button + Dedicated Extreme-Record (新高/新低) Localized Hint!
     {
       const r = shareBtnRect;
       const pressVal = btnPress.share;
@@ -2375,7 +2292,9 @@ export function createDetail(progress, bridge) {
       const cxB = r.x + r.w * 0.5;
       const cyB = r.y + r.h * 0.5;
       const dyOff = pressVal > 0.45 ? 3 : 0;
-      const glowActive = pf.returnPct >= 15 || opCount >= 3;
+      const hintActive = shareHint.timer > 0 && !shareOpen;
+      const hintHigh = shareHint.isHigh;
+      const glowActive = hintActive || pf.returnPct >= 15 || opCount >= 3;
 
       ctx.save();
       if (pressVal > 0.01) {
@@ -2384,30 +2303,91 @@ export function createDetail(progress, bridge) {
         ctx.translate(-cxB, -cyB);
       }
 
+      // Pulsing halo ring strictly hugging the Share button when a new High/Low sold P&L record hits!
+      if (hintActive) {
+        const ringPhase = (t * 2.2) % 1;
+        const pad = 2 + ringPhase * 5.5;
+        ctx.save();
+        ctx.strokeStyle = hintHigh ? GOLD : DOWN_GREEN;
+        ctx.globalAlpha = (1 - ringPhase) * 0.78 * clamp(shareHint.timer / 0.4, 0, 1);
+        ctx.lineWidth = 2.4;
+        roundRectPath(ctx, r.x - pad, r.y - pad, r.w + pad * 2, r.h + pad * 2, 16 + pad * 0.6);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       if (!dyOff) {
         ctx.fillStyle = 'rgba(15, 23, 42, 0.12)';
         roundRectPath(ctx, r.x, r.y + 3, r.w, r.h, 16);
         ctx.fill();
       }
-      ctx.fillStyle = glowActive ? '#D97706' : '#CBD5E1';
+      ctx.fillStyle = hintActive ? (hintHigh ? '#D97706' : DOWN_GREEN_DEEP) : (glowActive ? '#D97706' : '#CBD5E1');
       roundRectPath(ctx, r.x, r.y + dyOff, r.w, r.h, 16);
       ctx.fill();
-      ctx.fillStyle = glowActive ? '#FFFBEB' : '#FFFFFF';
+      ctx.fillStyle = hintActive ? (hintHigh ? '#FFFBEB' : '#ECFDF5') : (glowActive ? '#FFFBEB' : '#FFFFFF');
       roundRectPath(ctx, r.x, r.y + dyOff, r.w, r.h - 4, 16);
       ctx.fill();
 
-      ctx.strokeStyle = glowActive ? GOLD : '#F59E0B';
-      ctx.lineWidth = glowActive ? 2.2 : 1.7;
+      ctx.strokeStyle = hintActive ? (hintHigh ? GOLD : DOWN_GREEN) : (glowActive ? GOLD : '#F59E0B');
+      ctx.lineWidth = hintActive ? 2.5 : (glowActive ? 2.2 : 1.7);
       roundRectPath(ctx, r.x, r.y + dyOff, r.w, r.h, 16);
       ctx.stroke();
 
-      drawShareVectorIcon(ctx, cxB, r.y + dyOff + 16.5, 13.5, '#B45309');
+      const iconCol = (hintActive && !hintHigh) ? DOWN_GREEN_DEEP : '#B45309';
+      drawShareVectorIcon(ctx, cxB, r.y + dyOff + 16.5, 13.5, iconCol);
       fillFittedText(ctx, '分享', cxB, r.y + dyOff + 35.5, r.w - 8, 11.8, {
         weight: 900,
-        color: '#B45309',
+        color: iconCol,
         minSize: 10,
       });
       ctx.restore();
+
+      // Compact Bobbing Callout Pill anchored directly above the 分享 button (ZERO chart clutter!)
+      if (hintActive && shareHint.text) {
+        const fade = clamp(shareHint.timer / 0.35, 0, 1);
+        const bob = Math.sin(t * 7.5) * 2.4;
+        const tipW = 74;
+        const tipH = 21;
+        const tipX = Math.min(viewW - tipW - 6, Math.max(8, r.x + r.w - tipW + 2));
+        const tipY = r.y - tipH - 7 + bob;
+        const caretX = clamp(cxB, tipX + 12, tipX + tipW - 12);
+
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+        roundRectPath(ctx, tipX, tipY + 2, tipW, tipH, 10.5);
+        ctx.fill();
+
+        ctx.fillStyle = hintHigh ? '#FFFBEB' : '#ECFDF5';
+        roundRectPath(ctx, tipX, tipY, tipW, tipH, 10.5);
+        ctx.fill();
+        ctx.strokeStyle = hintHigh ? GOLD : DOWN_GREEN;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        // Downward pointer caret aimed squarely at the 分享 button
+        ctx.fillStyle = hintHigh ? '#FFFBEB' : '#ECFDF5';
+        ctx.beginPath();
+        ctx.moveTo(caretX - 4.5, tipY + tipH - 1);
+        ctx.lineTo(caretX + 4.5, tipY + tipH - 1);
+        ctx.lineTo(caretX, tipY + tipH + 4.8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = hintHigh ? GOLD : DOWN_GREEN;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(caretX - 4.5, tipY + tipH - 0.5);
+        ctx.lineTo(caretX, tipY + tipH + 4.8);
+        ctx.lineTo(caretX + 4.5, tipY + tipH - 0.5);
+        ctx.stroke();
+
+        fillFittedText(ctx, shareHint.text, tipX + tipW * 0.5, tipY + tipH * 0.5 + 0.5, tipW - 8, 9.8, {
+          weight: 900,
+          color: hintHigh ? '#B45309' : DOWN_GREEN_DEEP,
+          minSize: 8.2,
+        });
+        ctx.restore();
+      }
     }
 
     // 4. 全仓买入
@@ -2668,6 +2648,7 @@ export function createDetail(progress, bridge) {
     if (hitRect(pt, shareBtnRect)) {
       heldBtn = 'share';
       btnPress.share = 1.0;
+      shareHint.timer = 0;
       vibrateLight();
       marketAudio.playSfx('win', 0.72, 1.05);
       shareOpen = true;
@@ -2678,12 +2659,6 @@ export function createDetail(progress, bridge) {
       speedMult = speedMult === 1 ? 2 : 1;
       vibrateLight();
       audio.play('click', 0.62, speedMult === 2 ? 1.24 : 0.96);
-      showChartBanner(
-        speedMult === 2 ? '▶▶ 已开启 2x 极速跑盘' : '▶ 已切回 1x 标准实盘速度',
-        UP_RED_DEEP,
-        UP_RED,
-        1.4,
-      );
       return;
     }
 

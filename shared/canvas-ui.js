@@ -101,6 +101,45 @@ export function drawSprite(ctx, img, cx, cy, maxW, maxH, opts = {}) {
   return true;
 }
 
+const _fitTextCache = new Map();
+
+function getCachedFittedFont(ctx, str, maxWidth, fontSize, weight, family, minSize) {
+  const mwKey = maxWidth > 0 ? Math.round(maxWidth) : 0;
+  const key = `${str}|${mwKey}|${fontSize}|${weight}|${minSize}|${family.charCodeAt(1) || 0}`;
+  let hit = _fitTextCache.get(key);
+  if (hit) {
+    ctx.font = hit.font;
+    return hit;
+  }
+  let sz = fontSize;
+  let font = `${weight} ${sz}px ${family}`;
+  ctx.font = font;
+  let tw = ctx.measureText(str).width;
+  if (maxWidth > 0 && tw > maxWidth) {
+    // Jump near target ratio first to minimize measureText iterations!
+    const est = Math.max(minSize, Math.floor((sz * (maxWidth / Math.max(1, tw))) * 2) / 2);
+    if (est < sz - 1.5) {
+      sz = est;
+      font = `${weight} ${sz}px ${family}`;
+      ctx.font = font;
+      tw = ctx.measureText(str).width;
+    }
+    while (tw > maxWidth && sz > minSize) {
+      sz = Math.max(minSize, sz - (sz > 22 ? 1.5 : 0.75));
+      font = `${weight} ${sz}px ${family}`;
+      ctx.font = font;
+      tw = ctx.measureText(str).width;
+    }
+  }
+  hit = { sz, tw, font };
+  if (_fitTextCache.size >= 600) {
+    const oldest = _fitTextCache.keys().next().value;
+    _fitTextCache.delete(oldest);
+  }
+  _fitTextCache.set(key, hit);
+  return hit;
+}
+
 export function fillFittedText(ctx, text, x, y, maxWidth = 0, fontSize = 16, opts = {}) {
   const str = text == null ? '' : String(text);
   if (!str) return 0;
@@ -114,16 +153,7 @@ export function fillFittedText(ctx, text, x, y, maxWidth = 0, fontSize = 16, opt
     strokeColor = null,
     strokeWidth = 0,
   } = opts;
-  let sz = fontSize;
-  ctx.font = `${weight} ${sz}px ${family}`;
-  let tw = ctx.measureText(str).width;
-  if (maxWidth > 0 && tw > maxWidth) {
-    while (tw > maxWidth && sz > minSize) {
-      sz = Math.max(minSize, sz - (sz > 22 ? 1.5 : 0.75));
-      ctx.font = `${weight} ${sz}px ${family}`;
-      tw = ctx.measureText(str).width;
-    }
-  }
+  const { tw } = getCachedFittedFont(ctx, str, maxWidth, fontSize, weight, family, minSize);
   ctx.textAlign = align;
   ctx.textBaseline = baseline;
   if (strokeColor && strokeWidth > 0) {
@@ -325,14 +355,15 @@ export function drawBadge(ctx, cx, cy, text, opts = {}) {
   const limitW = maxWidth > 0 ? maxWidth : Math.max(120, canvasLogicW - 16);
   const innerLimit = Math.max(24, limitW - padX * 2);
 
-  let effSize = fontSize;
-  ctx.font = `800 ${effSize}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
-  let tw = ctx.measureText(str).width;
-  while (tw > innerLimit && effSize > 9.5) {
-    effSize = Math.max(9.5, effSize - 0.75);
-    ctx.font = `800 ${effSize}px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
-    tw = ctx.measureText(str).width;
-  }
+  const { tw } = getCachedFittedFont(
+    ctx,
+    str,
+    innerLimit,
+    fontSize,
+    800,
+    '"PingFang SC", "Microsoft YaHei", system-ui, sans-serif',
+    9.5,
+  );
 
   const bw = Math.min(limitW, Math.max(h, tw + padX * 2));
   let clampedCx = cx;

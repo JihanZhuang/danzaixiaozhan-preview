@@ -29,7 +29,6 @@ const CROATIAN_AUDIO_FILES = {
   tap_flourish: './assets/tap_flourish.mp3',  // Diamond Glissando Shimmer
   bgm: './assets/elegance_bgm.mp3',           // Authentic 03:29 Maksim Croatian Rhapsody (BV1eX4y187UZ)
 };
-const CROATIAN_AUDIO_KEYS = ['tap_clap', 'tap_snap', 'tap_brush', 'tap_flourish', 'bgm'];
 
 const BGM_GAIN = 0.96;
 const LANE_COUNT = 3; // 3-Key Ergonomic Portrait Concert Piano: 左琴键 | 中琴键 | 右琴键
@@ -282,6 +281,7 @@ function enrichChartWithPatterns(rawChart, isMaster) {
 
     out.push(n);
   }
+  out.sort((a, b) => a.time - b.time);
   return out;
 }
 
@@ -362,8 +362,10 @@ function formatMMSS(sec) {
   return `${mm}:${ss}`;
 }
 
+const CROATIAN_SFX_KEYS = ['tap_clap', 'tap_snap', 'tap_brush', 'tap_flourish'];
+
 function ensureCroatianAudio(progress, audio) {
-  if (progress._croatianAudio && progress._croatianAudio._v4Croatian) {
+  if (progress._croatianAudio && progress._croatianAudio._v5StreamCroatian) {
     progress._croatianAudio.preloadAll();
     return progress._croatianAudio;
   }
@@ -372,15 +374,10 @@ function ensureCroatianAudio(progress, audio) {
   const buffers = Object.create(null);
   const fetching = Object.create(null);
   const decoding = Object.create(null);
-  const htmlPools = Object.create(null);
   const lastPlayedAt = Object.create(null);
 
-  let bgmSource = null;
-  let bgmGain = null;
-  let bgmStartCtxTime = 0;
   let bgmHtml = null;
-  let usingHtmlBgm = false;
-  let bgmTargetGain = BGM_GAIN;
+  let bgmPlaying = false;
 
   // Hardware clock progress watchdog: NEVER let a stalled/buffering HTML audio element freeze songTime!
   let lastHwVal = -1;
@@ -399,23 +396,19 @@ function ensureCroatianAudio(progress, audio) {
     return audio?.getContext?.() || null;
   }
 
-  function warmHtmlFallback(key) {
-    const srcUrl = CROATIAN_AUDIO_FILES[key];
-    if (typeof Audio === 'undefined' || !srcUrl) return;
-    if (key === 'bgm') {
-      if (bgmHtml) return;
-      try { bgmHtml = new Audio(srcUrl); } catch (_) {}
-      return;
+  function ensureBgmElement() {
+    if (bgmHtml || typeof Audio === 'undefined') return bgmHtml;
+    try {
+      bgmHtml = new Audio(CROATIAN_AUDIO_FILES.bgm);
+      bgmHtml.loop = false;
+    } catch (_) {
+      bgmHtml = null;
     }
-    if (htmlPools[key]) return;
-    const list = [];
-    for (let i = 0; i < 4; i++) {
-      try { list.push(new Audio(srcUrl)); } catch (_) {}
-    }
-    if (list.length > 0) htmlPools[key] = { list, idx: 0 };
+    return bgmHtml;
   }
 
-  function decodeKey(key, arr) {
+  // Decode ONLY tiny 2KB SFX clips via WebAudio (total <10KB, <2ms decode, ZERO 74MB PCM freeze!).
+  function decodeSfx(key, arr) {
     if (!arr || buffers[key] || decoding[key]) return;
     const ac = getAc();
     if (!ac) return;
@@ -426,10 +419,10 @@ function ensureCroatianAudio(progress, audio) {
       .finally(() => { decoding[key] = false; });
   }
 
-  function prefetchKey(key) {
-    if (buffers[key]) return;
+  function prefetchSfx(key) {
+    if (key === 'bgm' || buffers[key]) return;
     if (rawBytes[key]) {
-      decodeKey(key, rawBytes[key]);
+      decodeSfx(key, rawBytes[key]);
       return;
     }
     if (fetching[key] || typeof fetch !== 'function') return;
@@ -441,191 +434,111 @@ function ensureCroatianAudio(progress, audio) {
       .then((arr) => {
         if (!arr) return;
         rawBytes[key] = arr;
-        warmHtmlFallback(key);
-        decodeKey(key, arr);
+        decodeSfx(key, arr);
       })
       .catch(() => {})
       .finally(() => { fetching[key] = false; });
   }
 
   function preloadAll() {
-    for (let i = 0; i < CROATIAN_AUDIO_KEYS.length; i++) {
-      prefetchKey(CROATIAN_AUDIO_KEYS[i]);
+    ensureBgmElement();
+    for (let i = 0; i < CROATIAN_SFX_KEYS.length; i++) {
+      prefetchSfx(CROATIAN_SFX_KEYS[i]);
     }
   }
 
-  function playSfx(key, gainValue = 0.50, rate = 1.0, minGapMs = 10) {
+  // SFX runs strictly on WebAudio so it NEVER interrupts streaming HTML <audio> BGM on iOS/Android WebView!
+  function playSfx(key, gainValue = 0.50, rate = 1.0, minGapMs = 14) {
     if (!audio || audio.muted || !audio.unlocked) return;
     const now = nowMs();
     if (now - (lastPlayedAt[key] || 0) < minGapMs) return;
     lastPlayedAt[key] = now;
 
-    const vol = clamp(gainValue, 0, 1.0);
-    const clampedRate = clamp(rate, 0.75, 1.40);
     const ac = getAc();
-
-    if (ac) {
-      try { if (typeof ac.resume === 'function') ac.resume(); } catch (_) {}
-      const buf = buffers[key];
-      if (buf) {
-        try {
-          const src = ac.createBufferSource();
-          const gain = ac.createGain();
-          src.buffer = buf;
-          src.playbackRate.value = clampedRate;
-          gain.gain.value = vol;
-          src.connect(gain);
-          gain.connect(ac.destination);
-          src.start(0);
-          return;
-        } catch (_) {}
-      } else {
-        prefetchKey(key);
-      }
+    if (!ac) return;
+    const buf = buffers[key];
+    if (!buf) {
+      prefetchSfx(key);
+      return;
     }
-
-    // CRITICAL: When HTML <audio> BGM is playing on mobile WebView/Safari, NEVER play an HTML <audio> SFX!
-    // Mobile audio sessions only allow 1 active HTML media channel — playing an HTML SFX pauses/stalls bgmHtml!
-    if (usingHtmlBgm) return;
-
-    warmHtmlFallback(key);
-    const pool = htmlPools[key];
-    if (!pool || pool.list.length === 0) return;
-    const el = pool.list[pool.idx % pool.list.length];
-    pool.idx = (pool.idx + 1) % pool.list.length;
     try {
-      el.pause();
-      el.currentTime = 0;
-      el.volume = vol;
-      if ('playbackRate' in el) el.playbackRate = clampedRate;
-      const p = el.play();
-      if (p && typeof p.catch === 'function') p.catch(() => {});
+      const src = ac.createBufferSource();
+      const gain = ac.createGain();
+      src.buffer = buf;
+      src.playbackRate.value = clamp(rate, 0.75, 1.40);
+      gain.gain.value = clamp(gainValue, 0, 1.0);
+      src.connect(gain);
+      gain.connect(ac.destination);
+      src.start(0);
     } catch (_) {}
   }
 
   function stopBgm() {
-    if (bgmSource) {
-      try { bgmSource.stop(); } catch (_) {}
-      try { bgmSource.disconnect(); } catch (_) {}
-      bgmSource = null;
-    }
-    if (bgmGain) {
-      try { bgmGain.disconnect(); } catch (_) {}
-      bgmGain = null;
-    }
+    bgmPlaying = false;
     if (bgmHtml) {
       try { bgmHtml.pause(); } catch (_) {}
     }
-    usingHtmlBgm = false;
     resetClockWatchdog();
   }
 
   function startBgm(offsetSec = 0) {
-    stopBgm();
     if (!audio || !audio.unlocked) return false;
+    const el = ensureBgmElement();
+    if (!el) return false;
     const safeOffset = clamp(offsetSec, 0, CROATIAN_DURATION - 0.05);
-    const ac = getAc();
-    if (ac && buffers.bgm) {
-      try {
-        if (typeof ac.resume === 'function') ac.resume();
-        const src = ac.createBufferSource();
-        const gain = ac.createGain();
-        src.buffer = buffers.bgm;
-        bgmTargetGain = BGM_GAIN;
-        gain.gain.value = audio.muted ? 0 : bgmTargetGain;
-        src.connect(gain);
-        gain.connect(ac.destination);
-        const startOffset = Math.min(safeOffset, Math.max(0, buffers.bgm.duration - 0.02));
-        src.start(0, startOffset);
-        bgmSource = src;
-        bgmGain = gain;
-        bgmStartCtxTime = ac.currentTime - startOffset;
-        usingHtmlBgm = false;
-        resetClockWatchdog();
-        return true;
-      } catch (_) {}
+    try {
+      el.loop = false;
+      el.volume = audio.muted ? 0 : BGM_GAIN;
+      if (Math.abs((el.currentTime || 0) - safeOffset) > 0.15) {
+        try { el.currentTime = safeOffset; } catch (_) {}
+      }
+      const p = el.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+      bgmPlaying = true;
+      resetClockWatchdog();
+      return true;
+    } catch (_) {
+      return false;
     }
-
-    warmHtmlFallback('bgm');
-    if (bgmHtml) {
-      try {
-        bgmHtml.loop = false;
-        bgmHtml.currentTime = safeOffset;
-        bgmHtml.volume = audio.muted ? 0 : BGM_GAIN;
-        const p = bgmHtml.play();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
-        usingHtmlBgm = true;
-        resetClockWatchdog();
-        return true;
-      } catch (_) {}
-    }
-    prefetchKey('bgm');
-    return false;
   }
 
-  function tryPromoteToWebAudio(currentSongTime) {
-    if (!usingHtmlBgm || !buffers.bgm || !audio || !audio.unlocked) return false;
-    return startBgm(currentSongTime);
-  }
-
+  let lastMuted = null;
   function syncMute() {
     const muted = !!(audio && audio.muted);
-    if (bgmGain) {
-      try { bgmGain.gain.value = muted ? 0 : bgmTargetGain; } catch (_) {}
-    }
-    if (bgmHtml && usingHtmlBgm) {
+    if (muted === lastMuted) return;
+    lastMuted = muted;
+    if (bgmHtml) {
       try { bgmHtml.volume = muted ? 0 : BGM_GAIN; } catch (_) {}
     }
   }
 
-  function isBgmReady() { return !!buffers.bgm; }
-  function isUsingHtmlBgm() { return usingHtmlBgm; }
-
   function isBgmActive() {
-    if (bgmSource) return true;
-    if (usingHtmlBgm && bgmHtml && !bgmHtml.paused) return true;
-    return false;
+    return !!(bgmPlaying && bgmHtml && !bgmHtml.paused);
   }
 
   // Returns hardware clock ONLY when genuinely advancing forward; returns -1 if stalled/buffering!
   function getHardwareTime() {
+    if (!bgmPlaying || !bgmHtml || bgmHtml.paused) return -1;
+    const val = bgmHtml.currentTime;
+    if (!Number.isFinite(val) || val <= 0.02) return -1;
     const tNow = nowMs();
-    const ac = getAc();
-    if (bgmSource && ac && Number.isFinite(ac.currentTime) && ac.currentTime > bgmStartCtxTime) {
-      const outLat = (typeof ac.outputLatency === 'number' ? ac.outputLatency : 0)
-        + (typeof ac.baseLatency === 'number' ? ac.baseLatency : 0);
-      const val = Math.max(0, ac.currentTime - bgmStartCtxTime - Math.min(0.12, outLat));
-      if (val > lastHwVal + 0.001) {
-        lastHwVal = val;
-        lastHwMoveMs = tNow;
-        return val;
-      }
-      return (lastHwMoveMs > 0 && tNow - lastHwMoveMs < 180) ? val : -1;
+    if (val > lastHwVal + 0.002) {
+      lastHwVal = val;
+      lastHwMoveMs = tNow;
+      return val;
     }
-    if (usingHtmlBgm && bgmHtml && !bgmHtml.paused && Number.isFinite(bgmHtml.currentTime)) {
-      const val = bgmHtml.currentTime;
-      if (val > 0.02 && val > lastHwVal + 0.002) {
-        lastHwVal = val;
-        lastHwMoveMs = tNow;
-        return val;
-      }
-      return (lastHwVal > 0.02 && lastHwMoveMs > 0 && tNow - lastHwMoveMs < 220) ? val : -1;
-    }
-    return -1;
+    return (lastHwVal > 0.02 && lastHwMoveMs > 0 && tNow - lastHwMoveMs < 220) ? val : -1;
   }
 
   preloadAll();
 
   const bank = {
-    _v4Croatian: true,
+    _v5StreamCroatian: true,
     preloadAll,
     playSfx,
     startBgm,
-    tryPromoteToWebAudio,
     stopBgm,
     syncMute,
-    isBgmReady,
-    isUsingHtmlBgm,
     isBgmActive,
     getHardwareTime,
   };
@@ -781,6 +694,17 @@ export function createDetail(progress, bridge) {
   let holdElapsed = new Float32Array(activeChart.length);
   let snakeBendPassed = new Uint8Array(activeChart.length);
   let rapidHits = new Uint8Array(activeChart.length);
+  let chartHeadIdx = 0;
+
+  // Per-frame allocation & offscreen backdrop caches
+  let cachedMetricsKey = '';
+  let cachedMetrics = null;
+  let colonnadeCache = null;
+  let colonnadeCacheKey = '';
+  let cachedScoreVal = -1;
+  let cachedScoreStr = '🎹 0';
+  let cachedTimeSec = -1;
+  let cachedTimeStr = `00:00 / ${formatMMSS(CROATIAN_DURATION)}`;
 
   // 3-Lane visual & pointer state
   const laneFlash = [0, 0, 0];
@@ -830,6 +754,9 @@ export function createDetail(progress, bridge) {
 
   function getHighwayMetrics() {
     const safe = bridge.getSafeRect();
+    const key = `${viewW}|${viewH}|${safe.top}|${safe.bottom}|${safe.left}|${safe.right}`;
+    if (cachedMetrics && cachedMetricsKey === key) return cachedMetrics;
+
     const cx = viewW * 0.5;
     const headerTop = safe.top + 54;
     const availH = Math.max(380, safe.bottom - headerTop);
@@ -843,7 +770,8 @@ export function createDetail(progress, bridge) {
     const botHalfW = Math.min(viewW * 0.468, safe.width * 0.488);
     const topHalfW = botHalfW * (Z_NEAR / Z_FAR);
 
-    return {
+    cachedMetricsKey = key;
+    cachedMetrics = {
       safe,
       cx,
       headerTop,
@@ -855,6 +783,7 @@ export function createDetail(progress, bridge) {
       botHalfW,
       runwayH: Math.max(220, judgeY - vanishY),
     };
+    return cachedMetrics;
   }
 
   function projectNorm(norm, m) {
@@ -894,7 +823,7 @@ export function createDetail(progress, bridge) {
 
   function spawnStageOrb(lane, gold = false, isHit = true) {
     stageOrbs.push({ lane, p: 0, gold, isHit });
-    while (stageOrbs.length > 14) stageOrbs.shift();
+    while (stageOrbs.length > 10) stageOrbs.shift();
   }
 
   function xToLane(px, m) {
@@ -915,7 +844,7 @@ export function createDetail(progress, bridge) {
       : ['#38BDF8', '#F472B6', '#C084FC', '#FDE047', '#FFFBEB'];
     const glyphs = ['♪', '♫', '♬', '✦'];
     for (let i = 0; i < count; i++) {
-      if (sparks.length >= 44) sparks.shift();
+      if (sparks.length >= 30) sparks.shift();
       const ang = -Math.PI * 0.90 + Math.random() * Math.PI * 0.80;
       const spd = 85 + Math.random() * 155;
       sparks.push({
@@ -1238,6 +1167,7 @@ export function createDetail(progress, bridge) {
     holdElapsed = new Float32Array(activeChart.length);
     snakeBendPassed = new Uint8Array(activeChart.length);
     rapidHits = new Uint8Array(activeChart.length);
+    chartHeadIdx = 0;
 
     songTime = 0;
     finishTimer = 0;
@@ -1321,9 +1251,10 @@ export function createDetail(progress, bridge) {
   }
 
   function pumpActiveRapid(m) {
-    for (let i = 0; i < activeChart.length; i++) {
-      if (noteStates[i] !== 1) continue;
+    for (let i = chartHeadIdx; i < activeChart.length; i++) {
       const n = activeChart[i];
+      if (n.time > songTime + 0.15) break;
+      if (noteStates[i] !== 1) continue;
       if (n.type !== 'rapid') continue;
       rapidHits[i] = Math.min(25, rapidHits[i] + 1);
       const cnt = rapidHits[i];
@@ -1352,14 +1283,16 @@ export function createDetail(progress, bridge) {
 
   function trySwipeFlick(swipeDir, px, m) {
     const preset = getPreset();
+    const flickWin = preset.greatWin * 1.15;
     let bestIdx = -1;
     let bestAbs = Infinity;
-    for (let i = 0; i < activeChart.length; i++) {
-      if (noteStates[i] !== 0) continue;
+    for (let i = chartHeadIdx; i < activeChart.length; i++) {
       const n = activeChart[i];
+      if (n.time > songTime + flickWin) break;
+      if (noteStates[i] !== 0) continue;
       if (n.type !== 'flick' && n.type !== 'gliss') continue;
       const diff = Math.abs(n.time - songTime);
-      if (diff > preset.greatWin * 1.15) continue;
+      if (diff > flickWin) continue;
       if (n.type === 'flick' && n.slideDir && n.slideDir !== swipeDir) continue;
       if (diff < bestAbs) {
         bestAbs = diff;
@@ -1384,9 +1317,10 @@ export function createDetail(progress, bridge) {
     let bestIdx = -1;
     let bestAbs = Infinity;
 
-    for (let i = 0; i < activeChart.length; i++) {
-      if (noteStates[i] !== 0) continue;
+    for (let i = chartHeadIdx; i < activeChart.length; i++) {
       const n = activeChart[i];
+      if (n.time > songTime + maxWin) break;
+      if (noteStates[i] !== 0) continue;
       const diff = Math.abs(n.time - songTime);
       if (diff > maxWin) continue;
 
@@ -1412,9 +1346,10 @@ export function createDetail(progress, bridge) {
         if (adj === targetLane) continue;
         const eAdj = laneEdgesAt(adj, projJ, m);
         if (px >= eAdj.x0 - 18 && px <= eAdj.x1 + 18) {
-          for (let i = 0; i < activeChart.length; i++) {
-            if (noteStates[i] !== 0) continue;
+          for (let i = chartHeadIdx; i < activeChart.length; i++) {
             const n = activeChart[i];
+            if (n.time > songTime + preset.greatWin) break;
+            if (noteStates[i] !== 0) continue;
             if (n.lane !== adj && n.pairLane !== adj) continue;
             const diff = Math.abs(n.time - songTime);
             if (diff <= preset.greatWin && diff < bestAbs) {
@@ -1678,28 +1613,22 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // Start WebAudio BGM once decoded, or promote from stalled HTML <audio> fallback seamlessly!
-    if (!bgmStarted && audio.unlocked && croatianAudio.isBgmReady()) {
+    // Sync mute state cleanly & start streaming HTML <audio> BGM ONCE (NEVER restart mid-song to prevent freeze loops!)
+    croatianAudio.syncMute();
+    if (!bgmStarted && audio.unlocked) {
       bgmStarted = croatianAudio.startBgm(songTime);
-    } else if (bgmStarted && croatianAudio.isUsingHtmlBgm() && croatianAudio.isBgmReady()) {
-      const checkHw = croatianAudio.getHardwareTime();
-      if (checkHw < 0 || Math.abs(checkHw - songTime) > 0.20) {
-        croatianAudio.tryPromoteToWebAudio(songTime);
-      }
     }
 
-    // STRICTLY MONOTONIC PLAYBACK CLOCK: songTime ALWAYS advances forward and NEVER snaps backwards or freezes!
+    // STRICTLY MONOTONIC PLAYBACK CLOCK: songTime ALWAYS advances smoothly and NEVER snaps or freezes!
     const prevSong = songTime;
     songTime += dt;
     const hwT = croatianAudio.getHardwareTime();
     if (hwT >= 0 && croatianAudio.isBgmActive()) {
       const drift = hwT - songTime;
-      if (drift > 0.015 && drift < 0.35) {
-        songTime += drift * 0.14;
-      } else if (drift < -0.015 && drift > -0.28) {
-        songTime = Math.max(prevSong + dt * 0.45, songTime + drift * 0.10);
-      } else if (Math.abs(drift) >= 0.45 && croatianAudio.isBgmReady()) {
-        croatianAudio.startBgm(songTime);
+      if (drift > 0.02 && drift < 0.30) {
+        songTime += drift * 0.12;
+      } else if (drift < -0.02 && drift > -0.25) {
+        songTime = Math.max(prevSong + dt * 0.55, songTime + drift * 0.08);
       }
     }
 
@@ -1715,9 +1644,19 @@ export function createDetail(progress, bridge) {
 
     const preset = getPreset();
 
-    for (let i = 0; i < activeChart.length; i++) {
+    // Advance sliding-window head past finished/missed notes whose fade-out has fully passed
+    while (chartHeadIdx < activeChart.length) {
+      const hSt = noteStates[chartHeadIdx];
+      if (hSt < 2) break;
+      const hNote = activeChart[chartHeadIdx];
+      if (songTime - (hNote.time + (hNote.dur || 0)) <= preset.missAfter + 0.28) break;
+      chartHeadIdx++;
+    }
+
+    for (let i = chartHeadIdx; i < activeChart.length; i++) {
       const st = noteStates[i];
       const n = activeChart[i];
+      if (st === 0 && n.time > songTime + 0.35) break;
 
       if (st === 1) {
         const endT = n.time + n.dur;
@@ -1874,30 +1813,45 @@ export function createDetail(progress, bridge) {
     ctx.arc(m.cx, stageFloorY - 26, 78 + beatPulse * 14 + energy * 12, 0, Math.PI * 2);
     ctx.fill();
 
-    const archCount = 5;
-    const archSpan = Math.min(w - 20, 354);
-    const startX = (w - archSpan) * 0.5;
-    const colStep = archSpan / archCount;
-    const colH = Math.max(54, stageFloorY - m.headerTop - 4);
-    const archTopY = stageFloorY - colH;
-
-    ctx.fillStyle = isFever ? 'rgba(255, 247, 237, 0.34)' : 'rgba(255, 251, 245, 0.50)';
-    ctx.strokeStyle = isFever ? 'rgba(253, 224, 71, 0.44)' : 'rgba(217, 119, 6, 0.26)';
-    ctx.lineWidth = 1.4;
-    for (let i = 0; i <= archCount; i++) {
-      const px = startX + i * colStep;
-      ctx.fillRect(px - 4.5, archTopY + 10, 9, colH - 10);
-      ctx.fillRect(px - 7, archTopY + 7, 14, 4);
-      ctx.fillRect(px - 7, stageFloorY - 4, 14, 4);
-      if (i < archCount) {
-        const midX = px + colStep * 0.5;
-        ctx.beginPath();
-        ctx.arc(midX, archTopY + 18, colStep * 0.40, Math.PI, 0);
-        ctx.stroke();
+    const colKey = `${w}|${stageFloorY}|${m.headerTop}|${isFever ? 1 : 0}`;
+    if (!colonnadeCache || colonnadeCacheKey !== colKey) {
+      const colH = Math.max(54, stageFloorY - m.headerTop - 4);
+      const cH = Math.max(1, Math.ceil(colH + 10));
+      if (typeof document !== 'undefined' && document.createElement) {
+        const oc = colonnadeCache || document.createElement('canvas');
+        oc.width = Math.max(1, Math.ceil(w));
+        oc.height = cH;
+        const octx = oc.getContext('2d');
+        octx.clearRect(0, 0, oc.width, oc.height);
+        const archCount = 5;
+        const archSpan = Math.min(w - 20, 354);
+        const startX = (w - archSpan) * 0.5;
+        const colStep = archSpan / archCount;
+        octx.fillStyle = isFever ? 'rgba(255, 247, 237, 0.34)' : 'rgba(255, 251, 245, 0.50)';
+        octx.strokeStyle = isFever ? 'rgba(253, 224, 71, 0.44)' : 'rgba(217, 119, 6, 0.26)';
+        octx.lineWidth = 1.4;
+        for (let i = 0; i <= archCount; i++) {
+          const px = startX + i * colStep;
+          octx.fillRect(px - 4.5, 10, 9, colH - 10);
+          octx.fillRect(px - 7, 7, 14, 4);
+          octx.fillRect(px - 7, colH - 4, 14, 4);
+          if (i < archCount) {
+            const midX = px + colStep * 0.5;
+            octx.beginPath();
+            octx.arc(midX, 18, colStep * 0.40, Math.PI, 0);
+            octx.stroke();
+          }
+        }
+        octx.fillStyle = isFever ? 'rgba(254, 243, 199, 0.42)' : 'rgba(255, 251, 235, 0.58)';
+        octx.fillRect(startX - 8, 3, archSpan + 16, 5);
+        colonnadeCache = oc;
+        colonnadeCacheKey = colKey;
       }
     }
-    ctx.fillStyle = isFever ? 'rgba(254, 243, 199, 0.42)' : 'rgba(255, 251, 235, 0.58)';
-    ctx.fillRect(startX - 8, archTopY + 3, archSpan + 16, 5);
+    if (colonnadeCache) {
+      const colH = Math.max(54, stageFloorY - m.headerTop - 4);
+      ctx.drawImage(colonnadeCache, 0, stageFloorY - colH);
+    }
     ctx.restore();
 
     // Warm Golden Sunbeam Spotlights
@@ -2124,10 +2078,10 @@ export function createDetail(progress, bridge) {
   }
 
   function drawSnakeRibbon3D(ctx, note, tailNorm, headNorm, isHeld, preset, m) {
-    const slices = 18;
-    const leftPts = [];
-    const rightPts = [];
-    const midPts = [];
+    const slices = 11;
+    const leftPts = new Array(slices + 1);
+    const rightPts = new Array(slices + 1);
+    const midPts = new Array(slices + 1);
 
     for (let s = 0; s <= slices; s++) {
       const f = s / slices;
@@ -2138,52 +2092,42 @@ export function createDetail(progress, bridge) {
       const ed = laneEdgesAtFloat(laneF, pr, m);
       const inset = ed.w * 0.17;
       const coreInset = ed.w * 0.34;
-      leftPts.push({ x: ed.x0 + inset, y: pr.y, cx0: ed.x0 + coreInset, cx1: ed.x1 - coreInset, scale: pr.scale });
-      rightPts.push({ x: ed.x1 - inset, y: pr.y });
-      midPts.push({ x: ed.cx, y: pr.y, scale: pr.scale });
+      leftPts[s] = { x: ed.x0 + inset, y: pr.y, cx0: ed.x0 + coreInset, cx1: ed.x1 - coreInset };
+      rightPts[s] = { x: ed.x1 - inset, y: pr.y };
+      midPts[s] = { x: ed.cx, y: pr.y, scale: pr.scale };
     }
 
     ctx.save();
-    // 1. Multi-slice 3D perspective folded ribbon body & glowing core
-    for (let s = 0; s < slices; s++) {
-      const aL = leftPts[s];
-      const aR = rightPts[s];
-      const bL = leftPts[s + 1];
-      const bR = rightPts[s + 1];
+    // 1. Batched 3D folded ribbon body (1 closed polygon fill instead of 18 quads!)
+    ctx.fillStyle = isHeld ? 'rgba(250, 204, 21, 0.76)' : 'rgba(6, 182, 212, 0.56)';
+    ctx.beginPath();
+    ctx.moveTo(leftPts[0].x, leftPts[0].y);
+    for (let s = 1; s <= slices; s++) ctx.lineTo(leftPts[s].x, leftPts[s].y);
+    for (let s = slices; s >= 0; s--) ctx.lineTo(rightPts[s].x, rightPts[s].y);
+    ctx.closePath();
+    ctx.fill();
 
-      fillQuad(
-        ctx,
-        aL.x, aR.x, aL.y,
-        bR.x, bL.x, bL.y,
-        isHeld ? 'rgba(250, 204, 21, 0.76)' : 'rgba(6, 182, 212, 0.56)',
-      );
-      fillQuad(
-        ctx,
-        aL.cx0, aL.cx1, aL.y,
-        bL.cx1, bL.cx0, bL.y,
-        isHeld ? 'rgba(255, 251, 235, 0.72)' : 'rgba(103, 232, 249, 0.48)',
-      );
-    }
+    // 2. Batched glowing inner core (1 closed polygon fill instead of 18 quads!)
+    ctx.fillStyle = isHeld ? 'rgba(255, 251, 235, 0.72)' : 'rgba(103, 232, 249, 0.48)';
+    ctx.beginPath();
+    ctx.moveTo(leftPts[0].cx0, leftPts[0].y);
+    for (let s = 1; s <= slices; s++) ctx.lineTo(leftPts[s].cx0, leftPts[s].y);
+    for (let s = slices; s >= 0; s--) ctx.lineTo(leftPts[s].cx1, leftPts[s].y);
+    ctx.closePath();
+    ctx.fill();
 
-    // 2. Smooth neon outer folded rails
+    // 3. Combined neon outer folded rails (single stroke!)
     ctx.strokeStyle = isHeld ? '#FEF9C3' : '#22D3EE';
     ctx.lineWidth = isHeld ? 2.8 : 2.1;
     ctx.lineJoin = 'round';
     ctx.beginPath();
-    for (let s = 0; s <= slices; s++) {
-      if (s === 0) ctx.moveTo(leftPts[s].x, leftPts[s].y);
-      else ctx.lineTo(leftPts[s].x, leftPts[s].y);
-    }
+    ctx.moveTo(leftPts[0].x, leftPts[0].y);
+    for (let s = 1; s <= slices; s++) ctx.lineTo(leftPts[s].x, leftPts[s].y);
+    ctx.moveTo(rightPts[0].x, rightPts[0].y);
+    for (let s = 1; s <= slices; s++) ctx.lineTo(rightPts[s].x, rightPts[s].y);
     ctx.stroke();
 
-    ctx.beginPath();
-    for (let s = 0; s <= slices; s++) {
-      if (s === 0) ctx.moveTo(rightPts[s].x, rightPts[s].y);
-      else ctx.lineTo(rightPts[s].x, rightPts[s].y);
-    }
-    ctx.stroke();
-
-    // 3. Center luminous zig-zag spine
+    // 4. Center luminous zig-zag spine
     ctx.strokeStyle = isHeld ? '#FFFBEB' : '#ECFEFF';
     ctx.lineWidth = isHeld ? 3.6 : 2.4;
     ctx.beginPath();
@@ -2671,11 +2615,12 @@ export function createDetail(progress, bridge) {
     // Glowing Beat-Pulsing Golden Judgment Line & 3 Target Receptor Slots
     const imminentLane = [false, false, false];
     if (phase === 'playing') {
-      for (let i = 0; i < activeChart.length; i++) {
-        if (noteStates[i] !== 0) continue;
+      for (let i = chartHeadIdx; i < activeChart.length; i++) {
         const n = activeChart[i];
         const dtNote = n.time - songTime;
-        if (dtNote >= -0.08 && dtNote <= 0.36) {
+        if (dtNote > 0.36) break;
+        if (noteStates[i] !== 0) continue;
+        if (dtNote >= -0.08) {
           imminentLane[n.lane] = true;
           if (n.type === 'chord' && typeof n.pairLane === 'number') {
             imminentLane[n.pairLane] = true;
@@ -2741,11 +2686,16 @@ export function createDetail(progress, bridge) {
       return;
     }
 
-    // Pass 1: Straight Hold Ribbons & 3D Folded Snake Ribbons!
-    for (let i = 0; i < activeChart.length; i++) {
+    const horizonMaxT = songTime + preset.leadSec + 0.06;
+    let visEndIdx = chartHeadIdx - 1;
+
+    // Pass 1: Straight Hold Ribbons & 3D Folded Snake Ribbons (strictly culled to visible window!)
+    for (let i = chartHeadIdx; i < activeChart.length; i++) {
+      const n = activeChart[i];
+      if (n.time > horizonMaxT) break;
+      visEndIdx = i;
       const st = noteStates[i];
       if (st === 2 || st === 3) continue;
-      const n = activeChart[i];
       if ((n.type !== 'hold' && n.type !== 'snake') || !(n.dur > 0)) continue;
 
       const headNormRaw = 1 - (n.time - songTime) / preset.leadSec;
@@ -2763,8 +2713,8 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // Pass 2: 3D Note Head Capsules (tap / hold / snake / flick / chord / rapid / gliss)
-    for (let i = activeChart.length - 1; i >= 0; i--) {
+    // Pass 2: 3D Note Head Capsules (back-to-front over ONLY the ~10 visible notes!)
+    for (let i = visEndIdx; i >= chartHeadIdx; i--) {
       const st = noteStates[i];
       if (st === 2) continue;
       const n = activeChart[i];
@@ -2800,8 +2750,13 @@ export function createDetail(progress, bridge) {
     ctx.fillStyle = 'rgba(92, 42, 16, 0.24)';
     ctx.fillRect(0, 0, w, Math.max(0, safe.top - 4));
 
+    if (score !== cachedScoreVal) {
+      cachedScoreVal = score;
+      cachedScoreStr = `🎹 ${score.toLocaleString()}`;
+    }
+
     // Top-Left Score Badge (Warm Champagne-Ivory & Gold)
-    drawBadge(ctx, safe.left + 52, hudY, `🎹 ${score.toLocaleString()}`, {
+    drawBadge(ctx, safe.left + 52, hudY, cachedScoreStr, {
       bg: 'rgba(255, 251, 235, 0.94)',
       color: '#92400E',
       border: '#D97706',
@@ -2870,6 +2825,12 @@ export function createDetail(progress, bridge) {
       ctx.fillRect(mx - 0.8, barY - 1, 1.6, 8);
     }
 
+    const timeSec = Math.floor(songTime);
+    if (timeSec !== cachedTimeSec) {
+      cachedTimeSec = timeSec;
+      cachedTimeStr = `${formatMMSS(timeSec)} / ${formatMMSS(CROATIAN_DURATION)}`;
+    }
+
     const curDancer = getCurrentDancer();
     ctx.save();
     ctx.font = '800 10px "PingFang SC", system-ui, sans-serif';
@@ -2879,7 +2840,7 @@ export function createDetail(progress, bridge) {
     ctx.fillText(`⭐ 领舞：${curDancer.name} · 《克罗地亚狂想曲》`, barX + 2, barY + 8);
     ctx.textAlign = 'right';
     ctx.fillStyle = currentAct === 3 || isFever ? '#FEF08A' : '#9A3412';
-    ctx.fillText(`${formatMMSS(songTime)} / ${formatMMSS(CROATIAN_DURATION)}`, barX + barW - 2, barY + 8);
+    ctx.fillText(cachedTimeStr, barX + barW - 2, barY + 8);
     ctx.restore();
 
     if (phase === 'ready') {

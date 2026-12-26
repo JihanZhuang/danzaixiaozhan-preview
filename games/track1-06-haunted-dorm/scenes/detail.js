@@ -72,8 +72,8 @@ const PLAYER_BASE_SPEED = 138;    // Thrilling survival pace: noticeably slower 
 const HUNTER_PATROL_SPEED = 112;  // Brisk menacing corridor patrol across the 4 wings
 const HUNTER_CHASE_SPEED = 158;   // Faster than player -> MUST break LOS around corners or sprint into a bed room!
 const HUNTER_RETREAT_SPEED = 150;
-const VISION_RANGE = 205;
-const VISION_HALF_ANGLE = 0.88;
+const VISION_RANGE = 136;
+const VISION_HALF_ANGLE = 0.72;
 const BEDSIDE_DIST = 64;          // Must physically walk right beside the bed inside the room to sleep!
 
 const HUNTER_ROSTER = [
@@ -559,9 +559,35 @@ export function createDetail(progress, bridge) {
   const hunters = [];
   const exitAlcoves = [];
   const explored = new Uint8Array(GRID_N * GRID_N);
+  let exploredCount = 0;
   const dustPuffs = [];
   let sonarTimer = 0;
   let sealedChecksCount = 0;
+  let minimapWallCache = null;
+
+  // Zero-closure pooled 2.5D depth-sort buffer (eliminates ~140 closure allocations/frame!)
+  const solidPool = [];
+  let solidCount = 0;
+  function pushSolid(sortY, kind, ref, idx = 0) {
+    if (solidCount < solidPool.length) {
+      const rec = solidPool[solidCount++];
+      rec.sortY = sortY;
+      rec.kind = kind;
+      rec.ref = ref;
+      rec.idx = idx;
+    } else {
+      solidPool.push({ sortY, kind, ref, idx });
+      solidCount++;
+    }
+  }
+
+  function markCellExplored(c, r) {
+    const idx = r * GRID_N + c;
+    if (explored[idx] === 0) {
+      explored[idx] = 1;
+      exploredCount++;
+    }
+  }
 
   const mistParticles = Array.from({ length: 18 }, (_, i) => ({
     x: PAD + ((i * 197) % (BLD_SIZE - 80)) + 40,
@@ -721,8 +747,10 @@ export function createDetail(progress, bridge) {
     exitAlcoves.length = 0;
     dustPuffs.length = 0;
     explored.fill(0);
+    exploredCount = 0;
     sonarTimer = 0;
     sealedChecksCount = 0;
+    minimapWallCache = null;
 
     // 4 Outer Building Perimeter Thin Brick Walls (split vertical walls per row for exact 2.5D depth sorting!)
     const L = PAD;
@@ -883,13 +911,16 @@ export function createDetail(progress, bridge) {
       if (!hasBed) {
         const itemKind = nonBedLootPool[nonBedIdx++] || null;
         if (itemKind) {
-          items.push({
+          const lootObj = {
             kind: itemKind,
             x: centerX,
             y: centerY + 8,
             roomId: def.id,
+            room: rm,
             taken: false,
-          });
+          };
+          rm.loot = lootObj;
+          items.push(lootObj);
         }
       }
     }
@@ -1009,7 +1040,7 @@ export function createDetail(progress, bridge) {
         const nr = pt.r + dr;
         if (nc >= 0 && nc < GRID_N && nr >= 0 && nr < GRID_N) {
           if (dc * dc + dr * dr <= 5) {
-            explored[nr * GRID_N + nc] = 1;
+            markCellExplored(nc, nr);
           }
         }
       }
@@ -1023,11 +1054,11 @@ export function createDetail(progress, bridge) {
         // Mark all 4 cells of the discovered room as explored on minimap!
         for (let rr = rm.r0; rr <= rm.r1; rr++) {
           for (let cc = rm.c0; cc <= rm.c1; cc++) {
-            explored[rr * GRID_N + cc] = 1;
+            markCellExplored(cc, rr);
           }
         }
         audio.play(rm.hasBed ? 'pop' : 'click', 0.50, rm.hasBed ? 1.15 : 0.85);
-        const roomItem = items.find((it) => it.roomId === rm.id && !it.taken);
+        const roomItem = rm.loot && !rm.loot.taken ? rm.loot : null;
         const emptyMsg = roomItem
           ? `⚡ ${rm.id}室无床但有道具！快捡了撤离`
           : `🕯️ ${rm.id}室是空房！这里没有床，别久留`;
@@ -1045,7 +1076,7 @@ export function createDetail(progress, bridge) {
       const alc = exitAlcoves[i];
       if (!alc.discovered && hypot2(player.x, player.y, alc.cx, alc.cy) <= 145) {
         alc.discovered = true;
-        explored[alc.r * GRID_N + alc.c] = 1;
+        markCellExplored(alc.c, alc.r);
         if (alc.isTrueExit) {
           exitZone.discovered = true;
           vibrateShortSafe();
@@ -1217,7 +1248,7 @@ export function createDetail(progress, bridge) {
         h.y = rm.doorOutside.y;
       }
       const dRoom = hypot2(h.x, h.y, rm.doorOutside.x, rm.doorOutside.y);
-      if (h.state === 'chase' || dRoom < 250) {
+      if (h.state === 'chase' || dRoom < 170) {
         h.state = 'inspect_door';
         h.targetRoom = rm;
         h.inspectTimer = 1.05;
@@ -1243,6 +1274,7 @@ export function createDetail(progress, bridge) {
     }
     updateCamera();
     player.speedBoostTimer = Math.max(player.speedBoostTimer, 0.95);
+    player.invulnTimer = Math.max(player.invulnTimer, 0.85);
     vibrateShortSafe();
     horrorAudio.playSfx('lock', 0.68, 1.24);
     audio.play('jump', 0.56, 1.15);
@@ -1342,7 +1374,7 @@ export function createDetail(progress, bridge) {
           h.state = 'chase';
           h.lastSeenX = player.x;
           h.lastSeenY = player.y;
-          h.loseSightTimer = 2.5;
+          h.loseSightTimer = 1.8;
           continue;
         }
         h.inspectWalkWatchdog += dt;
@@ -1407,7 +1439,7 @@ export function createDetail(progress, bridge) {
       if (!player.sleeping && player.invulnTimer <= 0 && distToPlayer <= VISION_RANGE) {
         const toPlayerAng = Math.atan2(player.y - h.y, player.x - h.x);
         const diff = Math.abs(angleDiff(h.angle, toPlayerAng));
-        const sixthSense = distToPlayer <= 56;
+        const sixthSense = distToPlayer <= 36;
         if ((diff <= VISION_HALF_ANGLE || sixthSense) && hasLineOfSight(h.x, h.y, player.x, player.y)) {
           canSeePlayer = true;
         }
@@ -1425,7 +1457,7 @@ export function createDetail(progress, bridge) {
         }
         h.lastSeenX = player.x;
         h.lastSeenY = player.y;
-        h.loseSightTimer = 3.0;
+        h.loseSightTimer = 2.0;
       }
 
       if (h.state === 'chase') {
@@ -1442,7 +1474,7 @@ export function createDetail(progress, bridge) {
           h.loseSightTimer -= dt;
           if (h.loseSightTimer <= 0) {
             h.state = 'patrol';
-            showBanner('😮‍💨 隔墙拐弯甩掉猛鬼了！继续冲向右上【EXIT】', '#FDE047', '#FACC15', 1.7);
+            showBanner('😮‍💨 隔墙拐弯甩掉猛鬼了！继续搜寻逃生出口', '#FDE047', '#FACC15', 1.7);
             continue;
           }
         }
@@ -1568,9 +1600,38 @@ export function createDetail(progress, bridge) {
         player.vy = (my / len) * spd;
         if (Math.abs(player.vx) > 8) player.facingX = player.vx >= 0 ? 1 : -1;
         player.runAnim += simDt * (player.speedBoostTimer > 0 ? 15 : 11);
+        const prevPx = player.x;
+        const prevPy = player.y;
         player.x += player.vx * simDt;
         player.y += player.vy * simDt;
         resolveCircleThinWalls(player, PLAYER_R, true);
+
+        // AAA doorway corner-slide assist: glide smoothly past doorframe jambs instead of snagging when rushing into a room!
+        const movedDist = hypot2(prevPx, prevPy, player.x, player.y);
+        if (movedDist < spd * simDt * 0.65) {
+          const dirX = mx / len;
+          const dirY = my / len;
+          for (let i = 0; i < rooms.length; i++) {
+            const rm = rooms[i];
+            if (rm.doorLocked) continue;
+            const dDoor = hypot2(player.x, player.y, rm.doorMid.x, rm.doorMid.y);
+            if (dDoor > 46) continue;
+            // Check if player is pushing roughly perpendicular across this doorway plane (entering or exiting)
+            const pushHorizWall = rm.doorSeg.horiz && Math.abs(dirY) > 0.35;
+            const pushVertWall = !rm.doorSeg.horiz && Math.abs(dirX) > 0.35;
+            if (pushVertWall && Math.abs(player.y - rm.doorMid.y) > 4) {
+              const slideDir = Math.sign(rm.doorMid.y - player.y);
+              player.y += slideDir * Math.min(Math.abs(rm.doorMid.y - player.y), spd * 0.85 * simDt);
+              resolveCircleThinWalls(player, PLAYER_R, true);
+              break;
+            } else if (pushHorizWall && Math.abs(player.x - rm.doorMid.x) > 4) {
+              const slideDir = Math.sign(rm.doorMid.x - player.x);
+              player.x += slideDir * Math.min(Math.abs(rm.doorMid.x - player.x), spd * 0.85 * simDt);
+              resolveCircleThinWalls(player, PLAYER_R, true);
+              break;
+            }
+          }
+        }
         // Subtle stealth footstep taps & crisp dust puffs behind Eggy's feet
         footstepCooldown -= simDt;
         if (footstepCooldown <= 0) {
@@ -1745,32 +1806,43 @@ export function createDetail(progress, bridge) {
     ctx.scale(WORLD_ZOOM, WORLD_ZOOM);
     ctx.translate(-camX, -camY);
 
+    // Viewport Frustum Bounds in World Space (culls ~70% offscreen tiles, walls, rooms & props!)
+    const visMinX = camX - 88;
+    const visMaxX = camX + viewW / WORLD_ZOOM + 88;
+    const visMinSy = camY - 88;
+    const visMaxSy = camY + viewH / WORLD_ZOOM + 88;
+    const visMinY = visMinSy / TILT_Y;
+    const visMaxY = visMaxSy / TILT_Y;
+
     const cellH = CELL * TILT_Y;
     const bldSy = toSy(PAD);
     const bldSH = BLD_SIZE * TILT_Y;
 
-    // 0. Midnight Moonlit Dormitory Campus Courtyard Surroundings (seamless edge-to-edge at WORLD_ZOOM = 0.84!)
+    // 0. Midnight Moonlit Dormitory Campus Courtyard Surroundings (batched single-stroke grid!)
     const yardPadX = 520;
     const yardPadY = 680;
     ctx.fillStyle = '#0D1526';
-    ctx.fillRect(PAD - yardPadX, bldSy - yardPadY, BLD_SIZE + yardPadX * 2, bldSH + yardPadY * 2);
-    // Subtle midnight campus courtyard grid tiles
+    ctx.fillRect(Math.max(PAD - yardPadX, visMinX - 24), Math.max(bldSy - yardPadY, visMinSy - 24), (visMaxX - visMinX) + 48, (visMaxSy - visMinSy) + 48);
+    // Subtle midnight campus courtyard grid tiles (single batched stroke over visible region!)
     ctx.strokeStyle = 'rgba(51, 65, 85, 0.20)';
     ctx.lineWidth = 1;
     const gridStepX = 68;
     const gridStepY = cellH;
-    for (let gx = PAD - 476; gx <= PAD + BLD_SIZE + 476; gx += gridStepX) {
-      ctx.beginPath();
-      ctx.moveTo(gx, bldSy - yardPadY);
-      ctx.lineTo(gx, bldSy + bldSH + yardPadY);
-      ctx.stroke();
+    const gxStart = PAD - 476 + Math.max(0, Math.floor((visMinX - (PAD - 476)) / gridStepX)) * gridStepX;
+    const gxEnd = Math.min(PAD + BLD_SIZE + 476, visMaxX + gridStepX);
+    const gyStart = bldSy - gridStepY * 12 + Math.max(0, Math.floor((visMinSy - (bldSy - gridStepY * 12)) / gridStepY)) * gridStepY;
+    const gyEnd = Math.min(bldSy + bldSH + gridStepY * 12, visMaxSy + gridStepY);
+    ctx.beginPath();
+    for (let gx = gxStart; gx <= gxEnd; gx += gridStepX) {
+      ctx.moveTo(gx, gyStart);
+      ctx.lineTo(gx, gyEnd);
     }
-    for (let gy = bldSy - gridStepY * 12; gy <= bldSy + bldSH + gridStepY * 12; gy += gridStepY) {
-      ctx.beginPath();
-      ctx.moveTo(PAD - yardPadX, gy);
-      ctx.lineTo(PAD + BLD_SIZE + yardPadX, gy);
-      ctx.stroke();
+    for (let gy = gyStart; gy <= gyEnd; gy += gridStepY) {
+      ctx.moveTo(gxStart, gy);
+      ctx.lineTo(gxEnd, gy);
     }
+    ctx.stroke();
+
     // Concrete sidewalk apron wrapping the dormitory building
     ctx.fillStyle = '#182438';
     roundRectPath(ctx, PAD - 32, bldSy - 24, BLD_SIZE + 64, bldSH + 54, 14);
@@ -1779,22 +1851,24 @@ export function createDetail(progress, bridge) {
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // Moonlit campus courtyard landscaping (stone path, sculpted midnight pine hedges & wrought-iron fence — zero floor clutter!)
+    // Moonlit campus courtyard landscaping (only when south/side perimeter is within frustum!)
     const southEdgeY = bldSy + bldSH + 30;
     const walkwayX = PAD + CELL * 2 + 12;
-    ctx.fillStyle = '#1D2C44';
-    ctx.fillRect(walkwayX, southEdgeY, CELL - 24, 240);
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
-    ctx.lineWidth = 1.2;
-    for (let sySlab = southEdgeY + 28; sySlab < southEdgeY + 230; sySlab += 34) {
+    if (visMaxSy >= southEdgeY - 24) {
+      ctx.fillStyle = '#1D2C44';
+      ctx.fillRect(walkwayX, southEdgeY, CELL - 24, 240);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.moveTo(walkwayX + 2, sySlab);
-      ctx.lineTo(walkwayX + CELL - 26, sySlab);
+      for (let sySlab = southEdgeY + 28; sySlab < southEdgeY + 230; sySlab += 34) {
+        ctx.moveTo(walkwayX + 2, sySlab);
+        ctx.lineTo(walkwayX + CELL - 26, sySlab);
+      }
       ctx.stroke();
     }
 
-    // Sculpted dark moonlit campus pine hedges flanking the courtyard apron
     const drawHedgeRow = (hx, hy, hw, hh) => {
+      if (hx + hw < visMinX || hx > visMaxX || hy + hh < visMinSy || hy > visMaxSy) return;
       ctx.fillStyle = '#0D2329';
       roundRectPath(ctx, hx, hy + 4, hw, hh, 12);
       ctx.fill();
@@ -1805,11 +1879,12 @@ export function createDetail(progress, bridge) {
       ctx.lineWidth = 1.2;
       ctx.stroke();
       ctx.fillStyle = 'rgba(167, 243, 208, 0.08)';
+      ctx.beginPath();
       for (let bx = hx + 16; bx < hx + hw - 12; bx += 26) {
-        ctx.beginPath();
+        ctx.moveTo(bx + 9, hy + hh * 0.38);
         ctx.arc(bx, hy + hh * 0.38, 9, 0, Math.PI * 2);
-        ctx.fill();
       }
+      ctx.fill();
     };
     drawHedgeRow(PAD - 24, southEdgeY + 14, CELL * 2 + 18, 28);
     drawHedgeRow(walkwayX + CELL - 12, southEdgeY + 14, BLD_SIZE - (walkwayX - PAD) - CELL + 36, 28);
@@ -1818,18 +1893,20 @@ export function createDetail(progress, bridge) {
 
     // Subtle moonlit wrought-iron courtyard fence along the south lawn edge
     const fenceY = southEdgeY + 86;
-    ctx.strokeStyle = 'rgba(100, 116, 139, 0.34)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(PAD - 140, fenceY);
-    ctx.lineTo(walkwayX - 8, fenceY);
-    ctx.moveTo(walkwayX + CELL - 16, fenceY);
-    ctx.lineTo(PAD + BLD_SIZE + 140, fenceY);
-    ctx.stroke();
-    ctx.fillStyle = '#334155';
-    for (let fx = PAD - 120; fx <= PAD + BLD_SIZE + 120; fx += 44) {
-      if (fx > walkwayX - 10 && fx < walkwayX + CELL - 14) continue;
-      ctx.fillRect(fx - 2.5, fenceY - 8, 5, 13);
+    if (visMaxSy >= fenceY - 24 && visMinSy <= fenceY + 24) {
+      ctx.strokeStyle = 'rgba(100, 116, 139, 0.34)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(PAD - 140, fenceY);
+      ctx.lineTo(walkwayX - 8, fenceY);
+      ctx.moveTo(walkwayX + CELL - 16, fenceY);
+      ctx.lineTo(PAD + BLD_SIZE + 140, fenceY);
+      ctx.stroke();
+      ctx.fillStyle = '#334155';
+      for (let fx = PAD - 120; fx <= PAD + BLD_SIZE + 120; fx += 44) {
+        if (fx > walkwayX - 10 && fx < walkwayX + CELL - 14) continue;
+        ctx.fillRect(fx - 2.5, fenceY - 8, 5, 13);
+      }
     }
 
     // 3D Foundation Slab & Outer Shadow under the Tilted Dormitory Building
@@ -1840,15 +1917,21 @@ export function createDetail(progress, bridge) {
     ctx.fillRect(PAD - 4, bldSy + bldSH, BLD_SIZE + 8, 10);
 
     // =========================================================================
-    // PASS 1: HIGH-ALTITUDE 30° OBLIQUE FORESHORTENED GROUND PLANE (CLEAN TILES!)
+    // PASS 1: HIGH-ALTITUDE 30° OBLIQUE FORESHORTENED GROUND PLANE (FRUSTUM-CULLED!)
     // =========================================================================
-    // 1A. Clean Cold-Moonlit Dormitory Corridor Checkerboard Tile Floor (Unexplored tiles gently veiled in twilight mist!)
-    for (let r = 0; r < GRID_N; r++) {
-      for (let c = 0; c < GRID_N; c++) {
-        if (roomCellOwner[r * GRID_N + c]) continue;
+    const rStart = clamp(Math.floor((visMinY - PAD) / CELL), 0, GRID_N - 1);
+    const rEnd = clamp(Math.floor((visMaxY - PAD) / CELL), 0, GRID_N - 1);
+    const cStart = clamp(Math.floor((visMinX - PAD) / CELL), 0, GRID_N - 1);
+    const cEnd = clamp(Math.floor((visMaxX - PAD) / CELL), 0, GRID_N - 1);
+
+    // 1A. Clean Cold-Moonlit Dormitory Corridor Checkerboard Tile Floor (ONLY visible cells!)
+    for (let r = rStart; r <= rEnd; r++) {
+      const ty = toSy(PAD + r * CELL);
+      const rowOff = r * GRID_N;
+      for (let c = cStart; c <= cEnd; c++) {
+        if (roomCellOwner[rowOff + c]) continue;
         const tx = PAD + c * CELL;
-        const ty = toSy(PAD + r * CELL);
-        const isExplored = explored[r * GRID_N + c] === 1;
+        const isExplored = explored[rowOff + c] === 1;
         const checker = (c + r) % 2 === 0;
         ctx.fillStyle = isExplored
           ? (checker ? '#253957' : '#20324C')
@@ -1872,10 +1955,11 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // 1B. 4 Outer Corner Emergency Exit Alcoves (Unknown until explored: 1 True EXIT + 3 Sealed Barricaded Doors!)
+    // 1B. 4 Outer Corner Emergency Exit Alcoves (Frustum-culled!)
     const exitPulse = 0.62 + Math.sin(t * 5) * 0.30;
     for (let i = 0; i < exitAlcoves.length; i++) {
       const alc = exitAlcoves[i];
+      if (alc.x + alc.w < visMinX || alc.x > visMaxX || alc.y + alc.h < visMinY || alc.y > visMaxY) continue;
       const exSy = toSy(alc.y);
       const exSH = alc.h * TILT_Y;
       if (!alc.discovered) {
@@ -1935,9 +2019,10 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // 1C. Furnished 2x2 Dormitory Room Floors (Clean Warm Honey-Oak Safe Rooms vs Cool Slate Supply Rooms)
+    // 1C. Furnished 2x2 Dormitory Room Floors (Frustum-culled + single batched plank stroke!)
     for (let i = 0; i < rooms.length; i++) {
       const rm = rooms[i];
+      if (rm.x + rm.w < visMinX || rm.x > visMaxX || rm.y + rm.h < visMinY || rm.y > visMaxY) continue;
       const sleepingHere = player.sleeping && player.sleepRoom === rm;
       const rSy = toSy(rm.y);
       const rSH = rm.h * TILT_Y;
@@ -1946,23 +2031,24 @@ export function createDetail(progress, bridge) {
         ctx.fillStyle = '#1B273B';
         ctx.fillRect(rm.x, rSy, rm.w, rSH + 0.6);
         ctx.strokeStyle = 'rgba(100, 116, 139, 0.16)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
         for (let py = rSy + 13; py < rSy + rSH; py += 13) {
-          ctx.beginPath();
           ctx.moveTo(rm.x + 4, py);
           ctx.lineTo(rm.x + rm.w - 4, py);
-          ctx.stroke();
         }
+        ctx.stroke();
       } else if (rm.hasBed) {
         ctx.fillStyle = sleepingHere ? '#473324' : '#573E2B';
         ctx.fillRect(rm.x, rSy, rm.w, rSH + 0.6);
         ctx.strokeStyle = 'rgba(36, 20, 10, 0.40)';
         ctx.lineWidth = 1;
+        ctx.beginPath();
         for (let py = rSy + 12; py < rSy + rSH; py += 12) {
-          ctx.beginPath();
           ctx.moveTo(rm.x + 3, py);
           ctx.lineTo(rm.x + rm.w - 3, py);
-          ctx.stroke();
         }
+        ctx.stroke();
         // Room-bounded warm tungsten glow
         ctx.fillStyle = sleepingHere ? 'rgba(251, 191, 36, 0.09)' : 'rgba(251, 191, 36, 0.14)';
         roundRectPath(ctx, rm.x + 4, rSy + 4, rm.w - 8, rSH - 8, 5);
@@ -1983,17 +2069,17 @@ export function createDetail(progress, bridge) {
         ctx.stroke();
         drawCobweb(ctx, rm.x + 5, rm.y + 5, 15, 1, 1);
       } else {
-        // Clean Haunted Cold Teal-Slate Empty Supply Dormitory Room (no dashed rings or scratches!)
+        // Clean Haunted Cold Teal-Slate Empty Supply Dormitory Room
         ctx.fillStyle = '#1B3140';
         ctx.fillRect(rm.x, rSy, rm.w, rSH + 0.6);
         ctx.strokeStyle = 'rgba(10, 24, 34, 0.48)';
         ctx.lineWidth = 1;
+        ctx.beginPath();
         for (let py = rSy + 12; py < rSy + rSH; py += 12) {
-          ctx.beginPath();
           ctx.moveTo(rm.x + 3, py);
           ctx.lineTo(rm.x + rm.w - 3, py);
-          ctx.stroke();
         }
+        ctx.stroke();
         drawCobweb(ctx, rm.x + 5, rm.y + 5, 20, 1, 1);
         drawCobweb(ctx, rm.x + rm.w - 5, rm.y + rm.h - 5, 16, -1, -1);
       }
@@ -2028,15 +2114,16 @@ export function createDetail(progress, bridge) {
     const isHunterPerceived = (h) => {
       if (sonarTimer > 0 || h.state === 'chase' || h.state === 'inspect_door') return true;
       const d = hypot2(h.x, h.y, player.x, player.y);
-      if (d <= 165) return true;
-      return d <= 290 && hasLineOfSight(player.x, player.y, h.x, h.y);
+      if (d <= 125) return true;
+      return d <= 220 && hasLineOfSight(player.x, player.y, h.x, h.y);
     };
 
-    // 1E. Raycast-Occluded Crimson Vision Cones with Crisp Outer Boundary Rim (Hidden behind walls in fog!)
+    // 1E. Shorter Raycast-Occluded Crimson Vision Cones (10 rays, frustum-culled!)
     for (let i = 0; i < hunters.length; i++) {
       const h = hunters[i];
       if (h.state === 'stunned' || h.state === 'retreat' || !isHunterPerceived(h)) continue;
-      const rays = 16;
+      if (h.x + VISION_RANGE < visMinX || h.x - VISION_RANGE > visMaxX || h.y + VISION_RANGE < visMinY || h.y - VISION_RANGE > visMaxY) continue;
+      const rays = 10;
       ctx.fillStyle = h.state === 'chase' ? 'rgba(239, 68, 68, 0.25)' : 'rgba(220, 38, 38, 0.15)';
       ctx.beginPath();
       ctx.moveTo(h.x, toSy(h.y));
@@ -2053,55 +2140,93 @@ export function createDetail(progress, bridge) {
     }
 
     // =========================================================================
-    // PASS 2: TRUE PAINTER'S ALGORITHM Y-SORTED HIGH-ALTITUDE 2.5D SOLIDS!
+    // PASS 2: ZERO-CLOSURE POOLED PAINTER'S ALGORITHM 2.5D SOLIDS (FRUSTUM-CULLED!)
     // =========================================================================
-    const solids = [];
+    solidCount = 0;
 
-    // 2A. 3D Extruded Brick Walls
+    // 2A. 3D Extruded Brick Walls (Frustum-culled!)
     for (let i = 0; i < wallSegments.length; i++) {
       const seg = wallSegments[i];
-      solids.push({
-        sortY: seg.horiz ? seg.y1 : Math.max(seg.y1, seg.y2) - 2,
-        draw: () => drawBrickWall25D(ctx, seg, WALL_THICK),
-      });
+      const maxX = seg.x1 > seg.x2 ? seg.x1 : seg.x2;
+      const minX = seg.x1 < seg.x2 ? seg.x1 : seg.x2;
+      const maxY = seg.y1 > seg.y2 ? seg.y1 : seg.y2;
+      const minY = seg.y1 < seg.y2 ? seg.y1 : seg.y2;
+      if (maxX < visMinX || minX > visMaxX || maxY < visMinY || minY > visMaxY) continue;
+      pushSolid(seg.horiz ? seg.y1 : maxY - 2, 0, seg);
     }
 
-    // 2B. 3D Extruded Iron Doors, 3D Desks + Brass Lamps, and 3D Beds!
+    // 2B. 3D Extruded Iron Doors, 3D Desks + Brass Lamps, and 3D Beds (Frustum-culled!)
     for (let i = 0; i < rooms.length; i++) {
       const rm = rooms[i];
+      if (rm.x + rm.w < visMinX || rm.x > visMaxX || rm.y + rm.h < visMinY || rm.y > visMaxY) continue;
       const dSeg = rm.doorSeg;
-      solids.push({
-        sortY: dSeg.horiz ? dSeg.y1 + 0.1 : Math.max(dSeg.y1, dSeg.y2) - 1.5,
-        draw: () => drawDormIronDoor25D(ctx, rm),
-      });
+      pushSolid(dSeg.horiz ? dSeg.y1 + 0.1 : Math.max(dSeg.y1, dSeg.y2) - 1.5, 1, rm);
 
       if (rm.discovered && rm.hasBed) {
-        const sleepingHere = player.sleeping && player.sleepRoom === rm;
-        const besideHere = !player.sleeping && isPlayerBesideBed(rm);
-        solids.push({
-          sortY: rm.desk.y + 10,
-          draw: () => drawDormDesk25D(ctx, rm.desk.x, rm.desk.y),
-        });
+        pushSolid(rm.desk.y + 10, 2, rm);
         if (rm.bed) {
-          solids.push({
-            sortY: rm.bed.y - 14,
-            draw: () => drawDormBed25D(ctx, rm.bed, rm, sleepingHere, besideHere, t, assets),
-          });
+          pushSolid(rm.bed.y - 14, 3, rm);
         }
       }
     }
 
-    // 2C. Pickup Escape Props inside Empty Rooms
+    // 2C. Pickup Escape Props inside Empty Rooms (Frustum-culled!)
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       if (it.taken) continue;
-      const rm = rooms.find((r) => r.id === it.roomId);
-      if (rm && !rm.discovered) continue;
-      solids.push({
-        sortY: it.y,
-        draw: () => {
+      if (it.room && !it.room.discovered) continue;
+      if (it.x < visMinX || it.x > visMaxX || it.y < visMinY || it.y > visMaxY) continue;
+      pushSolid(it.y, 4, it, i);
+    }
+
+    // 2D. Nimble Upright Eggy Protagonist
+    if (!player.sleeping) {
+      pushSolid(player.y, 5, player);
+    }
+
+    // 2E. Imposing Upright Fierce Ghosts (Frustum-culled + fog-hidden!)
+    for (let i = 0; i < hunters.length; i++) {
+      const h = hunters[i];
+      if (!isHunterPerceived(h)) continue;
+      if (h.x < visMinX || h.x > visMaxX || h.y < visMinY || h.y > visMaxY) continue;
+      pushSolid(h.y, 6, h, i);
+    }
+
+    // Insertion sort on small active visible list (~35 items, zero array splice/slice GC!)
+    for (let i = 1; i < solidCount; i++) {
+      const cur = solidPool[i];
+      const curY = cur.sortY;
+      let j = i - 1;
+      while (j >= 0 && solidPool[j].sortY > curY) {
+        solidPool[j + 1] = solidPool[j];
+        j--;
+      }
+      solidPool[j + 1] = cur;
+    }
+
+    for (let i = 0; i < solidCount; i++) {
+      const s = solidPool[i];
+      switch (s.kind) {
+        case 0:
+          drawBrickWall25D(ctx, s.ref, WALL_THICK);
+          break;
+        case 1:
+          drawDormIronDoor25D(ctx, s.ref);
+          break;
+        case 2:
+          drawDormDesk25D(ctx, s.ref.desk.x, s.ref.desk.y);
+          break;
+        case 3: {
+          const rm = s.ref;
+          const sleepingHere = player.sleeping && player.sleepRoom === rm;
+          const besideHere = !player.sleeping && isPlayerBesideBed(rm);
+          drawDormBed25D(ctx, rm.bed, rm, sleepingHere, besideHere, t, assets);
+          break;
+        }
+        case 4: {
+          const it = s.ref;
           const isy = toSy(it.y);
-          const bob = Math.sin(t * 5 + i) * 2.5;
+          const bob = Math.sin(t * 5 + s.idx) * 2.5;
           ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
           ctx.beginPath();
           ctx.ellipse(it.x, isy + 3, 13, 5.5, 0, 0, Math.PI * 2);
@@ -2137,20 +2262,13 @@ export function createDetail(progress, bridge) {
               strokeWidth: 2.5,
             });
           }
-        },
-      });
-    }
-
-    // 2D. Nimble Upright Eggy Protagonist standing cleanly INSIDE a floor square (32x32 inside 68px tile!)
-    if (!player.sleeping) {
-      solids.push({
-        sortY: player.y,
-        draw: () => {
+          break;
+        }
+        case 5: {
           const psy = toSy(player.y);
           const eggyPose = Math.hypot(player.vx, player.vy) > 12
             ? ['red', ['run1', 'run2', 'run3'][Math.floor(player.runAnim) % 3]]
             : ['yellow', 'std'];
-          // Grounded contact shadow & subtle warm spotlight halo under Eggy's feet
           ctx.fillStyle = 'rgba(4, 8, 18, 0.44)';
           ctx.beginPath();
           ctx.ellipse(player.x, psy + 2, 11, 5.5, 0, 0, Math.PI * 2);
@@ -2170,17 +2288,10 @@ export function createDetail(progress, bridge) {
             flipX: player.facingX < 0,
             anchorY: 0.86,
           });
-        },
-      });
-    }
-
-    // 2E. Imposing Upright Fierce Ghosts (48x48 — hidden behind solid walls in fog until seen/heard!)
-    for (let i = 0; i < hunters.length; i++) {
-      const h = hunters[i];
-      if (!isHunterPerceived(h)) continue;
-      solids.push({
-        sortY: h.y,
-        draw: () => {
+          break;
+        }
+        case 6: {
+          const h = s.ref;
           const hsy = toSy(h.y);
           for (let tr = 0; tr < h.trail.length; tr++) {
             const ghost = h.trail[tr];
@@ -2196,12 +2307,12 @@ export function createDetail(progress, bridge) {
           ctx.fill();
           ctx.fillStyle = h.state === 'chase' ? 'rgba(239, 68, 68, 0.30)' : 'rgba(185, 28, 28, 0.18)';
           ctx.beginPath();
-          ctx.ellipse(h.x, hsy + 2, 19 + Math.sin(t * 7 + i) * 2.0, 9.5, 0, 0, Math.PI * 2);
+          ctx.ellipse(h.x, hsy + 2, 19 + Math.sin(t * 7 + s.idx) * 2.0, 9.5, 0, 0, Math.PI * 2);
           ctx.fill();
 
           drawSprite(ctx, assets.getHunter(h.id), h.x, hsy + 4, 48, 48, {
             flipX: h.facingX < 0,
-            rot: h.state === 'stunned' ? t * 8 : Math.sin(t * 6 + i) * 0.06,
+            rot: h.state === 'stunned' ? t * 8 : Math.sin(t * 6 + s.idx) * 0.06,
             anchorY: 0.85,
           });
 
@@ -2211,20 +2322,17 @@ export function createDetail(progress, bridge) {
           ctx.arc(h.x + eyeDir * 2.5 - 3.2, hsy - 23, 2.2, 0, Math.PI * 2);
           ctx.arc(h.x + eyeDir * 2.5 + 2.6, hsy - 23, 2.2, 0, Math.PI * 2);
           ctx.fill();
-        },
-      });
-    }
-
-    solids.sort((a, b) => a.sortY - b.sortY);
-    for (let i = 0; i < solids.length; i++) {
-      solids[i].draw();
+          break;
+        }
+      }
     }
 
     // =========================================================================
-    // PASS 3: TOP ROOF CORNICE CAPS, DOOR CHECK RING, SPARKS & ROOM SIGNBOARDS
+    // PASS 3: TOP ROOF CORNICE CAPS, DOOR SPARKS & ROOM SIGNBOARDS (FRUSTUM-CULLED!)
     // =========================================================================
     for (let i = 0; i < pillarPoints.length; i++) {
       const p = pillarPoints[i];
+      if (p.x < visMinX || p.x > visMaxX || p.y < visMinY || p.y > visMaxY) continue;
       const py = toSy(p.y) - WALL_H;
       ctx.fillStyle = '#52688A';
       roundRectPath(ctx, p.x - 4.2, py - 3.2, 8.4, 8.4, 2.0);
@@ -2234,9 +2342,10 @@ export function createDetail(progress, bridge) {
       ctx.fill();
     }
 
-    // Crisp Room Signboards (mounted neatly along each room's north cornice)
+    // Crisp Room Signboards (mounted neatly along each room's north cornice — Frustum-culled!)
     for (let i = 0; i < rooms.length; i++) {
       const rm = rooms[i];
+      if (rm.x + rm.w < visMinX || rm.x > visMaxX || rm.y + rm.h < visMinY || rm.y > visMaxY) continue;
       const sleepingHere = player.sleeping && player.sleepRoom === rm;
       const rSy = toSy(rm.y);
       const rSH = rm.h * TILT_Y;
@@ -2267,7 +2376,7 @@ export function createDetail(progress, bridge) {
           },
         );
       } else {
-        const hasLoot = items.some((it) => it.roomId === rm.id && !it.taken);
+        const hasLoot = !!(rm.loot && !rm.loot.taken);
         fillFittedText(ctx, hasLoot ? `⚡ ${rm.id}室 · 无床有道具` : `🕯️ ${rm.id}室 · 空房无床`, rm.x + rm.w * 0.5, rSy - WALL_H - 8, rm.w - 6, 10.4, {
           weight: 900,
           color: hasLoot ? '#FDE047' : '#FCA5A5',
@@ -2281,6 +2390,7 @@ export function createDetail(progress, bridge) {
     for (let i = 0; i < hunters.length; i++) {
       const h = hunters[i];
       if (!isHunterPerceived(h)) continue;
+      if (h.x < visMinX || h.x > visMaxX || h.y < visMinY || h.y > visMaxY) continue;
       const hsy = toSy(h.y);
       if (
         h.state === 'inspect_door'
@@ -2320,12 +2430,14 @@ export function createDetail(progress, bridge) {
         padX: 6,
         h: 18,
         maxWidth: 112,
+        noClamp: true,
       });
     }
 
-    // Subtle Drifting Pale Moonlight Mist
+    // Subtle Drifting Pale Moonlight Mist (Frustum-culled!)
     for (let i = 0; i < mistParticles.length; i++) {
       const mp = mistParticles[i];
+      if (mp.x + mp.r < visMinX || mp.x - mp.r > visMaxX || mp.y + mp.r < visMinY || mp.y - mp.r > visMaxY) continue;
       const a = 0.035 + Math.sin(t * 1.4 + mp.phase) * 0.015;
       ctx.fillStyle = `rgba(186, 230, 253, ${a.toFixed(3)})`;
       ctx.beginPath();
@@ -2353,8 +2465,8 @@ export function createDetail(progress, bridge) {
       if (d < minD) minD = d;
       if (hunters[i].state === 'chase') chasing = true;
     }
-    if (!player.sleeping && (chasing || minD < 225)) {
-      const intensity = chasing ? (0.34 + Math.abs(Math.sin(t * 7)) * 0.22) : clamp((225 - minD) / 225, 0, 1) * 0.26;
+    if (!player.sleeping && (chasing || minD < 210)) {
+      const intensity = chasing ? (0.34 + Math.abs(Math.sin(t * 7)) * 0.22) : clamp((210 - minD) / 210, 0, 1) * 0.24;
       ctx.strokeStyle = `rgba(220, 38, 38, ${intensity.toFixed(3)})`;
       ctx.lineWidth = 22;
       ctx.strokeRect(0, 0, w, h);
@@ -2368,11 +2480,11 @@ export function createDetail(progress, bridge) {
   }
 
   /**
-   * 13x13 Fog-of-War Architectural Blueprint Minimap!
-   * - Always shows faint room & corridor blueprint outlines
-   * - Unexplored tiles remain shrouded in dark fog (ZERO ghost or exit spoilers!)
+   * 13x13 Fog-of-War Architectural Blueprint Minimap (ZERO red ghost dots!).
+   * - Always shows faint cached blueprint outlines for rooms & corridors
+   * - Unexplored tiles stay shrouded in fog (ZERO ghost or exit spoilers!)
    * - Explored tiles brighten; discovered rooms show gold (bed) or muted slate (empty/checked)
-   * - Ghosts appear ONLY when actively seen/chasing nearby or during a Spirit Sonar pulse!
+   * - ZERO red ghost dots ever! Only a rare cyan sonar radar pulse briefly appears while Spirit Sonar is active!
    */
   function drawThinWallMinimap(ctx, safe) {
     const cell = 6.8;
@@ -2380,6 +2492,24 @@ export function createDetail(progress, bridge) {
     const mx = Math.round(safe.right - mapSz - 10);
     const my = Math.round(safe.top + 42);
     const scale = mapSz / BLD_SIZE;
+
+    // Pre-render static architectural blueprint wall strokes once per run onto an offscreen canvas!
+    if (!minimapWallCache && typeof document !== 'undefined' && document.createElement) {
+      const oc = document.createElement('canvas');
+      oc.width = mapSz;
+      oc.height = mapSz;
+      const octx = oc.getContext('2d');
+      octx.strokeStyle = 'rgba(148, 163, 184, 0.48)';
+      octx.lineWidth = 1.0;
+      octx.beginPath();
+      for (let i = 0; i < wallSegments.length; i++) {
+        const s = wallSegments[i];
+        octx.moveTo((s.x1 - PAD) * scale, (s.y1 - PAD) * scale);
+        octx.lineTo((s.x2 - PAD) * scale, (s.y2 - PAD) * scale);
+      }
+      octx.stroke();
+      minimapWallCache = oc;
+    }
 
     ctx.save();
     // Outer sleek slate frame
@@ -2397,9 +2527,11 @@ export function createDetail(progress, bridge) {
     // 2. Illuminated Explored Corridor Cells (Fog cleared where Eggy has walked!)
     ctx.fillStyle = '#243957';
     for (let r = 0; r < GRID_N; r++) {
+      const rowOff = r * GRID_N;
+      const ry = my + r * cell;
       for (let c = 0; c < GRID_N; c++) {
-        if (explored[r * GRID_N + c] === 1 && !roomCellOwner[r * GRID_N + c]) {
-          ctx.fillRect(mx + c * cell, my + r * cell, cell + 0.3, cell + 0.3);
+        if (explored[rowOff + c] === 1 && !roomCellOwner[rowOff + c]) {
+          ctx.fillRect(mx + c * cell, ry, cell + 0.3, cell + 0.3);
         }
       }
     }
@@ -2449,18 +2581,12 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // 5. Blueprint Architectural Wall Outlines (Rooms & Paths Always Legible Through Fog!)
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.48)';
-    ctx.lineWidth = 1.0;
-    ctx.beginPath();
-    for (let i = 0; i < wallSegments.length; i++) {
-      const s = wallSegments[i];
-      ctx.moveTo(mx + (s.x1 - PAD) * scale, my + (s.y1 - PAD) * scale);
-      ctx.lineTo(mx + (s.x2 - PAD) * scale, my + (s.y2 - PAD) * scale);
+    // 5. Cached Blueprint Architectural Wall Outlines (1 drawImage instead of 105 strokes/frame!)
+    if (minimapWallCache) {
+      ctx.drawImage(minimapWallCache, mx, my);
     }
-    ctx.stroke();
 
-    // 6. Spirit Sonar Radar Sweep + Temporary True-Exit Edge Ping
+    // 6. Spirit Sonar Radar Sweep + Subtle Cyan Echo Ring ONLY while Spirit Sonar prop is active (ZERO red ghost dots!)
     if (sonarTimer > 0) {
       const px = mx + (player.x - PAD) * scale;
       const py = my + (player.y - PAD) * scale;
@@ -2478,23 +2604,20 @@ export function createDetail(progress, bridge) {
       ctx.beginPath();
       ctx.arc(ex, ey, 3.2 + Math.sin(t * 9) * 1.4, 0, Math.PI * 2);
       ctx.stroke();
+
+      // Subtle cyan sonar wave echo (NEVER a red dot!)
+      const echoR = 2.2 + ((t * 6) % 2.4);
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.85)';
+      ctx.lineWidth = 1.2;
+      for (let i = 0; i < hunters.length; i++) {
+        const hu = hunters[i];
+        ctx.beginPath();
+        ctx.arc(mx + (hu.x - PAD) * scale, my + (hu.y - PAD) * scale, echoR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
 
-    // 7. Ghosts: HIDDEN IN FOG unless actively seen/chasing right nearby OR revealed by Spirit Sonar!
-    for (let i = 0; i < hunters.length; i++) {
-      const hu = hunters[i];
-      const dist = hypot2(hu.x, hu.y, player.x, player.y);
-      const visibleOnMap = sonarTimer > 0
-        || (hu.state === 'chase' && dist <= 255)
-        || (dist <= 215 && hasLineOfSight(player.x, player.y, hu.x, hu.y));
-      if (!visibleOnMap) continue;
-      ctx.fillStyle = '#EF4444';
-      ctx.beginPath();
-      ctx.arc(mx + (hu.x - PAD) * scale, my + (hu.y - PAD) * scale, 2.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 8. Eggy Position Beacon (Always crisp & centered at game start!)
+    // 7. Eggy Position Beacon (Always crisp & centered at game start!)
     const pMx = mx + (player.x - PAD) * scale;
     const pMy = my + (player.y - PAD) * scale;
     ctx.fillStyle = 'rgba(253, 224, 71, 0.34)';
@@ -2510,7 +2633,7 @@ export function createDetail(progress, bridge) {
   }
 
   /**
-   * Off-screen Danger Alerts ONLY for ghosts actively chasing or right around the corner (ZERO fog spoilers!).
+   * Off-screen Danger Alerts ONLY when a ghost is actively chasing Eggy (ZERO fog spoilers!).
    */
   function drawOffscreenGhostArrows(ctx, w, h, safe) {
     const minX = safe.left + 32;
@@ -2522,6 +2645,7 @@ export function createDetail(progress, bridge) {
 
     for (let i = 0; i < hunters.length; i++) {
       const hu = hunters[i];
+      if (hu.state !== 'chase') continue;
       const hPt = worldToScreen(hu.x, hu.y);
       const sx = hPt.x;
       const sy = hPt.y;
@@ -2529,9 +2653,7 @@ export function createDetail(progress, bridge) {
       if (onScreen) continue;
 
       const dist = hypot2(hu.x, hu.y, player.x, player.y);
-      const isChase = hu.state === 'chase';
-      // Hide distant unalerted ghosts in fog — ONLY warn when actively chasing or dangerously close in earshot!
-      if (!isChase && dist > 205) continue;
+      const isChase = true;
 
       const ang = Math.atan2(sy - midY, sx - midX);
       const cos = Math.cos(ang);
@@ -2550,14 +2672,14 @@ export function createDetail(progress, bridge) {
       }
 
       const meters = Math.max(1, Math.round(dist / 28));
-      const pulse = 0.78 + Math.sin(t * (isChase ? 11 : 6) + i) * 0.22;
+      const pulse = 0.78 + Math.sin(t * 11 + i) * 0.22;
 
       ctx.save();
       ctx.globalAlpha = pulse;
       ctx.save();
       ctx.translate(ax, ay);
       ctx.rotate(ang);
-      ctx.fillStyle = isChase ? '#EF4444' : '#F97316';
+      ctx.fillStyle = '#EF4444';
       ctx.beginPath();
       ctx.moveTo(15, 0);
       ctx.lineTo(3, -8);
@@ -2571,10 +2693,10 @@ export function createDetail(progress, bridge) {
 
       const bx = clamp(ax - cos * 22, safe.left + 44, safe.right - 44);
       const by = clamp(ay - sin * 18, safe.top + 88, safe.bottom - 56);
-      drawBadge(ctx, bx, by, isChase ? `🚨 ${meters}m` : `👣 ${meters}m`, {
-        bg: isChase ? 'rgba(153, 27, 27, 0.94)' : 'rgba(124, 45, 18, 0.90)',
+      drawBadge(ctx, bx, by, `🚨 ${meters}m`, {
+        bg: 'rgba(153, 27, 27, 0.94)',
         color: '#FEF08A',
-        border: isChase ? '#EF4444' : '#FB923C',
+        border: '#EF4444',
         fontSize: 9.8,
         h: 19,
         padX: 6,
@@ -2604,9 +2726,7 @@ export function createDetail(progress, bridge) {
       maxWidth: 94,
     });
 
-    // Center Badge: Exploration Progress % until True EXIT is discovered (Zero exit spoilers!)
-    let exploredCount = 0;
-    for (let i = 0; i < explored.length; i++) if (explored[i]) exploredCount++;
+    // Center Badge: Exploration Progress % until True EXIT is discovered (O(1) incremental count!)
     const expPct = clamp(Math.round((exploredCount / explored.length) * 100), 1, 100);
     const exitMeters = Math.max(1, Math.round(hypot2(player.x, player.y, exitZone.cx, exitZone.cy) / 28));
     drawBadge(

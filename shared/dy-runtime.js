@@ -144,6 +144,15 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
     },
   };
 
+  let cachedCanvasRect = null;
+  function refreshCanvasRect() {
+    try {
+      cachedCanvasRect = canvas.getBoundingClientRect();
+    } catch (_) {
+      cachedCanvasRect = null;
+    }
+  }
+
   function resizeCanvas() {
     const rw = window.innerWidth;
     const rh = window.innerHeight;
@@ -159,6 +168,7 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
     state.dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
     canvas.width = Math.round(rw * state.dpr);
     canvas.height = Math.round(rh * state.dpr);
+    refreshCanvasRect();
     const eff = state.dpr * uiScale;
     setCtxLogicalSize(ctx, state.width, state.height);
     ctx.setTransform(eff, 0, 0, eff, 0, 0);
@@ -167,8 +177,11 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
     }
   }
 
-  function pointFromEvent(ev) {
-    const rect = canvas.getBoundingClientRect();
+  function pointFromEvent(ev, forceRefresh = false) {
+    if (forceRefresh || !cachedCanvasRect || !(cachedCanvasRect.width > 0)) {
+      refreshCanvasRect();
+    }
+    const rect = cachedCanvasRect || { left: 0, top: 0, width: state.realW || 1, height: state.realH || 1 };
     const rw = rect.width || state.realW || 1;
     const rh = rect.height || state.realH || 1;
     return {
@@ -187,7 +200,6 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
     ctx.shadowColor = 'rgba(0,0,0,0)';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = '#0B1020';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     const eff = state.dpr * state.uiScale;
@@ -296,7 +308,7 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
       } else if (type === 'pointerup' || type === 'pointercancel') {
         activePointers.delete(pid);
       }
-      const pt = pointFromEvent(ev);
+      const pt = pointFromEvent(ev, type === 'pointerdown');
       state.active.pointer?.(type, pt, ev);
     }, { passive: false });
   }
