@@ -8,7 +8,7 @@ export const GAMES_CATALOG = [
     short: '蛋仔猛鬼宿舍',
     engine: 'Canvas 2D',
     icon: '🌙',
-    desc: '13×13 全明大宿舍迷宫（无迷雾）！小地图实时标出全部猛鬼红点与真出口方位，地图正中开局、进房躺到床上盖被子装睡躲鬼，30°俯视丝滑逃出生天！',
+    desc: '纯床道具策略版！房间分「反复安全床」与「一次性床」，进房自动锁血量铁门；猛鬼会随机试探挠门（不一定破门），上床装睡自动回满门血且猛鬼挠门0掉血！',
     path: 'games/track1-06-haunted-dorm/index.html',
   },
   {
@@ -20,7 +20,7 @@ export const GAMES_CATALOG = [
     short: '克罗地亚狂想曲',
     engine: 'Canvas 2D',
     icon: '🎹',
-    desc: '100% 纯音乐版马克西姆《克罗地亚狂想曲》！去掉突兀按键滴滴声，沉浸式单手3键点按、轻滑、长按画折线与双键和弦，单只蛋仔随节奏在金色舞台起舞换人！',
+    desc: '100% 纯音乐版马克西姆《克罗地亚狂想曲》！Feed 页极简纯单击三键一眼上手，进游戏解锁单手轻滑、折线滑条与双键和弦，单只蛋仔随节奏在金色舞台炫酷换人！',
     path: 'games/track2-06-elegance-rhythm/index.html',
   },
   {
@@ -32,7 +32,7 @@ export const GAMES_CATALOG = [
     short: '1000块闯大A',
     engine: 'Canvas 2D',
     icon: '📈',
-    desc: '124 BPM 华尔街 Funk-House 交易大厅动感配乐！随持仓盈亏与连盈节奏动态提速，搭配成交下单音、收银机落袋声与交易所新高铜钟，买入卖出参与感拉满！',
+    desc: 'Feed 页单日左红暴涨右绿跳水 A 字形分时大字吸睛！进实盘享 124 BPM 华尔街交易大厅动感配乐，随盈亏动态提速，加仓逃顶买卖参与感拉满！',
     path: 'games/track2-08-ashare-king/index.html',
   },
 ];

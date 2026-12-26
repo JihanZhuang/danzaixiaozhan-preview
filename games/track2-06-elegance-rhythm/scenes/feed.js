@@ -809,54 +809,7 @@ export function createFeed(progress, bridge) {
       ctx.fill();
     }
 
-    // Showcase 3D Folded Snake Ribbon Preview (0 -> 1 bend) flowing down the Feed runway!
-    {
-      const loopPos = ((beatFloat % 4) + 4) % 4;
-      const headDelta = 0.25 - loopPos;
-      const snakeDelta = headDelta < -1.1 ? headDelta + 4 : headDelta;
-      const headNorm = clamp(1 - snakeDelta / 2.65, 0, 1.02);
-      const tailNorm = clamp(1 - (snakeDelta + 1.15) / 2.65, 0, 1.0);
-      if (headNorm > tailNorm + 0.06 && headNorm > 0.08 && tailNorm < 0.96) {
-        const slices = 8;
-        const ptsL = [];
-        const ptsR = [];
-        for (let s = 0; s <= slices; s++) {
-          const f = s / slices;
-          const nrm = lerp(tailNorm, headNorm, f);
-          const u = clamp(1 - f, 0, 1); // 0 at head (lane 0), 1 at tail (lane 1)
-          const lnF = u < 0.28 ? 0 : (u < 0.72 ? (u - 0.28) / 0.44 : 1);
-          const pr = projectNorm(nrm, m);
-          const leftEdge = m.cx - pr.halfW;
-          const lw = (pr.halfW * 2) / LANE_COUNT;
-          const x0 = leftEdge + lnF * lw + lw * 0.18;
-          const x1 = leftEdge + (lnF + 1) * lw - lw * 0.18;
-          ptsL.push({ x: x0, y: pr.y });
-          ptsR.push({ x: x1, y: pr.y });
-        }
-        ctx.fillStyle = 'rgba(6, 182, 212, 0.52)';
-        ctx.beginPath();
-        ctx.moveTo(ptsL[0].x, ptsL[0].y);
-        for (let s = 1; s <= slices; s++) ctx.lineTo(ptsL[s].x, ptsL[s].y);
-        for (let s = slices; s >= 0; s--) ctx.lineTo(ptsR[s].x, ptsR[s].y);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.strokeStyle = '#67E8F9';
-        ctx.lineWidth = 2.0;
-        ctx.beginPath();
-        for (let s = 0; s <= slices; s++) {
-          if (s === 0) ctx.moveTo(ptsL[s].x, ptsL[s].y);
-          else ctx.lineTo(ptsL[s].x, ptsL[s].y);
-        }
-        for (let s = 0; s <= slices; s++) {
-          if (s === 0) ctx.moveTo(ptsR[s].x, ptsR[s].y);
-          else ctx.lineTo(ptsR[s].x, ptsR[s].y);
-        }
-        ctx.stroke();
-      }
-    }
-
-    // Relaxed Slower Falling 96 BPM 4-Beat Groove Demo Notes (`leadBeats = 2.65`!)
+    // Pure Single-Tap Falling 96 BPM 4-Beat Groove Demo Notes (`leadBeats = 2.65`!)
     const loopPos = ((beatFloat % 4) + 4) % 4;
     for (let i = 0; i < DEMO_NOTES.length; i++) {
       const dn = DEMO_NOTES[i];
@@ -914,7 +867,7 @@ export function createFeed(progress, bridge) {
       }
       ctx.restore();
     } else {
-      drawFeedFingerCue(ctx, m.cx, m.judgeY - 46, t, '点按/轻滑/画折线 · 点亮聚光舞台!', {
+      drawFeedFingerCue(ctx, m.cx, m.judgeY - 66, t, '单击左/中/右键 · 跟拍点亮舞台!', {
         light: true,
         ringColor: '253, 224, 71',
         badgeBg: 'rgba(255, 251, 235, 0.96)',
@@ -935,7 +888,7 @@ export function createFeed(progress, bridge) {
     ctx.fillStyle = '#7C2D12';
     ctx.fillText('蛋仔节奏秀：克罗地亚狂想曲', m.cx, m.titleY, titleMaxW);
 
-    drawBadge(ctx, m.cx, m.subY, '🎵 96 BPM 精准卡点 · 左右轻滑 · 长按画折线 · 双键和弦!', {
+    drawBadge(ctx, m.cx, m.subY, '🎵 纯音乐《克罗地亚狂想曲》· 跟着钢琴节拍单击三键!', {
       bg: 'rgba(255, 251, 235, 0.95)',
       color: '#92400E',
       border: '#D97706',
@@ -945,7 +898,7 @@ export function createFeed(progress, bridge) {
     });
 
     drawFeedTrialBar(ctx, m.cx, m.trialBarY, taps, 3, {
-      idleText: '👆 点三键打亮舞台聚光灯 · 挑战折线滑条与连打星键',
+      idleText: '👆 单击左/中/右键打亮聚光舞台 · 感受纯音乐卡点',
       progressPrefix: '🎵 舞台连击',
       doneText: '👑 舞感拉满! 点下方挑战完整曲目通关',
       maxWidth: Math.min(282, bridge.getSymSafeWidth(m.trialBarY, 16)),

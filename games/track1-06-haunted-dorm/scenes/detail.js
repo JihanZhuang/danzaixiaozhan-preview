@@ -75,6 +75,9 @@ const HUNTER_RETREAT_SPEED = 150;
 const VISION_RANGE = 136;
 const VISION_HALF_ANGLE = 0.72;
 const BEDSIDE_DIST = 64;          // Must physically walk right beside the bed inside the room to sleep!
+const DOOR_MAX_HP = 100;          // Every iron room door starts with 100 HP
+const DOOR_HIT_DMG = 20;          // Awake door damage per ghost strike (0 dmg while sleeping!)
+const DOOR_HEAL_RATE = 24;        // Sleeping on a bed repairs door HP at +24/sec
 
 const HUNTER_ROSTER = [
   ['clown', 'catgirl', 'heather'],
@@ -322,7 +325,9 @@ function drawDormDesk25D(ctx, x, y) {
 }
 
 /**
- * High-Altitude 30° Oblique 2.5D Wooden Dormitory Bed (Sleek proportioned single bed!)
+ * High-Altitude 30° Oblique 2.5D Wooden Dormitory Bed:
+ * - Reusable bed (`bedKind === 'reusable'`): sturdy royal-blue quilt with gold trim + `∞` emblem
+ * - Single-use bed (`bedKind === 'single'`): sunset-orange camp cot + `1次` emblem; collapses (`bedBroken`) after waking up!
  */
 function drawDormBed25D(ctx, bed, room, sleepingHere, isPlayerBeside, t, assets) {
   const w = 42;
@@ -331,30 +336,63 @@ function drawDormBed25D(ctx, bed, room, sleepingHere, isPlayerBeside, t, assets)
   const sy = toSy(bed.y);
   const topY = sy - flatH * 0.5 - 5;
   const botY = topY + flatH;
+  const isSingle = room && room.bedKind === 'single';
+  const isBroken = Boolean(room && room.bedBroken);
   ctx.save();
+
+  if (isBroken) {
+    // Collapsed single-use bed frame after 1 use!
+    ctx.fillStyle = 'rgba(8, 10, 20, 0.34)';
+    roundRectPath(ctx, x + 2, topY + 11, w, flatH, 6);
+    ctx.fill();
+    ctx.fillStyle = '#3F2716';
+    roundRectPath(ctx, x + 1, topY + 6, w - 2, flatH - 6, 4);
+    ctx.fill();
+    ctx.strokeStyle = '#78350F';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x + 4, topY + 12);
+    ctx.lineTo(x + w - 6, botY - 8);
+    ctx.moveTo(x + w - 5, topY + 10);
+    ctx.lineTo(x + 6, botY - 6);
+    ctx.stroke();
+    ctx.fillStyle = '#9A3412';
+    ctx.globalAlpha = 0.55;
+    roundRectPath(ctx, x + 7, topY + 18, w - 14, 15, 3);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    fillFittedText(ctx, '已塌陷', bed.x, topY + 23, 44, 9.6, {
+      weight: 900,
+      color: '#CBD5E1',
+      strokeColor: '#0F172A',
+      strokeWidth: 2.6,
+    });
+    ctx.restore();
+    return;
+  }
 
   ctx.fillStyle = 'rgba(8, 10, 20, 0.42)';
   roundRectPath(ctx, x + 2, topY + 9, w, flatH + 5, 6);
   ctx.fill();
 
-  // Pulsing golden bedside highlight ONLY when standing beside the bed
+  // Pulsing golden/orange bedside highlight ONLY when standing beside an intact bed
   if (!sleepingHere && isPlayerBeside) {
     const pulse = 0.68 + Math.sin(t * 9) * 0.28;
-    ctx.strokeStyle = `rgba(253, 224, 71, ${pulse})`;
+    ctx.strokeStyle = isSingle ? `rgba(251, 146, 60, ${pulse})` : `rgba(253, 224, 71, ${pulse})`;
     ctx.lineWidth = 2.6;
     roundRectPath(ctx, x - 4, topY - 10, w + 8, flatH + 21, 9);
     ctx.stroke();
   }
 
-  // Tall 3D Wooden Headboard
-  ctx.fillStyle = '#5C2D0C';
+  // Tall 3D Wooden Headboard (gold accent for reusable, light pine for single-use)
+  ctx.fillStyle = isSingle ? '#6B3410' : '#5C2D0C';
   roundRectPath(ctx, x - 1, topY - 10, w + 2, 15, 4.5);
   ctx.fill();
-  ctx.fillStyle = '#92400E';
+  ctx.fillStyle = isSingle ? '#B45309' : '#92400E';
   roundRectPath(ctx, x + 2, topY - 8, w - 4, 9, 3);
   ctx.fill();
-  ctx.fillStyle = '#B45309';
-  ctx.fillRect(x + 4, topY - 7, w - 8, 2);
+  ctx.fillStyle = isSingle ? '#FDBA74' : '#FACC15';
+  ctx.fillRect(x + 4, topY - 7, w - 8, 2.2);
 
   // 3D Footboard / Front Side
   ctx.fillStyle = '#4A240B';
@@ -379,22 +417,40 @@ function drawDormBed25D(ctx, bed, room, sleepingHere, isPlayerBeside, t, assets)
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  // Cozy Draped Blue Quilt (drawn BEFORE sleeping Eggy so Eggy's face, nightcap, and blanket sit clearly ON the bed!)
+  // Distinct Quilt Palette: Royal Blue (`∞` Reusable) vs Sunset Orange (`1次` Single-Use)
   const qTop = sleepingHere ? topY + 21 : topY + 17;
-  ctx.fillStyle = sleepingHere ? '#0284C7' : '#2563EB';
+  const quiltMain = isSingle
+    ? (sleepingHere ? '#C2410C' : '#EA580C')
+    : (sleepingHere ? '#0284C7' : '#2563EB');
+  const quiltDeep = isSingle
+    ? (sleepingHere ? '#9A3412' : '#C2410C')
+    : (sleepingHere ? '#0369A1' : '#1D4ED8');
+  const quiltTrim = isSingle ? '#FED7AA' : '#7DD3FC';
+
+  ctx.fillStyle = quiltMain;
   roundRectPath(ctx, x + 3, qTop, w - 6, botY - qTop + 2, 4);
   ctx.fill();
-  ctx.fillStyle = sleepingHere ? '#0369A1' : '#1D4ED8';
+  ctx.fillStyle = quiltDeep;
   roundRectPath(ctx, x + 3, botY - 2, w - 6, 5.5, 2.5);
   ctx.fill();
-  ctx.fillStyle = '#7DD3FC';
+  ctx.fillStyle = quiltTrim;
   roundRectPath(ctx, x + 5, qTop + 1.5, w - 10, 4, 2);
   ctx.fill();
+
+  // Unmistakable Bed-Type Emblem on the Quilt (`1次` vs `∞`) when awake!
+  if (!sleepingHere) {
+    fillFittedText(ctx, isSingle ? '1次' : '∞', bed.x, qTop + 13.5, 28, isSingle ? 10.2 : 13.5, {
+      weight: 900,
+      color: isSingle ? '#FFF7ED' : '#FEF08A',
+      strokeColor: isSingle ? '#7C2D12' : '#1E3A8A',
+      strokeWidth: 2.6,
+    });
+  }
 
   if (sleepingHere && assets) {
     // Soft sky-blue safe sleep aura + rhythmic breathing Eggy curled squarely on the bed!
     const breath = Math.sin(t * 3.6);
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.26)';
     ctx.beginPath();
     ctx.ellipse(bed.x, topY + 19, 20, 13, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -411,9 +467,9 @@ function drawDormBed25D(ctx, bed, room, sleepingHere, isPlayerBeside, t, assets)
       strokeWidth: 3,
     });
   } else if (isPlayerBeside) {
-    fillFittedText(ctx, '🛏️ 可上床!', bed.x, topY - 16, 62, 10.5, {
+    fillFittedText(ctx, isSingle ? '🛏️ 一次床!' : '🛏️ 反复床!', bed.x, topY - 16, 62, 10.5, {
       weight: 900,
-      color: '#FEF08A',
+      color: isSingle ? '#FDBA74' : '#FEF08A',
       strokeColor: '#2A180C',
       strokeWidth: 3,
     });
@@ -422,22 +478,64 @@ function drawDormBed25D(ctx, bed, room, sleepingHere, isPlayerBeside, t, assets)
 }
 
 /**
- * High-Altitude 30° Oblique 2.5D Extruded Iron Dormitory Door
+ * High-Altitude 30° Oblique 2.5D Extruded Iron Dormitory Door with Live HP Bar & Sleep Shield!
  */
-function drawDormIronDoor25D(ctx, rm) {
+function drawDormIronDoor25D(ctx, rm, sleepingInside = false, t = 0) {
   const seg = rm.doorSeg;
-  const closed = rm.doorAnim;
+  const closed = rm.doorBroken ? 0 : rm.doorAnim;
+  const hpRatio = clamp((rm.doorHp ?? DOOR_MAX_HP) / Math.max(1, rm.doorMaxHp || DOOR_MAX_HP), 0, 1);
+  const hitGlow = rm.doorHitFlash || 0;
+  const healGlow = rm.doorHealFlash || 0;
+
+  // Color hierarchy: Sleeping Immune Shield (Cyan) > Hit Flash (Crimson) > Low HP (Orange-Red) > Sturdy Steel
+  let doorDark = '#334155';
+  let doorMid = '#475569';
+  let doorHi = '#94A3B8';
+  let doorTop = '#CBD5E1';
+  if (sleepingInside) {
+    doorDark = '#0369A1';
+    doorMid = '#0284C7';
+    doorHi = healGlow > 0.1 ? '#34D399' : '#38BDF8';
+    doorTop = '#BAE6FD';
+  } else if (hitGlow > 0.12) {
+    doorDark = '#991B1B';
+    doorMid = '#DC2626';
+    doorHi = '#FCA5A5';
+    doorTop = '#FEF2F2';
+  } else if (hpRatio < 0.45) {
+    doorDark = '#7C2D12';
+    doorMid = '#C2410C';
+    doorHi = '#FB923C';
+    doorTop = '#FFEDD5';
+  }
+
+  let hpBarX = 0;
+  let hpBarY = 0;
+
   ctx.save();
   if (seg.horiz) {
     const lx = Math.min(seg.x1, seg.x2);
     const baseY = toSy(seg.y1);
     const roofY = baseY - WALL_H;
+    hpBarX = lx + CELL * 0.5;
+    hpBarY = roofY - 7;
     drawBrickWall25D(ctx, { x1: lx, y1: seg.y1, x2: lx + 9, y2: seg.y1, horiz: true });
     drawBrickWall25D(ctx, { x1: lx + CELL - 9, y1: seg.y1, x2: lx + CELL, y2: seg.y1, horiz: true });
-    ctx.fillStyle = '#334155';
+    ctx.fillStyle = rm.doorBroken ? '#451A03' : '#334155';
     ctx.fillRect(lx + 9, baseY - 2, CELL - 18, 4.2);
 
-    if (closed <= 0.08) {
+    if (rm.doorBroken) {
+      // Shattered door stubs + debris
+      ctx.fillStyle = '#7F1D1D';
+      ctx.fillRect(lx + 9, roofY + 6, 6, WALL_H - 6);
+      ctx.fillRect(lx + CELL - 15, roofY + 8, 6, WALL_H - 8);
+      fillFittedText(ctx, '💥门破', hpBarX, hpBarY, 44, 9.4, {
+        weight: 900,
+        color: '#FCA5A5',
+        strokeColor: '#0F172A',
+        strokeWidth: 2.8,
+      });
+    } else if (closed <= 0.08) {
       const inY = rm.outDirY > 0 ? -12 : 12;
       ctx.fillStyle = '#475569';
       ctx.beginPath();
@@ -452,23 +550,15 @@ function drawDormIronDoor25D(ctx, rm) {
       ctx.stroke();
     } else {
       const span = (CELL - 18) * closed;
-      ctx.fillStyle = '#0369A1';
+      ctx.fillStyle = doorDark;
       ctx.fillRect(lx + 9, roofY + 1.5, span, WALL_H - 1.5);
-      ctx.fillStyle = '#0284C7';
+      ctx.fillStyle = doorMid;
       ctx.fillRect(lx + 11, roofY + 3, Math.max(0, span - 4), WALL_H - 7);
-      ctx.fillStyle = '#38BDF8';
+      ctx.fillStyle = doorHi;
       ctx.fillRect(lx + 9, roofY + 6.5, span, 2.0);
       ctx.fillRect(lx + 9, roofY + 12.5, span, 2.0);
-      ctx.fillStyle = '#BAE6FD';
+      ctx.fillStyle = doorTop;
       ctx.fillRect(lx + 9, roofY, span, 3.0);
-      if (closed > 0.72) {
-        fillFittedText(ctx, '🔒锁死', lx + CELL * 0.5, roofY - 7, 46, 9.8, {
-          weight: 900,
-          color: '#BAE6FD',
-          strokeColor: '#0F172A',
-          strokeWidth: 3,
-        });
-      }
     }
   } else {
     const x = seg.x1;
@@ -476,12 +566,24 @@ function drawDormIronDoor25D(ctx, rm) {
     const yBot = toSy(Math.max(seg.y1, seg.y2));
     const cellSy = yBot - yTop;
     const jambY = 8.5;
+    hpBarX = x;
+    hpBarY = yTop + cellSy * 0.5 - WALL_H - 5;
     drawBrickWall25D(ctx, { x1: x, y1: seg.y1, x2: x, y2: seg.y1 + 10, horiz: false });
     drawBrickWall25D(ctx, { x1: x, y1: seg.y2 - 10, x2: x, y2: seg.y2, horiz: false });
-    ctx.fillStyle = '#334155';
+    ctx.fillStyle = rm.doorBroken ? '#451A03' : '#334155';
     ctx.fillRect(x - 2.5, yTop + jambY, 5, cellSy - jambY * 2);
 
-    if (closed <= 0.08) {
+    if (rm.doorBroken) {
+      ctx.fillStyle = '#7F1D1D';
+      ctx.fillRect(x - 3, yTop + jambY - 6, 6, 7);
+      ctx.fillRect(x - 3, yBot - jambY - 4, 6, 7);
+      fillFittedText(ctx, '💥门破', hpBarX, hpBarY, 44, 9.4, {
+        weight: 900,
+        color: '#FCA5A5',
+        strokeColor: '#0F172A',
+        strokeWidth: 2.8,
+      });
+    } else if (closed <= 0.08) {
       const inX = rm.outDirX > 0 ? -14 : 14;
       ctx.fillStyle = '#475569';
       ctx.beginPath();
@@ -496,22 +598,47 @@ function drawDormIronDoor25D(ctx, rm) {
       ctx.stroke();
     } else {
       const spanSy = (cellSy - jambY * 2) * closed;
-      ctx.fillStyle = '#0369A1';
+      ctx.fillStyle = doorDark;
       ctx.fillRect(x - 4, yTop + jambY - WALL_H + 1.5, 8, spanSy + WALL_H - 1.5);
-      ctx.fillStyle = '#38BDF8';
+      ctx.fillStyle = doorHi;
       ctx.fillRect(x - 3, yTop + jambY - WALL_H + 1, 6, spanSy + 2.5);
-      ctx.strokeStyle = '#E0F2FE';
+      ctx.strokeStyle = doorTop;
       ctx.lineWidth = 1.3;
       ctx.strokeRect(x - 3.5, yTop + jambY - WALL_H + 1, 7, spanSy + 2.5);
-      if (closed > 0.72) {
-        fillFittedText(ctx, '🔒', x, yTop + cellSy * 0.5 - WALL_H * 0.55, 22, 11, {
-          weight: 900,
-          color: '#FEF08A',
-          strokeColor: '#0F172A',
-          strokeWidth: 3,
-        });
-      }
     }
+  }
+
+  // Crisp Mini Door HP / Sleep-Shield Bar whenever locked or damaged!
+  if (!rm.doorBroken && (rm.doorLocked || hpRatio < 0.995)) {
+    const bw = 38;
+    const bh = 6;
+    const bx = hpBarX - bw * 0.5;
+    const by = hpBarY - 3;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
+    roundRectPath(ctx, bx - 1.5, by - 1.5, bw + 3, bh + 3, 3.5);
+    ctx.fill();
+    const fillCol = sleepingInside
+      ? (healGlow > 0.08 ? '#34D399' : '#38BDF8')
+      : (hpRatio > 0.55 ? '#22C55E' : (hpRatio > 0.28 ? '#F59E0B' : '#EF4444'));
+    ctx.fillStyle = fillCol;
+    if (hpRatio > 0.01) {
+      roundRectPath(ctx, bx, by, Math.max(3, bw * hpRatio), bh, 2.5);
+      ctx.fill();
+    }
+    ctx.strokeStyle = sleepingInside ? '#BAE6FD' : 'rgba(226, 232, 240, 0.55)';
+    ctx.lineWidth = 1;
+    roundRectPath(ctx, bx - 1, by - 1, bw + 2, bh + 2, 3);
+    ctx.stroke();
+
+    const lbl = sleepingInside
+      ? (hpRatio < 0.995 ? `🛡️+${Math.ceil(rm.doorHp)}` : '🛡️免伤')
+      : `🔒${Math.ceil(rm.doorHp)}`;
+    fillFittedText(ctx, lbl, hpBarX, by - 6.5, 50, 9.0, {
+      weight: 900,
+      color: sleepingInside ? '#BAE6FD' : (hpRatio < 0.35 ? '#FCA5A5' : '#FEF08A'),
+      strokeColor: '#0F172A',
+      strokeWidth: 2.6,
+    });
   }
   ctx.restore();
 }
@@ -539,7 +666,6 @@ export function createDetail(progress, bridge) {
     ['hunters', 'heather'],
     ['hunters', 'stella'],
     ['hunters', 'belinda'],
-    ['props', 'prop_fish'],
   ]);
 
   let viewW = 390;
@@ -553,7 +679,6 @@ export function createDetail(progress, bridge) {
   let bestTimeSec = typeof progress.bestDormEscapeSec === 'number' ? progress.bestDormEscapeSec : null;
   let brokeRecord = false;
   let foolCount = 0;
-  let usedFishSlap = false;
   let caughtByName = '惊魂小丑';
   let caughtById = 'clown';
   let banner = { text: '', color: '#FEF08A', border: '#FACC15', timer: 0 };
@@ -564,13 +689,11 @@ export function createDetail(progress, bridge) {
   const pillarPoints = []; // masonry intersection caps
   const roomCellOwner = new Array(GRID_N * GRID_N).fill(null);
   const rooms = [];
-  const items = [];
   const hunters = [];
   const exitAlcoves = [];
   const explored = new Uint8Array(GRID_N * GRID_N);
   let exploredCount = 0;
   const dustPuffs = [];
-  let sonarTimer = 0;
   let sealedChecksCount = 0;
   let minimapWallCache = null;
 
@@ -631,7 +754,6 @@ export function createDetail(progress, bridge) {
     sleeping: false,
     sleepRoom: null,
     speedBoostTimer: 0,
-    hasFishShield: false,
     invulnTimer: 0,
   };
 
@@ -751,13 +873,11 @@ export function createDetail(progress, bridge) {
     pillarPoints.length = 0;
     roomCellOwner.fill(null);
     rooms.length = 0;
-    items.length = 0;
     hunters.length = 0;
     exitAlcoves.length = 0;
     dustPuffs.length = 0;
     explored.fill(1);
     exploredCount = explored.length;
-    sonarTimer = 0;
     sealedChecksCount = 0;
     minimapWallCache = null;
 
@@ -811,24 +931,27 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // Balanced Bed Placement: 2 beds among 4 inner rooms + 4 beds among 8 outer rooms = 6 safe beds + 6 supply/empty rooms!
-    const bedRoomIds = new Set();
+    // Beds-Only Placement (ZERO other props!):
+    // - 3 Reusable Beds (`∞` 反复床: 1 inner + 2 outer; 201 is guaranteed reusable on first run)
+    // - 4 Single-Use Beds (`1次` 一次床: 1 inner + 3 outer; collapses after waking up!)
+    // - 5 Empty Lockable Rooms (door HP protection only, no bed!)
+    const bedKindById = new Map();
     const innerIds = ROOM_DEFS.filter((d) => d.ring === 'inner').map((d) => d.id);
     if (runIndex === 0) {
-      bedRoomIds.add('201');
+      bedKindById.set('201', 'reusable');
       const otherInner = shuffleArray(innerIds.filter((id) => id !== '201'));
-      bedRoomIds.add(otherInner[0]);
+      bedKindById.set(otherInner[0], 'single');
     } else {
       const pickedInner = shuffleArray(innerIds);
-      bedRoomIds.add(pickedInner[0]);
-      bedRoomIds.add(pickedInner[1]);
+      bedKindById.set(pickedInner[0], 'reusable');
+      bedKindById.set(pickedInner[1], 'single');
     }
     const outerIds = shuffleArray(ROOM_DEFS.filter((d) => d.ring === 'outer').map((d) => d.id));
-    for (let i = 0; i < 4; i++) bedRoomIds.add(outerIds[i]);
-
-    // Loot pool for the 6 non-bed rooms (speed shoes & salted fish shields!)
-    const nonBedLootPool = shuffleArray(['shoes', 'fish', 'shoes', 'fish', 'shoes', null]);
-    let nonBedIdx = 0;
+    bedKindById.set(outerIds[0], 'reusable');
+    bedKindById.set(outerIds[1], 'reusable');
+    bedKindById.set(outerIds[2], 'single');
+    bedKindById.set(outerIds[3], 'single');
+    bedKindById.set(outerIds[4], 'single');
 
     for (let i = 0; i < ROOM_DEFS.length; i++) {
       const def = ROOM_DEFS[i];
@@ -842,7 +965,8 @@ export function createDetail(progress, bridge) {
       const rw = (def.c1 - def.c0 + 1) * CELL;
       const rh = (def.r1 - def.r0 + 1) * CELL;
 
-      const hasBed = bedRoomIds.has(def.id);
+      const bedKind = bedKindById.get(def.id) || null;
+      const hasBed = Boolean(bedKind);
       const outDirX = outNb.c - dc;
       const outDirY = outNb.r - dr;
       const centerX = rx + rw * 0.5;
@@ -878,6 +1002,7 @@ export function createDetail(progress, bridge) {
         w: rw,
         h: rh,
         hasBed,
+        bedKind,
         bedBroken: false,
         wasScratched: false,
         discovered: true, // Full visibility from start (no Fog-of-War!)
@@ -891,8 +1016,14 @@ export function createDetail(progress, bridge) {
         outCell: outNb,
         outDirX,
         outDirY,
+        doorHp: DOOR_MAX_HP,
+        doorMaxHp: DOOR_MAX_HP,
+        doorBroken: false,
         doorLocked: false,
         doorAnim: 0,
+        doorHitFlash: 0,
+        doorHealFlash: 0,
+        doorUnlockGrace: 0,
       };
       rooms.push(rm);
       doorEdgeMap.set(dKey, rm);
@@ -912,22 +1043,6 @@ export function createDetail(progress, bridge) {
               }
             }
           }
-        }
-      }
-
-      if (!hasBed) {
-        const itemKind = nonBedLootPool[nonBedIdx++] || null;
-        if (itemKind) {
-          const lootObj = {
-            kind: itemKind,
-            x: centerX,
-            y: centerY + 8,
-            roomId: def.id,
-            room: rm,
-            taken: false,
-          };
-          rm.loot = lootObj;
-          items.push(lootObj);
         }
       }
     }
@@ -973,9 +1088,11 @@ export function createDetail(progress, bridge) {
         wpIdx: 0,
         waypoints: wpCells.map(([wc, wr]) => cellCenter(wc, wr)),
         targetRoom: null,
-        inspectTimer: 0,
+        attackCooldown: 0,
+        attackSwings: 0,
+        attackMaxSwings: 3,
+        doorIgnoreCooldown: 0,
         inspectWalkWatchdog: 0,
-        scratchCount: 0,
         retreatTimer: 0,
         retreatWpIdx: 0,
         stunTimer: 0,
@@ -1104,7 +1221,6 @@ export function createDetail(progress, bridge) {
     elapsedSec = 0;
     brokeRecord = false;
     foolCount = 0;
-    usedFishSlap = false;
     resultBtns = null;
 
     player.x = startPos.x;
@@ -1116,7 +1232,6 @@ export function createDetail(progress, bridge) {
     player.sleeping = false;
     player.sleepRoom = null;
     player.speedBoostTimer = 0;
-    player.hasFishShield = false;
     player.invulnTimer = 0;
 
     joy.active = false;
@@ -1127,7 +1242,7 @@ export function createDetail(progress, bridge) {
     buildThinWallDormitory();
     updateCamera();
     horrorAudio.ensureBgm(0.74);
-    showBanner(`🚪 出口在【${exitZone.label}】！看小地图红点避鬼 · 进房上床装睡`, '#FEF08A', '#DC2626', 3.0);
+    showBanner(`🚪 出口在【${exitZone.label}】！进房自动锁门 · 上床回血防砸`, '#FEF08A', '#DC2626', 3.0);
   }
 
   function pushCircleFromSegment(ent, seg, minDist) {
@@ -1165,7 +1280,7 @@ export function createDetail(progress, bridge) {
       }
       if (includeLockedDoors) {
         for (let i = 0; i < rooms.length; i++) {
-          if (rooms[i].doorLocked) {
+          if (rooms[i].doorLocked && !rooms[i].doorBroken) {
             pushCircleFromSegment(ent, rooms[i].doorSeg, minDist);
           }
         }
@@ -1179,7 +1294,7 @@ export function createDetail(progress, bridge) {
       if (segmentHitFraction(x0, y0, x1, y1, s.x1, s.y1, s.x2, s.y2) !== null) return false;
     }
     for (let i = 0; i < rooms.length; i++) {
-      if (rooms[i].doorLocked) {
+      if (rooms[i].doorLocked && !rooms[i].doorBroken) {
         const s = rooms[i].doorSeg;
         if (segmentHitFraction(x0, y0, x1, y1, s.x1, s.y1, s.x2, s.y2) !== null) return false;
       }
@@ -1197,7 +1312,7 @@ export function createDetail(progress, bridge) {
       if (hitT !== null && hitT < bestT) bestT = hitT;
     }
     for (let i = 0; i < rooms.length; i++) {
-      if (rooms[i].doorLocked) {
+      if (rooms[i].doorLocked && !rooms[i].doorBroken) {
         const s = rooms[i].doorSeg;
         const hitT = segmentHitFraction(x0, y0, x1, y1, s.x1, s.y1, s.x2, s.y2);
         if (hitT !== null && hitT < bestT) bestT = hitT;
@@ -1209,8 +1324,21 @@ export function createDetail(progress, bridge) {
     };
   }
 
+  function getPlayerInsideRoom(margin = 10) {
+    for (let i = 0; i < rooms.length; i++) {
+      const rm = rooms[i];
+      if (
+        player.x >= rm.x + margin && player.x <= rm.x + rm.w - margin
+        && player.y >= rm.y + margin && player.y <= rm.y + rm.h - margin
+      ) {
+        return rm;
+      }
+    }
+    return null;
+  }
+
   function isPlayerBesideBed(rm) {
-    if (!rm || !rm.hasBed || !rm.bed) return false;
+    if (!rm || !rm.hasBed || !rm.bed || rm.bedBroken || rm.doorBroken) return false;
     const insideRoom = player.x >= rm.x + 2 && player.x <= rm.x + rm.w - 2
       && player.y >= rm.y + 2 && player.y <= rm.y + rm.h - 2;
     if (!insideRoom) return false;
@@ -1224,8 +1352,17 @@ export function createDetail(progress, bridge) {
     return null;
   }
 
+  function startHunterAttackDoor(h, rm, maxSwings) {
+    h.state = 'attack_door';
+    h.targetRoom = rm;
+    h.attackCooldown = 0.34;
+    h.attackSwings = 0;
+    h.attackMaxSwings = maxSwings;
+    h.inspectWalkWatchdog = 0;
+  }
+
   function enterBedSleep(rm) {
-    if (!rm || !rm.hasBed || player.sleeping) return;
+    if (!rm || !rm.hasBed || rm.bedBroken || rm.doorBroken || player.sleeping) return;
     if (!isPlayerBesideBed(rm)) return;
     if (!timerStarted) timerStarted = true;
 
@@ -1254,16 +1391,13 @@ export function createDetail(progress, bridge) {
         h.y = rm.doorOutside.y;
       }
       const dRoom = hypot2(h.x, h.y, rm.doorOutside.x, rm.doorOutside.y);
-      if (h.state === 'chase' || dRoom < 170) {
-        h.state = 'inspect_door';
-        h.targetRoom = rm;
-        h.inspectTimer = 1.05;
-        h.inspectWalkWatchdog = 0;
-        h.scratchCount = 0;
+      if (h.state === 'chase' || h.targetRoom === rm || dRoom < 170) {
+        startHunterAttackDoor(h, rm, 2);
       }
     }
 
-    showBanner(`🔒 锁死 ${rm.id}室 装睡中！猛鬼查房后即离开`, '#7DD3FC', '#38BDF8', 2.2);
+    const bedDesc = rm.bedKind === 'single' ? '一次性床（起床即塌）' : '反复床';
+    showBanner(`🛡️ ${rm.id}室${bedDesc}装睡中！铁门回血且免疫砸门`, '#7DD3FC', '#38BDF8', 2.4);
   }
 
   function wakeUpFromBed() {
@@ -1272,23 +1406,32 @@ export function createDetail(progress, bridge) {
     player.sleeping = false;
     player.sleepRoom = null;
 
+    let collapsedSingle = false;
     if (rm) {
-      rm.doorLocked = false;
-      rm.wasScratched = false; // Bed stays reusable unlimited times!
+      rm.doorLocked = !rm.doorBroken; // Stay safely locked inside room until player drags out the door!
+      rm.wasScratched = false;
       player.x = (rm.bed.x + rm.doorInside.x) * 0.5;
       player.y = (rm.bed.y + rm.doorInside.y) * 0.5;
+      if (rm.bedKind === 'single' && !rm.bedBroken) {
+        rm.bedBroken = true;
+        collapsedSingle = true;
+        const bSc = worldToScreen(rm.bed.x, rm.bed.y);
+        juice.burst(bSc.x, bSc.y, 12, ['#92400E', '#EA580C', '#FDBA74', '#CBD5E1'], 155, 4.5);
+        audio.play('crack', 0.78, 1.04);
+      }
     }
     updateCamera();
     player.speedBoostTimer = Math.max(player.speedBoostTimer, 1.05);
     player.invulnTimer = Math.max(player.invulnTimer, 1.35);
     vibrateShortSafe();
-    horrorAudio.playSfx('lock', 0.68, 1.24);
     audio.play('jump', 0.56, 1.15);
     showBanner(
-      `⚡ 起床出门！避开小地图红点直奔【${exitZone.label}】真出口！`,
-      '#6EE7B7',
-      '#10B981',
-      1.8,
+      collapsedSingle
+        ? `💥 ${rm.id}室一次性床已塌陷！向门口拖动自动开门逃生`
+        : `⚡ 起床成功！拖向门口自动开门直奔【${exitZone.label}】`,
+      collapsedSingle ? '#FDBA74' : '#6EE7B7',
+      collapsedSingle ? '#F97316' : '#10B981',
+      2.1,
     );
   }
 
@@ -1354,6 +1497,7 @@ export function createDetail(progress, bridge) {
     for (let i = 0; i < hunters.length; i++) {
       const h = hunters[i];
       if (h.alertPop > 0) h.alertPop = Math.max(0, h.alertPop - dt * 2.8);
+      if (h.doorIgnoreCooldown > 0) h.doorIgnoreCooldown = Math.max(0, h.doorIgnoreCooldown - dt);
 
       if (h.state === 'chase') {
         h.trail.push({ x: h.x, y: h.y, life: 0.28, flipX: h.facingX < 0 });
@@ -1367,73 +1511,104 @@ export function createDetail(progress, bridge) {
       const distToPlayer = hypot2(h.x, h.y, player.x, player.y);
       if (distToPlayer < minHunterDist) minHunterDist = distToPlayer;
 
-      if (h.state === 'stunned') {
-        h.stunTimer -= dt;
-        h.angle += dt * 9;
-        if (h.stunTimer <= 0) {
-          h.state = 'retreat';
-          h.retreatTimer = 2.6;
-          h.retreatWpIdx = pickFarthestWaypoint(h, player.x, player.y);
-        }
-        continue;
-      }
-
-      if (h.state === 'inspect_door') {
+      // STATE 1: ATTACKING A CLOSED/LOCKED ROOM DOOR
+      if (h.state === 'attack_door') {
         const rm = h.targetRoom;
-        if (!player.sleeping || !rm || player.sleepRoom !== rm) {
-          if (player.invulnTimer > 0) {
-            h.state = 'patrol';
-            h.targetRoom = null;
-          } else {
-            h.state = 'chase';
-            h.lastSeenX = player.x;
-            h.lastSeenY = player.y;
-            h.loseSightTimer = 1.8;
-          }
+        if (!rm || rm.doorBroken || !rm.doorLocked) {
+          h.state = 'patrol';
+          h.targetRoom = null;
           continue;
         }
         h.inspectWalkWatchdog += dt;
         const tx = rm.doorOutside.x;
         const ty = rm.doorOutside.y;
         const dDoor = hypot2(h.x, h.y, tx, ty);
-        if (dDoor > 14 && h.inspectWalkWatchdog < 3.0) {
-          moveHunterBfs(h, tx, ty, HUNTER_PATROL_SPEED * 1.35, dt, true);
+        if (dDoor > 16 && h.inspectWalkWatchdog < 3.2) {
+          moveHunterBfs(h, tx, ty, HUNTER_PATROL_SPEED * 1.32, dt, true);
+        } else if (dDoor > 26) {
+          // Watchdog fallback if blocked away from door
+          h.state = 'patrol';
+          h.targetRoom = null;
+          h.doorIgnoreCooldown = 2.5;
         } else {
           h.angle = Math.atan2(rm.doorMid.y - h.y, rm.doorMid.x - h.x);
           if (Math.abs(rm.outDirX) > 0) h.facingX = -rm.outDirX;
-          h.inspectTimer -= dt;
-          const doorSc = worldToScreen(rm.doorMid.x, rm.doorMid.y, -WALL_H * 0.45);
-          const dsx = doorSc.x;
-          const dsy = doorSc.y;
-          if (h.scratchCount === 0 && h.inspectTimer <= 0.85) {
-            h.scratchCount = 1;
+          h.attackCooldown -= dt;
+
+          if (h.attackCooldown <= 0) {
+            h.attackCooldown = 0.56;
+            h.attackSwings++;
             rm.wasScratched = true;
-            lightningFlash = 0.55;
-            horrorAudio.playSfx('claw', 0.92, 1.0);
-            juice.hitStop(0.028);
-            juice.punch(6.0, 1, 0, 0.014);
-            juice.slash(dsx, dsy, -0.35, 38, '#FDE047', 4.5, true);
-            juice.burst(dsx, dsy, 12, ['#FDE047', '#FB923C', '#EF4444', '#FFFFFF'], 165, 4.2);
-          } else if (h.scratchCount === 1 && h.inspectTimer <= 0.36) {
-            h.scratchCount = 2;
-            horrorAudio.playSfx('claw', 0.86, 0.92);
-            juice.hitStop(0.026);
-            juice.punch(5.5, -1, 0, 0.013);
-            juice.slash(dsx, dsy, 0.32, 34, '#FB923C', 4.2, true);
-            juice.burst(dsx, dsy, 10, ['#FDE047', '#FB923C', '#FFFFFF'], 150, 3.8);
-          }
-          if (h.inspectTimer <= 0) {
-            foolCount++;
-            h.state = 'retreat';
-            h.retreatTimer = 3.4;
-            h.retreatWpIdx = pickFarthestWaypoint(h, rm.doorOutside.x, rm.doorOutside.y);
-            audio.play('coin', 0.62, 1.12);
-            showBanner('✅ 装睡瞒过猛鬼！它已走远，快起床逃生', '#6EE7B7', '#10B981', 2.4);
+            const doorSc = worldToScreen(rm.doorMid.x, rm.doorMid.y, -WALL_H * 0.45);
+            const dsx = doorSc.x;
+            const dsy = doorSc.y;
+            const isSleepingProtected = player.sleeping && player.sleepRoom === rm;
+
+            if (isSleepingProtected) {
+              // SLEEPING IN BED: ZERO DOOR DAMAGE! Ghost realizes attacks are ineffective & leaves after 2 swings!
+              rm.doorHealFlash = 0.9;
+              horrorAudio.playSfx('claw', 0.86, 0.96 + (h.attackSwings % 2) * 0.08);
+              juice.hitStop(0.022);
+              juice.punch(4.5, h.attackSwings % 2 === 0 ? -1 : 1, 0, 0.012);
+              juice.slash(dsx, dsy, h.attackSwings % 2 === 0 ? 0.32 : -0.35, 34, '#38BDF8', 4.0, true);
+              juice.burst(dsx, dsy, 10, ['#38BDF8', '#BAE6FD', '#FFFFFF'], 150, 3.6);
+              if (h.attackSwings >= 2) {
+                foolCount++;
+                h.state = 'retreat';
+                h.retreatTimer = 3.4;
+                h.doorIgnoreCooldown = 4.5;
+                h.retreatWpIdx = pickFarthestWaypoint(h, rm.doorOutside.x, rm.doorOutside.y);
+                h.targetRoom = null;
+                audio.play('coin', 0.62, 1.12);
+                showBanner('✅ 装睡免伤生效！猛鬼砸门无效已转身离开', '#6EE7B7', '#10B981', 2.4);
+              }
+            } else {
+              // AWAKE BEHIND CLOSED DOOR: Door takes HP damage! Ghost may leave before breaking it!
+              rm.doorHp = Math.max(0, rm.doorHp - DOOR_HIT_DMG);
+              rm.doorHitFlash = 1.0;
+              lightningFlash = 0.48;
+              horrorAudio.playSfx('claw', 0.92, 0.92);
+              audio.play('slam', 0.62, 1.0);
+              juice.hitStop(0.028);
+              juice.punch(6.8, h.attackSwings % 2 === 0 ? -1 : 1, 0, 0.015);
+              juice.slash(dsx, dsy, h.attackSwings % 2 === 0 ? 0.35 : -0.35, 40, '#FDE047', 4.8, true);
+              juice.burst(dsx, dsy, 13, ['#EF4444', '#FB923C', '#FDE047', '#FFFFFF'], 175, 4.4);
+              juice.floatText(dsx, dsy - 14, `-${DOOR_HIT_DMG}`, '#FCA5A5', 13.5);
+
+              if (rm.doorHp <= 0) {
+                // DOOR SHATTERS!
+                rm.doorBroken = true;
+                rm.doorLocked = false;
+                rm.doorAnim = 0;
+                audio.play('crack', 0.94, 0.92);
+                juice.punch(10.5, 0, 1, 0.026);
+                juice.ring(dsx, dsy, 68, '#EF4444');
+                juice.burst(dsx, dsy, 22, ['#EF4444', '#F97316', '#FDE047', '#94A3B8'], 240, 5.5);
+                showBanner(`💥 ${rm.id}室铁门被【${h.name}】破开！快逃！`, '#FCA5A5', '#EF4444', 2.6);
+                h.state = 'chase';
+                h.targetRoom = null;
+                h.lastSeenX = player.x;
+                h.lastSeenY = player.y;
+                h.loseSightTimer = 2.4;
+              } else if (h.attackSwings >= h.attackMaxSwings) {
+                // Ghost loses patience before breaking the door and leaves!
+                h.state = 'retreat';
+                h.retreatTimer = 2.8;
+                h.doorIgnoreCooldown = 4.6;
+                h.retreatWpIdx = pickFarthestWaypoint(h, rm.doorOutside.x, rm.doorOutside.y);
+                h.targetRoom = null;
+                showBanner(`😮‍💨 【${h.name}】砸门未果暂时离开（门余血 ${Math.ceil(rm.doorHp)}）`, '#FDE047', '#F59E0B', 2.2);
+              } else {
+                const bedTip = (rm.hasBed && !rm.bedBroken) ? '快上床回血免伤!' : '撑住或准备换房!';
+                showBanner(`😱 ${rm.id}室铁门受击(${Math.ceil(rm.doorHp)}/${rm.doorMaxHp})！${bedTip}`, '#FCA5A5', '#EF4444', 1.4);
+              }
+            }
           }
         }
         continue;
       }
 
+      // STATE 2: RETREATING AWAY AFTER GIVING UP ON A DOOR
       if (h.state === 'retreat') {
         h.retreatTimer -= dt;
         const wp = h.waypoints[h.retreatWpIdx] || h.waypoints[0];
@@ -1468,7 +1643,7 @@ export function createDetail(progress, bridge) {
           vibrateShortSafe();
           horrorAudio.playSfx('spot', 0.94, 1.0);
           juice.punch(7.0, 0, 1, 0.016);
-          showBanner(`🚨 【${h.name}】疾速追来！快拐弯或冲到床边装睡`, '#FCA5A5', '#DC2626', 2.4);
+          showBanner(`🚨 【${h.name}】疾速追来！进房自动锁门，上床免伤回血`, '#FCA5A5', '#DC2626', 2.4);
         }
         h.lastSeenX = player.x;
         h.lastSeenY = player.y;
@@ -1476,12 +1651,11 @@ export function createDetail(progress, bridge) {
       }
 
       if (h.state === 'chase') {
-        if (player.sleeping) {
-          h.state = 'inspect_door';
-          h.targetRoom = player.sleepRoom;
-          h.inspectTimer = 1.05;
-          h.inspectWalkWatchdog = 0;
-          h.scratchCount = 0;
+        const pRoom = player.sleeping ? player.sleepRoom : getPlayerInsideRoom(6);
+        if (pRoom && pRoom.doorLocked && !pRoom.doorBroken) {
+          // Player slipped into a room and auto-locked the door -> ghost switches to attacking the door!
+          const maxSwings = player.sleeping ? 2 : (3 + Math.floor(Math.random() * 3)); // 3-5 hits if awake (may give up before breaking a 100HP door!)
+          startHunterAttackDoor(h, pRoom, maxSwings);
           continue;
         }
         anyChasing = true;
@@ -1489,7 +1663,7 @@ export function createDetail(progress, bridge) {
           h.loseSightTimer -= dt;
           if (h.loseSightTimer <= 0) {
             h.state = 'patrol';
-            showBanner('😮‍💨 隔墙拐弯甩掉猛鬼了！继续搜寻逃生出口', '#FDE047', '#FACC15', 1.7);
+            showBanner('😮‍💨 隔墙拐弯甩掉猛鬼了！直奔逃生出口', '#FDE047', '#FACC15', 1.7);
             continue;
           }
         }
@@ -1501,6 +1675,30 @@ export function createDetail(progress, bridge) {
           h.loseSightTimer = Math.min(h.loseSightTimer, 0.25);
         }
       } else {
+        // PATROL: Also notice ANY closed/locked room door nearby and try attacking it (2-4 hits, may give up!)
+        if (h.doorIgnoreCooldown <= 0) {
+          let spottedClosed = null;
+          for (let r = 0; r < rooms.length; r++) {
+            const rm = rooms[r];
+            if (!rm.doorLocked || rm.doorBroken) continue;
+            const dDoor = hypot2(h.x, h.y, rm.doorOutside.x, rm.doorOutside.y);
+            if (dDoor > VISION_RANGE * 1.05) continue;
+            const angToDoor = Math.atan2(rm.doorOutside.y - h.y, rm.doorOutside.x - h.x);
+            const angDiff = Math.abs(angleDiff(h.angle, angToDoor));
+            if ((angDiff <= VISION_HALF_ANGLE * 1.15 || dDoor <= 62) && hasLineOfSight(h.x, h.y, rm.doorOutside.x, rm.doorOutside.y)) {
+              spottedClosed = rm;
+              break;
+            }
+          }
+          if (spottedClosed) {
+            const isSleepRm = player.sleeping && player.sleepRoom === spottedClosed;
+            const maxSwings = isSleepRm ? 2 : (2 + Math.floor(Math.random() * 3)); // 2-4 strikes (not guaranteed to break!)
+            startHunterAttackDoor(h, spottedClosed, maxSwings);
+            showBanner(`🚪 【${h.name}】发现 ${spottedClosed.id}室 关着门，正在尝试破门!`, '#FCA5A5', '#F97316', 2.0);
+            continue;
+          }
+        }
+
         const wp = h.waypoints[h.wpIdx];
         if (hypot2(h.x, h.y, wp.x, wp.y) <= 13) {
           h.wpIdx = (h.wpIdx + 1) % h.waypoints.length;
@@ -1509,36 +1707,20 @@ export function createDetail(progress, bridge) {
         }
       }
 
-      // Catch collision check
+      // Catch collision check (beds-only: no fish shield!)
       if (timerStarted && !player.sleeping && player.invulnTimer <= 0 && hypot2(h.x, h.y, player.x, player.y) < PLAYER_R + HUNTER_R - 3) {
-        if (player.hasFishShield) {
-          player.hasFishShield = false;
-          usedFishSlap = true;
-          player.invulnTimer = 1.5;
-          player.speedBoostTimer = Math.max(player.speedBoostTimer, 1.5);
-          h.state = 'stunned';
-          h.stunTimer = 2.8;
-          vibrateShortSafe();
-          audio.play('fish_slap', 0.92, 1.04);
-          juice.punch(9.5, 0, -1, 0.02);
-          const hSc = worldToScreen(h.x, h.y);
-          juice.ring(hSc.x, hSc.y, 78, '#FACC15');
-          juice.burst(hSc.x, hSc.y, 16, ['#FACC15', '#38BDF8', '#FFFFFF'], 220, 5.5);
-          showBanner(`🐟 护身咸鱼反手拍晕【${h.name}】2.8秒！快冲向出口！`, '#FEF08A', '#FACC15', 2.3);
-        } else {
-          gameState = 'lost';
-          caughtByName = h.name;
-          caughtById = h.id;
-          lightningFlash = 1.0;
-          joy.active = false;
-          vibrateShortSafe();
-          horrorAudio.playSfx('spot', 0.95, 0.86);
-          audio.play('fail', 0.82, 0.94);
-          juice.punch(12, 0, 1, 0.026);
-          const pSc = worldToScreen(player.x, player.y);
-          juice.burst(pSc.x, pSc.y, 18, ['#DC2626', '#991B1B', '#FFFFFF'], 230, 6);
-          return;
-        }
+        gameState = 'lost';
+        caughtByName = h.name;
+        caughtById = h.id;
+        lightningFlash = 1.0;
+        joy.active = false;
+        vibrateShortSafe();
+        horrorAudio.playSfx('spot', 0.95, 0.86);
+        audio.play('fail', 0.82, 0.94);
+        juice.punch(12, 0, 1, 0.026);
+        const pSc = worldToScreen(player.x, player.y);
+        juice.burst(pSc.x, pSc.y, 18, ['#DC2626', '#991B1B', '#FFFFFF'], 230, 6);
+        return;
       }
     }
 
@@ -1557,6 +1739,8 @@ export function createDetail(progress, bridge) {
       horrorAudio.playSfx('claw', 0.26, 0.72);
     }
   }
+
+  let healFxCooldown = 0;
 
   function update(dt) {
     t += dt;
@@ -1583,8 +1767,11 @@ export function createDetail(progress, bridge) {
 
     for (let i = 0; i < rooms.length; i++) {
       const rm = rooms[i];
-      const target = rm.doorLocked ? 1 : 0;
+      const target = (rm.doorLocked && !rm.doorBroken) ? 1 : 0;
       rm.doorAnim += (target - rm.doorAnim) * (1 - Math.exp(-16 * simDt));
+      if (rm.doorHitFlash > 0) rm.doorHitFlash = Math.max(0, rm.doorHitFlash - simDt * 3.8);
+      if (rm.doorHealFlash > 0) rm.doorHealFlash = Math.max(0, rm.doorHealFlash - simDt * 2.2);
+      if (rm.doorUnlockGrace > 0) rm.doorUnlockGrace = Math.max(0, rm.doorUnlockGrace - simDt);
     }
 
     if (gameState !== 'playing') return;
@@ -1594,9 +1781,21 @@ export function createDetail(progress, bridge) {
 
     if (player.speedBoostTimer > 0) player.speedBoostTimer = Math.max(0, player.speedBoostTimer - simDt);
     if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - simDt);
-    if (sonarTimer > 0) sonarTimer = Math.max(0, sonarTimer - simDt);
 
-    if (!player.sleeping) {
+    if (player.sleeping && player.sleepRoom) {
+      // Sleeping on a bed continuously regenerates room door HP!
+      const srm = player.sleepRoom;
+      if (!srm.doorBroken && srm.doorHp < srm.doorMaxHp) {
+        srm.doorHp = Math.min(srm.doorMaxHp, srm.doorHp + DOOR_HEAL_RATE * simDt);
+        srm.doorHealFlash = 0.85;
+        healFxCooldown -= simDt;
+        if (healFxCooldown <= 0) {
+          healFxCooldown = 0.48;
+          const dSc = worldToScreen(srm.doorMid.x, srm.doorMid.y, -WALL_H * 0.65);
+          juice.floatText(dSc.x, dSc.y, '+回血', '#6EE7B7', 11.5);
+        }
+      }
+    } else {
       // 100% Manual Steering ONLY (Zero auto-pathfinding!)
       let mx = 0;
       let my = 0;
@@ -1608,11 +1807,25 @@ export function createDetail(progress, bridge) {
       const len = Math.hypot(mx, my);
       if (len > 0.01) {
         if (!timerStarted) timerStarted = true;
-        // Shoes grant 1.42x burst; short wake-up sprint grants 1.28x; normal base speed is slower than chasing ghost!
-        const boostMult = player.speedBoostTimer > 1.0 ? 1.42 : (player.speedBoostTimer > 0 ? 1.28 : 1.0);
+        const dirX = mx / len;
+        const dirY = my / len;
+
+        // Seamless Outward Door Auto-Open: dragging outward toward a locked room's door unlocks it immediately!
+        const roomBefore = getPlayerInsideRoom(2);
+        if (roomBefore && roomBefore.doorLocked && !roomBefore.doorBroken) {
+          const dDoor = hypot2(player.x, player.y, roomBefore.doorMid.x, roomBefore.doorMid.y);
+          const outDot = dirX * roomBefore.outDirX + dirY * roomBefore.outDirY;
+          if (dDoor <= 40 && outDot > 0.22) {
+            roomBefore.doorLocked = false;
+            roomBefore.doorUnlockGrace = 0.72;
+            horrorAudio.playSfx('lock', 0.54, 1.24);
+          }
+        }
+
+        const boostMult = player.speedBoostTimer > 0 ? 1.28 : 1.0;
         const spd = PLAYER_BASE_SPEED * boostMult;
-        player.vx = (mx / len) * spd;
-        player.vy = (my / len) * spd;
+        player.vx = dirX * spd;
+        player.vy = dirY * spd;
         if (Math.abs(player.vx) > 8) player.facingX = player.vx >= 0 ? 1 : -1;
         player.runAnim += simDt * (player.speedBoostTimer > 0 ? 15 : 11);
         const prevPx = player.x;
@@ -1624,14 +1837,11 @@ export function createDetail(progress, bridge) {
         // AAA doorway corner-slide assist: glide smoothly past doorframe jambs instead of snagging when rushing into a room!
         const movedDist = hypot2(prevPx, prevPy, player.x, player.y);
         if (movedDist < spd * simDt * 0.65) {
-          const dirX = mx / len;
-          const dirY = my / len;
           for (let i = 0; i < rooms.length; i++) {
             const rm = rooms[i];
-            if (rm.doorLocked) continue;
+            if (rm.doorLocked && !rm.doorBroken) continue;
             const dDoor = hypot2(player.x, player.y, rm.doorMid.x, rm.doorMid.y);
             if (dDoor > 46) continue;
-            // Check if player is pushing roughly perpendicular across this doorway plane (entering or exiting)
             const pushHorizWall = rm.doorSeg.horiz && Math.abs(dirY) > 0.35;
             const pushVertWall = !rm.doorSeg.horiz && Math.abs(dirX) > 0.35;
             if (pushVertWall && Math.abs(player.y - rm.doorMid.y) > 4) {
@@ -1654,8 +1864,8 @@ export function createDetail(progress, bridge) {
           footstepCooldown = player.speedBoostTimer > 0 ? 0.17 : 0.25;
           if (dustPuffs.length < 14) {
             dustPuffs.push({
-              x: player.x - (mx / len) * 6,
-              y: player.y - (my / len) * 6,
+              x: player.x - dirX * 6,
+              y: player.y - dirY * 6,
               r: player.speedBoostTimer > 0 ? 5.2 : 3.8,
               life: 1,
               boost: player.speedBoostTimer > 0,
@@ -1668,34 +1878,26 @@ export function createDetail(progress, bridge) {
         footstepCooldown = Math.min(footstepCooldown, 0.08);
       }
 
-      // Pickup escape props inside empty rooms
-      for (let i = 0; i < items.length; i++) {
-        const it = items[i];
-        if (it.taken) continue;
-        if (hypot2(player.x, player.y, it.x, it.y) <= 28) {
-          it.taken = true;
-          vibrateShortSafe();
-          const itSc = worldToScreen(it.x, it.y);
-          if (it.kind === 'shoes') {
-            player.speedBoostTimer = 4.5;
-            audio.play('rocket', 0.65, 1.15);
-            juice.ring(itSc.x, itSc.y, 48, '#FACC15');
-            showBanner('⚡ 捡到【惊魂溜溜鞋】！移速暴增 4.5 秒，反超猛鬼！', '#FEF08A', '#FACC15', 2.2);
-          } else if (it.kind === 'sonar') {
-            sonarTimer = 6.5;
-            audio.play('coin', 0.78, 1.24);
-            juice.ring(itSc.x, itSc.y, 64, '#22D3EE');
-            showBanner(`📡 灵异声呐启动！已透视全图猛鬼 6.5 秒 · 真出口在【${exitZone.label}】方向!`, '#67E8F9', '#06B6D4', 3.2);
-          } else {
-            player.hasFishShield = true;
-            audio.play('coin', 0.75, 1.08);
-            juice.ring(itSc.x, itSc.y, 50, '#38BDF8');
-            showBanner('🐟 捡到【护身咸鱼】！被猛鬼抓到时自动反手拍晕它一次！', '#7DD3FC', '#38BDF8', 2.2);
-          }
+      // AUTO-LOCK ON ROOM ENTRY & AUTO-RELEASE WHEN OUTSIDE!
+      const insideDeep = getPlayerInsideRoom(11);
+      const insideLoose = getPlayerInsideRoom(2);
+      if (insideDeep && !insideDeep.doorBroken && !insideDeep.doorLocked && insideDeep.doorUnlockGrace <= 0) {
+        insideDeep.doorLocked = true;
+        vibrateShortSafe();
+        horrorAudio.playSfx('lock', 0.76, 1.06);
+        const bedHint = (insideDeep.hasBed && !insideDeep.bedBroken)
+          ? (insideDeep.bedKind === 'single' ? ' · 一次性床可睡回血' : ' · 反复床可睡回血免伤')
+          : ' · 无床注意铁门血量';
+        showBanner(`🔒 进房自动锁门 (${insideDeep.id}室 · 门血 ${Math.ceil(insideDeep.doorHp)})${bedHint}`, '#BAE6FD', '#38BDF8', 2.0);
+      }
+      for (let i = 0; i < rooms.length; i++) {
+        const rm = rooms[i];
+        if (rm.doorLocked && rm !== insideLoose && rm !== player.sleepRoom) {
+          rm.doorLocked = false;
         }
       }
 
-      // Check Escape Victory at Top-Right EXIT!
+      // Check Escape Victory at True Corner EXIT!
       if (
         player.x >= exitZone.x && player.x <= exitZone.x + exitZone.w
         && player.y >= exitZone.y && player.y <= exitZone.y + exitZone.h
@@ -2178,21 +2380,12 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // 2C. Pickup Escape Props inside Empty Rooms (Frustum-culled!)
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i];
-      if (it.taken) continue;
-      if (it.room && !it.room.discovered) continue;
-      if (it.x < visMinX || it.x > visMaxX || it.y < visMinY || it.y > visMaxY) continue;
-      pushSolid(it.y, 4, it, i);
-    }
-
     // 2D. Nimble Upright Eggy Protagonist
     if (!player.sleeping) {
       pushSolid(player.y, 5, player);
     }
 
-    // 2E. Imposing Upright Fierce Ghosts (Frustum-culled + fog-hidden!)
+    // 2E. Imposing Upright Fierce Ghosts (Frustum-culled!)
     for (let i = 0; i < hunters.length; i++) {
       const h = hunters[i];
       if (!isHunterPerceived(h)) continue;
@@ -2218,9 +2411,12 @@ export function createDetail(progress, bridge) {
         case 0:
           drawBrickWall25D(ctx, s.ref, WALL_THICK);
           break;
-        case 1:
-          drawDormIronDoor25D(ctx, s.ref);
+        case 1: {
+          const rm = s.ref;
+          const sleepingInside = player.sleeping && player.sleepRoom === rm;
+          drawDormIronDoor25D(ctx, rm, sleepingInside, t);
           break;
+        }
         case 2:
           drawDormDesk25D(ctx, s.ref.desk.x, s.ref.desk.y);
           break;
@@ -2229,47 +2425,6 @@ export function createDetail(progress, bridge) {
           const sleepingHere = player.sleeping && player.sleepRoom === rm;
           const besideHere = !player.sleeping && isPlayerBesideBed(rm);
           drawDormBed25D(ctx, rm.bed, rm, sleepingHere, besideHere, t, assets);
-          break;
-        }
-        case 4: {
-          const it = s.ref;
-          const isy = toSy(it.y);
-          const bob = Math.sin(t * 5 + s.idx) * 2.5;
-          ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
-          ctx.beginPath();
-          ctx.ellipse(it.x, isy + 3, 13, 5.5, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = it.kind === 'fish'
-            ? 'rgba(56, 189, 248, 0.24)'
-            : (it.kind === 'sonar' ? 'rgba(34, 211, 238, 0.28)' : 'rgba(250, 204, 21, 0.24)');
-          ctx.beginPath();
-          ctx.arc(it.x, isy - 7 + bob, 16, 0, Math.PI * 2);
-          ctx.fill();
-          if (it.kind === 'fish') {
-            drawSprite(ctx, assets.getProp('prop_fish'), it.x, isy - 7 + bob, 28, 28);
-            fillFittedText(ctx, '护身咸鱼', it.x, isy + 13, 56, 9.6, {
-              weight: 900,
-              color: '#7DD3FC',
-              strokeColor: '#0F172A',
-              strokeWidth: 2.5,
-            });
-          } else if (it.kind === 'sonar') {
-            fillFittedText(ctx, '📡', it.x, isy - 7 + bob, 24, 17.0, { weight: 900, color: '#67E8F9' });
-            fillFittedText(ctx, '灵异声呐', it.x, isy + 13, 56, 9.6, {
-              weight: 900,
-              color: '#67E8F9',
-              strokeColor: '#0F172A',
-              strokeWidth: 2.5,
-            });
-          } else {
-            fillFittedText(ctx, '⚡', it.x, isy - 7 + bob, 24, 17.5, { weight: 900, color: '#FDE047' });
-            fillFittedText(ctx, '疾跑鞋', it.x, isy + 13, 52, 9.6, {
-              weight: 900,
-              color: '#FDE047',
-              strokeColor: '#0F172A',
-              strokeWidth: 2.5,
-            });
-          }
           break;
         }
         case 5: {
@@ -2285,13 +2440,6 @@ export function createDetail(progress, bridge) {
           ctx.beginPath();
           ctx.ellipse(player.x, psy + 1.5, 13.5, 6.8, 0, 0, Math.PI * 2);
           ctx.fill();
-          if (player.hasFishShield) {
-            ctx.strokeStyle = '#38BDF8';
-            ctx.lineWidth = 2.0;
-            ctx.beginPath();
-            ctx.ellipse(player.x, psy + 1.5, 18 + Math.sin(t * 7) * 1.8, 9.5, 0, 0, Math.PI * 2);
-            ctx.stroke();
-          }
           drawSprite(ctx, assets.getEggy(eggyPose[0], eggyPose[1]), player.x, psy + 3, 32, 32, {
             flipX: player.facingX < 0,
             anchorY: 0.86,
@@ -2320,12 +2468,12 @@ export function createDetail(progress, bridge) {
 
           drawSprite(ctx, assets.getHunter(h.id), h.x, hsy + 4, 48, 48, {
             flipX: h.facingX < 0,
-            rot: h.state === 'stunned' ? t * 8 : Math.sin(t * 6 + s.idx) * 0.06,
+            rot: Math.sin(t * 6 + s.idx) * 0.06,
             anchorY: 0.85,
           });
 
           const eyeDir = h.facingX < 0 ? -1 : 1;
-          ctx.fillStyle = h.state === 'stunned' ? '#FDE047' : '#FF1E42';
+          ctx.fillStyle = '#FF1E42';
           ctx.beginPath();
           ctx.arc(h.x + eyeDir * 2.5 - 3.2, hsy - 23, 2.2, 0, Math.PI * 2);
           ctx.arc(h.x + eyeDir * 2.5 + 2.6, hsy - 23, 2.2, 0, Math.PI * 2);
@@ -2356,60 +2504,56 @@ export function createDetail(progress, bridge) {
       if (rm.x + rm.w < visMinX || rm.x > visMaxX || rm.y + rm.h < visMinY || rm.y > visMaxY) continue;
       const sleepingHere = player.sleeping && player.sleepRoom === rm;
       const rSy = toSy(rm.y);
-      const rSH = rm.h * TILT_Y;
-      if (!rm.discovered) {
-        fillFittedText(ctx, `? ${rm.id}寝室`, rm.x + rm.w * 0.5, rSy + rSH * 0.44, rm.w - 16, 12.5, {
-          weight: 900,
-          color: '#CBD5E1',
-          strokeColor: '#0F172A',
-          strokeWidth: 3,
-        });
-        fillFittedText(ctx, '走近门口探看', rm.x + rm.w * 0.5, rSy + rSH * 0.64, rm.w - 16, 9.8, {
-          weight: 800,
-          color: '#94A3B8',
-        });
+      let label = '';
+      let col = '#CBD5E1';
+      let strokeCol = '#0F172A';
+      if (rm.doorBroken) {
+        label = `💥 ${rm.id}室 · 门已破`;
+        col = '#FCA5A5';
+      } else if (sleepingHere) {
+        label = `🛡️ ${rm.id}室 · 装睡回血`;
+        col = '#BAE6FD';
+        strokeCol = '#0C4A6E';
       } else if (rm.hasBed) {
-        fillFittedText(
-          ctx,
-          sleepingHere ? `🔒 ${rm.id}室 · 装睡中` : `🛏️ ${rm.id}室 · 有床安全房`,
-          rm.x + rm.w * 0.5,
-          rSy - WALL_H - 8,
-          rm.w - 6,
-          10.6,
-          {
-            weight: 900,
-            color: sleepingHere ? '#BAE6FD' : '#FEF08A',
-            strokeColor: '#1E120A',
-            strokeWidth: 3.0,
-          },
-        );
+        if (rm.bedBroken) {
+          label = `🪑 ${rm.id}室 · 床已塌`;
+          col = '#CBD5E1';
+        } else if (rm.bedKind === 'single') {
+          label = `🛏️ ${rm.id}室 · 一次床`;
+          col = '#FDBA74';
+          strokeCol = '#431407';
+        } else {
+          label = `🛏️ ${rm.id}室 · 反复床`;
+          col = '#FEF08A';
+          strokeCol = '#1E120A';
+        }
       } else {
-        const hasLoot = !!(rm.loot && !rm.loot.taken);
-        fillFittedText(ctx, hasLoot ? `⚡ ${rm.id}室 · 无床有道具` : `🕯️ ${rm.id}室 · 空房无床`, rm.x + rm.w * 0.5, rSy - WALL_H - 8, rm.w - 6, 10.4, {
-          weight: 900,
-          color: hasLoot ? '#FDE047' : '#FCA5A5',
-          strokeColor: '#0F172A',
-          strokeWidth: 3.0,
-        });
+        label = `🚪 ${rm.id}室 · 无床仅锁门`;
+        col = '#94A3B8';
       }
+      fillFittedText(ctx, label, rm.x + rm.w * 0.5, rSy - WALL_H - 8, rm.w - 4, 10.4, {
+        weight: 900,
+        color: col,
+        strokeColor: strokeCol,
+        strokeWidth: 3.0,
+      });
     }
 
-    // Floating Ghost State Tags & Clean Metallic Door-Bang Sparks (NO confusing circle on doors!)
+    // Floating Ghost State Tags & Clean Metallic Door-Bang Sparks
     for (let i = 0; i < hunters.length; i++) {
       const h = hunters[i];
       if (!isHunterPerceived(h)) continue;
       if (h.x < visMinX || h.x > visMaxX || h.y < visMinY || h.y > visMaxY) continue;
       const hsy = toSy(h.y);
-      if (
-        h.state === 'inspect_door'
-        && h.inspectTimer > 0
-        && h.targetRoom
-        && hypot2(h.x, h.y, h.targetRoom.doorOutside.x, h.targetRoom.doorOutside.y) <= 24
-      ) {
+      const attackingDoor = h.state === 'attack_door' && h.targetRoom
+        && hypot2(h.x, h.y, h.targetRoom.doorOutside.x, h.targetRoom.doorOutside.y) <= 26;
+      const hittingImmuneSleep = attackingDoor && player.sleeping && player.sleepRoom === h.targetRoom;
+
+      if (attackingDoor) {
         const dm = h.targetRoom.doorMid;
         const dsy = toSy(dm.y) - WALL_H * 0.45;
         if (Math.sin(t * 28 + i) > 0.25) {
-          ctx.strokeStyle = '#FDE047';
+          ctx.strokeStyle = hittingImmuneSleep ? '#38BDF8' : '#FDE047';
           ctx.lineWidth = 1.6;
           for (let sp = 0; sp < 3; sp++) {
             const ang = (sp * 2.05) + (t * 9);
@@ -2423,17 +2567,17 @@ export function createDetail(progress, bridge) {
         }
       }
 
-      const tag = h.state === 'stunned'
-        ? '💫 拍晕中!'
-        : (h.state === 'inspect_door'
-          ? `🚪 查房 ${Math.max(0, h.inspectTimer).toFixed(1)}s`
-          : (h.state === 'chase' ? `🚨 ${h.name}·追击!` : (h.state === 'retreat' ? '离开中…' : `👁️ ${h.name}`)));
+      const tag = h.state === 'attack_door'
+        ? (hittingImmuneSleep ? '🛡️ 砸门无效!' : '💥 正在砸门!')
+        : (h.state === 'chase' ? `🚨 ${h.name}·追击!` : (h.state === 'retreat' ? '离开中…' : `👁️ ${h.name}`));
       drawBadge(ctx, h.x, hsy - 46, tag, {
         bg: h.state === 'chase'
           ? 'rgba(153, 27, 27, 0.95)'
-          : (h.state === 'inspect_door' ? 'rgba(146, 64, 14, 0.95)' : 'rgba(15, 23, 42, 0.90)'),
-        color: h.state === 'chase' || h.state === 'inspect_door' ? '#FEF08A' : '#FCA5A5',
-        border: h.state === 'chase' ? '#EF4444' : (h.state === 'inspect_door' ? '#F59E0B' : '#7F1D1D'),
+          : (h.state === 'attack_door'
+            ? (hittingImmuneSleep ? 'rgba(12, 74, 110, 0.95)' : 'rgba(154, 52, 18, 0.95)')
+            : 'rgba(15, 23, 42, 0.90)'),
+        color: h.state === 'chase' || h.state === 'attack_door' ? '#FEF08A' : '#FCA5A5',
+        border: h.state === 'chase' ? '#EF4444' : (h.state === 'attack_door' ? (hittingImmuneSleep ? '#38BDF8' : '#F97316') : '#7F1D1D'),
         fontSize: 9.8,
         padX: 6,
         h: 18,
@@ -2532,15 +2676,19 @@ export function createDetail(progress, bridge) {
     ctx.fillStyle = '#223654';
     ctx.fillRect(mx, my, mapSz, mapSz);
 
-    // 2. Room Blueprint Boxes: Warm Gold (Safe Bed Room) vs Cool Slate (Empty / Prop Room)
+    // 2. Room Blueprint Boxes: Gold (Reusable Bed), Orange (Single-Use Bed), Slate (Empty / Collapsed / Broken)
     for (let i = 0; i < rooms.length; i++) {
       const rm = rooms[i];
       const rx = mx + rm.c0 * cell;
       const ry = my + rm.r0 * cell;
       const rw = (rm.c1 - rm.c0 + 1) * cell;
       const rh = (rm.r1 - rm.r0 + 1) * cell;
-      if (rm.hasBed) {
-        ctx.fillStyle = 'rgba(251, 191, 36, 0.82)';
+      if (rm.doorBroken) {
+        ctx.fillStyle = 'rgba(127, 29, 29, 0.65)';
+      } else if (rm.hasBed && !rm.bedBroken) {
+        ctx.fillStyle = rm.bedKind === 'single'
+          ? 'rgba(249, 115, 22, 0.85)'
+          : 'rgba(251, 191, 36, 0.88)';
       } else {
         ctx.fillStyle = 'rgba(51, 65, 85, 0.78)';
       }
@@ -2728,25 +2876,26 @@ export function createDetail(progress, bridge) {
     );
 
     const anyChase = hunters.some((hu) => hu.state === 'chase');
+    const anyAttack = hunters.some((hu) => hu.state === 'attack_door');
     const stText = player.sleeping
-      ? '🔒 装睡中'
-      : (anyChase ? '🚨 追击!' : (sonarTimer > 0 ? `📡 ${Math.ceil(sonarTimer)}s` : '🌙 潜行'));
+      ? '🛡️ 装睡回血'
+      : (anyChase ? '🚨 追击!' : (anyAttack ? '💥 砸门!' : '🌙 潜行'));
     drawBadge(ctx, safe.right - 64, hudY, stText, {
       bg: player.sleeping
         ? 'rgba(12, 74, 110, 0.92)'
-        : (anyChase ? 'rgba(153, 27, 27, 0.95)' : (sonarTimer > 0 ? 'rgba(8, 145, 178, 0.92)' : 'rgba(15, 23, 42, 0.92)')),
-      color: player.sleeping ? '#BAE6FD' : (anyChase ? '#FEF08A' : (sonarTimer > 0 ? '#ECFEFF' : '#CBD5E1')),
-      border: player.sleeping ? '#38BDF8' : (anyChase ? '#EF4444' : (sonarTimer > 0 ? '#22D3EE' : '#475569')),
+        : (anyChase ? 'rgba(153, 27, 27, 0.95)' : (anyAttack ? 'rgba(154, 52, 18, 0.95)' : 'rgba(15, 23, 42, 0.92)')),
+      color: player.sleeping ? '#BAE6FD' : (anyChase || anyAttack ? '#FEF08A' : '#CBD5E1'),
+      border: player.sleeping ? '#38BDF8' : (anyChase ? '#EF4444' : (anyAttack ? '#F97316' : '#475569')),
       fontSize: 11,
       h: 26,
       padX: 8,
-      maxWidth: 82,
+      maxWidth: 88,
     });
 
-    // 13x13 Fog-of-War Architectural Minimap
+    // 13x13 Full-Visibility Architectural Minimap
     drawThinWallMinimap(ctx, safe);
 
-    // Close-range / Active-chase offscreen warning arrows (Zero fog spoilers!)
+    // Close-range / Active-chase offscreen warning arrows
     if (gameState === 'playing') {
       drawOffscreenGhostArrows(ctx, w, h, safe);
     }
@@ -2789,11 +2938,15 @@ export function createDetail(progress, bridge) {
       ctx.restore();
     }
 
-    // Floating Bedside Action Pill ONLY appears when standing beside a bed or sleeping (zero wasted bottom hint bar!)
+    // Floating Bedside Action Pill ONLY appears when standing beside an intact bed or sleeping
     const bedsideRoom = findBedsideRoom();
     if (player.sleeping) {
+      const srm = player.sleepRoom;
+      const wakeSub = (srm && srm.bedKind === 'single')
+        ? '一次性床起床即塌 · 拖动屏幕自动开门冲出'
+        : '门已锁稳 · 点击起床后拖向门口自动开门';
       drawPillButton(ctx, actionBtnRect, '起床冲向迷宫出口', {
-        subLabel: '点击或拖动屏幕立即冲出房门',
+        subLabel: wakeSub,
         bg: '#10B981',
         bgBottom: '#047857',
         text: '#FFFFFF',
@@ -2802,13 +2955,16 @@ export function createDetail(progress, bridge) {
         shimmer: t,
       });
     } else if (bedsideRoom) {
-      drawPillButton(ctx, actionBtnRect, `上床装睡 (${bedsideRoom.id}室)`, {
-        subLabel: '点击锁门装睡退鬼（可多次使用）',
-        bg: '#2563EB',
-        bgBottom: '#1E3A8A',
+      const isSingle = bedsideRoom.bedKind === 'single';
+      drawPillButton(ctx, actionBtnRect, `上床装睡 (${bedsideRoom.id}室${isSingle ? '·1次床' : '·反复床'})`, {
+        subLabel: isSingle
+          ? '睡觉修门回血且免伤（起床后床即塌陷）'
+          : '睡觉修门回血且免伤（可反复入睡）',
+        bg: isSingle ? '#EA580C' : '#2563EB',
+        bgBottom: isSingle ? '#9A3412' : '#1E3A8A',
         text: '#FEF08A',
-        border: '#60A5FA',
-        fontSize: 16.5,
+        border: isSingle ? '#FDBA74' : '#60A5FA',
+        fontSize: 15.8,
         shimmer: t,
       });
     }
@@ -2816,20 +2972,11 @@ export function createDetail(progress, bridge) {
 
   function buildEndingInfo() {
     if (gameState === 'won') {
-      if (usedFishSlap) {
-        return {
-          title: '🐟 结局：咸鱼反杀·惊魂破局者!',
-          badge: `${brokeRecord ? '🏆 刷新最快纪录 · ' : ''}最佳 ${bestTimeSec.toFixed(2)}s · 骗退猛鬼 ${foolCount} 次`,
-          subtitle: '隐藏台词：「谁说逃生蛋只会装睡？这尾咸鱼专治查房！」',
-          img: assets.getEggy('yellow', 'pose'),
-          accent: '#FACC15',
-        };
-      }
       if (foolCount >= 2) {
         return {
           title: '🛏️ 结局：戏精睡神·瞒天过海!',
           badge: `${brokeRecord ? '🏆 刷新最快纪录 · ' : ''}最佳 ${bestTimeSec.toFixed(2)}s · 装睡退鬼 ${foolCount} 次`,
-          subtitle: '隐藏台词：「只要我铁门锁得够快，追捕者就拿我没办法！」',
+          subtitle: '隐藏台词：「进房自动锁门再上床回血，猛鬼拿我铁门毫无办法！」',
           img: assets.getEggy('green', 'sleep'),
           accent: '#38BDF8',
         };
@@ -2837,7 +2984,7 @@ export function createDetail(progress, bridge) {
       return {
         title: elapsedSec <= 20 ? '👑 结局：猛鬼宿舍闪电逃生王!' : '🚪 结局：冲出宿舍·重见黎明!',
         badge: `${brokeRecord ? '🏆 新纪录! ' : ''}最佳纪录 ${(bestTimeSec || elapsedSec).toFixed(2)}s · 装睡退鬼 ${foolCount} 次`,
-        subtitle: '隐藏台词：「摸清薄墙迷宫路线，午夜猛鬼也拦不住本蛋！」',
+        subtitle: '隐藏台词：「巧用反复床与一次性床修门躲鬼，午夜猛鬼也拦不住本蛋！」',
         img: assets.getEggy('green', 'happy'),
         accent: '#34D399',
       };
@@ -2846,7 +2993,7 @@ export function createDetail(progress, bridge) {
     return {
       title: `🌙 结局：被【${caughtByName}】抓获!`,
       badge: `存活 ${elapsedSec.toFixed(2)}s · 装睡骗退猛鬼 ${foolCount} 次`,
-      subtitle: '隐藏台词：「嘘……下次被盯上先隔墙拐弯进【有床】寝室锁门睡觉！」',
+      subtitle: '隐藏台词：「嘘……进房自动锁门，快上床装睡就能回门血且免伤退鬼！」',
       img: assets.getHunter(caughtById),
       accent: '#EF4444',
     };

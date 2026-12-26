@@ -2,7 +2,6 @@ import { createAudio } from '../../../shared/audio.js';
 import { createAssetBank } from '../../../shared/assets.js';
 import {
   createJuice,
-  drawBadge,
   drawCachedBg,
   drawFeedFingerCue,
   drawPillButton,
@@ -13,28 +12,32 @@ import {
 } from '../../../shared/canvas-ui.js';
 import { ensureMarketAudio } from '../market-audio.js';
 
-// Crisp Daylight Financial White A-Share Palette (红涨绿跌 · 同花顺/东方财富亮盘风)
+// High-Impact Daylight A-Share Palette (左红暴涨 · 右绿跳水 · 大字号一眼吸睛)
 const UP_RED = '#E62E3D';
 const UP_RED_DEEP = '#B91C1C';
 const DOWN_GREEN = '#00A86B';
 const DOWN_GREEN_DEEP = '#047857';
-const VWAP_AMBER = '#E68A00';
 const GOLD = '#F59E0B';
+const GOLD_DEEP = '#B45309';
 const GOLD_LIGHT = '#FEF08A';
-const MA10_BLUE = '#2563EB';
 const INK_DARK = '#0F172A';
-const SLATE_MUTED = '#64748B';
-const CARD_BORDER = '#DCE3EE';
+const SLATE_MUTED = '#475569';
+const CARD_BORDER = '#CBD5E1';
+
+const PREV_CLOSE = 24.20;
+const DAY_MINUTES = 240; // 09:30 -> 15:00 single-day A-share session
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
 
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
 function formatMoney(val) {
-  const fixed = Math.max(0, val).toFixed(2);
-  const parts = fixed.split('.');
-  parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return `${parts[0]}.${parts[1]}`;
+  const fixed = Math.max(0, val).toFixed(0);
+  return fixed.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 
 function drawDashedLine(ctx, x0, y0, x1, y1, dash = 5, gap = 4) {
@@ -51,6 +54,66 @@ function drawDashedLine(ctx, x0, y0, x1, y1, dash = 5, gap = 4) {
     ctx.lineTo(x0 + ux * e, y0 + uy * e);
   }
   ctx.stroke();
+}
+
+/**
+ * Handcrafted dramatic 1-day intraday "A-Shape" (A字形):
+ * - Left half (09:30 -> 11:30, 0..120m): Blazing RED surge from -0.8% straight up to +9.88% peak!
+ * - Right half (13:00 -> 15:00, 120..240m): Dramatic GREEN waterfall plunge from +9.88% down to -7.65%!
+ */
+function buildSingleDayAShape() {
+  // Keyframes: [minute, pctChange]
+  const anchors = [
+    [0, -0.80],
+    [14, 0.45],
+    [26, 2.35],
+    [38, 1.55],
+    [54, 4.60],
+    [68, 3.85],
+    [84, 7.15],
+    [98, 6.40],
+    [110, 8.95],
+    [120, 9.88], // Iconic A-Shape Peak at 11:30!
+    [130, 7.40],
+    [142, 5.10],
+    [152, 6.25], // Brief dead-cat bounce
+    [168, 2.45],
+    [182, -0.35],
+    [194, 0.55],
+    [210, -3.55],
+    [224, -5.85],
+    [232, -5.20],
+    [240, -7.65], // Iconic Green Waterfall Close at 15:00!
+  ];
+
+  const samples = [];
+  const stepMin = 2;
+  let aIdx = 0;
+  for (let m = 0; m <= DAY_MINUTES; m += stepMin) {
+    while (aIdx < anchors.length - 2 && anchors[aIdx + 1][0] < m) aIdx++;
+    const [m0, p0] = anchors[aIdx];
+    const [m1, p1] = anchors[aIdx + 1];
+    const f = m1 > m0 ? (m - m0) / (m1 - m0) : 0;
+    const basePct = lerp(p0, p1, f);
+    // Crisp realistic micro-tick jaggedness (zero on exact endpoints & apex)
+    const micro = (m === 0 || m === 120 || m === 240)
+      ? 0
+      : Math.sin(m * 0.92) * 0.16 + Math.cos(m * 1.65) * 0.10;
+    const pct = clamp(basePct + micro, -8.5, 9.95);
+    const price = PREV_CLOSE * (1 + pct / 100);
+    // Volume spikes strongly near breakout surge, apex top, and crash breakdown
+    const apexBoost = Math.exp(-Math.pow((m - 120) / 26, 2)) * 0.52;
+    const endBoost = m > 195 ? 0.32 : 0;
+    const vol = clamp(0.24 + Math.abs(Math.sin(m * 0.27)) * 0.34 + apexBoost + endBoost, 0.18, 1.0);
+    samples.push({
+      min: m,
+      pct,
+      price,
+      vol,
+      side: m <= 120 ? 'red' : 'green',
+    });
+  }
+  return samples;
 }
 
 export function createFeed(progress, bridge) {
@@ -76,96 +139,63 @@ export function createFeed(progress, bridge) {
     }, 260);
   }
 
+  const curve = buildSingleDayAShape();
+  const apexIdx = 60; // minute 120 (+9.88%)
+
   let viewW = 390;
   let viewH = 844;
   let t = 0;
   let taps = 0;
   let entering = false;
-  let ctaRect = { x: 65, y: 610, w: 260, h: 62 };
+  let ctaRect = { x: 55, y: 610, w: 280, h: 64 };
   let cachedLayout = null;
   let cachedLayoutKey = '';
 
-  const dailySeries = [
-    { o: 20.6, h: 21.1, l: 20.3, c: 20.9, v: 0.45 },
-    { o: 20.9, h: 21.5, l: 20.7, c: 21.4, v: 0.58 },
-    { o: 21.4, h: 21.7, l: 20.9, c: 21.1, v: 0.40 },
-    { o: 21.1, h: 21.8, l: 21.0, c: 21.6, v: 0.52 },
-    { o: 21.6, h: 22.4, l: 21.5, c: 22.2, v: 0.72 },
-    { o: 22.2, h: 22.6, l: 21.8, c: 21.9, v: 0.46 },
-    { o: 21.9, h: 22.3, l: 21.5, c: 21.7, v: 0.38 },
-    { o: 21.7, h: 22.6, l: 21.6, c: 22.5, v: 0.68 },
-    { o: 22.5, h: 23.3, l: 22.4, c: 23.1, v: 0.82 },
-    { o: 23.1, h: 23.6, l: 22.8, c: 23.4, v: 0.64 },
-    { o: 23.4, h: 23.7, l: 22.9, c: 23.1, v: 0.44 },
-    { o: 23.1, h: 24.0, l: 23.0, c: 23.8, v: 0.76 },
-    { o: 23.8, h: 24.4, l: 23.6, c: 24.2, v: 0.84 },
+  // Start cursor right near the red surge top so first glance screams "冲板逃顶!"
+  let cursorMin = 104;
+  let eggyBounce = 0;
+  let targetEquity = 1000;
+  let displayEquity = 1000;
+  const pins = [
+    { min: 26, type: 'B', tag: '买点' },
+    { min: 120, type: 'S', tag: '逃顶!' },
   ];
 
-  const PREV_CLOSE = 24.20;
-  const DAY_MINUTES = 240;
-  const liveDayCandle = { o: PREV_CLOSE * 0.992, h: PREV_CLOSE * 1.01, l: PREV_CLOSE * 0.98, c: PREV_CLOSE, v: 0.78, live: true };
-  const allDays = [...dailySeries, liveDayCandle];
-  const points = [];
-  const pins = [];
-  let dayMin = 0;
-  let curPrice = PREV_CLOSE;
-  let curVwap = PREV_CLOSE;
-  let cumPV = PREV_CLOSE;
-  let cumV = 1;
-  let vel = 0.0005;
-  let boostImpulse = 0;
-  let eggyBounce = 0;
-  let targetEquity = 1000.0;
-  let displayEquity = 1000.0;
-
-  function seedIntraday() {
-    points.length = 0;
-    pins.length = 0;
-    dayMin = 0;
-    curPrice = PREV_CLOSE * 0.992;
-    curVwap = curPrice;
-    cumPV = curPrice;
-    cumV = 1;
-    points.push({ min: 0, price: curPrice, vwap: curVwap });
-
-    const waveScript = [
-      -0.0012, -0.0010, -0.0004, 0.0009, 0.0015, 0.0012, -0.0005, -0.0003,
-      0.0012, 0.0016, 0.0009, -0.0004, 0.0011, 0.0013,
-    ];
-    for (let i = 1; i <= 88; i++) {
-      dayMin = i;
-      const wv = waveScript[Math.floor(i / 7) % waveScript.length];
-      curPrice = clamp(curPrice * (1 + wv * 0.62), PREV_CLOSE * 0.93, PREV_CLOSE * 1.09);
-      const vol = 1 + Math.abs(wv) * 420;
-      cumV += vol;
-      cumPV += curPrice * vol;
-      curVwap = cumPV / cumV;
-      points.push({ min: dayMin, price: curPrice, vwap: curVwap });
-    }
-    const dipPt = points[22];
-    if (dipPt) pins.push({ min: dipPt.min, price: dipPt.price, type: 'B', tag: '' });
+  function sampleAtMinute(m) {
+    const clampedM = clamp(m, 0, DAY_MINUTES);
+    const exact = clampedM / 2;
+    const i0 = Math.floor(exact);
+    const i1 = Math.min(curve.length - 1, i0 + 1);
+    const f = exact - i0;
+    const s0 = curve[i0];
+    const s1 = curve[i1];
+    return {
+      min: clampedM,
+      pct: lerp(s0.pct, s1.pct, f),
+      price: lerp(s0.price, s1.price, f),
+      side: clampedM <= 120 ? 'red' : 'green',
+    };
   }
-  seedIntraday();
 
   function getLayout(w, h) {
     const safe = bridge.getSafeRect();
     const key = `${Math.round(w)}|${Math.round(h)}|${Math.round(safe.top)}|${Math.round(safe.bottom)}`;
     if (cachedLayout && cachedLayoutKey === key) return cachedLayout;
     const cx = w * 0.5;
-    const ctaH = 62;
-    const idealCtaY = Math.round(h * 0.78 - ctaH * 0.5);
+    const ctaH = 64;
+    const idealCtaY = Math.round(h * 0.80 - ctaH * 0.5);
     const ctaY = Math.round(Math.min(safe.bottom - ctaH - 8, idealCtaY));
-    const safeCtaW = bridge.getSymSafeWidth(ctaY + ctaH * 0.5, 16);
-    const bw = Math.min(268, Math.max(184, safeCtaW - 8));
+    const safeCtaW = bridge.getSymSafeWidth(ctaY + ctaH * 0.5, 12);
+    const bw = Math.min(286, Math.max(198, safeCtaW - 4));
     ctaRect = { x: Math.round(cx - bw * 0.5), y: ctaY, w: bw, h: ctaH };
 
-    const titleY = safe.top + 22;
-    const assetY = safe.top + 56;
-    const stockY = safe.top + 82;
-    const chartTop = stockY + 18;
-    const chartBot = ctaRect.y - 18;
+    const titleY = safe.top + 26;
+    const hookY = safe.top + 66;
+    const cardTop = hookY + 24;
+    const cardBot = ctaRect.y - 16;
+
     cachedLayoutKey = key;
-    cachedLayout = { safe, cx, titleY, assetY, stockY, chartTop, chartBot };
+    cachedLayout = { safe, cx, titleY, hookY, cardTop, cardBot };
     return cachedLayout;
   }
 
@@ -180,25 +210,14 @@ export function createFeed(progress, bridge) {
     update(dt) {
       t += dt;
       displayEquity += (targetEquity - displayEquity) * (1 - Math.exp(-9 * dt));
-      if (eggyBounce > 0) eggyBounce = Math.max(0, eggyBounce - dt * 4);
-      if (boostImpulse > 0) boostImpulse = Math.max(0, boostImpulse - dt * 2.2);
+      if (eggyBounce > 0) eggyBounce = Math.max(0, eggyBounce - dt * 4.2);
 
-      const dMin = dt * 9.0;
-      dayMin += dMin;
-      if (dayMin >= DAY_MINUTES - 4) {
-        seedIntraday();
-      } else {
-        const wave = Math.sin(t * 1.45) * 0.00075 + Math.cos(t * 0.8) * 0.0005 + boostImpulse * 0.0036;
-        vel += (wave - vel) * (1 - Math.exp(-3.4 * dt));
-        curPrice = clamp(curPrice * (1 + vel * dMin * 1.35), PREV_CLOSE * 0.92, PREV_CLOSE * 1.095);
-        const vol = (1 + Math.abs(vel) * 350) * dMin;
-        cumV += vol;
-        cumPV += curPrice * vol;
-        curVwap = cumPV / cumV;
-        const last = points[points.length - 1];
-        if (!last || dayMin - last.min >= 1.2) {
-          points.push({ min: dayMin, price: curPrice, vwap: curVwap });
-        }
+      // Smoothly surf across the 1-day A-shape (slightly faster through slopes, dramatic pause near top)
+      const nearApex = Math.abs(cursorMin - 120) < 14;
+      const speed = nearApex ? 15.5 : 26.0;
+      cursorMin += dt * speed;
+      if (cursorMin > DAY_MINUTES) {
+        cursorMin -= DAY_MINUTES;
       }
 
       juice.update(dt);
@@ -213,409 +232,464 @@ export function createFeed(progress, bridge) {
         if (entering) return;
         entering = true;
         try { if (typeof dy !== 'undefined' && typeof dy.vibrateShort === 'function') dy.vibrateShort({}); } catch (_) {}
-        marketAudio.playSfx('win', 0.82, 1.06);
+        marketAudio.playSfx('win', 0.85, 1.06);
         bridge.enterDetail();
         setTimeout(() => { entering = false; }, 600);
         return;
       }
 
-      marketAudio.ensureBgm(0.40);
+      marketAudio.ensureBgm(0.42);
       taps++;
       progress.feedTaps = taps;
-      const deltaGain = 188 + taps * 96;
-      targetEquity += deltaGain;
-      boostImpulse = 1.0;
       eggyBounce = 1.0;
-      const isSellCash = taps % 2 === 0;
+
+      const live = sampleAtMinute(cursorMin);
+      const isLeftRed = live.min <= 125;
+      const deltaGain = isLeftRed ? (260 + taps * 95) : (180 + taps * 70);
+      targetEquity += deltaGain;
+
       pins.push({
-        min: dayMin,
-        price: curPrice,
-        type: isSellCash ? 'S' : 'B',
-        tag: isSellCash ? `+¥${deltaGain}` : '',
+        min: live.min,
+        type: isLeftRed ? 'S' : 'B',
+        tag: isLeftRed ? `+¥${deltaGain}` : '抄底!',
       });
-      if (pins.length > 8) pins.shift();
+      if (pins.length > 5) pins.shift();
 
       try { if (typeof dy !== 'undefined' && typeof dy.vibrateShort === 'function') dy.vibrateShort({}); } catch (_) {}
-      if (isSellCash) {
-        marketAudio.playSfx('win', 0.88, 1.05 + Math.min(0.24, taps * 0.04));
+      if (isLeftRed) {
+        marketAudio.playSfx('win', 0.90, 1.06 + Math.min(0.22, taps * 0.04));
       } else {
-        marketAudio.playSfx('buy', 0.86, 1.02 + Math.min(0.16, taps * 0.025));
+        marketAudio.playSfx('buy', 0.88, 1.03 + Math.min(0.16, taps * 0.03));
       }
-      juice.punch(6, 0, -1, 0.014);
-      juice.ring(m.cx, (m.chartTop + m.chartBot) * 0.42, 72, isSellCash ? GOLD : UP_RED);
-      juice.burst(m.cx, (m.chartTop + m.chartBot) * 0.42, 14, [UP_RED, GOLD, '#FDE047', '#FFFFFF'], 220, 5.5);
+
+      const burstY = (m.cardTop + m.cardBot) * 0.45;
+      juice.punch(6, 0, -1, 0.015);
+      juice.ring(m.cx, burstY, 78, isLeftRed ? UP_RED : DOWN_GREEN);
+      juice.burst(
+        m.cx,
+        burstY,
+        16,
+        isLeftRed ? [UP_RED, GOLD, '#FDE047', '#FFFFFF'] : [DOWN_GREEN, '#34D399', GOLD_LIGHT, '#FFFFFF'],
+        235,
+        6.0,
+      );
       juice.floatText(
         m.cx,
-        m.chartTop + 26,
-        isSellCash ? `💰 卖出赚钱落袋 +¥${deltaGain}!` : `🚀 买入加仓易中天 · 正赚 +¥${Math.round(targetEquity - 1000)}!`,
+        m.cardTop + (m.cardBot - m.cardTop) * 0.62,
+        isLeftRed ? `💰 精准逃顶 +¥${deltaGain}!` : `🚀 低位抄底! 资产 ¥${formatMoney(targetEquity)}`,
         GOLD_LIGHT,
-        17.0,
+        19.5,
       );
     },
     draw(ctx, w, h) {
       viewW = w;
       viewH = h;
       const m = getLayout(w, h);
-      // Crisp Daylight Porcelain-White Financial Terminal Backdrop!
-      drawCachedBg(ctx, w, h, '#F1F5F9', '#E6EDF5', '#EDF2F7');
+      // Clean Daylight Porcelain White Trading Stage
+      drawCachedBg(ctx, w, h, '#F8FAFC', '#EDF2F7', '#E2E8F0');
 
       ctx.save();
       juice.applyShake(ctx, w, h);
 
-      const headMaxW = bridge.getSymSafeWidth(m.titleY, 16);
-      fillFittedText(ctx, '蛋仔炒股王：1000块闯大A', m.cx, m.titleY, headMaxW, 24, {
+      // 1) GIANT HIGH-IMPACT TITLE
+      const headMaxW = bridge.getSymSafeWidth(m.titleY, 10);
+      fillFittedText(ctx, '蛋仔炒股王', m.cx, m.titleY, headMaxW, 33, {
         weight: 900,
         color: INK_DARK,
         strokeColor: '#FFFFFF',
-        strokeWidth: 6.5,
+        strokeWidth: 7.5,
+        minSize: 24,
+      });
+
+      // 2) GIANT EYE-CATCHING HOOK BANNER
+      const profit = Math.round(targetEquity - 1000);
+      const hookW = Math.min(286, bridge.getSymSafeWidth(m.hookY, 10));
+      const hookH = 36;
+      const hookX = Math.round(m.cx - hookW * 0.5);
+      const hookY = Math.round(m.hookY - hookH * 0.5);
+
+      ctx.fillStyle = taps > 0 ? '#FEF2F2' : '#FFF7ED';
+      roundRectPath(ctx, hookX, hookY, hookW, hookH, 18);
+      ctx.fill();
+      ctx.strokeStyle = UP_RED;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      fillFittedText(
+        ctx,
+        taps > 0
+          ? `🔥 已落袋 +¥${formatMoney(profit)} · 总资产 ¥${formatMoney(displayEquity)}`
+          : '1000元闯大A · 你能逃顶吗?',
+        m.cx,
+        m.hookY + 1,
+        hookW - 18,
+        18.5,
+        {
+          weight: 900,
+          color: UP_RED_DEEP,
+          minSize: 13.5,
+        },
+      );
+
+      // 3) ONE SINGLE GIANT 1-DAY A-SHAPE K-LINE CARD (ZERO MULTI-DAY PANE!)
+      const cardSymW = bridge.getSymSafeWidth((m.cardTop + m.cardBot) * 0.5, 10);
+      const cardW = Math.max(210, cardSymW);
+      const cardL = Math.round(m.cx - cardW * 0.5);
+      const cardR = cardL + cardW;
+      const cardH = Math.max(240, m.cardBot - m.cardTop);
+
+      // Soft elevated card shadow
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.08)';
+      roundRectPath(ctx, cardL + 2, m.cardTop + 5, cardW, cardH, 16);
+      ctx.fill();
+
+      // Pure crisp white brokerage card
+      ctx.fillStyle = '#FFFFFF';
+      roundRectPath(ctx, cardL, m.cardTop, cardW, cardH, 16);
+      ctx.fill();
+      ctx.strokeStyle = CARD_BORDER;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Card Top Ticker Row: Giant Stock Name "易中天" + Giant Live % Change
+      const live = sampleAtMinute(cursorMin);
+      const isUp = live.pct >= 0;
+      const liveCol = isUp ? UP_RED : DOWN_GREEN;
+      const liveDeep = isUp ? UP_RED_DEEP : DOWN_GREEN_DEEP;
+      const hdrY = m.cardTop + 26;
+
+      // Left: Stock Name + "今日分时" pill
+      fillFittedText(ctx, '易中天', cardL + 14, hdrY, 84, 23, {
+        align: 'left',
+        weight: 900,
+        color: INK_DARK,
         minSize: 17,
       });
-
-      const profit = Math.round(targetEquity - 1000);
-      const assetStr = taps > 0
-        ? `总盈亏 +¥${profit} · 总资产 ¥${formatMoney(displayEquity)}`
-        : '总盈亏 +¥0.00 · 初始本金 ¥1,000';
-      drawBadge(ctx, m.cx, m.assetY, assetStr, {
-        bg: '#FFFFFF',
-        color: taps > 0 ? UP_RED_DEEP : INK_DARK,
-        border: taps > 0 ? UP_RED : '#CBD5E1',
-        fontSize: 14.0,
-        padX: 14,
-        h: 31,
-        maxWidth: bridge.getSymSafeWidth(m.assetY, 14),
+      const tagX = cardL + 84;
+      ctx.fillStyle = '#F1F5F9';
+      roundRectPath(ctx, tagX, hdrY - 10.5, 58, 21, 6);
+      ctx.fill();
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      fillFittedText(ctx, '今日分时', tagX + 29, hdrY + 0.5, 52, 11.5, {
+        weight: 800,
+        color: SLATE_MUTED,
       });
 
-      const dayPct = ((curPrice - PREV_CLOSE) / PREV_CLOSE) * 100;
-      const isUp = curPrice >= PREV_CLOSE;
-      const col = isUp ? UP_RED : DOWN_GREEN;
-      const deepCol = isUp ? UP_RED_DEEP : DOWN_GREEN_DEEP;
-      const qPillW = Math.min(258, bridge.getSymSafeWidth(m.stockY, 16));
-      const qPillX = Math.round(m.cx - qPillW * 0.5);
-      ctx.fillStyle = '#FFFFFF';
-      roundRectPath(ctx, qPillX, m.stockY - 12, qPillW, 24, 12);
-      ctx.fill();
-      ctx.strokeStyle = isUp ? 'rgba(230, 46, 61, 0.28)' : 'rgba(0, 168, 107, 0.28)';
-      ctx.lineWidth = 1.1;
-      ctx.stroke();
-      const dotPulse = 0.55 + Math.sin(t * 6.0) * 0.45;
-      ctx.fillStyle = col;
-      ctx.globalAlpha = dotPulse * 0.30;
+      // Right: Giant Live Percentage (blazing RED or vivid GREEN!)
+      const pctStr = `${live.pct >= 0 ? '+' : ''}${live.pct.toFixed(2)}%`;
+      fillFittedText(ctx, pctStr, cardR - 12, hdrY, cardW - 156, 24, {
+        align: 'right',
+        weight: 900,
+        color: liveCol,
+        minSize: 16,
+      });
+
+      // Subtle divider beneath header
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.arc(qPillX + 13, m.stockY, 5.5, 0, Math.PI * 2);
+      ctx.moveTo(cardL + 10, m.cardTop + 47);
+      ctx.lineTo(cardR - 10, m.cardTop + 47);
+      ctx.stroke();
+
+      // Plot Coordinate System (generous full-card height!)
+      const plotL = cardL + 12;
+      const plotR = cardR - 12;
+      const plotW = plotR - plotL;
+      const plotT = m.cardTop + 82; // room for giant Apex badge above the peak!
+      const volH = 26;
+      const plotB = m.cardBot - 24 - volH;
+      const plotH = Math.max(120, plotB - plotT);
+      const midX = plotL + plotW * 0.5;
+
+      const minPct = -8.6;
+      const maxPct = 10.6;
+      const minToX = (minVal) => plotL + clamp(minVal / DAY_MINUTES, 0, 1) * plotW;
+      const pctToY = (pctVal) => clamp(
+        plotB - ((pctVal - minPct) / (maxPct - minPct)) * plotH,
+        plotT,
+        plotB,
+      );
+      const yZero = pctToY(0);
+
+      // Left RED / Right GREEN Split Background Tints (instant visual A-shape duality!)
+      ctx.fillStyle = 'rgba(230, 46, 61, 0.055)';
+      ctx.fillRect(plotL, m.cardTop + 48, midX - plotL, plotB + volH - (m.cardTop + 48));
+      ctx.fillStyle = 'rgba(0, 168, 107, 0.055)';
+      ctx.fillRect(midX, m.cardTop + 48, plotR - midX, plotB + volH - (m.cardTop + 48));
+
+      // Subtle horizontal grid + bold 0.00% prev-close reference line
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+      ctx.lineWidth = 1;
+      for (const gPct of [5, -5]) {
+        const gy = pctToY(gPct);
+        ctx.beginPath();
+        ctx.moveTo(plotL, gy);
+        ctx.lineTo(plotR, gy);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(71, 85, 105, 0.45)';
+      ctx.lineWidth = 1.3;
+      drawDashedLine(ctx, plotL, yZero, plotR, yZero, 5, 4);
+
+      // Vertical 11:30 Apex Meridian Line
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.42)';
+      ctx.lineWidth = 1.3;
+      drawDashedLine(ctx, midX, plotT - 6, midX, plotB + volH, 4, 4);
+
+      // Intraday Volume Bars (Left RED bars, Right GREEN bars!)
+      const volBaseY = plotB + volH;
+      const barStep = plotW / curve.length;
+      const barW = Math.max(1.5, barStep * 0.72);
+      for (let i = 0; i < curve.length; i += 2) {
+        const ptC = curve[i];
+        const bx = minToX(ptC.min);
+        const bh = Math.max(3, ptC.vol * (volH - 3));
+        ctx.fillStyle = ptC.side === 'red' ? 'rgba(230, 46, 61, 0.34)' : 'rgba(0, 168, 107, 0.34)';
+        ctx.fillRect(bx - barW * 0.5, volBaseY - bh, barW, bh);
+      }
+
+      // === LEFT HALF OF A-SHAPE: BLAZING RED SURGE (09:30 -> 11:30) ===
+      ctx.save();
+      ctx.fillStyle = 'rgba(230, 46, 61, 0.19)';
+      ctx.beginPath();
+      ctx.moveTo(minToX(curve[0].min), plotB);
+      for (let i = 0; i <= apexIdx; i++) {
+        ctx.lineTo(minToX(curve[i].min), pctToY(curve[i].pct));
+      }
+      ctx.lineTo(midX, plotB);
+      ctx.closePath();
+      ctx.fill();
+
+      // Red Glow Under-Stroke
+      ctx.strokeStyle = 'rgba(230, 46, 61, 0.28)';
+      ctx.lineWidth = 9.5;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let i = 0; i <= apexIdx; i++) {
+        const px = minToX(curve[i].min);
+        const py = pctToY(curve[i].pct);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+
+      // Crisp Bold Red A-Left Leg
+      ctx.strokeStyle = UP_RED;
+      ctx.lineWidth = 4.2;
+      ctx.stroke();
+      ctx.restore();
+
+      // === RIGHT HALF OF A-SHAPE: VIVID GREEN WATERFALL PLUNGE (11:30 -> 15:00) ===
+      ctx.save();
+      ctx.fillStyle = 'rgba(0, 168, 107, 0.19)';
+      ctx.beginPath();
+      ctx.moveTo(midX, plotB);
+      for (let i = apexIdx; i < curve.length; i++) {
+        ctx.lineTo(minToX(curve[i].min), pctToY(curve[i].pct));
+      }
+      ctx.lineTo(plotR, plotB);
+      ctx.closePath();
+      ctx.fill();
+
+      // Green Glow Under-Stroke
+      ctx.strokeStyle = 'rgba(0, 168, 107, 0.26)';
+      ctx.lineWidth = 9.5;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let i = apexIdx; i < curve.length; i++) {
+        const px = minToX(curve[i].min);
+        const py = pctToY(curve[i].pct);
+        if (i === apexIdx) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+
+      // Crisp Bold Green A-Right Leg
+      ctx.strokeStyle = DOWN_GREEN;
+      ctx.lineWidth = 4.2;
+      ctx.stroke();
+      ctx.restore();
+
+      // === GIANT CALLOUT LABELS ON THE A-SHAPE ===
+      const apexPt = curve[apexIdx];
+      const apexX = minToX(apexPt.min);
+      const apexY = pctToY(apexPt.pct);
+
+      // Pulsing Apex Gold Ring + Giant "最高 +9.88% · 卖不卖?!" Pill
+      const apexPulse = 1 + Math.sin(t * 6.2) * 0.16;
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.28)';
+      ctx.beginPath();
+      ctx.arc(apexX, apexY, 11 * apexPulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = GOLD;
+      ctx.beginPath();
+      ctx.arc(apexX, apexY, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      const apexBadgeW = Math.min(plotW - 8, 184);
+      const apexBadgeY = m.cardTop + 63;
+      ctx.fillStyle = '#FEF3C7';
+      roundRectPath(ctx, apexX - apexBadgeW * 0.5, apexBadgeY - 12.5, apexBadgeW, 25, 12.5);
+      ctx.fill();
+      ctx.strokeStyle = GOLD;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      fillFittedText(ctx, '⚡山顶 +9.88% · 卖不卖?!', apexX, apexBadgeY + 0.5, apexBadgeW - 14, 13.5, {
+        weight: 900,
+        color: GOLD_DEEP,
+        minSize: 11,
+      });
+
+      // GIANT LEFT (RED) CALLOUT inside left quadrant
+      const leftLabelX = plotL + plotW * 0.24;
+      const leftLabelY = plotT + plotH * 0.24;
+      fillFittedText(ctx, '暴涨', leftLabelX, leftLabelY, plotW * 0.42, 26, {
+        weight: 900,
+        color: UP_RED,
+        strokeColor: '#FFFFFF',
+        strokeWidth: 6.5,
+        minSize: 19,
+      });
+      fillFittedText(ctx, '+9.88%', leftLabelX, leftLabelY + 24, plotW * 0.42, 18.5, {
+        weight: 900,
+        color: UP_RED_DEEP,
+        strokeColor: '#FFFFFF',
+        strokeWidth: 5.0,
+        minSize: 14,
+      });
+
+      // GIANT RIGHT (GREEN) CALLOUT inside right quadrant
+      const rightLabelX = plotL + plotW * 0.76;
+      const rightLabelY = plotT + plotH * 0.24;
+      fillFittedText(ctx, '跳水', rightLabelX, rightLabelY, plotW * 0.42, 26, {
+        weight: 900,
+        color: DOWN_GREEN,
+        strokeColor: '#FFFFFF',
+        strokeWidth: 6.5,
+        minSize: 19,
+      });
+      fillFittedText(ctx, '-7.65%', rightLabelX, rightLabelY + 24, plotW * 0.42, 18.5, {
+        weight: 900,
+        color: DOWN_GREEN_DEEP,
+        strokeColor: '#FFFFFF',
+        strokeWidth: 5.0,
+        minSize: 14,
+      });
+
+      // Trade Pins (B / S markers)
+      for (let i = 0; i < pins.length; i++) {
+        const pInfo = pins[i];
+        const sPt = sampleAtMinute(pInfo.min);
+        const px = minToX(sPt.min);
+        const py = pctToY(sPt.pct);
+        const isSell = pInfo.type === 'S';
+        ctx.fillStyle = isSell ? '#D97706' : UP_RED;
+        ctx.beginPath();
+        ctx.arc(px, py, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        fillFittedText(ctx, isSell ? '卖' : '买', px, py + 0.5, 12, 9.5, { weight: 900, color: '#FFFFFF' });
+      }
+
+      // === LIVE CURVE-RIDING EGGY SURFING THE A-SHAPE ===
+      const liveX = minToX(live.min);
+      const liveY = pctToY(live.pct);
+      const prevSample = sampleAtMinute(Math.max(0, live.min - 8));
+      const prevX = minToX(prevSample.min);
+      const prevY = pctToY(prevSample.pct);
+      const slopeAng = Math.atan2(liveY - prevY, Math.max(4, liveX - prevX));
+
+      const eggVariants = [
+        assets.getEggy('red', Math.floor(t * 11) % 2 === 0 ? 'run1' : 'run2'),
+        assets.getEggy('red', 'cheer'),
+        assets.getEggy('green', 'happy'),
+        assets.getEggy('pink', 'pose'),
+      ];
+      const eggImg = taps > 0 ? eggVariants[taps % eggVariants.length] : eggVariants[0];
+      const bounceOff = 14 + Math.sin(t * 6.5) * 2.5 + Math.sin(eggyBounce * Math.PI) * 10;
+      const ex = clamp(liveX, plotL + 22, plotR - 22);
+      const ey = clamp(liveY - bounceOff, plotT + 8, plotB - 14);
+
+      // Surfboard right on the K-line
+      ctx.save();
+      ctx.translate(liveX, liveY);
+      ctx.rotate(clamp(slopeAng, -0.65, 0.65));
+      ctx.fillStyle = live.side === 'red' ? GOLD : DOWN_GREEN;
+      roundRectPath(ctx, -13, -3.5, 26, 7, 3.5);
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.restore();
+
+      // Eggy glow & sprite
+      ctx.fillStyle = live.side === 'red' ? 'rgba(230, 46, 61, 0.22)' : 'rgba(0, 168, 107, 0.22)';
+      ctx.beginPath();
+      ctx.arc(ex, ey + 2, 20, 0, Math.PI * 2);
+      ctx.fill();
+      drawSprite(ctx, eggImg, ex, ey, 42, 42, {
+        shadow: true,
+        rot: clamp(slopeAng * 0.55, -0.35, 0.35),
+      });
+
+      // Live Price Dot
+      ctx.fillStyle = liveCol;
+      ctx.globalAlpha = 0.28;
+      ctx.beginPath();
+      ctx.arc(liveX, liveY, 10 + Math.sin(t * 8) * 2, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
       ctx.beginPath();
-      ctx.arc(qPillX + 13, m.stockY, 2.8, 0, Math.PI * 2);
+      ctx.arc(liveX, liveY, 5.2, 0, Math.PI * 2);
       ctx.fill();
-      fillFittedText(
-        ctx,
-        `易中天 SH600888 · ${curPrice.toFixed(2)} ${dayPct >= 0 ? '+' : ''}${dayPct.toFixed(2)}%`,
-        m.cx + 6,
-        m.stockY + 0.5,
-        qPillW - 24,
-        12.4,
-        { weight: 900, color: deepCol },
-      );
-
-      // Dual-Pane Elevated White Brokerage Cards
-      const plotSymW = bridge.getSymSafeWidth((m.chartTop + m.chartBot) * 0.5, 16);
-      const plotL = Math.round(m.cx - plotSymW * 0.5) + 8;
-      const plotR = Math.round(m.cx + plotSymW * 0.5) - 8;
-      const plotW = Math.max(160, plotR - plotL);
-      const totalH = Math.max(170, m.chartBot - m.chartTop);
-      const splitY = m.chartTop + Math.round(totalH * 0.56);
-
-      // Soft shadows & crisp white cards
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.05)';
-      roundRectPath(ctx, plotL - 5, m.chartTop + 2, plotW + 12, splitY - m.chartTop - 3, 11);
-      ctx.fill();
-      roundRectPath(ctx, plotL - 5, splitY + 5, plotW + 12, m.chartBot - splitY - 1, 11);
-      ctx.fill();
-
       ctx.fillStyle = '#FFFFFF';
-      roundRectPath(ctx, plotL - 6, m.chartTop, plotW + 12, splitY - m.chartTop - 3, 11);
-      ctx.fill();
-      ctx.strokeStyle = CARD_BORDER;
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-
-      ctx.fillStyle = '#FFFFFF';
-      roundRectPath(ctx, plotL - 6, splitY + 3, plotW + 12, m.chartBot - splitY - 1, 11);
-      ctx.fill();
-      ctx.strokeStyle = CARD_BORDER;
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-
-      // === UPPER PANE: 今日分时图 ===
-      const mainT = m.chartTop + 19;
-      const mainB = splitY - 16;
-      fillFittedText(ctx, '今日分时', plotL + 2, m.chartTop + 10, 48, 8.8, { align: 'left', color: SLATE_MUTED, weight: 800 });
-      fillFittedText(ctx, `均价 ${curVwap.toFixed(2)}`, plotL + 46, m.chartTop + 10, 68, 8.5, { align: 'left', color: VWAP_AMBER, weight: 800 });
-      const feedBid = clamp(0.54 + Math.sin(t * 1.4) * 0.16 + boostImpulse * 0.14, 0.18, 0.86);
-      const feedWeibi = Math.round((feedBid * 2 - 1) * 100);
-      fillFittedText(ctx, `委比 ${feedWeibi >= 0 ? '+' : ''}${feedWeibi}%`, plotR - 2, m.chartTop + 10, 52, 8.2, {
-        align: 'right',
-        color: feedWeibi >= 0 ? UP_RED_DEEP : DOWN_GREEN_DEEP,
-        weight: 800,
-      });
-      const fbW = 32;
-      const fbX = plotR - 55 - fbW;
-      if (fbX > plotL + 114) {
-        ctx.fillStyle = DOWN_GREEN;
-        roundRectPath(ctx, fbX, m.chartTop + 7.5, fbW, 5, 2.5);
-        ctx.fill();
-        ctx.fillStyle = UP_RED;
-        roundRectPath(ctx, fbX, m.chartTop + 7.5, Math.max(4, fbW * feedBid), 5, 2.5);
-        ctx.fill();
-      }
-      const spanPct = 0.085;
-      const hiP = PREV_CLOSE * (1 + spanPct);
-      const loP = PREV_CLOSE * (1 - spanPct);
-      const priceToY = (p) => clamp(mainB - ((p - loP) / (hiP - loP)) * (mainB - mainT), mainT + 2, mainB - 2);
-      const minToX = (min) => plotL + clamp(min / DAY_MINUTES, 0, 1) * plotW;
-      const yZero = priceToY(PREV_CLOSE);
-
-      ctx.strokeStyle = 'rgba(100, 116, 139, 0.38)';
-      ctx.lineWidth = 1.1;
-      drawDashedLine(ctx, plotL, yZero, plotR, yZero, 5, 4);
-
-      const liveX = minToX(dayMin);
-      const liveY = priceToY(curPrice);
-
-      if (points.length > 0) {
-        ctx.save();
-        ctx.fillStyle = col;
-        ctx.globalAlpha = 0.11;
-        ctx.beginPath();
-        ctx.moveTo(minToX(points[0].min), yZero);
-        for (let i = 0; i < points.length; i++) {
-          ctx.lineTo(minToX(points[i].min), priceToY(points[i].price));
-        }
-        ctx.lineTo(liveX, liveY);
-        ctx.lineTo(liveX, yZero);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-
-        ctx.strokeStyle = VWAP_AMBER;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        for (let i = 0; i < points.length; i++) {
-          const px = minToX(points[i].min);
-          const py = priceToY(points[i].vwap);
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.lineTo(liveX, priceToY(curVwap));
-        ctx.stroke();
-
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 2.3;
-        ctx.beginPath();
-        for (let i = 0; i < points.length; i++) {
-          const px = minToX(points[i].min);
-          const py = priceToY(points[i].price);
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.lineTo(liveX, liveY);
-        ctx.stroke();
-
-        for (let i = 0; i < pins.length; i++) {
-          const px = minToX(pins[i].min);
-          const py = priceToY(pins[i].price);
-          const isSell = pins[i].type === 'S';
-          ctx.fillStyle = isSell ? '#D97706' : UP_RED;
-          ctx.beginPath();
-          ctx.arc(px, py, 5.8, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#FFFFFF';
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-          fillFittedText(ctx, isSell ? 'S' : 'B', px, py + 0.5, 9, 7.8, { weight: 900, color: '#FFFFFF' });
-          if (pins[i].tag) {
-            fillFittedText(ctx, pins[i].tag, px, py - 12, 48, 8.6, {
-              weight: 900,
-              color: UP_RED_DEEP,
-              strokeColor: '#FFFFFF',
-              strokeWidth: 3.2,
-            });
-          }
-        }
-
-        // Trailing curve-riding Eggy right behind (liveX, liveY)
-        let riderX = liveX - 18;
-        let riderY = liveY;
-        if (points.length > 0) {
-          let acc = 0;
-          let px0 = liveX;
-          let py0 = liveY;
-          for (let i = points.length - 1; i >= 0; i--) {
-            const vx = minToX(points[i].min);
-            const vy = priceToY(points[i].price);
-            const seg = Math.hypot(px0 - vx, py0 - vy);
-            if (acc + seg >= 22 && seg > 0.001) {
-              const f = (22 - acc) / seg;
-              riderX = px0 + (vx - px0) * f;
-              riderY = py0 + (vy - py0) * f;
-              break;
-            }
-            acc += seg;
-            px0 = vx;
-            py0 = vy;
-          }
-        }
-        if (riderX > liveX - 13) riderX = liveX - 13;
-        const lineAng = Math.atan2(liveY - riderY, Math.max(5, liveX - riderX));
-
-        const eggVariants = [
-          assets.getEggy('red', Math.floor(t * 11) % 2 === 0 ? 'walk' : 'run2'),
-          assets.getEggy('pink', 'pose'),
-          assets.getEggy('green', 'happy'),
-          assets.getEggy('red', 'cheer'),
-        ];
-        const eggImg = taps > 0 ? eggVariants[taps % eggVariants.length] : eggVariants[0];
-        const normalOff = 6.5 + Math.sin(t * 5.6) * 1.5 + Math.sin(eggyBounce * Math.PI) * 8;
-        const ex = clamp(riderX + Math.sin(lineAng) * normalOff, plotL + 16, plotR - 20);
-        const ey = riderY - Math.cos(lineAng) * normalOff;
-
-        ctx.save();
-        ctx.translate(riderX, riderY);
-        ctx.rotate(lineAng);
-        ctx.strokeStyle = VWAP_AMBER;
-        ctx.lineWidth = 1.7;
-        ctx.beginPath();
-        ctx.moveTo(-13, -3);
-        ctx.lineTo(-23, -3);
-        ctx.moveTo(-14, 2);
-        ctx.lineTo(-25, 2);
-        ctx.stroke();
-        ctx.fillStyle = taps > 0 ? GOLD : col;
-        roundRectPath(ctx, -10, -3, 20, 6, 3);
-        ctx.fill();
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 1.3;
-        ctx.stroke();
-        ctx.restore();
-
-        ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
-        ctx.beginPath();
-        ctx.arc(ex, ey + 1, 16, 0, Math.PI * 2);
-        ctx.fill();
-
-        drawSprite(ctx, eggImg, ex, ey, 35, 35, {
-          shadow: true,
-          rot: clamp(lineAng * 0.75, -0.45, 0.45),
-        });
-
-        ctx.fillStyle = col;
-        ctx.globalAlpha = 0.24;
-        ctx.beginPath();
-        ctx.arc(liveX, liveY, 7.5 + Math.sin(t * 7.5) * 1.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.globalAlpha = 1;
-        ctx.beginPath();
-        ctx.arc(liveX, liveY, 4.4, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.arc(liveX, liveY, 1.9, 0, Math.PI * 2);
-        ctx.fill();
-
-        drawBadge(ctx, clamp(ex - 4, plotL + 44, plotR - 44), Math.max(mainT + 14, ey - 22), taps > 0 ? `🔥追涨+${profit}!` : '🔥骑线追涨!', {
-          bg: '#FFF1F2',
-          color: UP_RED_DEEP,
-          border: UP_RED,
-          fontSize: 8.6,
-          padX: 5.5,
-          h: 15.5,
-          maxWidth: 86,
-          noClamp: true,
-        });
-
-        fillFittedText(ctx, '09:30', plotL, splitY - 5, 38, 8.8, { align: 'left', color: SLATE_MUTED, weight: 700 });
-        fillFittedText(ctx, '11:30/13:00', (plotL + plotR) * 0.5, splitY - 5, 68, 8.8, { color: SLATE_MUTED, weight: 700 });
-        fillFittedText(ctx, '15:00', plotR, splitY - 5, 38, 8.8, { align: 'right', color: SLATE_MUTED, weight: 700 });
-
-        if (taps === 0) {
-          drawFeedFingerCue(ctx, clamp(liveX + 18, plotL + 70, plotR - 64), liveY + 14, t, '点一下试买易中天', {
-            light: true,
-            ringColor: '230, 46, 61',
-            badgeBg: 'rgba(255, 255, 255, 0.96)',
-            badgeColor: UP_RED_DEEP,
-            badgeBorder: UP_RED,
-          });
-        }
-      }
-
-      // === LOWER PANE: 过往+今日实时日K图 ===
-      fillFittedText(ctx, '日K走势', plotL + 2, splitY + 13, 48, 8.8, { align: 'left', color: SLATE_MUTED, weight: 800 });
-      fillFittedText(ctx, 'MA5', plotL + 48, splitY + 13, 30, 8.5, { align: 'left', color: VWAP_AMBER, weight: 800 });
-      fillFittedText(ctx, 'MA10', plotL + 76, splitY + 13, 34, 8.5, { align: 'left', color: MA10_BLUE, weight: 800 });
-
-      const kTop = splitY + 21;
-      const kBot = m.chartBot - 16;
-      const vBot = m.chartBot - 3;
-      liveDayCandle.o = PREV_CLOSE * 0.992;
-      liveDayCandle.h = Math.max(PREV_CLOSE * 1.01, curPrice);
-      liveDayCandle.l = Math.min(PREV_CLOSE * 0.98, curPrice);
-      liveDayCandle.c = curPrice;
-      const stepK = plotW / allDays.length;
-      const bodyW = clamp(stepK * 0.60, 4, 8.5);
-      const mapKy = (p) => clamp(kBot - ((p - 20.1) / 5.4) * (kBot - kTop), kTop + 2, kBot - 2);
-
-      for (let i = 0; i < allDays.length; i++) {
-        const c = allDays[i];
-        const kx = plotL + (i + 0.5) * stepK;
-        const cCol = c.c >= c.o ? UP_RED : DOWN_GREEN;
-        if (c.live) {
-          ctx.save();
-          ctx.fillStyle = cCol;
-          ctx.globalAlpha = 0.12;
-          ctx.fillRect(kx - bodyW, kTop, bodyW * 2, kBot - kTop);
-          ctx.restore();
-        }
-        ctx.strokeStyle = cCol;
-        ctx.lineWidth = 1.25;
-        ctx.beginPath();
-        ctx.moveTo(kx, mapKy(c.h));
-        ctx.lineTo(kx, mapKy(c.l));
-        ctx.stroke();
-
-        ctx.fillStyle = cCol;
-        const topB = Math.min(mapKy(c.o), mapKy(c.c));
-        ctx.fillRect(kx - bodyW * 0.5, topB, bodyW, Math.max(2, Math.abs(mapKy(c.c) - mapKy(c.o))));
-
-        ctx.save();
-        ctx.globalAlpha = c.live ? 0.78 : 0.42;
-        const vh = Math.max(2, 11 * c.v);
-        ctx.fillRect(kx - bodyW * 0.42, vBot - vh, bodyW * 0.84, vh);
-        ctx.restore();
-      }
-
-      ctx.strokeStyle = VWAP_AMBER;
-      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      for (let i = 0; i < allDays.length; i++) {
-        let s = 0;
-        let cnt = 0;
-        for (let k = Math.max(0, i - 4); k <= i; k++) { s += allDays[k].c; cnt++; }
-        const kx = plotL + (i + 0.5) * stepK;
-        const ky = mapKy(s / cnt);
-        if (i === 0) ctx.moveTo(kx, ky);
-        else ctx.lineTo(kx, ky);
-      }
-      ctx.stroke();
+      ctx.arc(liveX, liveY, 2.2, 0, Math.PI * 2);
+      ctx.fill();
 
-      drawPillButton(ctx, ctaRect, '进入易中天实盘', {
+      // Clear Bold Single-Day Time Axis at Bottom of Card
+      const axisY = m.cardBot - 11;
+      fillFittedText(ctx, '09:30 开盘', plotL, axisY, 68, 11.5, { align: 'left', color: UP_RED_DEEP, weight: 800 });
+      fillFittedText(ctx, '11:30 逃顶', midX, axisY, 72, 11.5, { color: GOLD_DEEP, weight: 900 });
+      fillFittedText(ctx, '15:00 收盘', plotR, axisY, 68, 11.5, { align: 'right', color: DOWN_GREEN_DEEP, weight: 800 });
+
+      // Crisp Non-Blocking Tap Cue on Lower-Center of Plot before first tap
+      if (taps === 0) {
+        drawFeedFingerCue(ctx, m.cx, plotB - 66, t, '点一下试盘：高抛低吸!', {
+          light: true,
+          ringColor: '230, 46, 61',
+          badgeBg: 'rgba(255, 255, 255, 0.96)',
+          badgeColor: liveDeep,
+          badgeBorder: liveCol,
+        });
+      }
+
+      // 4) GIANT HIGH-CONVERSION CTA BUTTON WITH HEARTBEAT PULSE
+      ctx.save();
+      const ctaPulse = 1 + Math.sin(t * 5.2) * 0.025;
+      ctx.translate(m.cx, ctaRect.y + ctaRect.h * 0.5);
+      ctx.scale(ctaPulse, ctaPulse);
+      ctx.translate(-m.cx, -(ctaRect.y + ctaRect.h * 0.5));
+      drawPillButton(ctx, ctaRect, '立即买卖 · 1000元入场', {
         icon: '📈',
-        bg: UP_RED,
+        bg: '#EF4444',
         bgBottom: UP_RED_DEEP,
-        border: '#FECDD3',
+        border: '#FDE68A',
         text: '#FFFFFF',
-        fontSize: 19.5,
+        fontSize: 21,
         shimmer: t,
       });
+      ctx.restore();
 
       juice.draw(ctx);
       ctx.restore();

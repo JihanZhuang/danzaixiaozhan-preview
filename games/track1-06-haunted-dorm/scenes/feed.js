@@ -112,7 +112,7 @@ function drawDormDeskMini(ctx, x, y) {
   ctx.restore();
 }
 
-function drawDormBed(ctx, cx, cy, w, h, sleeping, t) {
+function drawDormBed(ctx, cx, cy, w, h, sleeping, t, isSingle = false) {
   const flatH = Math.round(h * 0.74);
   const x = cx - w * 0.5;
   const topY = cy - flatH * 0.5 - 4;
@@ -123,10 +123,10 @@ function drawDormBed(ctx, cx, cy, w, h, sleeping, t) {
   ctx.fill();
 
   // Tall 3D Wooden Headboard
-  ctx.fillStyle = '#5C2D0C';
+  ctx.fillStyle = isSingle ? '#6B3410' : '#5C2D0C';
   roundRectPath(ctx, x - 1, topY - 10, w + 2, 16, 5);
   ctx.fill();
-  ctx.fillStyle = '#92400E';
+  ctx.fillStyle = isSingle ? '#B45309' : '#92400E';
   roundRectPath(ctx, x + 2, topY - 8, w - 4, 9, 3);
   ctx.fill();
 
@@ -147,22 +147,34 @@ function drawDormBed(ctx, cx, cy, w, h, sleeping, t) {
   ctx.fill();
 
   const quiltTop = sleeping ? topY + 18 : topY + 20;
-  ctx.fillStyle = sleeping ? '#0284C7' : '#2563EB';
+  ctx.fillStyle = isSingle
+    ? (sleeping ? '#C2410C' : '#EA580C')
+    : (sleeping ? '#0284C7' : '#2563EB');
   roundRectPath(ctx, x + 3, quiltTop, w - 6, botY - quiltTop + 3, 4.5);
   ctx.fill();
-  ctx.fillStyle = sleeping ? '#0369A1' : '#1D4ED8';
+  ctx.fillStyle = isSingle
+    ? (sleeping ? '#9A3412' : '#C2410C')
+    : (sleeping ? '#0369A1' : '#1D4ED8');
   roundRectPath(ctx, x + 3, botY - 2, w - 6, 6, 3);
   ctx.fill();
-  ctx.fillStyle = '#7DD3FC';
+  ctx.fillStyle = isSingle ? '#FED7AA' : '#7DD3FC';
   roundRectPath(ctx, x + 5, quiltTop + 1.5, w - 10, 4.5, 2);
   ctx.fill();
 
   if (!sleeping) {
-    const pulse = 0.55 + Math.sin(t * 6) * 0.30;
-    ctx.strokeStyle = `rgba(250, 204, 21, ${pulse})`;
-    ctx.lineWidth = 2.2;
-    roundRectPath(ctx, x - 3, topY - 12, w + 6, flatH + 22, 10);
-    ctx.stroke();
+    fillFittedText(ctx, isSingle ? '1次' : '∞', cx, quiltTop + 14, 28, isSingle ? 10.5 : 14, {
+      weight: 900,
+      color: isSingle ? '#FFF7ED' : '#FEF08A',
+      strokeColor: isSingle ? '#7C2D12' : '#1E3A8A',
+      strokeWidth: 2.6,
+    });
+    if (!isSingle) {
+      const pulse = 0.55 + Math.sin(t * 6) * 0.30;
+      ctx.strokeStyle = `rgba(250, 204, 21, ${pulse})`;
+      ctx.lineWidth = 2.2;
+      roundRectPath(ctx, x - 3, topY - 12, w + 6, flatH + 22, 10);
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }
@@ -177,7 +189,6 @@ export function createFeed(progress, bridge) {
     ['eggies', 'red_run1'],
     ['eggies', 'green_sleep'],
     ['hunters', 'clown'],
-    ['props', 'prop_fish'],
   ];
   assets.preload(FEED_CRITICAL_SPRITES);
 
@@ -194,7 +205,8 @@ export function createFeed(progress, bridge) {
   let cachedLayoutKey = '';
 
   let sleepTimer = 0;
-  let doorClosed = 0;
+  let doorClosed = 1;
+  let feedDoorHp = 64;
   let hunterPhase = 0;
   let hunterRetreatTimer = 0;
   let scratchShake = 0;
@@ -231,11 +243,12 @@ export function createFeed(progress, bridge) {
     },
     update(dt) {
       t += dt;
+      doorClosed = 1; // Auto-locked upon entering 101室!
       if (sleepTimer > 0) {
         sleepTimer = Math.max(0, sleepTimer - dt);
-        doorClosed += (1 - doorClosed) * (1 - Math.exp(-16 * dt));
+        feedDoorHp = Math.min(100, feedDoorHp + 28 * dt);
       } else {
-        doorClosed += (0 - doorClosed) * (1 - Math.exp(-8 * dt));
+        feedDoorHp = Math.max(58, feedDoorHp - 6 * dt);
       }
       if (clawEchoTimer > 0) {
         clawEchoTimer -= dt;
@@ -281,8 +294,8 @@ export function createFeed(progress, bridge) {
       const stageCy = (m.stageTop + m.stageBot) * 0.5;
       juice.punch(6.5, 0, -1, 0.015);
       juice.ring(m.cx - 56, stageCy + 36, 66, '#38BDF8');
-      juice.burst(m.cx - 56, stageCy + 36, 12, ['#38BDF8', '#FDE047', '#FFFFFF'], 185, 5);
-      juice.floatText(m.cx, stageCy - 10, '🔒 铁门落锁装睡！猛鬼挠门后转身离开', '#FEF08A', 15.5);
+      juice.burst(m.cx - 56, stageCy + 36, 12, ['#38BDF8', '#34D399', '#FDE047', '#FFFFFF'], 185, 5);
+      juice.floatText(m.cx, stageCy - 10, '🛡️ 上床修门回血免伤！猛鬼砸门无效离开', '#BAE6FD', 15.0);
     },
     draw(ctx, w, h) {
       viewW = w;
@@ -362,31 +375,25 @@ export function createFeed(progress, bridge) {
       const roomW = Math.round(stSize * 0.44);
       const roomH = Math.round(stSize * 0.43);
 
-      // 2. Top-Left Cold Empty Haunted Room (`202室 · 无床物产房`) — clean floor + prop fish!
-      ctx.fillStyle = '#1B3140';
+      // 2. Top-Left Single-Use Bed Room (`202室 · 一次性床`, orange 1次 cot — ZERO non-bed props!)
+      ctx.fillStyle = '#4B3626';
       ctx.fillRect(stL + 4, stT + 4, roomW - 4, roomH - 4);
-      ctx.strokeStyle = 'rgba(12, 22, 34, 0.44)';
+      ctx.strokeStyle = 'rgba(36, 20, 10, 0.42)';
       for (let py = stT + 18; py < stT + roomH; py += 14) {
         ctx.beginPath();
         ctx.moveTo(stL + 5, py);
         ctx.lineTo(stL + roomW - 2, py);
         ctx.stroke();
       }
-      // Glowing Salted Fish prop inside 202
-      const fishY = stT + roomH * 0.64 + Math.sin(t * 5) * 2.5;
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
-      ctx.beginPath();
-      ctx.arc(stL + roomW * 0.52, fishY, 15, 0, Math.PI * 2);
-      ctx.fill();
-      drawSprite(ctx, assets.getProp('prop_fish'), stL + roomW * 0.52, fishY, 26, 26);
-      fillFittedText(ctx, '202室·无床捡道具', stL + roomW * 0.5, stT + 17, roomW - 14, 11, {
+      drawDormBed(ctx, stL + roomW * 0.50, stT + roomH * 0.62, 38, 48, false, t, true);
+      fillFittedText(ctx, '🛏️ 202室·一次性床', stL + roomW * 0.5, stT + 17, roomW - 12, 11, {
         weight: 900,
-        color: '#FCA5A5',
-        strokeColor: '#0F172A',
+        color: '#FDBA74',
+        strokeColor: '#431407',
         strokeWidth: 3,
       });
 
-      // 3. Bottom-Left WARM Honey-Oak Safe Bed Room (`101室 · 有床安全房`) — Cinema Warm-vs-Cold Contrast!
+      // 3. Bottom-Left WARM Honey-Oak Safe Bed Room (`101室 · 反复安全床`)
       const rBotY = stB - roomH;
       ctx.fillStyle = isSleeping ? '#4A3526' : '#573E2B';
       ctx.fillRect(stL + 4, rBotY, roomW - 4, roomH - 4);
@@ -397,12 +404,10 @@ export function createFeed(progress, bridge) {
         ctx.lineTo(stL + roomW - 2, py);
         ctx.stroke();
       }
-      // Warm tungsten bedside study-lamp glow pool bathing the safe room!
       ctx.fillStyle = isSleeping ? 'rgba(251, 191, 36, 0.16)' : 'rgba(251, 191, 36, 0.24)';
       ctx.beginPath();
       ctx.arc(stL + roomW * 0.48, rBotY + roomH * 0.58, roomW * 0.48, 0, Math.PI * 2);
       ctx.fill();
-      // Cozy amber-terracotta dorm rug + warm study desk
       ctx.fillStyle = 'rgba(245, 158, 11, 0.26)';
       roundRectPath(ctx, stL + roomW * 0.52, rBotY + 46, 38, 52, 6);
       ctx.fill();
@@ -413,11 +418,11 @@ export function createFeed(progress, bridge) {
 
       fillFittedText(
         ctx,
-        isSleeping ? '🔒 101室·铁门锁死' : '🛏️ 101室·暖灯安全床',
+        isSleeping ? '🛡️ 101室·回血免伤' : '🛏️ 101室·反复安全床',
         stL + roomW * 0.5,
         rBotY + 16,
-        roomW - 14,
-        11.2,
+        roomW - 10,
+        11.0,
         {
           weight: 900,
           color: isSleeping ? '#7DD3FC' : '#FEF08A',
@@ -461,37 +466,43 @@ export function createFeed(progress, bridge) {
       drawThinBrickWall(ctx, stL, rBotY, doorX, rBotY);
       drawThinBrickWall(ctx, doorX, rBotY, doorX, doorY);
 
+      // Auto-Locked Iron Door with Live HP Bar!
       ctx.fillStyle = '#334155';
       ctx.fillRect(doorX - 3, doorY, 6, doorH);
-      if (doorClosed <= 0.08) {
-        ctx.fillStyle = '#475569';
-        ctx.beginPath();
-        ctx.moveTo(doorX - 1, doorY + 2);
-        ctx.lineTo(doorX - 18, doorY + 10);
-        ctx.lineTo(doorX - 18, doorY + 10 - FEED_WALL_H + 3);
-        ctx.lineTo(doorX - 1, doorY + 2 - FEED_WALL_H + 3);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = '#94A3B8';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-      } else {
-        const curH = doorH * doorClosed;
-        ctx.fillStyle = '#0369A1';
-        ctx.fillRect(doorX - 4, doorY - FEED_WALL_H + 2, 8, curH + FEED_WALL_H - 2);
-        ctx.fillStyle = '#38BDF8';
-        roundRectPath(ctx, doorX - 3.2, doorY - FEED_WALL_H + 1, 6.4, curH + 2, 2.2);
-        ctx.fill();
-        ctx.strokeStyle = '#BAE6FD';
-        ctx.lineWidth = 1.3;
-        ctx.stroke();
-      }
+      const curH = doorH * doorClosed;
+      ctx.fillStyle = isSleeping ? '#0369A1' : '#334155';
+      ctx.fillRect(doorX - 4, doorY - FEED_WALL_H + 2, 8, curH + FEED_WALL_H - 2);
+      ctx.fillStyle = isSleeping ? '#38BDF8' : '#64748B';
+      roundRectPath(ctx, doorX - 3.2, doorY - FEED_WALL_H + 1, 6.4, curH + 2, 2.2);
+      ctx.fill();
+      ctx.strokeStyle = isSleeping ? '#BAE6FD' : '#CBD5E1';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+
+      // Door HP Mini Bar right beside the auto-locked door
+      const hpFrac = Math.max(0, Math.min(1, feedDoorHp / 100));
+      const hbW = 42;
+      const hbX = doorX - hbW * 0.5 + 18;
+      const hbY = doorY - FEED_WALL_H - 9;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+      roundRectPath(ctx, hbX - 1.5, hbY - 1.5, hbW + 3, 9, 3.5);
+      ctx.fill();
+      ctx.fillStyle = isSleeping ? '#34D399' : (hpFrac > 0.55 ? '#22C55E' : '#F59E0B');
+      roundRectPath(ctx, hbX, hbY, Math.max(4, hbW * hpFrac), 6, 2.5);
+      ctx.fill();
+      fillFittedText(ctx, isSleeping ? `🛡️+${Math.ceil(feedDoorHp)}` : `🔒门血${Math.ceil(feedDoorHp)}`, hbX + hbW * 0.5, hbY - 7, 58, 9.2, {
+        weight: 900,
+        color: isSleeping ? '#BAE6FD' : '#FEF08A',
+        strokeColor: '#0F172A',
+        strokeWidth: 2.6,
+      });
+
       drawThinBrickWall(ctx, doorX, doorY + doorH, doorX, stB);
 
       // Bed & Eggy Protagonist inside 101室 (curled squarely ON the bed when sleeping!)
       const bedCx = stL + roomW * 0.40;
       const bedCy = rBotY + roomH * 0.56;
-      drawDormBed(ctx, bedCx, bedCy, 42, 54, isSleeping, t);
+      drawDormBed(ctx, bedCx, bedCy, 42, 54, isSleeping, t, false);
 
       if (isSleeping) {
         const breath = Math.sin(t * 3.6);
@@ -534,7 +545,7 @@ export function createFeed(progress, bridge) {
         hx = doorX + 26 + Math.sin(t * 46) * 3.2;
         hy = doorY + 21;
         ctx.save();
-        ctx.strokeStyle = '#FDE047';
+        ctx.strokeStyle = '#38BDF8';
         ctx.lineWidth = 2.0;
         for (let s = 0; s < 5; s++) {
           const sa = -1.1 + s * 0.52 + Math.sin(t * 40 + s) * 0.2;
@@ -576,7 +587,7 @@ export function createFeed(progress, bridge) {
         ctx,
         hx,
         hy - 38,
-        hunterRetreatTimer > 0 ? '…锁门在睡 · 离开' : '👁️ 猛鬼查房?!',
+        hunterRetreatTimer > 0 ? '…砸门无效 · 离开' : '💥 发现关门 · 试砸!',
         {
           bg: hunterRetreatTimer > 0 ? 'rgba(15, 23, 42, 0.94)' : 'rgba(127, 29, 29, 0.95)',
           color: hunterRetreatTimer > 0 ? '#94A3B8' : '#FECACA',
@@ -584,12 +595,12 @@ export function createFeed(progress, bridge) {
           fontSize: 10.5,
           padX: 7,
           h: 20,
-          maxWidth: 108,
+          maxWidth: 118,
         },
       );
 
       if (!isSleeping) {
-        drawFeedFingerCue(ctx, bedCx + 6, bedCy - 12, t, '点一下锁门装睡');
+        drawFeedFingerCue(ctx, bedCx + 6, bedCy - 12, t, '点一下上床修门防砸');
       }
 
       // Title & Horror Status Badge
@@ -603,13 +614,13 @@ export function createFeed(progress, bridge) {
       });
 
       const statusText = isSleeping
-        ? `🔒 锁门装睡骗退猛鬼 ×${taps} · 趁它走远直奔逃生出口！`
-        : '🏃 13×13 猛鬼宿舍大迷宫！看小地图红点避鬼 · 遇鬼锁门装睡';
+        ? `🛡️ 上床修门免伤 ×${taps} · 趁猛鬼离开冲向出口！`
+        : '🔒 进房自动锁门 · 一次床/反复床上床回血防砸！';
       drawBadge(ctx, m.cx, m.badgeY, statusText, {
         bg: isSleeping ? 'rgba(15, 23, 42, 0.94)' : 'rgba(88, 16, 24, 0.92)',
         color: isSleeping ? '#7DD3FC' : '#FECACA',
         border: isSleeping ? '#38BDF8' : '#EF4444',
-        fontSize: 12.6,
+        fontSize: 12.4,
         padX: 12,
         h: 30,
         maxWidth: bridge.getSymSafeWidth(m.badgeY, 14),
