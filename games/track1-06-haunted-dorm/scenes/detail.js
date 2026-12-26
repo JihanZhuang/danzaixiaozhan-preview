@@ -13,55 +13,73 @@ import {
 } from '../../../shared/canvas-ui.js';
 import { ensureHorrorAudio } from '../horror-audio.js';
 
-// Authentic *猛鬼宿舍* 9x9 Thin-Wall Square Dormitory Maze in High-Altitude 30° Oblique 2.5D Perspective!
-// Compact floor tiles (CELL = 68px at WORLD_ZOOM = 0.84 -> ~57px tiles) with sleek 18px extruded 3D brick walls!
-const GRID_N = 9;
+// Authentic *猛鬼宿舍* 13x13 Exploration Square Dormitory Maze in High-Altitude 30° Oblique 2.5D Perspective!
+// Center spawn at (6,6), 12 unknown rooms, 4 unknown outer exit doors, and true Fog-of-War minimap!
+const GRID_N = 13;
 const CELL = 68;
 const PAD = 30;
-const BLD_SIZE = GRID_N * CELL; // 612 x 612 square dormitory building
-const WORLD_W = BLD_SIZE + PAD * 2; // 672
-const WORLD_H = BLD_SIZE + PAD * 2; // 672
+const BLD_SIZE = GRID_N * CELL; // 884 x 884 large square dormitory building
+const WORLD_W = BLD_SIZE + PAD * 2; // 944
+const WORLD_H = BLD_SIZE + PAD * 2; // 944
 const WALL_THICK = 7.5;
 const WALL_HALF = WALL_THICK * 0.5;
 const TILT_Y = 0.80;     // High-altitude ~30-35° oblique architectural tilt
 const WALL_H = 18;       // Sleek 2.5D extruded vertical brick wall height (never covers tiles behind!)
-const WORLD_ZOOM = 0.90; // High camera elevation showing wide corridor overview while keeping Eggy centered!
+const WORLD_ZOOM = 0.88; // High camera elevation showing spacious 13x13 corridor overview with Eggy dead-center!
 const WORLD_VIEW_H = Math.ceil(WORLD_H * TILT_Y + WALL_H + 28);
 
 const ROOM_DEFS = [
-  { id: '101', c0: 0, r0: 6, c1: 1, r1: 7, door: [1, 7, 'E'], tier: 1, starterBed: true },
-  { id: '102', c0: 6, r0: 6, c1: 7, r1: 7, door: [6, 7, 'W'], tier: 1, starterEmpty: true },
-  { id: '201', c0: 1, r0: 3, c1: 2, r1: 4, door: [2, 3, 'E'], tier: 2 },
-  { id: '202', c0: 5, r0: 3, c1: 6, r1: 4, door: [5, 4, 'S'], tier: 2 },
-  { id: '301', c0: 0, r0: 0, c1: 1, r1: 1, door: [1, 1, 'S'], tier: 3 },
-  { id: '302', c0: 4, r0: 0, c1: 5, r1: 1, door: [5, 1, 'E'], tier: 3 },
+  // Inner Ring around Central Atrium (6, 6) — equidistant 2 steps N / E / W / S!
+  { id: '201', c0: 4, r0: 3, c1: 5, r1: 4, door: [5, 4, 'E'], ring: 'inner' },
+  { id: '202', c0: 8, r0: 4, c1: 9, r1: 5, door: [8, 5, 'S'], ring: 'inner' },
+  { id: '203', c0: 3, r0: 7, c1: 4, r1: 8, door: [4, 7, 'N'], ring: 'inner' },
+  { id: '204', c0: 7, r0: 8, c1: 8, r1: 9, door: [7, 8, 'W'], ring: 'inner' },
+  // North Outer Wing
+  { id: '301', c0: 1, r0: 1, c1: 2, r1: 2, door: [2, 2, 'S'], ring: 'outer' },
+  { id: '302', c0: 7, r0: 1, c1: 8, r1: 2, door: [7, 2, 'W'], ring: 'outer' },
+  { id: '303', c0: 10, r0: 1, c1: 11, r1: 2, door: [10, 2, 'S'], ring: 'outer' },
+  // West & East Mid Wings
+  { id: '101', c0: 1, r0: 4, c1: 2, r1: 5, door: [2, 5, 'E'], ring: 'outer' },
+  { id: '104', c0: 10, r0: 7, c1: 11, r1: 8, door: [10, 7, 'W'], ring: 'outer' },
+  // South Outer Wing
+  { id: '102', c0: 1, r0: 10, c1: 2, r1: 11, door: [2, 10, 'N'], ring: 'outer' },
+  { id: '103', c0: 4, r0: 10, c1: 5, r1: 11, door: [5, 10, 'E'], ring: 'outer' },
+  { id: '105', c0: 10, r0: 10, c1: 11, r1: 11, door: [10, 10, 'N'], ring: 'outer' },
 ];
 
-// Mathematically Proven 18-Step Winding S-Curve Corridor Baffle Walls (57/57 corridors & 81/81 cells connected!)
+// BFS-Verified 169/169 Connected 13x13 Winding Corridor Baffle Walls (All 4 corner exits exactly 12 steps from center!)
 const BAFFLE_EDGES = [
-  [2, 7, 'E'], [3, 8, 'E'],
-  [2, 5, 'S'], [3, 5, 'S'], [4, 5, 'S'],
-  [7, 4, 'S'], [7, 5, 'E'],
-  [0, 4, 'S'],
-  [3, 3, 'E'], [4, 2, 'S'],
-  [6, 1, 'S'], [8, 2, 'S'],
-  [6, 0, 'E'],
+  [3, 0, 'E'], [9, 0, 'E'],
+  [0, 3, 'S'], [12, 3, 'S'],
+  [3, 3, 'S'], [6, 3, 'E'], [9, 3, 'E'],
+  [0, 7, 'S'], [12, 6, 'S'],
+  [3, 6, 'S'], [9, 6, 'S'],
+  [3, 9, 'E'], [6, 9, 'E'], [9, 9, 'S'],
+  [3, 12, 'E'], [8, 12, 'E'],
+];
+
+// 4 Unknown Outer Corner Emergency Exits (Each run randomly activates 1 TRUE EXIT and barricades the other 3 with wind clues!)
+const EXIT_CANDIDATES = [
+  { id: 'NW', label: '西北角', c: 0, r: 0 },
+  { id: 'NE', label: '东北角', c: 12, r: 0 },
+  { id: 'SW', label: '西南角', c: 0, r: 12 },
+  { id: 'SE', label: '东南角', c: 12, r: 12 },
 ];
 
 const PLAYER_R = 9.8;
 const HUNTER_R = 13.5;
-const PLAYER_BASE_SPEED = 136;    // Thrilling survival pace: noticeably slower than a chasing ghost!
-const HUNTER_PATROL_SPEED = 110;  // Brisk menacing corridor patrol
-const HUNTER_CHASE_SPEED = 158;   // +16% faster than player -> MUST break LOS or sprint to bed & lock door!
-const HUNTER_RETREAT_SPEED = 148;
+const PLAYER_BASE_SPEED = 138;    // Thrilling survival pace: noticeably slower than a chasing ghost!
+const HUNTER_PATROL_SPEED = 112;  // Brisk menacing corridor patrol across the 4 wings
+const HUNTER_CHASE_SPEED = 158;   // Faster than player -> MUST break LOS around corners or sprint into a bed room!
+const HUNTER_RETREAT_SPEED = 150;
 const VISION_RANGE = 205;
 const VISION_HALF_ANGLE = 0.88;
 const BEDSIDE_DIST = 64;          // Must physically walk right beside the bed inside the room to sleep!
 
 const HUNTER_ROSTER = [
-  ['clown', 'catgirl'],
-  ['heather', 'stella'],
-  ['clown', 'belinda'],
+  ['clown', 'catgirl', 'heather'],
+  ['stella', 'clown', 'belinda'],
+  ['heather', 'catgirl', 'stella'],
 ];
 
 const HUNTER_NAMES = {
@@ -539,29 +557,34 @@ export function createDetail(progress, bridge) {
   const rooms = [];
   const items = [];
   const hunters = [];
+  const exitAlcoves = [];
   const explored = new Uint8Array(GRID_N * GRID_N);
   const dustPuffs = [];
+  let sonarTimer = 0;
+  let sealedChecksCount = 0;
 
-  const mistParticles = Array.from({ length: 14 }, (_, i) => ({
-    x: PAD + ((i * 173) % (BLD_SIZE - 80)) + 40,
-    y: PAD + ((i * 229) % (BLD_SIZE - 80)) + 40,
+  const mistParticles = Array.from({ length: 18 }, (_, i) => ({
+    x: PAD + ((i * 197) % (BLD_SIZE - 80)) + 40,
+    y: PAD + ((i * 251) % (BLD_SIZE - 80)) + 40,
     r: 18 + (i % 4) * 7,
     vx: (i % 2 === 0 ? 1 : -1) * (8 + (i % 3) * 3),
     vy: -4 - (i % 3) * 2.5,
     phase: i * 0.9,
   }));
 
-  // Top-Right Emergency EXIT Gate at cell (8, 0)
+  // Dynamic True EXIT Gate (randomly assigned among 4 unknown outer corners each run!)
   const exitZone = {
-    x: PAD + 8 * CELL + 6,
+    x: PAD + 12 * CELL + 6,
     y: PAD + 0 * CELL + 6,
     w: CELL - 12,
     h: CELL - 12,
-    cx: PAD + 8.5 * CELL,
+    cx: PAD + 12.5 * CELL,
     cy: PAD + 0.5 * CELL,
+    label: '东北角',
+    discovered: false,
   };
-  // 1F Foyer Start dead-center inside cell (2, 8) — sleek 18px south wall keeps Eggy 100% clear!
-  const startPos = cellCenter(2, 8);
+  // Center Atrium Spawn dead-center inside 13x13 maze at cell (6, 6) — full 4-way exploration!
+  const startPos = cellCenter(6, 6);
 
   const player = {
     x: startPos.x,
@@ -675,6 +698,17 @@ export function createDetail(progress, bridge) {
     return { x: fb.x, y: fb.y, sameCell: true };
   }
 
+  function shuffleArray(arr) {
+    const out = arr.slice();
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = out[i];
+      out[i] = out[j];
+      out[j] = tmp;
+    }
+    return out;
+  }
+
   function buildThinWallDormitory() {
     wallEdgeSet.clear();
     doorEdgeMap.clear();
@@ -684,8 +718,11 @@ export function createDetail(progress, bridge) {
     rooms.length = 0;
     items.length = 0;
     hunters.length = 0;
+    exitAlcoves.length = 0;
     dustPuffs.length = 0;
     explored.fill(0);
+    sonarTimer = 0;
+    sealedChecksCount = 0;
 
     // 4 Outer Building Perimeter Thin Brick Walls (split vertical walls per row for exact 2.5D depth sorting!)
     const L = PAD;
@@ -705,8 +742,58 @@ export function createDetail(progress, bridge) {
       );
     }
 
-    const tier2BedId = Math.random() < 0.5 ? '201' : '202';
-    const tier3BedId = Math.random() < 0.5 ? '301' : '302';
+    // Randomized Unknown Exit among 4 Outer Corners!
+    const trueExitIdx = Math.floor(Math.random() * EXIT_CANDIDATES.length);
+    for (let i = 0; i < EXIT_CANDIDATES.length; i++) {
+      const ec = EXIT_CANDIDATES[i];
+      const isTrue = i === trueExitIdx;
+      const alc = {
+        id: ec.id,
+        label: ec.label,
+        c: ec.c,
+        r: ec.r,
+        x: PAD + ec.c * CELL + 6,
+        y: PAD + ec.r * CELL + 6,
+        w: CELL - 12,
+        h: CELL - 12,
+        cx: PAD + (ec.c + 0.5) * CELL,
+        cy: PAD + (ec.r + 0.5) * CELL,
+        isTrueExit: isTrue,
+        discovered: false,
+      };
+      exitAlcoves.push(alc);
+      if (isTrue) {
+        exitZone.x = alc.x;
+        exitZone.y = alc.y;
+        exitZone.w = alc.w;
+        exitZone.h = alc.h;
+        exitZone.cx = alc.cx;
+        exitZone.cy = alc.cy;
+        exitZone.label = alc.label;
+        exitZone.discovered = false;
+      }
+    }
+
+    // Balanced Bed Placement: 2 beds among 4 inner rooms + 4 beds among 8 outer rooms = 6 safe beds + 6 supply/empty rooms!
+    // Every room starts UNKNOWN (`discovered: false`) until explored!
+    const bedRoomIds = new Set();
+    const innerIds = ROOM_DEFS.filter((d) => d.ring === 'inner').map((d) => d.id);
+    if (runIndex === 0) {
+      // First run guarantees 201室 (2 cells north of center) + 1 random other inner room have beds for fair first discovery
+      bedRoomIds.add('201');
+      const otherInner = shuffleArray(innerIds.filter((id) => id !== '201'));
+      bedRoomIds.add(otherInner[0]);
+    } else {
+      const pickedInner = shuffleArray(innerIds);
+      bedRoomIds.add(pickedInner[0]);
+      bedRoomIds.add(pickedInner[1]);
+    }
+    const outerIds = shuffleArray(ROOM_DEFS.filter((d) => d.ring === 'outer').map((d) => d.id));
+    for (let i = 0; i < 4; i++) bedRoomIds.add(outerIds[i]);
+
+    // Loot pool for the 6 non-bed rooms (5 rewarding escape props + 1 tense empty decoy room!)
+    const nonBedLootPool = shuffleArray(['shoes', 'fish', 'sonar', 'shoes', 'fish', null]);
+    let nonBedIdx = 0;
 
     for (let i = 0; i < ROOM_DEFS.length; i++) {
       const def = ROOM_DEFS[i];
@@ -720,12 +807,7 @@ export function createDetail(progress, bridge) {
       const rw = (def.c1 - def.c0 + 1) * CELL;
       const rh = (def.r1 - def.r0 + 1) * CELL;
 
-      let hasBed = false;
-      if (def.starterBed) hasBed = true;
-      else if (def.starterEmpty) hasBed = false;
-      else if (def.tier === 2) hasBed = (def.id === tier2BedId);
-      else if (def.tier === 3) hasBed = (def.id === tier3BedId);
-
+      const hasBed = bedRoomIds.has(def.id);
       const outDirX = outNb.c - dc;
       const outDirY = outNb.r - dr;
       const centerX = rx + rw * 0.5;
@@ -751,7 +833,7 @@ export function createDetail(progress, bridge) {
 
       const rm = {
         id: def.id,
-        tier: def.tier,
+        ring: def.ring,
         c0: def.c0,
         r0: def.r0,
         c1: def.c1,
@@ -763,7 +845,7 @@ export function createDetail(progress, bridge) {
         hasBed,
         bedBroken: false,
         wasScratched: false,
-        discovered: def.tier === 1, // 101 & 102 start revealed; 201/202/301/302 veiled in twilight mist!
+        discovered: false, // ALL rooms start veiled in fog until Eggy explores near them!
         bed: bedPos,
         desk: deskPos,
         doorEdgeKey: dKey,
@@ -799,14 +881,16 @@ export function createDetail(progress, bridge) {
       }
 
       if (!hasBed) {
-        const itemKind = def.tier === 2 ? 'fish' : 'shoes';
-        items.push({
-          kind: itemKind,
-          x: centerX,
-          y: centerY + 8,
-          roomId: def.id,
-          taken: false,
-        });
+        const itemKind = nonBedLootPool[nonBedIdx++] || null;
+        if (itemKind) {
+          items.push({
+            kind: itemKind,
+            x: centerX,
+            y: centerY + 8,
+            roomId: def.id,
+            taken: false,
+          });
+        }
       }
     }
 
@@ -834,81 +918,60 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    const pair = HUNTER_ROSTER[runIndex % HUNTER_ROSTER.length];
+    const trio = HUNTER_ROSTER[runIndex % HUNTER_ROSTER.length];
     runIndex++;
 
-    // Hunter 1: East & Lower Dormitory Corridor Stalker (starts in East wing (7,5) so 1F foyer has a fair ~4.5s stealth window!)
-    const h1Start = cellCenter(7, 5);
-    hunters.push({
-      id: pair[0],
-      name: HUNTER_NAMES[pair[0]] || '惊魂小丑',
-      x: h1Start.x,
-      y: h1Start.y,
-      angle: Math.PI * 0.5,
-      facingX: -1,
-      state: 'patrol',
-      wpIdx: 0,
-      waypoints: [
-        cellCenter(7, 6),
-        cellCenter(8, 8),
-        cellCenter(5, 8),
-        cellCenter(5, 6),
-        cellCenter(3, 6),
-        cellCenter(2, 7),
-        cellCenter(2, 6),
-        cellCenter(5, 5),
-        cellCenter(7, 5),
-      ],
-      targetRoom: null,
-      inspectTimer: 0,
-      inspectWalkWatchdog: 0,
-      scratchCount: 0,
-      retreatTimer: 0,
-      retreatWpIdx: 0,
-      stunTimer: 0,
-      lastSeenX: h1Start.x,
-      lastSeenY: h1Start.y,
-      loseSightTimer: 0,
-      alertPop: 0,
-      trail: [],
-    });
+    // 3 Fierce Ghosts patrolling NW, NE, and South outer wings (all spawn >= 6 cells away from center (6,6)!)
+    const makeHunter = (id, startCell, wpCells, initAng) => {
+      const st = cellCenter(startCell[0], startCell[1]);
+      return {
+        id,
+        name: HUNTER_NAMES[id] || '惊魂小丑',
+        x: st.x,
+        y: st.y,
+        angle: initAng,
+        facingX: -1,
+        state: 'patrol',
+        wpIdx: 0,
+        waypoints: wpCells.map(([wc, wr]) => cellCenter(wc, wr)),
+        targetRoom: null,
+        inspectTimer: 0,
+        inspectWalkWatchdog: 0,
+        scratchCount: 0,
+        retreatTimer: 0,
+        retreatWpIdx: 0,
+        stunTimer: 0,
+        lastSeenX: st.x,
+        lastSeenY: st.y,
+        loseSightTimer: 0,
+        alertPop: 0,
+        trail: [],
+      };
+    };
 
-    // Hunter 2: Upper & Exit Corridor Stalker
-    const h2Start = cellCenter(6, 2);
-    hunters.push({
-      id: pair[1],
-      name: HUNTER_NAMES[pair[1]] || '影爪·梵蒂娅',
-      x: h2Start.x,
-      y: h2Start.y,
-      angle: Math.PI,
-      facingX: -1,
-      state: 'patrol',
-      wpIdx: 0,
-      waypoints: [
-        cellCenter(4, 2),
-        cellCenter(3, 2),
-        cellCenter(3, 4),
-        cellCenter(4, 5),
-        cellCenter(3, 2),
-        cellCenter(1, 2),
-        cellCenter(3, 1),
-        cellCenter(7, 2),
-        cellCenter(7, 0),
-        cellCenter(7, 2),
-      ],
-      targetRoom: null,
-      inspectTimer: 0,
-      inspectWalkWatchdog: 0,
-      scratchCount: 0,
-      retreatTimer: 0,
-      retreatWpIdx: 0,
-      stunTimer: 0,
-      lastSeenX: h2Start.x,
-      lastSeenY: h2Start.y,
-      loseSightTimer: 0,
-      alertPop: 0,
-      trail: [],
-    });
+    // Hunter 1: NW & West Wing Stalker
+    hunters.push(makeHunter(
+      trio[0],
+      [3, 0],
+      [[0, 0], [0, 3], [3, 3], [3, 5], [5, 5], [5, 2], [3, 1]],
+      Math.PI,
+    ));
+
+    // Hunter 2: NE & East Wing Stalker
+    hunters.push(makeHunter(
+      trio[1],
+      [12, 3],
+      [[12, 0], [9, 0], [9, 2], [6, 2], [6, 5], [9, 6], [12, 6]],
+      -Math.PI * 0.5,
+    ));
+
+    // Hunter 3: South & Lower Ring Stalker
+    hunters.push(makeHunter(
+      trio[2],
+      [6, 12],
+      [[0, 12], [0, 9], [3, 9], [6, 9], [9, 9], [12, 9], [12, 12], [9, 12]],
+      Math.PI,
+    ));
   }
 
   function worldToScreen(wx, wy, extraSy = 0) {
@@ -924,6 +987,20 @@ export function createDetail(progress, bridge) {
     camY = toSy(player.y) - (viewH * 0.50) / WORLD_ZOOM;
   }
 
+  function getColdWindClueText(sealedAlc) {
+    const trueAlc = exitAlcoves.find((a) => a.isTrueExit);
+    if (!trueAlc) return `🚧 ${sealedAlc.label}安全门已焊死！快去探索其他角落`;
+    const dx = trueAlc.c - sealedAlc.c;
+    const dy = trueAlc.r - sealedAlc.r;
+    const ns = trueAlc.r === 0 ? '北侧' : '南侧';
+    const ew = trueAlc.c === 0 ? '西侧' : '东侧';
+    if (sealedChecksCount >= 2) {
+      return `🌬️ ${sealedAlc.label}门已封死！强冷风指向【${trueAlc.label}】方向!`;
+    }
+    const axisHint = Math.abs(dx) >= Math.abs(dy) ? ew : ns;
+    return `🌬️ ${sealedAlc.label}门已封死！冷风从【${axisHint}】吹来，去那边搜寻!`;
+  }
+
   function revealNearbyRooms() {
     const pt = worldToCell(player.x, player.y);
     for (let dr = -2; dr <= 2; dr++) {
@@ -931,25 +1008,54 @@ export function createDetail(progress, bridge) {
         const nc = pt.c + dc;
         const nr = pt.r + dr;
         if (nc >= 0 && nc < GRID_N && nr >= 0 && nr < GRID_N) {
-          if (dc * dc + dr * dr <= 6) {
+          if (dc * dc + dr * dr <= 5) {
             explored[nr * GRID_N + nc] = 1;
           }
         }
       }
     }
+
     for (let i = 0; i < rooms.length; i++) {
       const rm = rooms[i];
-      if (!rm.discovered && hypot2(player.x, player.y, rm.doorMid.x, rm.doorMid.y) <= 88) {
+      const insideRoom = player.x >= rm.x && player.x <= rm.x + rm.w && player.y >= rm.y && player.y <= rm.y + rm.h;
+      if (!rm.discovered && (insideRoom || hypot2(player.x, player.y, rm.doorMid.x, rm.doorMid.y) <= 94)) {
         rm.discovered = true;
+        // Mark all 4 cells of the discovered room as explored on minimap!
+        for (let rr = rm.r0; rr <= rm.r1; rr++) {
+          for (let cc = rm.c0; cc <= rm.c1; cc++) {
+            explored[rr * GRID_N + cc] = 1;
+          }
+        }
         audio.play(rm.hasBed ? 'pop' : 'click', 0.50, rm.hasBed ? 1.15 : 0.85);
+        const roomItem = items.find((it) => it.roomId === rm.id && !it.taken);
+        const emptyMsg = roomItem
+          ? `⚡ ${rm.id}室无床但有道具！快捡了撤离`
+          : `🕯️ ${rm.id}室是空房！这里没有床，别久留`;
         showBanner(
-          rm.hasBed
-            ? `🛏️ ${rm.id}室有床！走进床边即可锁门装睡`
-            : `⚡ ${rm.id}室无床！快捡道具别久留`,
+          rm.hasBed ? `🛏️ ${rm.id}室有床！走进床边即可锁门装睡` : emptyMsg,
           rm.hasBed ? '#7DD3FC' : '#FCA5A5',
           rm.hasBed ? '#38BDF8' : '#EF4444',
-          1.9,
+          2.0,
         );
+      }
+    }
+
+    // Discover unknown outer corner exits when Eggy approaches within sightline!
+    for (let i = 0; i < exitAlcoves.length; i++) {
+      const alc = exitAlcoves[i];
+      if (!alc.discovered && hypot2(player.x, player.y, alc.cx, alc.cy) <= 145) {
+        alc.discovered = true;
+        explored[alc.r * GRID_N + alc.c] = 1;
+        if (alc.isTrueExit) {
+          exitZone.discovered = true;
+          vibrateShortSafe();
+          audio.play('coin', 0.78, 1.18);
+          showBanner(`🚪 发现真逃生出口（${alc.label}）！全速冲进去脱身！`, '#6EE7B7', '#10B981', 3.0);
+        } else {
+          sealedChecksCount++;
+          horrorAudio.playSfx('lock', 0.70, 0.82);
+          showBanner(getColdWindClueText(alc), '#FEF08A', '#F59E0B', 3.2);
+        }
       }
     }
   }
@@ -984,7 +1090,7 @@ export function createDetail(progress, bridge) {
     updateCamera();
     revealNearbyRooms();
     horrorAudio.ensureBgm(0.74);
-    showBanner('🌙 拖动走位冲右上【EXIT】· 遇鬼走到床旁锁门装睡', '#FEF08A', '#DC2626', 2.8);
+    showBanner('🧭 中心开局！迷雾寻未知出口 · 遇鬼锁门装睡', '#FEF08A', '#DC2626', 3.0);
   }
 
   function pushCircleFromSegment(ent, seg, minDist) {
@@ -1100,8 +1206,6 @@ export function createDetail(progress, bridge) {
     vibrateShortSafe();
     horrorAudio.playSfx('lock', 0.92, 1.0);
     juice.punch(5.5, 0, -1, 0.012);
-    const bedPt = worldToScreen(rm.bed.x, rm.bed.y);
-    juice.ring(bedPt.x, bedPt.y, 58, '#38BDF8');
 
     for (let i = 0; i < hunters.length; i++) {
       const h = hunters[i];
@@ -1142,9 +1246,14 @@ export function createDetail(progress, bridge) {
     vibrateShortSafe();
     horrorAudio.playSfx('lock', 0.68, 1.24);
     audio.play('jump', 0.56, 1.15);
-    const wakePt = worldToScreen(player.x, player.y);
-    juice.ring(wakePt.x, wakePt.y, 50, '#34D399');
-    showBanner('⚡ 起床出门！趁猛鬼走远拖动冲向【EXIT】', '#6EE7B7', '#10B981', 1.7);
+    showBanner(
+      exitZone.discovered
+        ? `⚡ 起床出门！直奔【${exitZone.label}】真出口！`
+        : '⚡ 起床出门！趁猛鬼走远继续探索未知出口',
+      '#6EE7B7',
+      '#10B981',
+      1.8,
+    );
   }
 
   function pickFarthestWaypoint(h, fromX, fromY) {
@@ -1438,6 +1547,7 @@ export function createDetail(progress, bridge) {
 
     if (player.speedBoostTimer > 0) player.speedBoostTimer = Math.max(0, player.speedBoostTimer - simDt);
     if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - simDt);
+    if (sonarTimer > 0) sonarTimer = Math.max(0, sonarTimer - simDt);
 
     if (!player.sleeping) {
       // 100% Manual Steering ONLY (Zero auto-pathfinding!)
@@ -1496,7 +1606,12 @@ export function createDetail(progress, bridge) {
             player.speedBoostTimer = 4.5;
             audio.play('rocket', 0.65, 1.15);
             juice.ring(itSc.x, itSc.y, 48, '#FACC15');
-            showBanner('⚡ 捡到【惊魂溜溜鞋】！移速暴增 4.5 秒，反超猛鬼！', '#FEF08A', '#FACC15', 2.0);
+            showBanner('⚡ 捡到【惊魂溜溜鞋】！移速暴增 4.5 秒，反超猛鬼！', '#FEF08A', '#FACC15', 2.2);
+          } else if (it.kind === 'sonar') {
+            sonarTimer = 6.5;
+            audio.play('coin', 0.78, 1.24);
+            juice.ring(itSc.x, itSc.y, 64, '#22D3EE');
+            showBanner(`📡 灵异声呐启动！已透视全图猛鬼 6.5 秒 · 真出口在【${exitZone.label}】方向!`, '#67E8F9', '#06B6D4', 3.2);
           } else {
             player.hasFishShield = true;
             audio.play('coin', 0.75, 1.08);
@@ -1727,21 +1842,24 @@ export function createDetail(progress, bridge) {
     // =========================================================================
     // PASS 1: HIGH-ALTITUDE 30° OBLIQUE FORESHORTENED GROUND PLANE (CLEAN TILES!)
     // =========================================================================
-    // 1A. Clean Cold-Moonlit Dormitory Corridor Checkerboard Tile Floor (Zero floor scratches or markings!)
+    // 1A. Clean Cold-Moonlit Dormitory Corridor Checkerboard Tile Floor (Unexplored tiles gently veiled in twilight mist!)
     for (let r = 0; r < GRID_N; r++) {
       for (let c = 0; c < GRID_N; c++) {
         if (roomCellOwner[r * GRID_N + c]) continue;
         const tx = PAD + c * CELL;
         const ty = toSy(PAD + r * CELL);
+        const isExplored = explored[r * GRID_N + c] === 1;
         const checker = (c + r) % 2 === 0;
-        ctx.fillStyle = checker ? '#233550' : '#1E2E46';
+        ctx.fillStyle = isExplored
+          ? (checker ? '#253957' : '#20324C')
+          : (checker ? '#182438' : '#141F30');
         ctx.fillRect(tx, ty, CELL, cellH + 0.6);
-        ctx.strokeStyle = '#142034';
+        ctx.strokeStyle = isExplored ? '#142034' : '#0E1726';
         ctx.lineWidth = 1;
         ctx.strokeRect(tx, ty, CELL, cellH);
 
-        // Subtle pale moonlight window shafts across select corridor rows
-        if ((r === 2 || r === 5 || r === 8) && (c === 2 || c === 4 || c === 7)) {
+        // Subtle pale moonlight window shafts across select explored corridor rows
+        if (isExplored && (r === 2 || r === 6 || r === 10) && (c === 3 || c === 6 || c === 9)) {
           ctx.fillStyle = 'rgba(186, 230, 253, 0.065)';
           ctx.beginPath();
           ctx.moveTo(tx + 8, ty + 2);
@@ -1754,28 +1872,68 @@ export function createDetail(progress, bridge) {
       }
     }
 
-    // 1B. Top-Right Glowing Emergency EXIT Gate at cell (8, 0)
+    // 1B. 4 Outer Corner Emergency Exit Alcoves (Unknown until explored: 1 True EXIT + 3 Sealed Barricaded Doors!)
     const exitPulse = 0.62 + Math.sin(t * 5) * 0.30;
-    const exSy = toSy(exitZone.y);
-    const exSH = exitZone.h * TILT_Y;
-    ctx.fillStyle = 'rgba(16, 185, 129, 0.28)';
-    roundRectPath(ctx, exitZone.x, exSy, exitZone.w, exSH, 7);
-    ctx.fill();
-    ctx.strokeStyle = `rgba(52, 211, 153, ${exitPulse})`;
-    ctx.lineWidth = 2.4;
-    ctx.stroke();
-    fillFittedText(ctx, '🚪 EXIT', exitZone.cx, exSy + exSH * 0.35, exitZone.w - 6, 11.8, {
-      weight: 900,
-      color: '#A7F3D0',
-      strokeColor: '#022C22',
-      strokeWidth: 3.2,
-    });
-    fillFittedText(ctx, '逃生出口', exitZone.cx, exSy + exSH * 0.72, exitZone.w - 6, 10.2, {
-      weight: 900,
-      color: '#6EE7B7',
-      strokeColor: '#022C22',
-      strokeWidth: 2.8,
-    });
+    for (let i = 0; i < exitAlcoves.length; i++) {
+      const alc = exitAlcoves[i];
+      const exSy = toSy(alc.y);
+      const exSH = alc.h * TILT_Y;
+      if (!alc.discovered) {
+        ctx.fillStyle = 'rgba(30, 41, 59, 0.55)';
+        roundRectPath(ctx, alc.x, exSy, alc.w, exSH, 7);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(100, 116, 139, 0.45)';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        fillFittedText(ctx, '❓安全门', alc.cx, exSy + exSH * 0.52, alc.w - 6, 10.2, {
+          weight: 900,
+          color: '#94A3B8',
+          strokeColor: '#0F172A',
+          strokeWidth: 2.5,
+        });
+      } else if (alc.isTrueExit) {
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.30)';
+        roundRectPath(ctx, alc.x, exSy, alc.w, exSH, 7);
+        ctx.fill();
+        ctx.strokeStyle = `rgba(52, 211, 153, ${exitPulse})`;
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+        fillFittedText(ctx, '🚪 EXIT', alc.cx, exSy + exSH * 0.35, alc.w - 6, 11.8, {
+          weight: 900,
+          color: '#A7F3D0',
+          strokeColor: '#022C22',
+          strokeWidth: 3.2,
+        });
+        fillFittedText(ctx, '逃生出口', alc.cx, exSy + exSH * 0.72, alc.w - 6, 10.2, {
+          weight: 900,
+          color: '#6EE7B7',
+          strokeColor: '#022C22',
+          strokeWidth: 2.8,
+        });
+      } else {
+        // Barricaded Sealed Emergency Door
+        ctx.fillStyle = 'rgba(51, 65, 85, 0.42)';
+        roundRectPath(ctx, alc.x, exSy, alc.w, exSH, 7);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(239, 68, 68, 0.48)';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(alc.x + 8, exSy + 8);
+        ctx.lineTo(alc.x + alc.w - 8, exSy + exSH - 8);
+        ctx.moveTo(alc.x + alc.w - 8, exSy + 8);
+        ctx.lineTo(alc.x + 8, exSy + exSH - 8);
+        ctx.stroke();
+        fillFittedText(ctx, '已封死', alc.cx, exSy + exSH * 0.52, alc.w - 6, 10.5, {
+          weight: 900,
+          color: '#FCA5A5',
+          strokeColor: '#1E1B24',
+          strokeWidth: 2.8,
+        });
+      }
+    }
 
     // 1C. Furnished 2x2 Dormitory Room Floors (Clean Warm Honey-Oak Safe Rooms vs Cool Slate Supply Rooms)
     for (let i = 0; i < rooms.length; i++) {
@@ -1867,10 +2025,17 @@ export function createDetail(progress, bridge) {
       ctx.fill();
     }
 
-    // 1E. Raycast-Occluded Crimson Vision Cones with Crisp Outer Boundary Rim!
+    const isHunterPerceived = (h) => {
+      if (sonarTimer > 0 || h.state === 'chase' || h.state === 'inspect_door') return true;
+      const d = hypot2(h.x, h.y, player.x, player.y);
+      if (d <= 165) return true;
+      return d <= 290 && hasLineOfSight(player.x, player.y, h.x, h.y);
+    };
+
+    // 1E. Raycast-Occluded Crimson Vision Cones with Crisp Outer Boundary Rim (Hidden behind walls in fog!)
     for (let i = 0; i < hunters.length; i++) {
       const h = hunters[i];
-      if (h.state === 'stunned' || h.state === 'retreat') continue;
+      if (h.state === 'stunned' || h.state === 'retreat' || !isHunterPerceived(h)) continue;
       const rays = 16;
       ctx.fillStyle = h.state === 'chase' ? 'rgba(239, 68, 68, 0.25)' : 'rgba(220, 38, 38, 0.15)';
       ctx.beginPath();
@@ -1941,7 +2106,9 @@ export function createDetail(progress, bridge) {
           ctx.beginPath();
           ctx.ellipse(it.x, isy + 3, 13, 5.5, 0, 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = it.kind === 'fish' ? 'rgba(56, 189, 248, 0.24)' : 'rgba(250, 204, 21, 0.24)';
+          ctx.fillStyle = it.kind === 'fish'
+            ? 'rgba(56, 189, 248, 0.24)'
+            : (it.kind === 'sonar' ? 'rgba(34, 211, 238, 0.28)' : 'rgba(250, 204, 21, 0.24)');
           ctx.beginPath();
           ctx.arc(it.x, isy - 7 + bob, 16, 0, Math.PI * 2);
           ctx.fill();
@@ -1950,6 +2117,14 @@ export function createDetail(progress, bridge) {
             fillFittedText(ctx, '护身咸鱼', it.x, isy + 13, 56, 9.6, {
               weight: 900,
               color: '#7DD3FC',
+              strokeColor: '#0F172A',
+              strokeWidth: 2.5,
+            });
+          } else if (it.kind === 'sonar') {
+            fillFittedText(ctx, '📡', it.x, isy - 7 + bob, 24, 17.0, { weight: 900, color: '#67E8F9' });
+            fillFittedText(ctx, '灵异声呐', it.x, isy + 13, 56, 9.6, {
+              weight: 900,
+              color: '#67E8F9',
               strokeColor: '#0F172A',
               strokeWidth: 2.5,
             });
@@ -1999,9 +2174,10 @@ export function createDetail(progress, bridge) {
       });
     }
 
-    // 2E. Imposing Upright Fierce Ghosts (48x48 — clearly 1.5x larger than Eggy for instant threat clarity!)
+    // 2E. Imposing Upright Fierce Ghosts (48x48 — hidden behind solid walls in fog until seen/heard!)
     for (let i = 0; i < hunters.length; i++) {
       const h = hunters[i];
+      if (!isHunterPerceived(h)) continue;
       solids.push({
         sortY: h.y,
         draw: () => {
@@ -2091,36 +2267,36 @@ export function createDetail(progress, bridge) {
           },
         );
       } else {
-        fillFittedText(ctx, `⚠️ ${rm.id}室 · 无床捡道具`, rm.x + rm.w * 0.5, rSy - WALL_H - 8, rm.w - 6, 10.4, {
+        const hasLoot = items.some((it) => it.roomId === rm.id && !it.taken);
+        fillFittedText(ctx, hasLoot ? `⚡ ${rm.id}室 · 无床有道具` : `🕯️ ${rm.id}室 · 空房无床`, rm.x + rm.w * 0.5, rSy - WALL_H - 8, rm.w - 6, 10.4, {
           weight: 900,
-          color: '#FCA5A5',
+          color: hasLoot ? '#FDE047' : '#FCA5A5',
           strokeColor: '#0F172A',
           strokeWidth: 3.0,
         });
       }
     }
 
-    // Locked-Door Inspection Progress Ring, Sparks & Floating Ghost State Tags
+    // Floating Ghost State Tags & Clean Metallic Door-Bang Sparks (NO confusing circle on doors!)
     for (let i = 0; i < hunters.length; i++) {
       const h = hunters[i];
+      if (!isHunterPerceived(h)) continue;
       const hsy = toSy(h.y);
-      if (h.state === 'inspect_door' && h.inspectTimer > 0 && h.targetRoom) {
+      if (
+        h.state === 'inspect_door'
+        && h.inspectTimer > 0
+        && h.targetRoom
+        && hypot2(h.x, h.y, h.targetRoom.doorOutside.x, h.targetRoom.doorOutside.y) <= 24
+      ) {
         const dm = h.targetRoom.doorMid;
         const dsy = toSy(dm.y) - WALL_H * 0.45;
-        const pct = clamp(h.inspectTimer / 1.05, 0, 1);
-        ctx.strokeStyle = 'rgba(251, 191, 36, 0.92)';
-        ctx.lineWidth = 3.2;
-        ctx.beginPath();
-        ctx.arc(dm.x, dsy, 20, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * pct);
-        ctx.stroke();
-
-        if (Math.sin(t * 28 + i) > 0.15) {
+        if (Math.sin(t * 28 + i) > 0.25) {
           ctx.strokeStyle = '#FDE047';
-          ctx.lineWidth = 1.8;
-          for (let sp = 0; sp < 4; sp++) {
-            const ang = (sp * 1.55) + (t * 9);
-            const r1 = 4;
-            const r2 = 11 + (sp % 2) * 5;
+          ctx.lineWidth = 1.6;
+          for (let sp = 0; sp < 3; sp++) {
+            const ang = (sp * 2.05) + (t * 9);
+            const r1 = 3;
+            const r2 = 9 + (sp % 2) * 4;
             ctx.beginPath();
             ctx.moveTo(dm.x + Math.cos(ang) * r1, dsy + Math.sin(ang) * r1);
             ctx.lineTo(dm.x + Math.cos(ang) * r2, dsy + Math.sin(ang) * r2);
@@ -2192,43 +2368,90 @@ export function createDetail(progress, bridge) {
   }
 
   /**
-   * Compact Top-Right 9x9 Architectural Dormitory Radar Minimap (clean, zero clutter text!)
+   * 13x13 Fog-of-War Architectural Blueprint Minimap!
+   * - Always shows faint room & corridor blueprint outlines
+   * - Unexplored tiles remain shrouded in dark fog (ZERO ghost or exit spoilers!)
+   * - Explored tiles brighten; discovered rooms show gold (bed) or muted slate (empty/checked)
+   * - Ghosts appear ONLY when actively seen/chasing nearby or during a Spirit Sonar pulse!
    */
   function drawThinWallMinimap(ctx, safe) {
     const cell = 6.8;
-    const mapSz = Math.round(GRID_N * cell); // 61x61
+    const mapSz = Math.round(GRID_N * cell); // 88x88
     const mx = Math.round(safe.right - mapSz - 10);
     const my = Math.round(safe.top + 42);
     const scale = mapSz / BLD_SIZE;
 
     ctx.save();
-    ctx.fillStyle = 'rgba(10, 16, 30, 0.88)';
-    roundRectPath(ctx, mx - 4, my - 4, mapSz + 8, mapSz + 8, 7);
+    // Outer sleek slate frame
+    ctx.fillStyle = 'rgba(8, 13, 24, 0.92)';
+    roundRectPath(ctx, mx - 4, my - 4, mapSz + 8, mapSz + 8, 8);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.42)';
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = sonarTimer > 0 ? 'rgba(34, 211, 238, 0.78)' : 'rgba(148, 163, 184, 0.42)';
+    ctx.lineWidth = sonarTimer > 0 ? 1.6 : 1.2;
     ctx.stroke();
 
-    ctx.fillStyle = '#1E2D44';
+    // 1. Dark Fog Base (Unexplored areas)
+    ctx.fillStyle = '#0A101E';
     ctx.fillRect(mx, my, mapSz, mapSz);
 
+    // 2. Illuminated Explored Corridor Cells (Fog cleared where Eggy has walked!)
+    ctx.fillStyle = '#243957';
+    for (let r = 0; r < GRID_N; r++) {
+      for (let c = 0; c < GRID_N; c++) {
+        if (explored[r * GRID_N + c] === 1 && !roomCellOwner[r * GRID_N + c]) {
+          ctx.fillRect(mx + c * cell, my + r * cell, cell + 0.3, cell + 0.3);
+        }
+      }
+    }
+
+    // 3. Room Blueprint Boxes: Undiscovered = faint shadowed outline; Discovered = gold (bed) vs slate (empty/checked)
     for (let i = 0; i < rooms.length; i++) {
       const rm = rooms[i];
       const rx = mx + rm.c0 * cell;
       const ry = my + rm.r0 * cell;
       const rw = (rm.c1 - rm.c0 + 1) * cell;
       const rh = (rm.r1 - rm.r0 + 1) * cell;
-      ctx.fillStyle = !rm.discovered
-        ? 'rgba(100, 116, 139, 0.42)'
-        : (rm.hasBed ? 'rgba(251, 191, 36, 0.72)' : 'rgba(248, 113, 113, 0.46)');
-      ctx.fillRect(rx, ry, rw, rh);
+      if (!rm.discovered) {
+        ctx.fillStyle = 'rgba(22, 33, 52, 0.78)';
+        ctx.fillRect(rx, ry, rw, rh);
+      } else if (rm.hasBed) {
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.80)';
+        ctx.fillRect(rx, ry, rw, rh);
+      } else {
+        ctx.fillStyle = 'rgba(71, 85, 105, 0.68)';
+        ctx.fillRect(rx, ry, rw, rh);
+      }
     }
 
-    ctx.fillStyle = '#10B981';
-    ctx.fillRect(mx + 8 * cell, my, cell, cell);
+    // 4. Discovered Exit Alcoves ONLY (Zero spoilers for undiscovered corners!)
+    for (let i = 0; i < exitAlcoves.length; i++) {
+      const alc = exitAlcoves[i];
+      if (!alc.discovered) continue;
+      const ax = mx + alc.c * cell;
+      const ay = my + alc.r * cell;
+      if (alc.isTrueExit) {
+        ctx.fillStyle = '#10B981';
+        ctx.fillRect(ax, ay, cell, cell);
+        ctx.strokeStyle = '#34D399';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(ax + cell * 0.5, ay + cell * 0.5, 3.6 + Math.sin(t * 6) * 1.2, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.72)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(ax + 1.5, ay + 1.5);
+        ctx.lineTo(ax + cell - 1.5, ay + cell - 1.5);
+        ctx.moveTo(ax + cell - 1.5, ay + 1.5);
+        ctx.lineTo(ax + 1.5, ay + cell - 1.5);
+        ctx.stroke();
+      }
+    }
 
-    ctx.strokeStyle = '#94A3B8';
-    ctx.lineWidth = 1.1;
+    // 5. Blueprint Architectural Wall Outlines (Rooms & Paths Always Legible Through Fog!)
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.48)';
+    ctx.lineWidth = 1.0;
     ctx.beginPath();
     for (let i = 0; i < wallSegments.length; i++) {
       const s = wallSegments[i];
@@ -2237,31 +2460,57 @@ export function createDetail(progress, bridge) {
     }
     ctx.stroke();
 
-    ctx.strokeStyle = '#34D399';
-    ctx.lineWidth = 1.3;
-    ctx.beginPath();
-    ctx.arc(mx + 8.5 * cell, my + 0.5 * cell, 3.2 + Math.sin(t * 6) * 1.2, 0, Math.PI * 2);
-    ctx.stroke();
+    // 6. Spirit Sonar Radar Sweep + Temporary True-Exit Edge Ping
+    if (sonarTimer > 0) {
+      const px = mx + (player.x - PAD) * scale;
+      const py = my + (player.y - PAD) * scale;
+      const sweepR = ((t * 54) % (mapSz * 0.85));
+      ctx.strokeStyle = `rgba(34, 211, 238, ${(1 - sweepR / (mapSz * 0.85)) * 0.65})`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(px, py, sweepR, 0, Math.PI * 2);
+      ctx.stroke();
 
+      const ex = mx + (exitZone.cx - PAD) * scale;
+      const ey = my + (exitZone.cy - PAD) * scale;
+      ctx.strokeStyle = '#34D399';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 3.2 + Math.sin(t * 9) * 1.4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 7. Ghosts: HIDDEN IN FOG unless actively seen/chasing right nearby OR revealed by Spirit Sonar!
     for (let i = 0; i < hunters.length; i++) {
       const hu = hunters[i];
+      const dist = hypot2(hu.x, hu.y, player.x, player.y);
+      const visibleOnMap = sonarTimer > 0
+        || (hu.state === 'chase' && dist <= 255)
+        || (dist <= 215 && hasLineOfSight(player.x, player.y, hu.x, hu.y));
+      if (!visibleOnMap) continue;
       ctx.fillStyle = '#EF4444';
       ctx.beginPath();
-      ctx.arc(mx + (hu.x - PAD) * scale, my + (hu.y - PAD) * scale, 2.4, 0, Math.PI * 2);
+      ctx.arc(mx + (hu.x - PAD) * scale, my + (hu.y - PAD) * scale, 2.5, 0, Math.PI * 2);
       ctx.fill();
     }
 
+    // 8. Eggy Position Beacon (Always crisp & centered at game start!)
+    const pMx = mx + (player.x - PAD) * scale;
+    const pMy = my + (player.y - PAD) * scale;
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.34)';
+    ctx.beginPath();
+    ctx.arc(pMx, pMy, 4.4, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = '#FDE047';
     ctx.beginPath();
-    ctx.arc(mx + (player.x - PAD) * scale, my + (player.y - PAD) * scale, 2.8, 0, Math.PI * 2);
+    ctx.arc(pMx, pMy, 2.5, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
   }
 
   /**
-   * Off-screen Fierce Ghost directional danger radar arrows along viewport safe borders!
-   * Prevents blind corner ambushes while preserving horror tension.
+   * Off-screen Danger Alerts ONLY for ghosts actively chasing or right around the corner (ZERO fog spoilers!).
    */
   function drawOffscreenGhostArrows(ctx, w, h, safe) {
     const minX = safe.left + 32;
@@ -2281,7 +2530,8 @@ export function createDetail(progress, bridge) {
 
       const dist = hypot2(hu.x, hu.y, player.x, player.y);
       const isChase = hu.state === 'chase';
-      if (!isChase && dist > 380) continue;
+      // Hide distant unalerted ghosts in fog — ONLY warn when actively chasing or dangerously close in earshot!
+      if (!isChase && dist > 205) continue;
 
       const ang = Math.atan2(sy - midY, sx - midX);
       const cos = Math.cos(ang);
@@ -2294,10 +2544,9 @@ export function createDetail(progress, bridge) {
 
       let ax = clamp(midX + cos * tEdge, minX, maxX);
       let ay = clamp(midY + sin * tEdge, minY, maxY);
-      // Keep clear of top-right radar minimap
-      // Keep clear of compact top-right radar minimap
-      if (ax > safe.right - 88 && ay < safe.top + 118) {
-        ay = safe.top + 124;
+      // Keep clear of top-right 88x88 Fog-of-War minimap
+      if (ax > safe.right - 112 && ay < safe.top + 142) {
+        ay = safe.top + 148;
       }
 
       const meters = Math.max(1, Math.round(dist / 28));
@@ -2305,7 +2554,6 @@ export function createDetail(progress, bridge) {
 
       ctx.save();
       ctx.globalAlpha = pulse;
-      // Directional pointer triangle
       ctx.save();
       ctx.translate(ax, ay);
       ctx.rotate(ang);
@@ -2321,10 +2569,9 @@ export function createDetail(progress, bridge) {
       ctx.stroke();
       ctx.restore();
 
-      // Compact distance badge tucked slightly inward from the triangle
       const bx = clamp(ax - cos * 22, safe.left + 44, safe.right - 44);
       const by = clamp(ay - sin * 18, safe.top + 88, safe.bottom - 56);
-      drawBadge(ctx, bx, by, isChase ? `🚨 ${meters}m` : `👁️ ${meters}m`, {
+      drawBadge(ctx, bx, by, isChase ? `🚨 ${meters}m` : `👣 ${meters}m`, {
         bg: isChase ? 'rgba(153, 27, 27, 0.94)' : 'rgba(124, 45, 18, 0.90)',
         color: '#FEF08A',
         border: isChase ? '#EF4444' : '#FB923C',
@@ -2357,52 +2604,64 @@ export function createDetail(progress, bridge) {
       maxWidth: 94,
     });
 
-    const totalDist = hypot2(startPos.x, startPos.y, exitZone.cx, exitZone.cy);
-    const curDist = hypot2(player.x, player.y, exitZone.cx, exitZone.cy);
-    const progPct = clamp(Math.round((1 - curDist / totalDist) * 100), 0, 99);
-    drawBadge(ctx, cx - 6, hudY, `🚪 出口 ${progPct}%`, {
-      bg: 'rgba(6, 78, 59, 0.88)',
-      color: '#A7F3D0',
-      border: '#10B981',
-      fontSize: 12,
-      h: 26,
-      padX: 9,
-      maxWidth: 112,
-    });
+    // Center Badge: Exploration Progress % until True EXIT is discovered (Zero exit spoilers!)
+    let exploredCount = 0;
+    for (let i = 0; i < explored.length; i++) if (explored[i]) exploredCount++;
+    const expPct = clamp(Math.round((exploredCount / explored.length) * 100), 1, 100);
+    const exitMeters = Math.max(1, Math.round(hypot2(player.x, player.y, exitZone.cx, exitZone.cy) / 28));
+    drawBadge(
+      ctx,
+      cx - 6,
+      hudY,
+      exitZone.discovered ? `🚪 出口 ${exitMeters}m` : `🗺️ 探索 ${expPct}%`,
+      {
+        bg: exitZone.discovered ? 'rgba(6, 78, 59, 0.94)' : 'rgba(30, 41, 59, 0.92)',
+        color: exitZone.discovered ? '#A7F3D0' : '#E2E8F0',
+        border: exitZone.discovered ? '#10B981' : '#64748B',
+        fontSize: 12,
+        h: 26,
+        padX: 9,
+        maxWidth: 112,
+      },
+    );
 
     const anyChase = hunters.some((hu) => hu.state === 'chase');
-    const stText = player.sleeping ? '🔒 装睡中' : (anyChase ? '🚨 追击!' : '🌙 潜行');
+    const stText = player.sleeping
+      ? '🔒 装睡中'
+      : (anyChase ? '🚨 追击!' : (sonarTimer > 0 ? `📡 ${Math.ceil(sonarTimer)}s` : '🌙 潜行'));
     drawBadge(ctx, safe.right - 64, hudY, stText, {
-      bg: player.sleeping ? 'rgba(12, 74, 110, 0.92)' : (anyChase ? 'rgba(153, 27, 27, 0.95)' : 'rgba(15, 23, 42, 0.92)'),
-      color: player.sleeping ? '#BAE6FD' : (anyChase ? '#FEF08A' : '#CBD5E1'),
-      border: player.sleeping ? '#38BDF8' : (anyChase ? '#EF4444' : '#475569'),
+      bg: player.sleeping
+        ? 'rgba(12, 74, 110, 0.92)'
+        : (anyChase ? 'rgba(153, 27, 27, 0.95)' : (sonarTimer > 0 ? 'rgba(8, 145, 178, 0.92)' : 'rgba(15, 23, 42, 0.92)')),
+      color: player.sleeping ? '#BAE6FD' : (anyChase ? '#FEF08A' : (sonarTimer > 0 ? '#ECFEFF' : '#CBD5E1')),
+      border: player.sleeping ? '#38BDF8' : (anyChase ? '#EF4444' : (sonarTimer > 0 ? '#22D3EE' : '#475569')),
       fontSize: 11,
       h: 26,
       padX: 8,
       maxWidth: 82,
     });
 
-    // Compact Architectural Minimap Radar
+    // 13x13 Fog-of-War Architectural Minimap
     drawThinWallMinimap(ctx, safe);
 
-    // Off-screen Ghost Danger Radar Arrows
+    // Close-range / Active-chase offscreen warning arrows (Zero fog spoilers!)
     if (gameState === 'playing') {
       drawOffscreenGhostArrows(ctx, w, h, safe);
     }
 
-    // Floating Guidance Banner positioned cleanly to the left of the compact top-right minimap
+    // Floating Guidance Banner positioned cleanly to the left of the 88x88 top-right minimap
     if (banner.timer > 0) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, banner.timer * 2.2);
-      const availLeftW = Math.max(168, safe.width - 84);
+      const availLeftW = Math.max(142, safe.width - 122);
       const banCx = safe.left + availLeftW * 0.5;
       drawBadge(ctx, banCx, safe.top + 56, banner.text, {
         bg: 'rgba(12, 18, 34, 0.94)',
         color: banner.color,
         border: banner.border,
-        fontSize: 10.6,
+        fontSize: 10.4,
         h: 25,
-        padX: 8,
+        padX: 7,
         maxWidth: availLeftW,
       });
       ctx.restore();

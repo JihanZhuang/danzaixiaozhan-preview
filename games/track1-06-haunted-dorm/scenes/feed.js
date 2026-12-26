@@ -428,7 +428,7 @@ export function createFeed(progress, bridge) {
       ctx.strokeStyle = `rgba(52, 211, 153, ${0.65 + 0.30 * flicker})`;
       ctx.lineWidth = 2.2;
       ctx.stroke();
-      fillFittedText(ctx, '🚪 EXIT 逃生出口 ▲', exitX + exitW * 0.5, stT + 25, exitW - 10, 11.8, {
+      fillFittedText(ctx, '❓ EXIT 未知出口', exitX + exitW * 0.5, stT + 25, exitW - 10, 11.4, {
         weight: 900,
         color: '#A7F3D0',
         strokeColor: '#064E3B',
@@ -587,14 +587,14 @@ export function createFeed(progress, bridge) {
       });
 
       const statusText = isSleeping
-        ? `🔒 锁门装睡骗退猛鬼 ×${taps} · 趁它走远快闯向出口！`
-        : '🌙 阴森宿舍迷宫！有床快锁门装睡 · 看你几秒逃出出口';
+        ? `🔒 锁门装睡骗退猛鬼 ×${taps} · 趁它走远探索迷雾寻出口！`
+        : '🧭 13×13 迷雾大迷宫！中心开局寻未知出口 · 遇鬼锁门装睡';
       drawBadge(ctx, m.cx, m.badgeY, statusText, {
         bg: isSleeping ? 'rgba(15, 23, 42, 0.94)' : 'rgba(88, 16, 24, 0.92)',
         color: isSleeping ? '#7DD3FC' : '#FECACA',
         border: isSleeping ? '#38BDF8' : '#EF4444',
-        fontSize: 13,
-        padX: 13,
+        fontSize: 12.6,
+        padX: 12,
         h: 30,
         maxWidth: bridge.getSymSafeWidth(m.badgeY, 14),
       });
