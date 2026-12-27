@@ -1,8 +1,12 @@
 /**
- * 《桌边冰可乐 · 猫爪捣乱 99.9%》
- * Photorealistic sunlit oak café table + chilled frosted glass cola bottle +
- * realistic sneaky fluffy orange cat paw reaching in mid-pour to drop Mentos / ice!
- * Ultra-minimal text: only clean percentage + crisp 4-word result + tactile replay circle.
+ * 《喵主子捣乱 · 冰可乐 99.9%》
+ * Studio Ghibli / Makoto Shinkai sunlit anime café counter + gleaming anime cola bottle +
+ * expressive smirking Orange Cat peeking in with 5 hilarious chaos events:
+ *   1) Mentos drop (fizzy rocket surge)
+ *   2) Sunglasses Rubber Duck plop (bobs happily on foam!)
+ *   3) Sneaky Paw Table-Slap (huge sloshing cola wave!)
+ *   4) Giant Ice Block drop (instant splash displacement!)
+ *   5) Evil Cat Fakeout (raises paw menacingly, smirks, drops NOTHING to bait jumpy players!)
  */
 import { roundRectPath, fillFittedText, createJuice } from '../../shared/canvas-ui.js';
 import { createOneTapAudio } from '../../shared/onetap-audio.js';
@@ -11,24 +15,26 @@ import { drawRefreshIcon } from '../../shared/onetap-icons.js';
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 const ROUNDS = [
-  { id: 'mentos', pourRate: 0.34, foamLag: 0.195, triggerAt: 0.30 },
-  { id: 'ice', pourRate: 0.38, foamLag: 0.145, triggerAt: 0.38 },
-  { id: 'mentos2', pourRate: 0.43, foamLag: 0.205, triggerAt: 0.28 },
+  { id: 'mentos',  pourRate: 0.34, foamLag: 0.195, triggerAt: 0.28 },
+  { id: 'duck',    pourRate: 0.36, foamLag: 0.150, triggerAt: 0.32 },
+  { id: 'slap',    pourRate: 0.37, foamLag: 0.165, triggerAt: 0.34 },
+  { id: 'fakeout', pourRate: 0.38, foamLag: 0.155, triggerAt: 0.30 },
+  { id: 'ice',     pourRate: 0.40, foamLag: 0.148, triggerAt: 0.34 },
 ];
 
 export function createPourFullCore({ isFeed = false } = {}) {
   const audio = createOneTapAudio([
     'pour_fizz', 'splash_spill', 'jade_jackpot', 'slowmo_whoosh',
-    'ouch_bonk', 'scale_beep', 'base:pop', 'base:rocket', 'base:boing', 'base:click',
+    'ouch_bonk', 'scale_beep', 'base:pop', 'base:rocket', 'base:boing', 'base:giggle', 'base:click',
   ]);
   const juice = createJuice();
 
   const bgImg = typeof Image !== 'undefined' ? new Image() : null;
   const bottleImg = typeof Image !== 'undefined' ? new Image() : null;
-  const pawImg = typeof Image !== 'undefined' ? new Image() : null;
+  const catImg = typeof Image !== 'undefined' ? new Image() : null;
   if (bgImg) bgImg.src = './assets/cafe_bg.jpg';
   if (bottleImg) bottleImg.src = './assets/cola_bottle.png';
-  if (pawImg) pawImg.src = './assets/cat_paw.png';
+  if (catImg) catImg.src = './assets/cat_peeking.png';
 
   let t = 0;
   let roundNum = 0;
@@ -40,18 +46,26 @@ export function createPourFullCore({ isFeed = false } = {}) {
   let foamThickness = 0.035;
   let residualSurge = 0;
   let streamTop = 0;
-  let bottleLift = 0; // 0 = pouring tilted, 1 = retracted upright
+  let bottleLift = 0;
   let fizzTimer = 0;
   let lastBeepMark = 0;
 
-  // Sneaky Orange Cat Paw reaching in from right edge mid-pour!
-  let pawActive = false;
-  let pawT = 0; // 0..1.4s reach in -> drop Mentos/Ice -> pull back!
+  // Dynamic slosh wave physics inside glass!
+  let slosh = 0;
+  let sloshVel = 0;
+  let glassShake = 0;
+
+  // Mischievous Anime Orange Cat actor
+  let catActive = false;
+  let catT = 0;
   let propDropped = false;
   let propLanded = false;
   let propY = 0;
   let propVy = 0;
   let mentosFizz = false;
+  let duckFloating = false;
+  let fakeoutSmirk = false;
+  let slapDone = false;
 
   // Volcano eruption & lens droplets
   let erupting = false;
@@ -61,9 +75,9 @@ export function createPourFullCore({ isFeed = false } = {}) {
   let outcome = null;
 
   const bubbles = [];
-  const spills = [];
   const lensDrops = [];
   const droplets = [];
+  const motes = [];
   const iceCubes = [
     { u: -0.34, rot: -0.25, sz: 22, phase: 0.2 },
     { u: 0.04, rot: 0.18, sz: 24, phase: 1.4 },
@@ -72,6 +86,9 @@ export function createPourFullCore({ isFeed = false } = {}) {
 
   for (let i = 0; i < 16; i++) {
     droplets.push({ u: -0.76 + Math.random() * 1.52, v: 0.12 + Math.random() * 0.78, r: 1.5 + Math.random() * 2.2, vy: 0.008 + Math.random() * 0.014 });
+  }
+  for (let i = 0; i < 18; i++) {
+    motes.push({ x: Math.random(), y: Math.random() * 0.75, r: 1.5 + Math.random() * 3.5, vx: 0.015 + Math.random() * 0.02, vy: -0.01 - Math.random() * 0.02, p: Math.random() * 6 });
   }
 
   function startRound() {
@@ -86,18 +103,23 @@ export function createPourFullCore({ isFeed = false } = {}) {
     bottleLift = 0;
     fizzTimer = 0;
     lastBeepMark = 0;
-    pawActive = false;
-    pawT = 0;
+    slosh = 0;
+    sloshVel = 0;
+    glassShake = 0;
+    catActive = false;
+    catT = 0;
     propDropped = false;
     propLanded = false;
     propY = 0;
     propVy = 0;
     mentosFizz = false;
+    duckFloating = false;
+    fakeoutSmirk = false;
+    slapDone = false;
     erupting = false;
     eruptH = 0;
     outcome = null;
     bubbles.length = 0;
-    spills.length = 0;
     lensDrops.length = 0;
   }
 
@@ -109,7 +131,7 @@ export function createPourFullCore({ isFeed = false } = {}) {
         y: 60 + Math.random() * (h - 140),
         r: 6 + Math.random() * 13,
         vy: 14 + Math.random() * 28,
-        col: i % 3 === 0 ? 'rgba(254, 243, 199, 0.74)' : 'rgba(92, 30, 10, 0.56)',
+        col: i % 3 === 0 ? 'rgba(254, 243, 199, 0.76)' : 'rgba(92, 30, 10, 0.58)',
         streak: 0,
       });
     }
@@ -126,7 +148,8 @@ export function createPourFullCore({ isFeed = false } = {}) {
       audio.play('splash_spill', 0.92, 0.96);
       juice.punch(12, 1, 0, 0.02);
       if (layout) splatterLens(layout.w, layout.h);
-      outcome = { kind: 'spill', val: '喷屏!', tag: '猫猫立大功', col: '#F87171' };
+      const spillTag = mode.id === 'duck' ? '鸭鸭溢出啦' : mode.id === 'slap' ? '被喵一掌拍翻' : '大橘立大功';
+      outcome = { kind: 'spill', val: '喷屏!', tag: spillTag, col: '#F87171' };
       return;
     }
 
@@ -137,10 +160,11 @@ export function createPourFullCore({ isFeed = false } = {}) {
       outcome = { kind: 'god', val: `${Math.min(99.9, totalPct).toFixed(1)}%`, tag: '神级张力', col: '#FACC15' };
     } else if (totalPct >= 89.0) {
       audio.play('jade_jackpot', 0.78, 1.02);
-      outcome = { kind: 'great', val: `${totalPct.toFixed(1)}%`, tag: '险些封神', col: '#34D399' };
+      outcome = { kind: 'great', val: `${totalPct.toFixed(1)}%`, tag: '大橘气鼓鼓', col: '#34D399' };
     } else {
       audio.play('ouch_bonk', 0.74, 1.04);
-      outcome = { kind: 'ok', val: `${totalPct.toFixed(1)}%`, tag: '停太早啦', col: '#93C5FD' };
+      const tag = mode.id === 'fakeout' ? '被喵假动作骗了' : '停太早啦';
+      outcome = { kind: 'ok', val: `${totalPct.toFixed(1)}%`, tag, col: '#93C5FD' };
     }
   }
 
@@ -150,7 +174,7 @@ export function createPourFullCore({ isFeed = false } = {}) {
       phase = 'settling';
       phaseT = 0;
       streamTop = 0.01;
-      const boost = mentosFizz ? 1.22 : 1.0;
+      const boost = mentosFizz ? 1.24 : 1.0;
       residualSurge = mode.foamLag * boost * (0.88 + Math.random() * 0.20);
       audio.play('base:click', 0.78, 1.24);
       audio.play('slowmo_whoosh', 0.60, 1.12);
@@ -169,6 +193,17 @@ export function createPourFullCore({ isFeed = false } = {}) {
     t += step;
     juice.update(step);
 
+    // Damped spring slosh physics!
+    const sAcc = -46 * slosh - 4.2 * sloshVel;
+    sloshVel += sAcc * step;
+    slosh += sloshVel * step;
+    if (glassShake > 0) glassShake = Math.max(0, glassShake - step * 3.5);
+
+    for (const m of motes) {
+      m.x += m.vx * step; m.y += m.vy * step;
+      if (m.x > 1.05) m.x = -0.05;
+      if (m.y < -0.05) m.y = 0.78;
+    }
     for (const d of droplets) {
       d.v += d.vy * step;
       if (d.v > 0.92) { d.v = 0.1 + Math.random() * 0.2; d.u = -0.76 + Math.random() * 1.52; }
@@ -179,12 +214,12 @@ export function createPourFullCore({ isFeed = false } = {}) {
     }
 
     const bChance = mentosFizz ? 0.98 : (phase === 'pouring' ? 0.88 : 0.44);
-    if (bubbles.length < 90 && Math.random() < bChance) {
+    if (bubbles.length < 95 && Math.random() < bChance) {
       bubbles.push({
         u: mentosFizz ? (0.18 + (Math.random() - 0.5) * 0.35) : ((Math.random() - 0.5) * 0.82),
         v: mentosFizz ? (0.04 + Math.random() * 0.08) : (Math.random() * Math.max(0.05, liquidLevel - 0.02)),
         r: (mentosFizz ? 2.4 : 1.5) + Math.random() * 3.2,
-        vy: (mentosFizz ? 0.52 : 0.26) + Math.random() * 0.38,
+        vy: (mentosFizz ? 0.54 : 0.26) + Math.random() * 0.38,
       });
     }
     for (let i = bubbles.length - 1; i >= 0; i--) {
@@ -192,26 +227,44 @@ export function createPourFullCore({ isFeed = false } = {}) {
       if (bubbles[i].v >= liquidLevel) bubbles.splice(i, 1);
     }
 
-    // Sneaky Cat Paw animation (`0 -> 0.45s` reach in, `0.45s` drop Mentos/Ice, `0.65 -> 1.15s` pull away!)
-    if (pawActive) {
-      pawT += step;
-      if (pawT >= 0.42 && !propDropped && layout) {
+    // MISCHIEVOUS ANIME ORANGE CAT TIMELINE (`0..0.42s` peek & lock on -> `0.42s` execute prank -> stay smirking!)
+    if (catActive) {
+      catT += step;
+      if (catT >= 0.44 && !propDropped && layout) {
         propDropped = true;
-        propY = layout.rimY - 58;
-        propVy = 60;
-        audio.play('base:boing', 0.48, 1.35);
+        if (mode.id === 'slap') {
+          slapDone = true;
+          sloshVel = 24;
+          glassShake = 1.0;
+          foamThickness += 0.075;
+          audio.play('ouch_bonk', 0.82, 1.24);
+          juice.punch(7, 1, 0, 0);
+        } else if (mode.id === 'fakeout') {
+          fakeoutSmirk = true;
+          audio.play('base:giggle', 0.72, 1.18);
+        } else {
+          propY = layout.rimY - 56;
+          propVy = 65;
+          audio.play('base:boing', 0.52, 1.32);
+        }
       }
     }
-    if (propDropped && !propLanded && layout) {
+    if (propDropped && !propLanded && mode.id !== 'slap' && mode.id !== 'fakeout' && layout) {
       const liqY = layout.glassBotY - Math.min(1, liquidLevel) * layout.glassH;
-      propVy += 540 * step;
+      propVy += 560 * step;
       propY += propVy * step;
       if (propY >= liqY) {
         propLanded = true;
-        audio.play('base:pop', 0.88, mode.id === 'ice' ? 0.82 : 1.25);
-        juice.punch(5, 0, 1, 0);
+        sloshVel = 18;
+        audio.play('base:pop', 0.88, mode.id === 'duck' ? 1.45 : mode.id === 'ice' ? 0.82 : 1.25);
+        juice.punch(5.5, 0, 1, 0);
         if (mode.id === 'ice') {
           liquidLevel += 0.14;
+        } else if (mode.id === 'duck') {
+          duckFloating = true;
+          liquidLevel += 0.11;
+          foamThickness += 0.03;
+          audio.play('base:boing', 0.65, 1.5);
         } else {
           mentosFizz = true;
           foamThickness += 0.068;
@@ -228,9 +281,9 @@ export function createPourFullCore({ isFeed = false } = {}) {
         fizzTimer = 0;
         audio.play('pour_fizz', 0.54, 0.96 + liquidLevel * 0.35);
       }
-      if (!pawActive && liquidLevel >= mode.triggerAt) {
-        pawActive = true;
-        pawT = 0;
+      if (!catActive && liquidLevel >= mode.triggerAt) {
+        catActive = true;
+        catT = 0;
       }
 
       const mul = mentosFizz ? 1.34 : 1.0;
@@ -276,13 +329,37 @@ export function createPourFullCore({ isFeed = false } = {}) {
     ctx.translate(x, y);
     ctx.rotate(rot);
     const ig = ctx.createLinearGradient(-sz * 0.5, -sz * 0.5, sz * 0.5, sz * 0.5);
-    ig.addColorStop(0, 'rgba(255,255,255,0.68)');
-    ig.addColorStop(0.5, 'rgba(224,242,254,0.32)');
-    ig.addColorStop(1, 'rgba(254,215,170,0.20)');
+    ig.addColorStop(0, 'rgba(255,255,255,0.72)');
+    ig.addColorStop(0.5, 'rgba(224,242,254,0.34)');
+    ig.addColorStop(1, 'rgba(254,215,170,0.22)');
     ctx.fillStyle = ig;
     roundRectPath(ctx, -sz * 0.5, -sz * 0.5, sz, sz, 6);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.82)'; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.86)'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawSunglassesDuck(ctx, x, y, sc = 1.0, rot = 0) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.scale(sc, sc);
+    // Plump sunny yellow rubber duck body
+    ctx.fillStyle = '#FACC15';
+    ctx.beginPath(); ctx.ellipse(0, 6, 18, 12, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#CA8A04'; ctx.lineWidth = 1.6; ctx.stroke();
+    // Duck head
+    ctx.fillStyle = '#FDE047';
+    ctx.beginPath(); ctx.arc(-6, -8, 11, 0, Math.PI * 2); ctx.fill();
+    ctx.stroke();
+    // Orange beak
+    ctx.fillStyle = '#F97316';
+    ctx.beginPath(); ctx.ellipse(-17, -6, 6, 3.6, 0, 0, Math.PI * 2); ctx.fill();
+    // Cool black sunglasses!
+    ctx.fillStyle = '#0F172A';
+    roundRectPath(ctx, -14, -13, 13, 6.5, 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.fillRect(-12, -12, 4, 2);
     ctx.restore();
   }
 
@@ -295,7 +372,7 @@ export function createPourFullCore({ isFeed = false } = {}) {
     const botHalfW = topHalfW * 0.72;
     const layout = { cx, rimY, glassBotY, glassH, topHalfW, botHalfW, w, h };
 
-    // 1. PHOTOREALISTIC SUNLIT OAK CAFÉ TABLETOP BACKGROUND!
+    // 1. MAKOTO SHINKAI / STUDIO GHIBLI SUNLIT ANIME CAFÉ COUNTER!
     if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
       const s = Math.max(w / bgImg.naturalWidth, h / bgImg.naturalHeight);
       const dw = bgImg.naturalWidth * s;
@@ -306,26 +383,73 @@ export function createPourFullCore({ isFeed = false } = {}) {
       ctx.fillRect(0, 0, w, h);
     }
 
-    // Grounded soft glass shadow on the oak wood table!
-    ctx.fillStyle = 'rgba(28, 15, 7, 0.42)';
-    ctx.beginPath(); ctx.ellipse(cx + 6, glassBotY + 6, botHalfW + 18, 12, 0, 0, Math.PI * 2); ctx.fill();
+    // Dreamy floating golden sunbeam bokeh dust motes!
+    for (const m of motes) {
+      const a = 0.28 + Math.sin(t * 2.2 + m.p) * 0.22;
+      ctx.fillStyle = `rgba(254, 249, 195, ${a.toFixed(3)})`;
+      ctx.beginPath(); ctx.arc(m.x * w, m.y * h, m.r, 0, Math.PI * 2); ctx.fill();
+    }
 
     ctx.save();
     juice.applyShake(ctx, w, h);
 
-    // 2. PHOTOREALISTIC CHILLED GLASS COLA BOTTLE TILTING IN FROM UPPER-RIGHT!
+    // 2. MISCHIEVOUS ANIME ORANGE CAT PEEKING UP FROM BEHIND THE WOODEN CAFÉ COUNTER!!
+    if (catActive && catImg && catImg.complete && catImg.naturalWidth > 0) {
+      const inFrac = clamp(catT / 0.36, 0, 1);
+      const easeIn = 1 - Math.pow(1 - inFrac, 3);
+      const cw = Math.min(208, w * 0.55);
+      const ch = cw * (catImg.naturalHeight / catImg.naturalWidth);
+      const slapLunge = (mode.id === 'slap' && catT > 0.36 && catT < 0.65) ? Math.sin(((catT - 0.36) / 0.29) * Math.PI) * 32 : 0;
+      const recoilX = erupting ? Math.min(35, phaseT * 120) : 0;
+      const catX = w - easeIn * (cw * 0.78) - slapLunge + recoilX;
+      // Tuck lower chest cleanly behind diagonal counter edge `(0, 0.65*h) -> (w, 0.72*h)`!
+      const catY = h * 0.725 - ch * 0.96 + Math.sin(t * 4.2) * 4;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(w, 0);
+      ctx.lineTo(w, h * 0.725);
+      ctx.lineTo(0, h * 0.645);
+      ctx.closePath();
+      ctx.clip();
+      ctx.translate(catX + cw * 0.5, catY + ch * 0.5);
+      ctx.rotate((erupting ? 0.14 : Math.sin(t * 3.4) * 0.04) - (slapLunge > 0 ? 0.08 : 0));
+      ctx.drawImage(catImg, -cw * 0.5, -ch * 0.5, cw, ch);
+      ctx.restore();
+
+      // Tiny playful comic speech bubble when cat does a fakeout smirk!
+      if (fakeoutSmirk && catT < 1.8) {
+        ctx.save();
+        roundRectPath(ctx, catX - 4, catY + 12, 70, 26, 13);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fill();
+        ctx.strokeStyle = '#EA580C'; ctx.lineWidth = 2; ctx.stroke();
+        fillFittedText(ctx, '骗你的~', catX + 31, catY + 25, 58, 12.5, { weight: 900, color: '#EA580C' });
+        ctx.restore();
+      }
+    }
+
+    // Grounded warm glass shadow on oak counter
+    const gOffX = Math.sin(t * 58) * glassShake * 7;
+    ctx.fillStyle = 'rgba(28, 15, 7, 0.38)';
+    ctx.beginPath(); ctx.ellipse(cx + 6 + gOffX, glassBotY + 6, botHalfW + 18, 12, 0, 0, Math.PI * 2); ctx.fill();
+
+    // 3. SPARKLING ANIME GLASS COLA BOTTLE TILTING IN FROM UPPER-RIGHT!
     if (bottleImg && bottleImg.complete && bottleImg.naturalWidth > 0) {
-      const bw = Math.min(205, w * 0.52);
+      const bw = Math.min(188, w * 0.48);
       const bh = bw * (bottleImg.naturalHeight / bottleImg.naturalWidth);
       ctx.save();
-      // Mouth of bottle aligns right above glass center `(cx, rimY - 70)`!
-      const mouthX = cx + 8 + bottleLift * 54;
+      const mouthX = cx + 6 + bottleLift * 58;
       const mouthY = rimY - 68 - bottleLift * 44;
       ctx.translate(mouthX, mouthY);
-      ctx.rotate(bottleLift * 0.52 + Math.sin(t * 5) * (phase === 'pouring' ? 0.015 : 0));
-      ctx.drawImage(bottleImg, -bw * 0.08, -bh * 0.90, bw, bh);
+      ctx.rotate(bottleLift * 0.55 + Math.sin(t * 5) * (phase === 'pouring' ? 0.015 : 0));
+      // Open neck of anime_cola_bottle.png sits near bottom-left `(0.14*bw, 0.87*bh)`
+      ctx.drawImage(bottleImg, -bw * 0.14, -bh * 0.87, bw, bh);
       ctx.restore();
     }
+
+    ctx.save();
+    ctx.translate(gOffX, 0);
 
     const clipGlassPath = () => {
       ctx.beginPath();
@@ -340,7 +464,7 @@ export function createPourFullCore({ isFeed = false } = {}) {
     ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
     ctx.fill();
 
-    // 3. Glossy Amber Cola Pour Stream from Bottle Mouth!
+    // 4. Glossy Caramel Cola Pour Stream from Bottle Mouth!
     const totalLvl = Math.min(1.06, liquidLevel + foamThickness);
     const topSurfY = glassBotY - Math.min(1.0, totalLvl) * glassH;
     if ((phase === 'pouring' || (phase === 'settling' && streamTop < 0.99)) && !erupting) {
@@ -351,14 +475,16 @@ export function createPourFullCore({ isFeed = false } = {}) {
       ctx.moveTo(cx - 5.5, s0); ctx.lineTo(cx + 5.5, s0);
       ctx.lineTo(cx + 4.5 + wobble, topSurfY + 8); ctx.lineTo(cx - 4.5 + wobble, topSurfY + 8);
       ctx.closePath(); ctx.fill();
-      ctx.fillStyle = 'rgba(254, 215, 170, 0.55)';
+      ctx.fillStyle = 'rgba(254, 215, 170, 0.62)';
       ctx.fillRect(cx - 2.5, s0, 2, Math.max(0, topSurfY - s0));
     }
 
-    // 4. Dropped Mentos / Giant Ice Cube Falling From Sneaky Cat Paw!
-    if (propDropped && !propLanded) {
+    // 5. Falling Cat Prank Prop (Mentos / Sunglasses Rubber Duck / Giant Ice)!
+    if (propDropped && !propLanded && mode.id !== 'slap' && mode.id !== 'fakeout') {
       if (mode.id === 'ice') {
         drawIceCube(ctx, cx + 18, propY, 34, t * 4);
+      } else if (mode.id === 'duck') {
+        drawSunglassesDuck(ctx, cx + 16, propY, 1.0, Math.sin(t * 14) * 0.25);
       } else {
         ctx.fillStyle = '#FFFFFF';
         ctx.beginPath(); ctx.ellipse(cx + 18, propY, 12, 7.5, 0.2, 0, Math.PI * 2); ctx.fill();
@@ -366,7 +492,7 @@ export function createPourFullCore({ isFeed = false } = {}) {
       }
     }
 
-    // 5. Clipped Backlit Ruby-Caramel Cola + Buoyant Ice Cubes + Mentos + Foam!
+    // 6. Clipped Backlit Ruby-Caramel Cola + Dynamic Slosh Waves + Ice + Mentos + Duck!
     ctx.save();
     clipGlassPath();
     ctx.clip();
@@ -377,7 +503,13 @@ export function createPourFullCore({ isFeed = false } = {}) {
     const lg = ctx.createLinearGradient(cx - topHalfW, liqY, cx + topHalfW, glassBotY);
     lg.addColorStop(0, '#9A3412'); lg.addColorStop(0.22, '#431407'); lg.addColorStop(0.55, '#1F0802'); lg.addColorStop(0.84, '#431407'); lg.addColorStop(1, '#B45309');
     ctx.fillStyle = lg;
-    ctx.fillRect(cx - topHalfW - 4, liqY, topHalfW * 2 + 8, glassBotY - liqY + 4);
+    ctx.beginPath();
+    ctx.moveTo(cx - topHalfW - 6, glassBotY + 6);
+    ctx.lineTo(cx - topHalfW - 6, liqY - slosh * 12);
+    ctx.lineTo(cx + topHalfW + 6, liqY + slosh * 12);
+    ctx.lineTo(cx + topHalfW + 6, glassBotY + 6);
+    ctx.closePath();
+    ctx.fill();
 
     if (mentosFizz) {
       ctx.fillStyle = '#FFFFFF';
@@ -389,35 +521,42 @@ export function createPourFullCore({ isFeed = false } = {}) {
       const liqHalfW = botHalfW + (topHalfW - botHalfW) * Math.min(1, liquidLevel);
       for (const ic of iceCubes) {
         const bob = Math.sin(t * (phase === 'pouring' ? 7 : 2.6) + ic.phase) * (phase === 'pouring' ? 4 : 1.8);
-        drawIceCube(ctx, cx + ic.u * (liqHalfW - 14), Math.min(glassBotY - 18, liqY + 15 + bob), ic.sz, ic.rot);
+        drawIceCube(ctx, cx + ic.u * (liqHalfW - 14), Math.min(glassBotY - 18, liqY + 15 + bob + ic.u * slosh * 8), ic.sz, ic.rot);
       }
       if (propLanded && mode.id === 'ice') {
         drawIceCube(ctx, cx + 14, Math.min(glassBotY - 26, liqY + 24), 34, 0.22);
       }
     }
 
-    // Creamy fizzy cola foam head
-    const fg = ctx.createLinearGradient(0, foamY, 0, liqY + 5);
+    // Creamy fizzy cola foam head with dynamic slosh tilt!
+    const fg = ctx.createLinearGradient(0, foamY - 10, 0, liqY + 8);
     fg.addColorStop(0, '#FFFBEB'); fg.addColorStop(0.65, '#FEF3C7'); fg.addColorStop(1, '#D97706');
     ctx.fillStyle = fg;
     ctx.beginPath();
-    ctx.moveTo(cx - topHalfW - 4, liqY + 3);
-    ctx.lineTo(cx - topHalfW - 4, foamY);
-    for (let x = cx - topHalfW; x <= cx + topHalfW + 12; x += 14) {
-      ctx.lineTo(x, foamY + Math.sin(x * 0.12 + t * 11) * (mentosFizz ? 3.8 : 1.8));
+    ctx.moveTo(cx - topHalfW - 6, liqY + 4 - slosh * 12);
+    ctx.lineTo(cx - topHalfW - 6, foamY - slosh * 14);
+    for (let x = cx - topHalfW; x <= cx + topHalfW + 12; x += 12) {
+      const u = (x - cx) / topHalfW;
+      ctx.lineTo(x, foamY + u * slosh * 14 + Math.sin(x * 0.12 + t * 11) * (mentosFizz ? 4.0 : 1.8));
     }
-    ctx.lineTo(cx + topHalfW + 4, liqY + 3);
+    ctx.lineTo(cx + topHalfW + 6, liqY + 4 + slosh * 12);
     ctx.closePath(); ctx.fill();
 
     for (const b of bubbles) {
       const by = glassBotY - b.v * glassH;
       const halfAtV = botHalfW + (topHalfW - botHalfW) * b.v;
-      ctx.fillStyle = 'rgba(254, 243, 199, 0.78)';
+      ctx.fillStyle = 'rgba(254, 243, 199, 0.80)';
       ctx.beginPath(); ctx.arc(cx + b.u * (halfAtV - 7), by, b.r, 0, Math.PI * 2); ctx.fill();
     }
     ctx.restore();
 
-    // 6. 3-Meter Turbulent Foaming Cola Volcano Geyser on Spill!
+    // Cute Sunglasses Duck happily bobbing right on top of the cola foam!!
+    if (duckFloating && !erupting) {
+      const dy = Math.max(rimY - 10, foamY - 2) + Math.sin(t * 5.2) * 3.5;
+      drawSunglassesDuck(ctx, cx + 12 + slosh * 8, dy, 0.96, slosh * 0.18 + Math.sin(t * 4) * 0.08);
+    }
+
+    // 7. 3-Meter Turbulent Foaming Cola Volcano Geyser on Spill!
     if (erupting) {
       const gTop = Math.max(12, rimY - eruptH);
       const segs = 14;
@@ -442,10 +581,8 @@ export function createPourFullCore({ isFeed = false } = {}) {
         const wHalf = (26 - f * 12) + Math.cos(t * 26 + i * 1.3) * 4.5;
         ctx.lineTo(cx + wHalf, y);
       }
-      ctx.closePath();
-      ctx.fill();
+      ctx.closePath(); ctx.fill();
 
-      // Erupting bubbling foam plumes & flying spray at peak
       ctx.fillStyle = 'rgba(255, 251, 235, 0.95)';
       for (let p = -3; p <= 3; p++) {
         const jx = Math.sin(t * 18 + p * 2.1) * 6;
@@ -455,7 +592,6 @@ export function createPourFullCore({ isFeed = false } = {}) {
         ctx.arc(cx + p * 16 + jx, gTop + 14 + Math.abs(p) * 7 + jy, Math.max(5, pr), 0, Math.PI * 2);
         ctx.fill();
       }
-      // Sparkling foam pearls shooting outward
       for (let k = 0; k < 12; k++) {
         const side = k % 2 === 0 ? -1 : 1;
         const progD = ((t * 2.2 + k * 0.23) % 1);
@@ -465,91 +601,61 @@ export function createPourFullCore({ isFeed = false } = {}) {
         ctx.beginPath(); ctx.arc(sx, sy, 3.2 + (1 - progD) * 4.5, 0, Math.PI * 2); ctx.fill();
       }
 
-      // Thick creamy foam waterfall spilling down both outside glass walls
       const spillH = Math.min(glassH * 0.78, phaseT * 260);
       ctx.fillStyle = 'rgba(254, 243, 199, 0.92)';
       roundRectPath(ctx, cx - topHalfW - 9, rimY, 12, spillH, 6); ctx.fill();
       roundRectPath(ctx, cx + topHalfW - 3, rimY, 12, spillH * 0.86, 6); ctx.fill();
     }
 
-    // 7. Glossy Surface-Tension Convex Meniscus Dome (`94.5% -> 99.9%`!)
+    // 8. Glossy Surface-Tension Convex Meniscus Dome (`94.5% -> 99.9%`!)
     if (!erupting && totalLvl >= 0.945 && totalLvl <= 1.002) {
-      const domeH = Math.min(14, (totalLvl - 0.94) * 210);
+      const domeH = Math.min(15, (totalLvl - 0.94) * 220);
       ctx.fillStyle = '#FFFBEB';
       ctx.beginPath();
       ctx.moveTo(cx - topHalfW + 2, rimY);
       ctx.quadraticCurveTo(cx, rimY - domeH * 1.9, cx + topHalfW - 2, rimY);
       ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.94)'; ctx.lineWidth = 2.4;
-      ctx.beginPath(); ctx.moveTo(cx - 24, rimY - domeH * 0.72); ctx.quadraticCurveTo(cx, rimY - domeH * 1.1, cx + 18, rimY - domeH * 0.78); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.96)'; ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.moveTo(cx - 24, rimY - domeH * 0.72); ctx.quadraticCurveTo(cx, rimY - domeH * 1.15, cx + 18, rimY - domeH * 0.78); ctx.stroke();
     }
 
-    // 8. 3D Crystal Glass Specular Glints, Elliptical Rim, Thick Refractive Base & Cold Droplets!
-    // Thick refractive glass bottom slab
+    // 9. 3D Anime Crystal Glass Specular Glints, Elliptical Rim & Refractive Base!
     const baseG = ctx.createLinearGradient(cx - botHalfW, glassBotY - 12, cx + botHalfW, glassBotY);
-    baseG.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
+    baseG.addColorStop(0, 'rgba(255, 255, 255, 0.44)');
     baseG.addColorStop(0.5, 'rgba(255, 255, 255, 0.16)');
-    baseG.addColorStop(1, 'rgba(255, 255, 255, 0.38)');
+    baseG.addColorStop(1, 'rgba(255, 255, 255, 0.40)');
     ctx.fillStyle = baseG;
     ctx.fillRect(cx - botHalfW + 2, glassBotY - 12, botHalfW * 2 - 4, 11);
 
     clipGlassPath();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.76)'; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.80)'; ctx.lineWidth = 2.6; ctx.stroke();
 
-    // Crisp 3D elliptical glass rim highlight
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.90)';
     ctx.lineWidth = 2.4;
     ctx.beginPath(); ctx.ellipse(cx, rimY, topHalfW, 7.5, 0, 0, Math.PI * 2); ctx.stroke();
-    // Subtle curved glass bottom arc
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.54)';
     ctx.lineWidth = 2;
     ctx.beginPath(); ctx.ellipse(cx, glassBotY, botHalfW, 5.5, 0, 0, Math.PI); ctx.stroke();
 
-    // Left vertical specular glass highlight bar + soft right rim glint
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.68)'; ctx.lineWidth = 4.2; ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)'; ctx.lineWidth = 4.2; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(cx - topHalfW + 12, rimY + 14); ctx.lineTo(cx - botHalfW + 10, glassBotY - 16); ctx.stroke();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)'; ctx.lineWidth = 2.2;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.30)'; ctx.lineWidth = 2.2;
     ctx.beginPath(); ctx.moveTo(cx + topHalfW - 10, rimY + 18); ctx.lineTo(cx + botHalfW - 8, glassBotY - 18); ctx.stroke();
 
     for (const d of droplets) {
       const dy = rimY + d.v * glassH;
       const halfAtD = topHalfW + (botHalfW - topHalfW) * d.v;
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
       ctx.beginPath(); ctx.arc(cx + d.u * (halfAtD - 4), dy, d.r, 0, Math.PI * 2); ctx.fill();
     }
 
-    // Subtle crisp dashed rim hairline (NO clutter!)
     ctx.strokeStyle = totalLvl > 0.80 ? 'rgba(248, 113, 113, 0.92)' : 'rgba(255, 255, 255, 0.58)';
     ctx.lineWidth = 1.8;
     ctx.setLineDash([5, 4]);
     ctx.beginPath(); ctx.moveTo(cx - topHalfW - 10, rimY); ctx.lineTo(cx + topHalfW + 10, rimY); ctx.stroke();
     ctx.setLineDash([]);
 
-    // 9. SNEAKY PHOTOREALISTIC FLUFFY ORANGE CAT PAW REACHING IN FROM RIGHT EDGE!!
-    if (pawActive && pawT < 1.18 && pawImg && pawImg.complete && pawImg.naturalWidth > 0) {
-      // Ease in `0..0.38s`, pause `0.38..0.62s`, snatch back `0.62..1.18s`!
-      let reach = 0;
-      if (pawT < 0.38) reach = 1 - Math.pow(1 - pawT / 0.38, 3);
-      else if (pawT < 0.62) reach = 1.0;
-      else reach = 1 - Math.pow((pawT - 0.62) / 0.56, 2);
-
-      const pw = Math.min(220, w * 0.56);
-      const ph = pw * (pawImg.naturalHeight / pawImg.naturalWidth);
-      const px = w - reach * (w - (cx - 10));
-      const py = rimY - 76 - ph * 0.45;
-      ctx.save();
-      ctx.drawImage(pawImg, px, py, pw, ph);
-      // Show white Mentos or ice held right under pink toe beans until dropped!
-      if (!propDropped) {
-        if (mode.id === 'ice') drawIceCube(ctx, px + 26, py + ph * 0.58, 28, 0.2);
-        else {
-          ctx.fillStyle = '#FFFFFF';
-          ctx.beginPath(); ctx.ellipse(px + 24, py + ph * 0.62, 11, 7, 0.15, 0, Math.PI * 2); ctx.fill();
-          ctx.strokeStyle = '#38BDF8'; ctx.lineWidth = 2; ctx.stroke();
-        }
-      }
-      ctx.restore();
-    }
+    ctx.restore(); // end glassShake translate
 
     juice.draw(ctx);
     ctx.restore();
@@ -568,7 +674,7 @@ export function createPourFullCore({ isFeed = false } = {}) {
       }
     }
 
-    // 11. ULTRA-MINIMAL FLOATING NUMBER (ZERO TEXT WALLS!!)
+    // 11. ULTRA-MINIMAL FLOATING PERCENTAGE / RESULT!
     if (phase === 'result' && outcome) {
       const topY = safe.top + 76;
       fillFittedText(ctx, outcome.val, cx, topY, w - 40, 50, {
@@ -593,7 +699,6 @@ export function createPourFullCore({ isFeed = false } = {}) {
       });
     }
 
-    // Clean circular bottom tap button (Detail only)
     const btnCy = opts.btnCy ?? (safe.bottom - 52);
     if (!isFeed) {
       if (phase === 'pouring') {
@@ -627,6 +732,6 @@ export function createPourFullCore({ isFeed = false } = {}) {
     draw,
     triggerTap,
     reset() { roundNum = 0; startRound(); },
-    getState() { return { phase, phaseT, roundNum, bestPct, outcome }; },
+    getState() { return { phase, phaseT, roundNum, bestPct, outcome, mode: mode.id }; },
   };
 }
