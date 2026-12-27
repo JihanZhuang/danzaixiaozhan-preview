@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <link rel="icon" href="./favicon.ico">
+  <title>竖屏一点出结果 · 7款魔性创意体验台</title>
+  <style>
+    :root {
+      --bg: #080c18;
+      --panel: #11182c;
+      --card: #18223d;
+      --card-hover: #213055;
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --gold: #ffd43b;
+      --pink: #fe2c55;
+      --cyan: #25f4ee;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; width: 100%; height: 100%; height: 100dvh;
+      background: radial-gradient(circle at 22% 0%, #1a2344 0%, var(--bg) 62%);
+      color: var(--text);
+      font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+    }
+    .app {
+      display: grid;
+      grid-template-columns: 364px 1fr;
+      width: 100%; height: 100%; height: 100dvh;
+    }
+    .drawer-backdrop { display: none; }
+    .sidebar {
+      display: flex; flex-direction: column;
+      background: rgba(13, 19, 36, 0.97);
+      border-right: 1px solid var(--border);
+      overflow: hidden; min-height: 0;
+    }
+    .brand {
+      padding: 14px 15px 11px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+    }
+    .brand h1 { margin: 0; font-size: 16.5px; font-weight: 900; display: flex; align-items: center; gap: 6px; }
+    .brand p { margin: 4px 0 0; font-size: 11px; color: var(--muted); line-height: 1.42; }
+    .drawer-close {
+      display: none; border: 1px solid var(--border); background: var(--card); color: var(--text);
+      width: 32px; height: 32px; border-radius: 9px; font-size: 15px; font-weight: 900; cursor: pointer; flex-shrink: 0;
+    }
+    .list {
+      flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
+      padding: 10px 12px 22px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .item {
+      display: flex; gap: 10px; align-items: flex-start;
+      padding: 10px 11px; border-radius: 13px; background: var(--card);
+      border: 1.5px solid transparent; cursor: pointer; transition: all 0.15s ease;
+      text-align: left; color: inherit; width: 100%;
+    }
+    .item:hover { background: var(--card-hover); }
+    .item.active {
+      border-color: var(--gold);
+      background: linear-gradient(135deg, rgba(255,212,59,0.17), rgba(254,44,85,0.10));
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+    }
+    .item-ico {
+      width: 38px; height: 38px; border-radius: 10px; background: rgba(255,255,255,0.08);
+      display: flex; align-items: center; justify-content: center; font-size: 21px; flex-shrink: 0;
+    }
+    .item-body { min-width: 0; flex: 1; }
+    .item-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .item-title { font-size: 13px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pill {
+      font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 999px; flex-shrink: 0;
+      background: rgba(56, 189, 248, 0.18); color: #7dd3fc;
+    }
+    .pill.top { background: rgba(250, 204, 21, 0.22); color: #fde047; }
+    .item-desc { margin-top: 4px; font-size: 11px; color: var(--muted); line-height: 1.38; }
+
+    /* Stage */
+    .stage {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 10px 14px; min-width: 0; min-height: 0; position: relative;
+    }
+    .topbar {
+      width: 100%; max-width: 440px;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      margin-bottom: 8px; flex-wrap: nowrap;
+    }
+    .mobile-menu-btn {
+      display: none; border: none; background: var(--gold); color: #111827;
+      border-radius: 9px; padding: 6px 10px; font-size: 12px; font-weight: 900; cursor: pointer; flex-shrink: 0;
+    }
+    .cur-meta { min-width: 0; flex: 1; }
+    .cur-title { font-size: 14px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cur-sub { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+    .btn {
+      border: 1px solid var(--border); background: var(--card); color: var(--text);
+      border-radius: 9px; padding: 6px 9px; font-size: 11.5px; font-weight: 800; cursor: pointer; white-space: nowrap;
+    }
+    .btn.primary { background: var(--gold); color: #111827; border-color: var(--gold); }
+    .btn.active-mode { background: var(--pink); color: #fff; border-color: var(--pink); }
+
+    /* Quick 7-icon strip on mobile for 1-tap game switching! */
+    .quick-strip {
+      display: none; width: 100%; max-width: 440px; gap: 5px;
+      overflow-x: auto; padding: 0 2px 6px; scrollbar-width: none;
+    }
+    .quick-strip::-webkit-scrollbar { display: none; }
+    .q-chip {
+      border: 1px solid var(--border); background: var(--card); color: var(--text);
+      border-radius: 999px; padding: 5px 10px; font-size: 11.5px; font-weight: 800;
+      white-space: nowrap; cursor: pointer; flex-shrink: 0;
+    }
+    .q-chip.active { background: var(--gold); color: #111827; border-color: var(--gold); }
+
+    /* Phone Shell */
+    .phone-wrap {
+      position: relative;
+      height: min(calc(100dvh - 76px), 800px);
+      aspect-ratio: 9 / 16;
+      max-width: min(440px, 100%);
+      border-radius: 30px; padding: 8px;
+      background: linear-gradient(160deg, #27324d, #0f1628);
+      box-shadow: 0 24px 60px rgba(0,0,0,0.6), inset 0 0 0 1px rgba(255,255,255,0.14);
+    }
+    .phone-screen {
+      position: relative; width: 100%; height: 100%;
+      border-radius: 23px; overflow: hidden; background: #000;
+    }
+    iframe#gameFrame { width: 100%; height: 100%; border: 0; display: block; background: #000; }
+
+    /* Simulated Douyin Feed / Detail Chrome Overlay */
+    .dy-shell { position: absolute; inset: 0; pointer-events: none; z-index: 10; }
+    .dy-shell.hidden { display: none; }
+    .dy-feed-right {
+      position: absolute; right: 8px; bottom: 112px;
+      display: flex; flex-direction: column; align-items: center; gap: 13px; opacity: 0.92;
+    }
+    .dy-ico { display: flex; flex-direction: column; align-items: center; font-size: 10px; font-weight: 800; color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,0.7); }
+    .dy-ico span { font-size: 23px; line-height: 1; margin-bottom: 2px; }
+    .dy-feed-bottom {
+      position: absolute; left: 12px; right: 74px; bottom: 14px;
+      color: #fff; text-shadow: 0 1px 5px rgba(0,0,0,0.8);
+    }
+    .dy-feed-tag {
+      display: inline-block; font-size: 10px; font-weight: 800;
+      padding: 2px 7px; border-radius: 6px; background: rgba(0,0,0,0.45); color: #fde047; margin-bottom: 4px;
+    }
+    .dy-feed-author { font-size: 13.5px; font-weight: 900; margin-bottom: 2px; }
+    .dy-feed-caption { font-size: 11.5px; opacity: 0.94; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .dy-detail-top {
+      position: absolute; top: 8px; left: 10px; right: 10px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .dy-pill {
+      pointer-events: auto; border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(15, 23, 42, 0.62); backdrop-filter: blur(8px);
+      color: #fff; font-size: 11.5px; font-weight: 800;
+      padding: 5px 11px; border-radius: 999px; cursor: pointer;
+    }
+
+    @media (max-width: 860px) {
+      .app { grid-template-columns: 1fr; }
+      .sidebar {
+        position: fixed; inset: 0 auto 0 0; width: min(86vw, 350px);
+        z-index: 60; transform: translateX(-104%); transition: transform 0.22s ease;
+      }
+      .sidebar.open { transform: translateX(0); }
+      .drawer-backdrop.open { display: block; position: fixed; inset: 0; background: rgba(0,0,0,0.58); z-index: 50; }
+      .drawer-close { display: inline-flex; align-items: center; justify-content: center; }
+      .mobile-menu-btn { display: inline-flex; align-items: center; gap: 4px; }
+      .quick-strip { display: flex; }
+      .stage { padding: 6px 6px 8px; justify-content: flex-start; }
+      .topbar { max-width: 100%; margin-bottom: 5px; }
+      .cur-sub { display: none; }
+      .phone-wrap {
+        width: 100%; max-width: 440px; height: auto; flex: 1;
+        aspect-ratio: auto; border-radius: 18px; padding: 4px;
+      }
+      .phone-screen { border-radius: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="drawer-backdrop" id="backdrop"></div>
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div>
+          <h1>⚡ 竖屏一点出结果 · 7款合集</h1>
+          <p>纯原创大众题材（无 IP 依赖），每一款都只需<strong>点一次</strong>即刻揭晓 2 秒高能物理/悬念结果！支持随时切换 Feed 流与详情页试玩。</p>
+        </div>
+        <button class="drawer-close" id="btnCloseDrawer">✕</button>
+      </div>
+      <div class="list" id="gameList"></div>
+    </aside>
+
+    <main class="stage">
+      <div class="topbar">
+        <button class="mobile-menu-btn" id="btnOpenDrawer">☰ 7款</button>
+        <div class="cur-meta">
+          <div class="cur-title" id="curTitle">加载中...</div>
+          <div class="cur-sub" id="curSub">竖屏单机 · 一点出结果</div>
+        </div>
+        <div class="actions">
+          <button class="btn" id="btnScene">🎮 详情页</button>
+          <button class="btn primary" id="btnRestart">重开</button>
+        </div>
+      </div>
+
+      <div class="quick-strip" id="quickStrip"></div>
+
+      <div class="phone-wrap">
+        <div class="phone-screen" id="phoneScreen">
+          <iframe id="gameFrame" title="One-Tap Preview" allow="autoplay"></iframe>
+
+          <div class="dy-shell hidden" id="dyFeedShell">
+            <div class="dy-feed-right">
+              <div class="dy-ico"><span>❤️</span>26.4w</div>
+              <div class="dy-ico"><span>💬</span>8,912</div>
+              <div class="dy-ico"><span>⭐</span>9.1w</div>
+              <div class="dy-ico"><span>↪️</span>分享</div>
+            </div>
+            <div class="dy-feed-bottom">
+              <div class="dy-feed-tag">⚡ 抖音小站 · 一点出结果</div>
+              <div class="dy-feed-author">@创意互动实验室</div>
+              <div class="dy-feed-caption" id="dyFeedCaption"></div>
+            </div>
+          </div>
+
+          <div class="dy-shell hidden" id="dyDetailShell">
+            <div class="dy-detail-top">
+              <button class="dy-pill" id="btnDyBackFeed">‹ 切Feed流</button>
+              <div class="dy-pill" id="dyDetailBadge" style="pointer-events:none;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script type="module">
+    import { ONETAP_CATALOG } from './shared/onetap-catalog.js';
+
+    const params = new URLSearchParams(window.location.search);
+    const initGameId = params.get('game');
+    let currentGame = ONETAP_CATALOG.find((g) => g.id === initGameId) || ONETAP_CATALOG[0];
+    let currentScene = params.get('scene') === 'feed' ? 'feed' : 'detail';
+    let activeDyHost = null;
+
+    const listEl = document.getElementById('gameList');
+    const quickStrip = document.getElementById('quickStrip');
+    const frameEl = document.getElementById('gameFrame');
+    const phoneScreen = document.getElementById('phoneScreen');
+    const curTitle = document.getElementById('curTitle');
+    const curSub = document.getElementById('curSub');
+    const btnScene = document.getElementById('btnScene');
+    const btnRestart = document.getElementById('btnRestart');
+    const dyFeedShell = document.getElementById('dyFeedShell');
+    const dyDetailShell = document.getElementById('dyDetailShell');
+    const dyFeedCaption = document.getElementById('dyFeedCaption');
+    const dyDetailBadge = document.getElementById('dyDetailBadge');
+    const btnDyBackFeed = document.getElementById('btnDyBackFeed');
+    const sidebar = document.getElementById('sidebar');
+    const backdrop = document.getElementById('backdrop');
+
+    function computeHostSafeSnapshot(w, h, scene) {
+      if (scene === 'feed') {
+        return {
+          scene: 'feed',
+          safeArea: { left: 12, top: 56, right: w - 12, bottom: h - 110, width: Math.max(120, w - 24), height: Math.max(160, h - 166) },
+          avoidAreas: [{ name: '右侧互动列', left: Math.max(0, w - 60), top: Math.round(h * 0.36), right: w, bottom: Math.round(h * 0.84), width: 60, height: Math.round(h * 0.48) }],
+        };
+      }
+      return {
+        scene: 'detail',
+        safeArea: { left: 10, top: 44, right: w - 10, bottom: h - 12, width: Math.max(120, w - 20), height: Math.max(160, h - 56) },
+        avoidAreas: [],
+      };
+    }
+
+    window.__attachDouyinContainer = function attachDouyinContainer(childWin) {
+      const lifecycleListeners = new Set();
+      const safeListeners = new Set();
+      const getSnap = () => computeHostSafeSnapshot(childWin.innerWidth || phoneScreen.clientWidth || 390, childWin.innerHeight || phoneScreen.clientHeight || 693, currentScene);
+      const host = {
+        notifySceneChange(nextScene) {
+          const snap = getSnap();
+          for (const fn of safeListeners) try { fn(snap); } catch (_) {}
+          for (const fn of lifecycleListeners) try { fn({ type: 'scene', scene: nextScene, visible: true }); } catch (_) {}
+        },
+        notifySafeArea() {
+          const snap = getSnap();
+          for (const fn of safeListeners) try { fn(snap); } catch (_) {}
+        },
+      };
+      activeDyHost = host;
+      return {
+        version: '3.0.0-onetap-sim',
+        onLifecycleChange(fn) {
+          if (typeof fn !== 'function') return () => {};
+          lifecycleListeners.add(fn);
+          try { fn({ type: 'init', scene: currentScene, visible: true }); } catch (_) {}
+          return () => lifecycleListeners.delete(fn);
+        },
+        watchSafeArea(fn) {
+          if (typeof fn !== 'function') return { unsubscribe() {} };
+          safeListeners.add(fn);
+          try { fn(getSnap()); } catch (_) {}
+          return { unsubscribe() { safeListeners.delete(fn); } };
+        },
+        refreshSafeArea: getSnap,
+        enterDetail() { setScene('detail'); },
+        setBtnVisibility() {},
+        deferFeedReady() { return () => {}; },
+      };
+    };
+
+    function syncChrome() {
+      dyFeedShell.classList.toggle('hidden', currentScene !== 'feed');
+      dyDetailShell.classList.toggle('hidden', currentScene !== 'detail');
+      if (currentScene === 'feed') {
+        btnScene.textContent = '📱 Feed流';
+        btnScene.classList.add('active-mode');
+      } else {
+        btnScene.textContent = '🎮 详情页';
+        btnScene.classList.remove('active-mode');
+      }
+      dyFeedCaption.textContent = `【${currentGame.short}】${currentGame.hashtag}`;
+      dyDetailBadge.textContent = `${currentGame.icon} ${currentGame.short}`;
+    }
+
+    function syncUrl() {
+      try {
+        const u = new URL(window.location.href);
+        u.searchParams.set('game', currentGame.id);
+        u.searchParams.set('scene', currentScene);
+        window.history.replaceState(null, '', u.toString());
+      } catch (_) {}
+    }
+
+    function setScene(next) {
+      currentScene = next;
+      syncChrome();
+      if (activeDyHost) activeDyHost.notifySceneChange(currentScene);
+      else frameEl.contentWindow?.postMessage({ type: 'switch-scene', scene: currentScene }, '*');
+      syncUrl();
+    }
+
+    function renderMenus() {
+      listEl.innerHTML = '';
+      quickStrip.innerHTML = '';
+      for (const g of ONETAP_CATALOG) {
+        const active = g.id === currentGame.id;
+        const btn = document.createElement('button');
+        btn.className = 'item' + (active ? ' active' : '');
+        const isTop = g.tag.startsWith('TOP');
+        btn.innerHTML = `
+          <div class="item-ico">${g.icon}</div>
+          <div class="item-body">
+            <div class="item-top">
+              <div class="item-title">${g.title}</div>
+              <span class="pill ${isTop ? 'top' : ''}">${g.tag.split('·')[0].trim()}</span>
+            </div>
+            <div class="item-desc">${g.desc}</div>
+          </div>
+        `;
+        btn.addEventListener('click', () => { selectGame(g, currentScene); setDrawer(false); });
+        listEl.appendChild(btn);
+
+        const q = document.createElement('button');
+        q.className = 'q-chip' + (active ? ' active' : '');
+        q.textContent = `${g.icon} ${g.short}`;
+        q.addEventListener('click', () => selectGame(g, currentScene));
+        quickStrip.appendChild(q);
+      }
+    }
+
+    function selectGame(game, scene = currentScene) {
+      currentGame = game;
+      currentScene = scene;
+      activeDyHost = null;
+      curTitle.textContent = `${game.icon} ${game.title}`;
+      curSub.textContent = `${game.tag} · 竖屏一点出结果`;
+      syncChrome();
+      frameEl.src = `./${game.path}?scene=${currentScene}&v=20261227a`;
+      renderMenus();
+      syncUrl();
+    }
+
+    function setDrawer(open) {
+      sidebar.classList.toggle('open', open);
+      backdrop.classList.toggle('open', open);
+    }
+
+    btnScene.addEventListener('click', () => setScene(currentScene === 'feed' ? 'detail' : 'feed'));
+    btnDyBackFeed.addEventListener('click', () => setScene('feed'));
+    btnRestart.addEventListener('click', () => frameEl.contentWindow?.postMessage({ type: 'restart-game' }, '*'));
+    document.getElementById('btnOpenDrawer').addEventListener('click', () => setDrawer(true));
+    document.getElementById('btnCloseDrawer').addEventListener('click', () => setDrawer(false));
+    backdrop.addEventListener('click', () => setDrawer(false));
+    window.addEventListener('resize', () => activeDyHost?.notifySafeArea());
+
+    selectGame(currentGame, currentScene);
+  </script>
+</body>
+</html>
