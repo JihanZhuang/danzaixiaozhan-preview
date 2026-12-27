@@ -4,7 +4,7 @@ import { createSupercarBrakeCore } from '../game-core.js';
 export function createFeed(progress, bridge) {
   const core = createSupercarBrakeCore({ isFeed: true });
   let t = 0;
-  let ctaRect = { x: 0, y: 0, w: 224, h: 52 };
+  let ctaRect = { x: 0, y: 0, w: 244, h: 52 };
   let lastLayout = null;
   setTimeout(() => core.audio.preload(), 180);
 
@@ -13,7 +13,7 @@ export function createFeed(progress, bridge) {
     layout(w, h) {
       const safe = bridge.getSafeRect();
       const ctaY = safe.bottom - 56;
-      const bw = Math.min(248, bridge.getSymSafeWidth(ctaY + 26, 20));
+      const bw = Math.min(264, bridge.getSymSafeWidth(ctaY + 26, 20));
       ctaRect = { x: (w - bw) * 0.5, y: ctaY, w: bw, h: 52 };
     },
     update(dt) {
@@ -35,29 +35,27 @@ export function createFeed(progress, bridge) {
       const cx = w * 0.5;
       const st = core.getState();
 
-      lastLayout = core.draw(ctx, w, h, safe, {
-        cliffY: safe.top + 236,
-      });
+      lastLayout = core.draw(ctx, w, h, safe);
 
-      fillFittedText(ctx, '悬崖急刹 0.1mm', cx, safe.top + 28, w - 32, 29, {
+      fillFittedText(ctx, '🛵 绝壁跷跷板急刹!', cx, safe.top + 28, w - 32, 28, {
         weight: 900,
         color: '#FEF08A',
         strokeColor: '#7F1D1D',
         strokeWidth: 5,
       });
 
-      if (st.phase === 'driving') {
-        drawFeedFingerCue(ctx, cx, safe.bottom - 132, t, '点一下踩死刹车别坠崖!', {
+      if (st.phase === 'driving' && lastLayout) {
+        drawFeedFingerCue(ctx, cx, lastLayout.roadY + 78, t, '点一下踩死刹车别掉海里!', {
           accent: '#EF4444',
         });
       }
 
-      drawPillButton(ctx, ctaRect, st.phase === 'result' ? '🏔️ 挑战悬崖 0.1mm 极限刹停' : '🏔️ 挑战悬崖绝命急刹', {
+      drawPillButton(ctx, ctaRect, st.phase === 'result' ? '🎲 进全屏开 4 台离谱车冲悬崖!' : '🛵 挑战车身悬空 45% 绝命刹停', {
         bg1: '#EF4444',
         bg2: '#B91C1C',
         border: '#FEF08A',
         color: '#FFFFFF',
-        fontSize: 16,
+        fontSize: 15.5,
       });
     },
     cancel() {},

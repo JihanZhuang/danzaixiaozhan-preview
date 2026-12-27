@@ -4,7 +4,7 @@ import { createBrickChopCore } from '../game-core.js';
 export function createFeed(progress, bridge) {
   const core = createBrickChopCore({ isFeed: true });
   let t = 0;
-  let ctaRect = { x: 0, y: 0, w: 224, h: 52 };
+  let ctaRect = { x: 0, y: 0, w: 244, h: 52 };
   let lastLayout = null;
   setTimeout(() => core.audio.preload(), 180);
 
@@ -13,7 +13,7 @@ export function createFeed(progress, bridge) {
     layout(w, h) {
       const safe = bridge.getSafeRect();
       const ctaY = safe.bottom - 56;
-      const bw = Math.min(248, bridge.getSymSafeWidth(ctaY + 26, 20));
+      const bw = Math.min(266, bridge.getSymSafeWidth(ctaY + 26, 20));
       ctaRect = { x: (w - bw) * 0.5, y: ctaY, w: bw, h: 52 };
     },
     update(dt) {
@@ -36,10 +36,10 @@ export function createFeed(progress, bridge) {
       const st = core.getState();
 
       lastLayout = core.draw(ctx, w, h, safe, {
-        baseY: safe.bottom - 144,
+        baseY: safe.bottom - 138,
       });
 
-      fillFittedText(ctx, '一刀劈山：劈开几座?', cx, safe.top + 30, w - 32, 27, {
+      fillFittedText(ctx, '⚔️ 一刀劈开山海奇观!', cx, safe.top + 28, w - 28, 28, {
         weight: 900,
         color: '#FEF08A',
         strokeColor: '#0F172A',
@@ -47,17 +47,17 @@ export function createFeed(progress, bridge) {
       });
 
       if (st.phase === 'aim' && lastLayout) {
-        drawFeedFingerCue(ctx, lastLayout.cx, lastLayout.baseY - 70, t, '蓄满剑气 · 点一下劈山!', {
+        drawFeedFingerCue(ctx, cx, lastLayout.baseY - 46, t, '金环重合点一下劈山!', {
           accent: '#F59E0B',
         });
       }
 
-      drawPillButton(ctx, ctaRect, st.phase === 'result' ? '⚔️ 挑战一刀连劈 12 座神山' : '⚔️ 拔刀开劈！看劈几座山', {
-        bg1: '#D97706',
-        bg2: '#9A3412',
+      drawPillButton(ctx, ctaRect, st.phase === 'result' ? '🌙 进全屏挑战 12 连劈月球!' : '⚔️ 看看你能劈出什么山海奇观', {
+        bg1: '#F59E0B',
+        bg2: '#B45309',
         border: '#FEF08A',
         color: '#FFFFFF',
-        fontSize: 16,
+        fontSize: 15.5,
       });
     },
     cancel() {},
