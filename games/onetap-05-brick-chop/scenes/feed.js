@@ -36,25 +36,25 @@ export function createFeed(progress, bridge) {
       const st = core.getState();
 
       lastLayout = core.draw(ctx, w, h, safe, {
-        stackBotY: safe.bottom - 124,
+        baseY: safe.bottom - 144,
       });
 
-      fillFittedText(ctx, '一掌劈穿 20 块砖', cx, safe.top + 30, w - 32, 28, {
+      fillFittedText(ctx, '一刀劈山：劈开几座?', cx, safe.top + 30, w - 32, 27, {
         weight: 900,
-        color: '#991B1B',
-        strokeColor: '#FFFFFF',
+        color: '#FEF08A',
+        strokeColor: '#0F172A',
         strokeWidth: 5,
       });
 
       if (st.phase === 'aim' && lastLayout) {
-        drawFeedFingerCue(ctx, lastLayout.stackCx, lastLayout.stackTopY + 100, t, '看准 MAX 点一下劈下!', {
-          accent: '#DC2626',
+        drawFeedFingerCue(ctx, lastLayout.cx, lastLayout.baseY - 70, t, '蓄满剑气 · 点一下劈山!', {
+          accent: '#F59E0B',
         });
       }
 
-      drawPillButton(ctx, ctaRect, st.phase === 'result' ? '🥋 进武馆挑战全穿宗师' : '🥋 开劈！挑战 20 块全穿', {
-        bg1: '#DC2626',
-        bg2: '#991B1B',
+      drawPillButton(ctx, ctaRect, st.phase === 'result' ? '⚔️ 挑战一刀连劈 12 座神山' : '⚔️ 拔刀开劈！看劈几座山', {
+        bg1: '#D97706',
+        bg2: '#9A3412',
         border: '#FEF08A',
         color: '#FFFFFF',
         fontSize: 16,

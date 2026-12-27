@@ -39,22 +39,22 @@ export function createFeed(progress, bridge) {
         glassBotY: safe.bottom - 122,
       });
 
-      fillFittedText(ctx, '一滴别撒 99.9%', cx, safe.top + 28, w - 32, 30, {
+      fillFittedText(ctx, '一滴别撒 · 冰可乐', cx, safe.top + 28, w - 32, 29, {
         weight: 900,
-        color: '#9A3412',
+        color: '#991B1B',
         strokeColor: '#FFFFFF',
         strokeWidth: 5,
       });
 
       if (st.phase === 'pouring' && lastLayout) {
         drawFeedFingerCue(ctx, cx, lastLayout.rimY + 130, t, '点一下立刻关阀!', {
-          accent: '#EA580C',
+          accent: '#DC2626',
         });
       }
 
-      drawPillButton(ctx, ctaRect, st.phase === 'result' ? '🍺 挑战 99.9% 满杯大师' : '🍺 挑战不洒一滴满杯', {
-        bg1: '#EA580C',
-        bg2: '#C2410C',
+      drawPillButton(ctx, ctaRect, st.phase === 'result' ? '🥤 挑战 99.9% 冰可乐满杯' : '🥤 倒满冰可乐一滴别撒', {
+        bg1: '#DC2626',
+        bg2: '#991B1B',
         border: '#FEF08A',
         color: '#FFFFFF',
         fontSize: 16,

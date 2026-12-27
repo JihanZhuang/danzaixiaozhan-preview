@@ -36,10 +36,10 @@ export function createFeed(progress, bridge) {
       const st = core.getState();
 
       lastLayout = core.draw(ctx, w, h, safe, {
-        targetRearY: safe.top + 248,
+        cliffY: safe.top + 236,
       });
 
-      fillFittedText(ctx, '别撞豪车 0.1mm', cx, safe.top + 28, w - 32, 29, {
+      fillFittedText(ctx, '悬崖急刹 0.1mm', cx, safe.top + 28, w - 32, 29, {
         weight: 900,
         color: '#FEF08A',
         strokeColor: '#7F1D1D',
@@ -47,12 +47,12 @@ export function createFeed(progress, bridge) {
       });
 
       if (st.phase === 'driving') {
-        drawFeedFingerCue(ctx, cx, safe.bottom - 132, t, '点一下紧急踩死刹车!', {
+        drawFeedFingerCue(ctx, cx, safe.bottom - 132, t, '点一下踩死刹车别坠崖!', {
           accent: '#EF4444',
         });
       }
 
-      drawPillButton(ctx, ctaRect, st.phase === 'result' ? '🏎️ 挑战 0.1mm 极限急刹榜' : '🏎️ 开始 0.1mm 急刹挑战', {
+      drawPillButton(ctx, ctaRect, st.phase === 'result' ? '🏔️ 挑战悬崖 0.1mm 极限刹停' : '🏔️ 挑战悬崖绝命急刹', {
         bg1: '#EF4444',
         bg2: '#B91C1C',
         border: '#FEF08A',

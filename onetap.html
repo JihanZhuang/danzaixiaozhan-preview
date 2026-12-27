@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <link rel="icon" href="./favicon.ico">
-  <title>竖屏一点出结果 · 7款魔性创意体验台</title>
+  <title>竖屏一点出结果 · 5款精选创意体验台</title>
   <style>
     :root {
       --bg: #080c18;
@@ -192,8 +192,8 @@
     <aside class="sidebar" id="sidebar">
       <div class="brand">
         <div>
-          <h1>⚡ 竖屏一点出结果 · 7款合集</h1>
-          <p>纯原创大众题材（无 IP 依赖），每一款都只需<strong>点一次</strong>即刻揭晓 2 秒高能物理/悬念结果！支持随时切换 Feed 流与详情页试玩。</p>
+          <h1>⚡ 竖屏一点出结果 · 5款精选</h1>
+          <p>纯原创大众题材（无 IP 依赖），每一款都只需<strong>点一次</strong>即刻揭晓 2 秒高能结果！支持随时切换 Feed 流与详情页试玩。</p>
         </div>
         <button class="drawer-close" id="btnCloseDrawer">✕</button>
       </div>
@@ -202,7 +202,7 @@
 
     <main class="stage">
       <div class="topbar">
-        <button class="mobile-menu-btn" id="btnOpenDrawer">☰ 7款</button>
+        <button class="mobile-menu-btn" id="btnOpenDrawer">☰ 5款</button>
         <div class="cur-meta">
           <div class="cur-title" id="curTitle">加载中...</div>
           <div class="cur-sub" id="curSub">竖屏单机 · 一点出结果</div>
@@ -388,7 +388,7 @@
       curTitle.textContent = `${game.icon} ${game.title}`;
       curSub.textContent = `${game.tag} · 竖屏一点出结果`;
       syncChrome();
-      frameEl.src = `./${game.path}?scene=${currentScene}&v=20261227a`;
+      frameEl.src = `./${game.path}?scene=${currentScene}&v=20261227b`;
       renderMenus();
       syncUrl();
     }
