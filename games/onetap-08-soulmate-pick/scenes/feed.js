@@ -4,7 +4,7 @@ import { createSoulmateCore } from '../game-core.js';
 export function createFeed(progress, bridge) {
   const core = createSoulmateCore({ isFeed: true });
   let t = 0;
-  let ctaRect = { x: 0, y: 0, w: 236, h: 52 };
+  let ctaRect = { x: 0, y: 0, w: 244, h: 52 };
   let lastLayout = null;
   setTimeout(() => core.audio.preload(), 180);
 
@@ -13,7 +13,7 @@ export function createFeed(progress, bridge) {
     layout(w, h) {
       const safe = bridge.getSafeRect();
       const ctaY = safe.bottom - 56;
-      const bw = Math.min(256, bridge.getSymSafeWidth(ctaY + 26, 20));
+      const bw = Math.min(264, bridge.getSymSafeWidth(ctaY + 26, 20));
       ctaRect = { x: (w - bw) * 0.5, y: ctaY, w: bw, h: 52 };
     },
     update(dt) {
@@ -28,7 +28,7 @@ export function createFeed(progress, bridge) {
         bridge.enterDetail();
         return;
       }
-      core.triggerTap(lastLayout);
+      core.triggerTap();
     },
     draw(ctx, w, h) {
       const safe = bridge.getSafeRect();
@@ -36,11 +36,11 @@ export function createFeed(progress, bridge) {
       const st = core.getState();
 
       lastLayout = core.draw(ctx, w, h, safe, {
-        topContentY: safe.top + 54,
+        topContentY: safe.top + 52,
         bottomLimitY: ctaRect.y - 10,
       });
 
-      fillFittedText(ctx, '💘 一键定良缘！', cx, safe.top + 26, w - 32, 29, {
+      fillFittedText(ctx, '💘 一键定良缘！', cx, safe.top + 25, w - 32, 30, {
         weight: 900,
         color: '#BE123C',
         strokeColor: '#FFFFFF',
@@ -56,7 +56,7 @@ export function createFeed(progress, bridge) {
       drawPillButton(
         ctx,
         ctaRect,
-        st.phase === 'result' ? '💘 进图鉴筛选男女神重抽!' : '💘 点进选男友/女友 · 18位高颜值',
+        st.phase === 'result' ? '💘 进全屏解锁 36 位抽象良缘!' : '💘 点进开盲盒 · 36位万物伴侣',
         {
           bg1: '#EC4899',
           bg2: '#BE123C',

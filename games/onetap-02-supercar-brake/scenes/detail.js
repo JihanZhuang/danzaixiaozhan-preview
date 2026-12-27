@@ -78,7 +78,12 @@ export function createDetail(progress, bridge) {
           fontSize: 16,
         });
       } else {
-        fillFittedText(ctx, st.phase === 'falling' ? '😱 冲出悬崖坠落中……' : '🛞 轮胎抱死滑行中……千万别掉下去！', w * 0.5, actionBtn.y + 27, w - 36, 14.5, {
+        const statusMsg = st.phase === 'falling'
+          ? '😱 冲出悬崖坠落中……'
+          : st.phase === 'result'
+            ? (st.outcome?.kind === 'fall' ? '🌊 正在打捞超跑……马上重开！' : '📏 正在核验崖边极限毫米……')
+            : '🛞 轮胎抱死滑行中……千万别掉下去！';
+        fillFittedText(ctx, statusMsg, w * 0.5, actionBtn.y + 27, w - 36, 14.5, {
           weight: 900,
           color: '#FEF08A',
           strokeColor: '#0F172A',
