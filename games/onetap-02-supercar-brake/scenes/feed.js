@@ -1,24 +1,23 @@
-import { drawPillButton, drawFeedFingerCue, fillFittedText, hitRect } from '../../../shared/canvas-ui.js';
+import { drawPillButton, drawFeedFingerCue, hitRect } from '../../../shared/canvas-ui.js';
 import { createSupercarBrakeCore } from '../game-core.js';
 
 export function createFeed(progress, bridge) {
   const core = createSupercarBrakeCore({ isFeed: true });
   let t = 0;
-  let ctaRect = { x: 0, y: 0, w: 244, h: 52 };
-  let lastLayout = null;
+  let ctaRect = { x: 0, y: 0, w: 224, h: 50 };
   setTimeout(() => core.audio.preload(), 180);
 
   return {
     playable() { return true; },
     layout(w, h) {
       const safe = bridge.getSafeRect();
-      const ctaY = safe.bottom - 56;
-      const bw = Math.min(264, bridge.getSymSafeWidth(ctaY + 26, 20));
-      ctaRect = { x: (w - bw) * 0.5, y: ctaY, w: bw, h: 52 };
+      const ctaY = safe.bottom - 54;
+      const bw = Math.min(228, bridge.getSymSafeWidth(ctaY + 25, 20));
+      ctaRect = { x: (w - bw) * 0.5, y: ctaY, w: bw, h: 50 };
     },
     update(dt) {
       t += dt;
-      core.update(dt, lastLayout);
+      core.update(dt);
     },
     pointer(type, pt) {
       if (type !== 'pointerdown') return;
@@ -32,30 +31,19 @@ export function createFeed(progress, bridge) {
     },
     draw(ctx, w, h) {
       const safe = bridge.getSafeRect();
-      const cx = w * 0.5;
       const st = core.getState();
+      core.draw(ctx, w, h, safe, { btnCy: ctaRect.y - 16 });
 
-      lastLayout = core.draw(ctx, w, h, safe);
-
-      fillFittedText(ctx, '🛵 绝壁跷跷板急刹!', cx, safe.top + 28, w - 32, 28, {
-        weight: 900,
-        color: '#FEF08A',
-        strokeColor: '#7F1D1D',
-        strokeWidth: 5,
-      });
-
-      if (st.phase === 'driving' && lastLayout) {
-        drawFeedFingerCue(ctx, cx, lastLayout.roadY + 78, t, '点一下踩死刹车别掉海里!', {
-          accent: '#EF4444',
-        });
+      if (st.phase === 'driving') {
+        drawFeedFingerCue(ctx, w * 0.5, safe.bottom - 120, t, '急刹', { accent: '#EF4444' });
       }
 
-      drawPillButton(ctx, ctaRect, st.phase === 'result' ? '🎲 进全屏开 4 台离谱车冲悬崖!' : '🛵 挑战车身悬空 45% 绝命刹停', {
+      drawPillButton(ctx, ctaRect, '第一视角 · 绝壁急刹', {
         bg1: '#EF4444',
         bg2: '#B91C1C',
-        border: '#FEF08A',
+        border: 'rgba(255,255,255,0.85)',
         color: '#FFFFFF',
-        fontSize: 15.5,
+        fontSize: 16,
       });
     },
     cancel() {},
