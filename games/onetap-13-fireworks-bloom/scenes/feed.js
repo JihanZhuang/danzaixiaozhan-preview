@@ -34,14 +34,14 @@ export function createFeed(progress, bridge) {
       const safe = bridge.getSafeRect();
       lastLayout = core.draw(ctx, w, h, safe, { btnCy: ctaRect.y - 16 });
 
-      drawFeedFingerCue(ctx, w * 0.5, safe.bottom - 122, t, '看谁点出99.9分', { accent: '#FACC15' });
+      drawFeedFingerCue(ctx, w * 0.5, safe.bottom - 122, t, '指中触发终极对波', { accent: '#FACC15' });
 
-      drawPillButton(ctx, ctaRect, '一指绽放 · 绝世烟花', {
+      drawPillButton(ctx, ctaRect, '烈焰巨龙 VS 水刃忍蛙', {
         bg: '#F59E0B',
-        bgBottom: '#D97706',
+        bgBottom: '#EA580C',
         text: '#FFFFFF',
         border: 'rgba(255,255,255,0.92)',
-        fontSize: 16,
+        fontSize: 15.5,
         shimmer: t,
       });
     },
