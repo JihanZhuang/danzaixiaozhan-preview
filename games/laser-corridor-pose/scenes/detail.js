@@ -12,10 +12,9 @@ export function createDetail(progress, bridge) {
 
   if (typeof window !== 'undefined') {
     window.addEventListener('keydown', (e) => {
-      if (e.key === '1') core.applyQuickPose('prone');
+      if (e.key === '1') core.applyQuickPose('crouch');
       if (e.key === '2') core.applyQuickPose('split');
       if (e.key === '3') core.applyQuickPose('wall');
-      if (e.key === '4') core.applyQuickPose('tuck');
       if (e.key === 'c' || e.key === 'C') core.cycleSkin();
       if (e.code === 'Space' || e.code === 'Enter') {
         e.preventDefault();
