@@ -1,5 +1,15 @@
 export const ONETAP_CATALOG = [
   {
+    id: 'onetap-13-fireworks-bloom',
+    tag: 'TOP · 精准比绚烂',
+    title: '一指绽放：绝世烟花',
+    short: '绝世烟花',
+    icon: '🎆',
+    hashtag: '#一指绽放绝世烟花 #看谁点出99分 #极光烟花秀',
+    desc: '单场景绝美海港夜空 + 实时湖面倒影！精准锁定摆动指针：越指正中，分数越高（精确至0.01分），烟花从搞笑哑炮一路飙升到盛世千轮菊、极光星河、涅槃金凰与99+宇宙神迹大爆发！支持一键炫耀截图比拼！',
+    path: 'games/onetap-13-fireworks-bloom/index.html',
+  },
+  {
     id: 'tofu-dodge-slash',
     tag: 'TOP · 严苛躲避',
     title: '严苛躲避：刀下留腐',
