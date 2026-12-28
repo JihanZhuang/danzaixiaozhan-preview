@@ -127,12 +127,12 @@ function getGlowSprites() {
 
 export function createFireworksBloomCore({ isFeed = false } = {}) {
   const audio = createOneTapAudio(
-    ['needle_tick', 'center_chime', 'launch_whoosh', 'dud_pfft', 'boom_mid', 'boom_epic', 'crackle_rain', 'blessing_chime', 'miracle_chord', 'shutter_click'],
+    ['needle_tick', 'center_chime', 'launch_whoosh', 'dud_pfft', 'boom_mid', 'boom_epic', 'boom_finale', 'crackle_rain', 'blessing_chime', 'miracle_chord', 'shutter_click'],
     './assets/'
   );
   const juice = createJuice();
 
-  // Dreamy Seamless Makoto Shinkai Twilight Bay BGM (`harbor_bgm.mp3`)
+  // Dreamy Seamless Makoto Shinkai Twilight Bay BGM (`harbor_bgm.mp3`) — softly tucked beneath real fireworks!
   let bgmEl = null;
   let bgmStarted = false;
   let bgmDuck = 0;
@@ -140,7 +140,7 @@ export function createFireworksBloomCore({ isFeed = false } = {}) {
   if (typeof Audio !== 'undefined' && !isFeed) {
     bgmEl = new Audio('./assets/harbor_bgm.mp3');
     bgmEl.loop = true;
-    bgmEl.volume = 0.36;
+    bgmEl.volume = 0.22;
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
         if (!bgmEl) return;
@@ -338,8 +338,24 @@ export function createFireworksBloomCore({ isFeed = false } = {}) {
     }
 
     if (!isFeed) {
-      audio.play(sh.epic ? 'boom_epic' : 'boom_mid', sh.epic ? 0.94 : 0.76, 0.91 + Math.random() * 0.18);
-      bgmDuck = Math.max(bgmDuck, sh.epic ? 1.0 : 0.55);
+      const isDudMain = style === 'meme_sculpture' && curTier.id === 0;
+      if (isDudMain) {
+        audio.play('dud_pfft', 0.94, 0.98);
+      } else if (style === 'meme_sculpture') {
+        // Hero main bloom uses authentic field-recorded firework blasts scaled by tier!
+        if (curTier.id >= 7) {
+          audio.play('boom_finale', 1.0, 0.98 + Math.random() * 0.05);
+        } else if (curTier.id >= 4) {
+          audio.play('boom_epic', 0.98, 0.95 + Math.random() * 0.10);
+        } else {
+          audio.play('boom_mid', 0.95, 0.96 + Math.random() * 0.08);
+        }
+        bgmDuck = Math.max(bgmDuck, curTier.id >= 4 ? 1.0 : 0.72);
+      } else {
+        // Flanking satellite aerial shells pop with natural pitch/volume variation!
+        audio.play('boom_mid', sh.epic ? 0.80 : 0.56, 0.88 + Math.random() * 0.26);
+        bgmDuck = Math.max(bgmDuck, 0.55);
+      }
     }
     juice.punch(sh.epic ? 7.8 : 3.4, 0, 1, 0);
     addSkyGlow(p1, sh.epic ? 0.48 : 0.28);
@@ -581,28 +597,30 @@ export function createFireworksBloomCore({ isFeed = false } = {}) {
     }
 
     if (!isFeed) {
-      audio.play('needle_tick', 0.85, 0.96 + (curScore / 100) * 0.28);
+      audio.play('needle_tick', 0.65, 0.96 + (curScore / 100) * 0.24);
       if (curTier.id === 0) {
-        audio.play('launch_whoosh', 0.58, 0.80);
-        setTimeout(() => { if (phase !== 'aim') audio.play('dud_pfft', 0.90, 0.98); }, 420);
+        audio.play('launch_whoosh', 0.56, 0.84);
       } else {
-        audio.play('launch_whoosh', 0.88, 0.94 + (curScore / 100) * 0.14);
-        // Staggered secondary wing rocket whoosh on bigger tiers!
-        if (curTier.id >= 4) {
-          setTimeout(() => { if (phase !== 'aim') audio.play('launch_whoosh', 0.56, 1.08); }, 180);
+        audio.play('launch_whoosh', 0.94, 0.96 + (curScore / 100) * 0.12);
+        // Staggered real flanking rocket whooshes on multi-shell salvos!
+        if (curTier.id >= 3) {
+          setTimeout(() => { if (phase !== 'aim') audio.play('launch_whoosh', 0.62, 1.08); }, 170);
+        }
+        if (curTier.id >= 7) {
+          setTimeout(() => { if (phase !== 'aim') audio.play('launch_whoosh', 0.55, 0.94); }, 340);
         }
       }
       if (curTier.id >= 7) {
         hitStop = curTier.id === 9 ? 0.085 : 0.05;
         screenFlash = curTier.id === 9 ? 0.52 : (curTier.id === 8 ? 0.34 : 0.24);
-        setTimeout(() => { if (phase !== 'aim') audio.play('miracle_chord', curTier.id === 9 ? 0.96 : 0.82, curTier.id === 9 ? 1.03 : 0.98); }, 500);
-        setTimeout(() => { if (phase !== 'aim') audio.play('crackle_rain', 0.82, 1.0); }, 860);
+        // Pure authentic cascading real firework crackle showers + subtle shimmer!
+        setTimeout(() => { if (phase !== 'aim') audio.play('crackle_rain', 0.92, 1.0); }, 780);
+        setTimeout(() => { if (phase !== 'aim') audio.play('crackle_rain', 0.68, 1.08); }, 1580);
+        setTimeout(() => { if (phase !== 'aim') audio.play('blessing_chime', 0.20, 1.02); }, 1350);
       } else if (curTier.id >= 3) {
-        setTimeout(() => { if (phase !== 'aim') audio.play('blessing_chime', 0.78, 0.96 + (curTier.id - 3) * 0.03); }, 520);
-        setTimeout(() => { if (phase !== 'aim') audio.play('crackle_rain', 0.68, 1.02); }, 820);
+        setTimeout(() => { if (phase !== 'aim') audio.play('crackle_rain', 0.84, 1.02); }, 760);
       } else if (curTier.id >= 1) {
-        setTimeout(() => { if (phase !== 'aim') audio.play('blessing_chime', 0.62, 0.92); }, 540);
-        setTimeout(() => { if (phase !== 'aim') audio.play('crackle_rain', 0.44, 1.06); }, 880);
+        setTimeout(() => { if (phase !== 'aim') audio.play('crackle_rain', 0.62, 1.06); }, 780);
       }
     }
     juice.punch(curTier.id >= 7 ? 7.5 : (curTier.id >= 3 ? 5.2 : 3.2), 0, 1, 0);
@@ -661,11 +679,11 @@ export function createFireworksBloomCore({ isFeed = false } = {}) {
     if (skyGlow.alpha > 0) skyGlow.alpha = Math.max(0, skyGlow.alpha - step * 0.36);
     if (anamorphicFlare.alpha > 0) anamorphicFlare.alpha = Math.max(0, anamorphicFlare.alpha - step * 0.72);
 
-    // Smooth cinematic BGM ducking when grand fireworks explode!
-    if (bgmDuck > 0) bgmDuck = Math.max(0, bgmDuck - step * 0.42);
+    // Smooth cinematic BGM ducking so genuine real fireworks booms dominate the mix!
+    if (bgmDuck > 0) bgmDuck = Math.max(0, bgmDuck - step * 0.36);
     if (bgmEl && bgmStarted && !audio.isMuted()) {
-      const targetVol = lerp(0.36, 0.14, bgmDuck);
-      bgmEl.volume += (targetVol - bgmEl.volume) * Math.min(1, step * 5.0);
+      const targetVol = lerp(0.22, 0.05, bgmDuck);
+      bgmEl.volume += (targetVol - bgmEl.volume) * Math.min(1, step * 5.5);
     }
 
     const w = layout ? layout.w : 390, h = layout ? layout.h : 844;

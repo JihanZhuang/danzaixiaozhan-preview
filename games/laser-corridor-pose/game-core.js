@@ -82,40 +82,61 @@ function pointInPoly(px, py, poly) {
   return inside;
 }
 
-// 8 Un-Cheesable Resident Evil "Hole-in-the-Wall" Bio-Lab Laser Puzzles!
-// `lines`: blazing 3D laser beams; `zones`: sealed lethal crimson laser curtains (edges blocked where needed!)
+// 4 Escalating Difficulty Tiers × 5 Stages = 20 Un-Cheesable Resident Evil Bio-Lab Laser Puzzles!
+// Every wave escalates in geometry tightness, countdown speed (`3.8s -> 2.35s`), and laser whip speed (`1.44 -> 1.95`).
+// `lines`: blazing 3D laser beams; `zones`: sealed lethal crimson laser curtains (edges blocked — ZERO edge-cheese!)
+const TIER_META = {
+  1: { label: '热身', color: '#10B981', sweep: 1.44 },
+  2: { label: '进阶', color: '#38BDF8', sweep: 1.56 },
+  3: { label: '高危', color: '#F59E0B', sweep: 1.72 },
+  4: { label: '地狱', color: '#EF4444', sweep: 1.90 },
+};
+
 const WAVES = [
+  // ===================== TIER 1 · 热身入门 (Stages 1–5) =====================
   {
-    name: '水平腰斩幕',
-    hint: '上半区全封! 立刻下蹲或贴地趴!',
-    dur: 3.4,
-    lines: [[[-1, 0.62], [1, 0.62]]],
-    zones: [[[-1, 0.0], [1, 0.0], [1, 0.62], [-1, 0.62]]],
-    demoPose: { hipX: 0.0, hipY: 0.90, tilt: 1.44, hl: [0.34, 0.94], hr: [0.50, 0.95], fl: [-0.62, 0.94], fr: [-0.48, 0.96] },
+    tier: 1, name: '水平腰斩幕', hint: '上半区全封! 立刻下蹲或趴地!', dur: 3.80,
+    lines: [[[-1, 0.60], [1, 0.60]]],
+    zones: [[[-1, 0.0], [1, 0.0], [1, 0.60], [-1, 0.60]]],
+    demoPose: { hipX: 0.0, hipY: 0.88, tilt: 0.0, hl: [-0.18, 0.86], hr: [0.18, 0.86], fl: [-0.22, 0.96], fr: [0.22, 0.96] },
   },
   {
-    name: '贴地剃脚刀',
-    hint: '地面全封! 抓两边玻璃墙「吸墙」悬空!',
-    dur: 3.5,
+    tier: 1, name: '贴地剃脚刀', hint: '地面全封! 抓两边玻璃墙「吸墙」悬空!', dur: 3.70,
     lines: [[[-1, 0.64], [1, 0.64]]],
     zones: [[[-1, 0.64], [1, 0.64], [1, 1.0], [-1, 1.0]]],
     demoPose: { hipX: 0.0, hipY: 0.34, tilt: 0.0, hl: [-0.86, 0.20], hr: [0.86, 0.20], fl: [-0.86, 0.50], fr: [0.86, 0.50] },
   },
   {
-    name: '魔鬼窄门缝',
-    hint: '两侧封死禁贴边! 把手脚贴身缩进中缝!',
-    dur: 3.4,
-    lines: [[[-0.42, 0.0], [-0.42, 1.0]], [[0.42, 0.0], [0.42, 1.0]]],
+    tier: 1, name: '魔鬼窄门缝', hint: '两侧封死禁贴边! 把手脚贴身缩进中缝!', dur: 3.60,
+    lines: [[[-0.44, 0.0], [-0.44, 1.0]], [[0.44, 0.0], [0.44, 1.0]]],
     zones: [
-      [[-1, 0.0], [-0.42, 0.0], [-0.42, 1.0], [-1, 1.0]],
-      [[0.42, 0.0], [1, 0.0], [1, 1.0], [0.42, 1.0]],
+      [[-1, 0.0], [-0.44, 0.0], [-0.44, 1.0], [-1, 1.0]],
+      [[0.44, 0.0], [1, 0.0], [1, 1.0], [0.44, 1.0]],
     ],
-    demoPose: { hipX: 0.0, hipY: 0.68, tilt: 0.0, hl: [-0.14, 0.78], hr: [0.14, 0.78], fl: [-0.14, 0.96], fr: [0.14, 0.96] },
+    demoPose: { hipX: 0.0, hipY: 0.68, tilt: 0.0, hl: [-0.14, 0.80], hr: [0.14, 0.80], fl: [-0.14, 0.96], fr: [0.14, 0.96] },
   },
   {
-    name: '黑客帝国斜缝',
-    hint: '拽大头向右歪身! 顺着斜缝钻过去!',
-    dur: 3.6,
+    tier: 1, name: '左下狗洞门', hint: '右上全封! 把身子拽进左下狗洞缩紧!', dur: 3.50,
+    lines: [[[-1, 0.54], [1, 0.54]], [[0.08, 0.54], [0.08, 1.0]]],
+    zones: [
+      [[-1, 0.0], [1, 0.0], [1, 0.54], [-1, 0.54]],
+      [[0.08, 0.54], [1, 0.54], [1, 1.0], [0.08, 1.0]],
+    ],
+    demoPose: { hipX: -0.46, hipY: 0.88, tilt: 0.0, hl: [-0.60, 0.86], hr: [-0.30, 0.86], fl: [-0.62, 0.96], fr: [-0.26, 0.96] },
+  },
+  {
+    tier: 1, name: '右下镜像狗洞', hint: '反方向! 火速横移拽进右下狗洞!', dur: 3.40,
+    lines: [[[-1, 0.54], [1, 0.54]], [[-0.08, 0.54], [-0.08, 1.0]]],
+    zones: [
+      [[-1, 0.0], [1, 0.0], [1, 0.54], [-1, 0.54]],
+      [[-1, 0.54], [-0.08, 0.54], [-0.08, 1.0], [-1, 1.0]],
+    ],
+    demoPose: { hipX: 0.46, hipY: 0.88, tilt: 0.0, hl: [0.30, 0.86], hr: [0.60, 0.86], fl: [0.26, 0.96], fr: [0.62, 0.96] },
+  },
+
+  // ===================== TIER 2 · 进阶杂技 (Stages 6–10) =====================
+  {
+    tier: 2, name: '黑客帝国右斜缝', hint: '拽大头向右歪身! 顺着斜缝钻过去!', dur: 3.30,
     lines: [[[-1, 0.98], [0.14, 0.0]], [[-0.24, 1.0], [1, 0.14]]],
     zones: [
       [[-1, 0.0], [0.14, 0.0], [-1, 0.98]],
@@ -124,32 +145,16 @@ const WAVES = [
     demoPose: { hipX: -0.26, hipY: 0.74, tilt: 0.42, hl: [-0.26, 0.56], hr: [0.06, 0.54], fl: [-0.48, 0.95], fr: [-0.32, 0.95] },
   },
   {
-    name: '双刃 X 绞肉机',
-    hint: '上下左右全封! 缩进底部正中三角!',
-    dur: 3.3,
-    lines: [[[-1, 0.0], [1, 1.0]], [[1, 0.0], [-1, 1.0]]],
+    tier: 2, name: '黑客帝国左斜缝', hint: '反向斜缝! 拽大头向左歪身闪避!', dur: 3.20,
+    lines: [[[-0.14, 0.0], [1, 0.98]], [[-1, 0.14], [0.24, 1.0]]],
     zones: [
-      [[-1, 0.0], [1, 0.0], [0.0, 0.50]],
-      [[-1, 0.0], [0.0, 0.50], [-1, 1.0]],
-      [[1, 0.0], [1, 1.0], [0.0, 0.50]],
+      [[-0.14, 0.0], [1, 0.0], [1, 0.98]],
+      [[-1, 0.14], [0.24, 1.0], [-1, 1.0]],
     ],
-    demoPose: { hipX: 0.0, hipY: 0.88, tilt: 0.0, hl: [-0.18, 0.84], hr: [0.18, 0.84], fl: [-0.24, 0.96], fr: [0.24, 0.96] },
+    demoPose: { hipX: 0.26, hipY: 0.74, tilt: -0.42, hl: [-0.06, 0.54], hr: [0.26, 0.56], fl: [0.32, 0.95], fr: [0.48, 0.95] },
   },
   {
-    name: '左下狗洞门',
-    hint: '右上全封! 把身子拽进左下狗洞缩紧!',
-    dur: 3.6,
-    lines: [[[-1, 0.56], [1, 0.56]], [[0.06, 0.56], [0.06, 1.0]]],
-    zones: [
-      [[-1, 0.0], [1, 0.0], [1, 0.56], [-1, 0.56]],
-      [[0.06, 0.56], [1, 0.56], [1, 1.0], [0.06, 1.0]],
-    ],
-    demoPose: { hipX: -0.46, hipY: 0.88, tilt: 0.0, hl: [-0.64, 0.82], hr: [-0.26, 0.82], fl: [-0.62, 0.96], fr: [-0.24, 0.96] },
-  },
-  {
-    name: '极限劈叉跨刀',
-    hint: '中路激光墩+两侧封边! 一字马劈叉跨过去!',
-    dur: 3.5,
+    tier: 2, name: '极限劈叉跨刀', hint: '中路激光墩+两侧封边! 一字马劈叉跨过去!', dur: 3.15,
     lines: [
       [[-1, 0.24], [1, 0.24]],
       [[-0.20, 0.75], [0.20, 0.75]],
@@ -165,31 +170,160 @@ const WAVES = [
     demoPose: { hipX: 0.0, hipY: 0.62, tilt: 0.0, hl: [-0.42, 0.50], hr: [0.42, 0.50], fl: [-0.60, 0.95], fr: [0.60, 0.95] },
   },
   {
-    name: '生化终极单格网!!',
-    hint: '四周电网全封! 缩进正中唯一安全格!',
-    dur: 3.7,
+    tier: 2, name: '贴地邮筒扁缝', hint: '蹲着也会削头! 立刻「趴地」贴地板爬!', dur: 3.10,
+    lines: [[[-1, 0.74], [1, 0.74]]],
+    zones: [[[-1, 0.0], [1, 0.0], [1, 0.74], [-1, 0.74]]],
+    demoPose: { hipX: -0.14, hipY: 0.91, tilt: 1.44, hl: [0.26, 0.94], hr: [0.44, 0.95], fl: [-0.64, 0.94], fr: [-0.48, 0.96] },
+  },
+  {
+    tier: 2, name: '双刃 X 绞肉机', hint: '上左右全封! 缩进底部正中三角区!', dur: 3.00,
+    lines: [[[-1, 0.0], [1, 1.0]], [[1, 0.0], [-1, 1.0]]],
+    zones: [
+      [[-1, 0.0], [1, 0.0], [0.0, 0.50]],
+      [[-1, 0.0], [0.0, 0.50], [-1, 1.0]],
+      [[1, 0.0], [1, 1.0], [0.0, 0.50]],
+    ],
+    demoPose: { hipX: 0.0, hipY: 0.88, tilt: 0.0, hl: [-0.16, 0.88], hr: [0.16, 0.88], fl: [-0.24, 0.96], fr: [0.24, 0.96] },
+  },
+
+  // ===================== TIER 3 · 高危特工 (Stages 11–15) =====================
+  {
+    tier: 3, name: '高空天窗吸墙', hint: '上下双重封锁! 吸墙悬停在空中狭缝!', dur: 2.95,
+    lines: [[[-1, 0.12], [1, 0.12]], [[-1, 0.58], [1, 0.58]]],
+    zones: [
+      [[-1, 0.0], [1, 0.0], [1, 0.12], [-1, 0.12]],
+      [[-1, 0.58], [1, 0.58], [1, 1.0], [-1, 1.0]],
+    ],
+    demoPose: { hipX: 0.0, hipY: 0.36, tilt: 0.0, hl: [-0.86, 0.22], hr: [0.86, 0.22], fl: [-0.86, 0.48], fr: [0.86, 0.48] },
+  },
+  {
+    tier: 3, name: '尖顶金字塔缝', hint: '两侧斜幕压顶! 居中下蹲收紧双臂!', dur: 2.90,
+    lines: [[[-0.74, 1.0], [0.0, 0.24]], [[0.0, 0.24], [0.74, 1.0]]],
+    zones: [
+      [[-1, 0.0], [0.0, 0.0], [0.0, 0.24], [-0.74, 1.0], [-1, 1.0]],
+      [[0.0, 0.0], [1, 0.0], [1, 1.0], [0.74, 1.0], [0.0, 0.24]],
+    ],
+    demoPose: { hipX: 0.0, hipY: 0.88, tilt: 0.0, hl: [-0.16, 0.88], hr: [0.16, 0.88], fl: [-0.22, 0.96], fr: [0.22, 0.96] },
+  },
+  {
+    tier: 3, name: '左偏激光墩劈叉', hint: '非对称偏心墩! 先向左拽身再劈叉跨墩!', dur: 2.85,
     lines: [
-      [[-0.46, 0.0], [-0.46, 1.0]],
-      [[0.46, 0.0], [0.46, 1.0]],
-      [[-1, 0.22], [1, 0.22]],
-      [[-1, 0.48], [1, 0.48]],
+      [[-1, 0.24], [1, 0.24]],
+      [[-0.38, 0.76], [-0.06, 0.76]],
+      [[-0.38, 0.76], [-0.38, 1.0]],
+      [[-0.06, 0.76], [-0.06, 1.0]],
     ],
     zones: [
-      [[-1, 0.0], [1, 0.0], [1, 0.48], [-1, 0.48]],
-      [[-1, 0.48], [-0.46, 0.48], [-0.46, 1.0], [-1, 1.0]],
-      [[0.46, 0.48], [1, 0.48], [1, 1.0], [0.46, 1.0]],
+      [[-1, 0.0], [1, 0.0], [1, 0.24], [-1, 0.24]],
+      [[-0.38, 0.76], [-0.06, 0.76], [-0.06, 1.0], [-0.38, 1.0]],
+      [[-1, 0.24], [-0.88, 0.24], [-0.88, 1.0], [-1, 1.0]],
+      [[0.76, 0.24], [1, 0.24], [1, 1.0], [0.76, 1.0]],
     ],
-    demoPose: { hipX: 0.0, hipY: 0.87, tilt: 0.0, hl: [-0.22, 0.80], hr: [0.22, 0.80], fl: [-0.24, 0.96], fr: [0.24, 0.96] },
+    demoPose: { hipX: -0.22, hipY: 0.64, tilt: 0.0, hl: [-0.58, 0.52], hr: [0.16, 0.52], fl: [-0.74, 0.95], fr: [0.34, 0.95] },
+  },
+  {
+    tier: 3, name: '一线天深井缝', hint: '超窄垂直深井! 双手双脚严格夹紧躯干!', dur: 2.78,
+    lines: [[[-0.35, 0.0], [-0.35, 1.0]], [[0.35, 0.0], [0.35, 1.0]]],
+    zones: [
+      [[-1, 0.0], [-0.35, 0.0], [-0.35, 1.0], [-1, 1.0]],
+      [[0.35, 0.0], [1, 0.0], [1, 1.0], [0.35, 1.0]],
+    ],
+    demoPose: { hipX: 0.0, hipY: 0.68, tilt: 0.0, hl: [-0.12, 0.82], hr: [0.12, 0.82], fl: [-0.12, 0.96], fr: [0.12, 0.96] },
+  },
+  {
+    tier: 3, name: '双夹击高空吊桥', hint: '极窄空中通道! 吸墙后把双脚再往上提!', dur: 2.70,
+    lines: [[[-1, 0.16], [1, 0.16]], [[-1, 0.54], [1, 0.54]]],
+    zones: [
+      [[-1, 0.0], [1, 0.0], [1, 0.16], [-1, 0.16]],
+      [[-1, 0.54], [1, 0.54], [1, 1.0], [-1, 1.0]],
+    ],
+    demoPose: { hipX: 0.0, hipY: 0.36, tilt: 0.0, hl: [-0.86, 0.24], hr: [0.86, 0.24], fl: [-0.86, 0.45], fr: [0.86, 0.45] },
+  },
+
+  // ===================== TIER 4 · 生化地狱 (Stages 16–20) =====================
+  {
+    tier: 4, name: '极窄右斜一线天', hint: '地狱斜缝变窄加速! 精准斜倾贴缝穿行!', dur: 2.65,
+    lines: [[[-1, 0.98], [0.06, 0.0]], [[-0.32, 1.0], [1, 0.06]]],
+    zones: [
+      [[-1, 0.0], [0.06, 0.0], [-1, 0.98]],
+      [[1, 0.06], [1, 1.0], [-0.32, 1.0]],
+    ],
+    demoPose: { hipX: -0.32, hipY: 0.74, tilt: 0.44, hl: [-0.30, 0.58], hr: [0.00, 0.56], fl: [-0.52, 0.95], fr: [-0.38, 0.95] },
+  },
+  {
+    tier: 4, name: '左下极限微狗洞', hint: '左墙也通电了! 精准塞进左下小格别碰边!', dur: 2.58,
+    lines: [
+      [[-1, 0.58], [1, 0.58]],
+      [[-0.86, 0.58], [-0.86, 1.0]],
+      [[-0.02, 0.58], [-0.02, 1.0]],
+    ],
+    zones: [
+      [[-1, 0.0], [1, 0.0], [1, 0.58], [-1, 0.58]],
+      [[-1, 0.58], [-0.86, 0.58], [-0.86, 1.0], [-1, 1.0]],
+      [[-0.02, 0.58], [1, 0.58], [1, 1.0], [-0.02, 1.0]],
+    ],
+    demoPose: { hipX: -0.44, hipY: 0.88, tilt: 0.0, hl: [-0.54, 0.92], hr: [-0.34, 0.92], fl: [-0.58, 0.96], fr: [-0.30, 0.96] },
+  },
+  {
+    tier: 4, name: '压顶宽墩劈叉狱', hint: '顶棚压低+宽激光墩! 低重心精准劈叉!', dur: 2.50,
+    lines: [
+      [[-1, 0.36], [1, 0.36]],
+      [[-0.22, 0.75], [0.22, 0.75]],
+      [[-0.22, 0.75], [-0.22, 1.0]],
+      [[0.22, 0.75], [0.22, 1.0]],
+    ],
+    zones: [
+      [[-1, 0.0], [1, 0.0], [1, 0.36], [-1, 0.36]],
+      [[-0.22, 0.75], [0.22, 0.75], [0.22, 1.0], [-0.22, 1.0]],
+      [[-1, 0.36], [-0.82, 0.36], [-0.82, 1.0], [-1, 1.0]],
+      [[0.82, 0.36], [1, 0.36], [1, 1.0], [0.82, 1.0]],
+    ],
+    demoPose: { hipX: 0.0, hipY: 0.64, tilt: 0.0, hl: [-0.38, 0.56], hr: [0.38, 0.56], fl: [-0.64, 0.95], fr: [0.64, 0.95] },
+  },
+  {
+    tier: 4, name: '刀锋俯卧绝境缝', hint: '极低顶幕+两边通电! 趴平并把四肢收进中区!', dur: 2.42,
+    lines: [
+      [[-1, 0.76], [1, 0.76]],
+      [[-0.78, 0.76], [-0.78, 1.0]],
+      [[0.78, 0.76], [0.78, 1.0]],
+    ],
+    zones: [
+      [[-1, 0.0], [1, 0.0], [1, 0.76], [-1, 0.76]],
+      [[-1, 0.76], [-0.78, 0.76], [-0.78, 1.0], [-1, 1.0]],
+      [[0.78, 0.76], [1, 0.76], [1, 1.0], [0.78, 1.0]],
+    ],
+    demoPose: { hipX: -0.14, hipY: 0.91, tilt: 1.44, hl: [0.26, 0.94], hr: [0.44, 0.95], fl: [-0.62, 0.94], fr: [-0.46, 0.96] },
+  },
+  {
+    tier: 4, name: '终极生化死亡网格!!', hint: '最终关!! 8格全封·缩进正中唯一单格!', dur: 2.35,
+    lines: [
+      [[-0.43, 0.0], [-0.43, 1.0]],
+      [[0.43, 0.0], [0.43, 1.0]],
+      [[-1, 0.24], [1, 0.24]],
+      [[-1, 0.54], [1, 0.54]],
+    ],
+    zones: [
+      [[-1, 0.0], [1, 0.0], [1, 0.54], [-1, 0.54]],
+      [[-1, 0.54], [-0.43, 0.54], [-0.43, 1.0], [-1, 1.0]],
+      [[0.43, 0.54], [1, 0.54], [1, 1.0], [0.43, 1.0]],
+    ],
+    demoPose: { hipX: 0.0, hipY: 0.86, tilt: 0.0, hl: [-0.14, 0.90], hr: [0.14, 0.90], fl: [-0.16, 0.96], fr: [0.16, 0.96] },
   },
 ];
 
-// 3 Physical Starter Stances (starting shapes only — complex waves require real joint/body sculpting!)
+// 4 Physical Starter Stances (starting shapes only — mid/late waves still demand real manual sculpting!)
 const QUICK_POSES = [
   {
     id: 'crouch',
     label: '缩蹲',
     icon: '🧎',
-    pose: { hipX: 0.0, hipY: 0.88, tilt: 0.0, hl: [-0.20, 0.82], hr: [0.20, 0.82], fl: [-0.22, 0.96], fr: [0.22, 0.96] },
+    pose: { hipX: 0.0, hipY: 0.88, tilt: 0.0, hl: [-0.18, 0.88], hr: [0.18, 0.88], fl: [-0.22, 0.96], fr: [0.22, 0.96] },
+  },
+  {
+    id: 'prone',
+    label: '趴地',
+    icon: '🪱',
+    pose: { hipX: -0.14, hipY: 0.91, tilt: 1.44, hl: [0.26, 0.94], hr: [0.44, 0.95], fl: [-0.62, 0.94], fr: [-0.46, 0.96] },
   },
   {
     id: 'split',
@@ -340,11 +474,13 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
 
   function buildWave(idx) {
     if (idx < WAVES.length) return WAVES[idx];
-    const pick = WAVES[(idx * 3 + 1) % WAVES.length];
+    // Endless hell mode cycles Tier 3–4 stages with accelerating countdowns down to 1.85s!
+    const pick = WAVES[10 + ((idx * 3 + 1) % 10)];
     return {
-      name: `无尽红线 #${idx + 1}`,
+      tier: 4,
+      name: `无尽地狱 #${idx + 1}`,
       hint: pick.hint,
-      dur: Math.max(2.2, 3.0 - (idx - WAVES.length) * 0.08),
+      dur: Math.max(1.85, 2.30 - (idx - WAVES.length) * 0.06),
       lines: pick.lines,
       zones: pick.zones,
       demoPose: pick.demoPose,
@@ -360,7 +496,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     waveDur = isFeed ? 1.95 : activeWave.dur;
     waveTimer = waveDur;
     sweepChecked = false;
-    if (!isFeed) audio.play('laser_charge', 0.56, 0.96 + Math.min(0.25, idx * 0.03));
+    if (!isFeed) audio.play('laser_charge', 0.56, 0.94 + Math.min(0.32, idx * 0.016));
   }
 
   function startRun(isEndless = false) {
@@ -391,8 +527,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
 
   function applyQuickPose(presetId) {
     if (phase !== 'pose') return;
-    // Support legacy test preset names seamlessly
-    const mappedId = (presetId === 'prone' || presetId === 'tuck') ? 'crouch' : presetId;
+    const mappedId = presetId === 'tuck' ? 'crouch' : presetId;
     const found = QUICK_POSES.find((p) => p.id === mappedId);
     if (!found) return;
     clonePoseTo(found.pose, targetPose);
@@ -855,7 +990,8 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       }
     } else if (phase === 'sweep') {
       phaseT += step;
-      waveZ += step * 1.48;
+      const tierInfo = TIER_META[activeWave.tier || 1] || TIER_META[4];
+      waveZ += step * tierInfo.sweep;
       if (!sweepChecked && waveZ >= 1.0) {
         sweepChecked = true;
         if (!isFeed) resolveLaserSweep(layout);
@@ -875,6 +1011,24 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
           audio.play('door_escape', 0.92, 1.0);
           juice.punch(9, 0, 1, 0);
         } else {
+          // Every 5 stages milestone (Stages 5, 10, 15): Bio-Serum heals severed limbs & announces tier upgrade!
+          if (!endlessMode && (next === 5 || next === 10 || next === 15)) {
+            const missing = !limbsAlive.armL || !limbsAlive.armR || !limbsAlive.legL || !limbsAlive.legR;
+            limbsAlive.armL = true; limbsAlive.armR = true;
+            limbsAlive.legL = true; limbsAlive.legR = true;
+            const nextTier = TIER_META[Math.floor(next / 5) + 1] || TIER_META[4];
+            if (missing) {
+              showSpeech('🧬 血清修复! 手脚长回来了!', 1.8);
+              callouts.push({
+                x: layout && layout.box ? layout.box.cx : 195,
+                y: layout && layout.box ? layout.box.top + 66 : 185,
+                text: `🧬 进入【${nextTier.label}】区 · 断肢已血清修复!`,
+                color: '#6EE7B7', life: 1.7, maxLife: 1.7,
+              });
+            } else {
+              showSpeech(`进入【${nextTier.label}】区! 提速了!`, 1.5);
+            }
+          }
           startWave(next);
         }
       }
@@ -1705,28 +1859,29 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
         weight: 900, color: '#FFFFFF',
       });
 
-      // Wave name + countdown bar (+ live score if > 0) right beneath capsule
+      // Wave tier badge + name + countdown bar (+ live score if > 0) right beneath capsule
       if (phase === 'pose') {
+        const tierInfo = TIER_META[activeWave.tier || 1] || TIER_META[4];
         const timerFrac = clamp(waveTimer / Math.max(0.1, waveDur), 0, 1);
-        const bw = 152, bx = cx - bw * 0.5, by = capY + 35;
+        const bw = 158, bx = cx - bw * 0.5, by = capY + 35;
         roundRectPath(ctx, bx, by, bw, 6, 3);
         ctx.fillStyle = 'rgba(15, 23, 42, 0.38)'; ctx.fill();
         roundRectPath(ctx, bx, by, Math.max(6, bw * timerFrac), 6, 3);
-        ctx.fillStyle = timerFrac < 0.3 ? '#EF4444' : '#38BDF8'; ctx.fill();
+        ctx.fillStyle = timerFrac < 0.3 ? '#EF4444' : tierInfo.color; ctx.fill();
 
         const waveTitleStr = score > 0
-          ? `${activeWave.name} · ${waveTimer.toFixed(1)}s · ⭐${score}`
-          : `${activeWave.name} · ${waveTimer.toFixed(1)}s`;
-        fillFittedText(ctx, waveTitleStr, cx, by + 18, w - 32, 13.5, {
-          weight: 900, color: '#0F172A', strokeColor: 'rgba(255,255,255,0.94)', strokeWidth: 3.6,
+          ? `【${tierInfo.label}】${activeWave.name} · ${waveTimer.toFixed(1)}s · ⭐${score}`
+          : `【${tierInfo.label}】${activeWave.name} · ${waveTimer.toFixed(1)}s`;
+        fillFittedText(ctx, waveTitleStr, cx, by + 18, w - 24, 13.5, {
+          weight: 900, color: activeWave.tier >= 4 ? '#B91C1C' : '#0F172A', strokeColor: 'rgba(255,255,255,0.94)', strokeWidth: 3.6,
         });
       }
 
-      // 7. BOTTOM ERGONOMIC POSE BAR (3 Starter Physical Stances + Instant `⚡过线!` Trigger!)
+      // 7. BOTTOM ERGONOMIC POSE BAR (4 Starter Physical Stances + Instant `⚡过线!` Trigger!)
       const barY = safe.bottom - 58;
-      const gap = 8;
+      const gap = 6;
       const totalBtns = QUICK_POSES.length + 1;
-      const btnW = Math.min(82, (w - 24 - gap * (totalBtns - 1)) / totalBtns);
+      const btnW = Math.min(68, (w - 22 - gap * (totalBtns - 1)) / totalBtns);
       const btnH = 48;
       const startX = cx - (btnW * totalBtns + gap * (totalBtns - 1)) * 0.5;
 
@@ -1739,7 +1894,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
         ctx.fillStyle = 'rgba(15, 23, 42, 0.84)'; ctx.fill();
         ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)'; ctx.lineWidth = 1.4; ctx.stroke();
         fillFittedText(ctx, qp.icon, r.x + r.w * 0.5, r.y + 17, r.w - 8, 17, { weight: 800, color: '#FFFFFF' });
-        fillFittedText(ctx, qp.label, r.x + r.w * 0.5, r.y + 37, r.w - 6, 11, { weight: 800, color: '#E2E8F0' });
+        fillFittedText(ctx, qp.label, r.x + r.w * 0.5, r.y + 37, r.w - 6, 10.6, { weight: 800, color: '#E2E8F0' });
       }
 
       // Final slot: Instant Pass (`⚡ 过线!`) glowing bright emerald when pose is 100% safe!
@@ -1751,7 +1906,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       ctx.strokeStyle = ev.anyHit ? 'rgba(148, 163, 184, 0.42)' : '#6EE7B7';
       ctx.lineWidth = ev.anyHit ? 1.2 : 2.0; ctx.stroke();
       fillFittedText(ctx, '⚡', goBtn.x + goBtn.w * 0.5, goBtn.y + 17, goBtn.w - 8, 16, { weight: 900, color: '#FFFFFF' });
-      fillFittedText(ctx, '过线!', goBtn.x + goBtn.w * 0.5, goBtn.y + 37, goBtn.w - 6, 11.2, { weight: 900, color: '#FFFFFF' });
+      fillFittedText(ctx, '过线!', goBtn.x + goBtn.w * 0.5, goBtn.y + 37, goBtn.w - 6, 11, { weight: 900, color: '#FFFFFF' });
 
       // Crisp 1-line wave-specific puzzle hint right above pose bar!
       const hintTxt = activeWave.hint || '拖拽大头与四肢躲避红色激光禁区';
@@ -1770,7 +1925,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       ctx.strokeStyle = '#EF4444'; ctx.lineWidth = 2; ctx.stroke();
 
       fillFittedText(ctx, '大头被红线切飞了!', cx, cardY + 38, cardW - 24, 27, { weight: 900, color: '#FCA5A5' });
-      fillFittedText(ctx, `止步第 ${waveIdx + 1} 关 · 得分 ${score} · 完美 ${cleanWaves} 次`, cx, cardY + 78, cardW - 24, 14.5, { weight: 800, color: '#E2E8F0' });
+      fillFittedText(ctx, `止步第 ${waveIdx + 1}/${WAVES.length} 关 · 得分 ${score} · 完美 ${cleanWaves} 次`, cx, cardY + 78, cardW - 24, 14.5, { weight: 800, color: '#E2E8F0' });
 
       if (phaseT >= 0.45) {
         ctx.save();
@@ -1782,16 +1937,16 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       }
     } else if (!isFeed && phase === 'victory') {
       const intPct = getIntegrityPct();
-      const title = intPct === 100 ? '完美逃出生化廊!' : (intPct >= 70 ? '创可贴极限逃生!' : '只剩大头也逃了!!');
+      const title = intPct === 100 ? '完美通关20关生化廊!' : (intPct >= 70 ? '创可贴硬闯20关!' : '只剩大头也通关了!!');
       const cardW = Math.min(316, w - 32), cardH = 128;
       const cardX = cx - cardW * 0.5, cardY = safe.top + 54;
       roundRectPath(ctx, cardX, cardY, cardW, cardH, 22);
       ctx.fillStyle = 'rgba(15, 23, 42, 0.90)'; ctx.fill();
       ctx.strokeStyle = '#34D399'; ctx.lineWidth = 2.2; ctx.stroke();
 
-      fillFittedText(ctx, title, cx, cardY + 38, cardW - 24, 27.5, { weight: 900, color: '#FEF08A' });
+      fillFittedText(ctx, title, cx, cardY + 38, cardW - 24, 26.5, { weight: 900, color: '#FEF08A' });
       fillFittedText(ctx, `${getSkin().icon} 得分 ${score} · 完好 ${intPct}% · 完美 ${cleanWaves}/${WAVES.length}`, cx, cardY + 75, cardW - 24, 14.5, { weight: 800, color: '#FFFFFF' });
-      const grazeLbl = closestGrazeMm < 900 ? `最极限贴线：仅差 ${closestGrazeMm}mm!` : '硬核抽象杂技王!';
+      const grazeLbl = closestGrazeMm < 900 ? `最极限贴线：仅差 ${closestGrazeMm}mm!` : '硬核20关抽象杂技王!';
       fillFittedText(ctx, grazeLbl, cx, cardY + 104, cardW - 24, 13.5, { weight: 800, color: '#6EE7B7' });
 
       if (phaseT >= 0.85) {
@@ -1835,8 +1990,10 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     cycleSkin,
     reset() { startRun(false); },
     getState() {
+      const tInfo = TIER_META[activeWave.tier || 1] || TIER_META[4];
       return {
         phase, waveIdx, waveCount: WAVES.length, waveName: activeWave.name,
+        tier: activeWave.tier || 1, tierLabel: tInfo.label, dur: activeWave.dur,
         skinId: getSkin().id, skinName: getSkin().name,
         score, streak, wallBraced: isWallBraced(pose),
         integrity: getIntegrityPct(), cleanWaves, closestGrazeMm,
