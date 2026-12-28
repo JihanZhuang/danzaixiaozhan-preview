@@ -34,9 +34,9 @@ export function createFeed(progress, bridge) {
       const safe = bridge.getSafeRect();
       lastLayout = core.draw(ctx, w, h, safe, { btnCy: ctaRect.y - 16 });
 
-      drawFeedFingerCue(ctx, w * 0.5, safe.bottom - 122, t, '指中触发终极对波', { accent: '#FACC15' });
+      drawFeedFingerCue(ctx, w * 0.5, safe.bottom - 122, t, '95+解锁金凰盘龙', { accent: '#FACC15' });
 
-      drawPillButton(ctx, ctaRect, '烈焰巨龙 VS 水刃忍蛙', {
+      drawPillButton(ctx, ctaRect, '一指绽放 · 星穹花火秀', {
         bg: '#F59E0B',
         bgBottom: '#EA580C',
         text: '#FFFFFF',
