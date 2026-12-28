@@ -34,7 +34,7 @@ export function createFeed(progress, bridge) {
       const safe = bridge.getSafeRect();
       lastLayout = core.draw(ctx, w, h, safe, { btnCy: ctaRect.y - 16 });
 
-      drawFeedFingerCue(ctx, w * 0.5, safe.bottom - 118, t, '摆好姿势躲红线', { accent: '#EF4444' });
+      drawFeedFingerCue(ctx, w * 0.5, safe.bottom - 118, t, '抽象大头摆姿躲红线', { accent: '#EF4444' });
 
       drawPillButton(ctx, ctaRect, '绝境激光廊 · 摆姿躲红线', {
         bg: '#EF4444',

@@ -33,7 +33,7 @@ export function createDetail(progress, bridge) {
       if (type !== 'pointerdown') return;
       core.audio.unlock();
       const st = core.getState();
-      if (!st.posterMode && hitRect(pt, soundBtn)) {
+      if (!st.posterMode && !st.galleryOpen && hitRect(pt, soundBtn)) {
         core.audio.toggleMute();
         return;
       }
@@ -43,7 +43,8 @@ export function createDetail(progress, bridge) {
       computeRects();
       const safe = bridge.getSafeRect();
       lastLayout = core.draw(ctx, w, h, safe, { btnCy: safe.bottom - 38 });
-      if (!core.getState().posterMode) {
+      const st = core.getState();
+      if (!st.posterMode && !st.galleryOpen) {
         drawSoundButton(ctx, soundBtn.x + 19, soundBtn.y + 19, core.audio.isMuted());
       }
     },

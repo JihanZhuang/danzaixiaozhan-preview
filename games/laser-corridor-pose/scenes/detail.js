@@ -16,6 +16,7 @@ export function createDetail(progress, bridge) {
       if (e.key === '2') core.applyQuickPose('split');
       if (e.key === '3') core.applyQuickPose('wall');
       if (e.key === '4') core.applyQuickPose('tuck');
+      if (e.key === 'c' || e.key === 'C') core.cycleSkin();
       if (e.code === 'Space' || e.code === 'Enter') {
         e.preventDefault();
         core.triggerInstantSweep();

@@ -34,9 +34,9 @@ export function createFeed(progress, bridge) {
       const safe = bridge.getSafeRect();
       lastLayout = core.draw(ctx, w, h, safe, { btnCy: ctaRect.y - 16 });
 
-      drawFeedFingerCue(ctx, w * 0.5, safe.bottom - 122, t, '炸出10款抽象表情包', { accent: '#FACC15' });
+      drawFeedFingerCue(ctx, w * 0.5, safe.bottom - 122, t, '炸出22款抽象祝福烟花', { accent: '#FACC15' });
 
-      drawPillButton(ctx, ctaRect, '一指绽放 · 抽象烟花秀', {
+      drawPillButton(ctx, ctaRect, '一指绽放 · 祝福烟花秀', {
         bg: '#F59E0B',
         bgBottom: '#EA580C',
         text: '#FFFFFF',

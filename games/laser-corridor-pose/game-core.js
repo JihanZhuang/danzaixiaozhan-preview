@@ -146,6 +146,14 @@ const QUICK_POSES = [
   },
 ];
 
+// 4 Switchable Hilarious Abstract Ragdoll Skins contrasting with the serious Bio-Lab Laser Corridor!
+const ABSTRACT_SKINS = [
+  { id: 'panda',   icon: '🐼', name: '暴走熊猫', body: '#FFFDF7', limb: '#FFFDF7', belly: '#F8FAFC', shorts: '#EF4444', shortsTrim: '#FEF08A', glove: '#FFFFFF', shoe: '#FACC15', outline: '#111827' },
+  { id: 'frog',    icon: '🐸', name: '发癫大眼蛙', body: '#84CC16', limb: '#84CC16', belly: '#FEF9C3', shorts: '#F43F5E', shortsTrim: '#FFFFFF', glove: '#A3E635', shoe: '#FB923C', outline: '#14532D' },
+  { id: 'chicken', icon: '🐔', name: '尖叫黄鸡', body: '#FACC15', limb: '#FDE047', belly: '#FEF9C3', shorts: '#3B82F6', shortsTrim: '#FFFFFF', glove: '#FEF08A', shoe: '#F97316', outline: '#451A03' },
+  { id: 'alien',   icon: '👽', name: '细狗外星人', body: '#4ADE80', limb: '#4ADE80', belly: '#BBF7D0', shorts: '#7C3AED', shortsTrim: '#FDE047', glove: '#86EFAC', shoe: '#E2E8F0', outline: '#064E3B' },
+];
+
 const STAND_POSE = {
   hipX: 0.0, hipY: 0.68, tilt: 0.0,
   hl: [-0.36, 0.66], hr: [0.36, 0.66],
@@ -195,7 +203,8 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
   let phaseT = 0;
   let waveIdx = 0;
   let endlessMode = false;
-  let waveZ = 0;      // 0.0 (far door) -> 1.0 (Spy plane!) -> 1.18 (past camera)
+  let skinIdx = 0;
+  let waveZ = 0;      // 0.0 (far door) -> 1.0 (character plane!) -> 1.18 (past camera)
   let waveDur = 3.0;
   let waveTimer = 0;
   let sweepChecked = false;
@@ -207,7 +216,16 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
   let alertFlash = 0;
   let activeWave = WAVES[0];
 
-  // Spy pose in normalized corridor space (smoothly lerped from target pose!)
+  function getSkin() { return ABSTRACT_SKINS[skinIdx % ABSTRACT_SKINS.length]; }
+  function cycleSkin() {
+    skinIdx = (skinIdx + 1) % ABSTRACT_SKINS.length;
+    if (!isFeed) audio.play('base:click', 0.62, 1.24);
+    const sk = getSkin();
+    callouts.length = 0;
+    callouts.push({ x: 195, y: 155, text: `切换：${sk.icon} ${sk.name}!`, color: '#FEF08A', life: 0.9, maxLife: 0.9 });
+  }
+
+  // Ragdoll pose in normalized corridor space (smoothly lerped from target pose!)
   const pose = {
     hipX: 0, hipY: 0.66, tilt: 0,
     hl: [-0.30, 0.56], hr: [0.30, 0.56],
@@ -219,7 +237,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     fl: [-0.20, 0.97], fr: [0.20, 0.97],
   };
 
-  // Limb integrity (`true` = attached, `false` = cleanly cyber-severed by laser!)
+  // Limb integrity (`true` = attached, `false` = hilariously bandaged after laser clip!)
   const limbsAlive = { armL: true, armR: true, legL: true, legR: true };
   let activeDragHandle = null; // 'body' | 'head' | 'hl' | 'hr' | 'fl' | 'fr'
   let dragPrev = null;
@@ -435,7 +453,8 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     return { hits, hitPts, anyHit, clearMm: Math.max(1, Math.round(minClearPx * 1.4)) };
   }
 
-  function spawnSeveredLimb(x0, y0, x1, y1, sideDir) {
+  function spawnSeveredLimb(x0, y0, x1, y1, sideDir, kind = 'arm') {
+    const sk = getSkin();
     detachedLimbs.push({
       x: (x0 + x1) * 0.5,
       y: (y0 + y1) * 0.5,
@@ -445,11 +464,15 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       vy: -135 - Math.random() * 80,
       vang: sideDir * (7 + Math.random() * 6),
       life: 3.5,
+      kind,
+      color: sk.limb,
+      tipColor: kind === 'leg' ? sk.shoe : sk.glove,
+      outline: sk.outline,
     });
     for (let k = 0; k < 18; k++) {
       const a = Math.random() * Math.PI * 2;
       const spd = 80 + Math.random() * 210;
-      sparks.push({ x: (x0 + x1) * 0.5, y: (y0 + y1) * 0.5, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd - 60, r: 2.2 + Math.random() * 2.4, color: k % 2 === 0 ? '#38BDF8' : '#FFFFFF', life: 0.55 });
+      sparks.push({ x: (x0 + x1) * 0.5, y: (y0 + y1) * 0.5, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd - 60, r: 2.4 + Math.random() * 2.4, color: k % 2 === 0 ? '#FACC15' : '#FFFFFF', life: 0.55 });
     }
   }
 
@@ -459,7 +482,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     const ev = evaluateLaserHits(skel, layout.box);
 
     if (ev.hits.core) {
-      // FATAL CORE/HEAD SLICE -> Shatter into cyber-pieces!
+      // FATAL CORE/HEAD SLICE -> Shatter into cartoon ragdoll parts!
       phase = 'dead';
       phaseT = 0;
       hitStop = 0.11;
@@ -468,31 +491,31 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       syncBgm(false);
       if (!isFeed) audio.play('limb_slice', 0.98, 0.82);
       juice.punch(16, 1, 0.4, 0.04);
-      spawnSeveredLimb(skel.hip.x, skel.hip.y, skel.sh.x, skel.sh.y, -1);
-      spawnSeveredLimb(skel.sh.x, skel.sh.y, skel.head.x, skel.head.y, 1);
-      if (limbsAlive.armL) spawnSeveredLimb(skel.shL.x, skel.shL.y, skel.armL.ex, skel.armL.ey, -1);
-      if (limbsAlive.armR) spawnSeveredLimb(skel.shR.x, skel.shR.y, skel.armR.ex, skel.armR.ey, 1);
-      if (limbsAlive.legL) spawnSeveredLimb(skel.hipL.x, skel.hipL.y, skel.legL.ex, skel.legL.ey, -1);
-      if (limbsAlive.legR) spawnSeveredLimb(skel.hipR.x, skel.hipR.y, skel.legR.ex, skel.legR.ey, 1);
+      spawnSeveredLimb(skel.hip.x, skel.hip.y, skel.sh.x, skel.sh.y, -1, 'torso');
+      spawnSeveredLimb(skel.sh.x, skel.sh.y, skel.head.x, skel.head.y, 1, 'head');
+      if (limbsAlive.armL) spawnSeveredLimb(skel.shL.x, skel.shL.y, skel.armL.ex, skel.armL.ey, -1, 'arm');
+      if (limbsAlive.armR) spawnSeveredLimb(skel.shR.x, skel.shR.y, skel.armR.ex, skel.armR.ey, 1, 'arm');
+      if (limbsAlive.legL) spawnSeveredLimb(skel.hipL.x, skel.hipL.y, skel.legL.ex, skel.legL.ey, -1, 'leg');
+      if (limbsAlive.legR) spawnSeveredLimb(skel.hipR.x, skel.hipR.y, skel.legR.ex, skel.legR.ey, 1, 'leg');
       return;
     }
 
     const lostNames = [];
     if (ev.hits.armL && limbsAlive.armL) {
       limbsAlive.armL = false; lostNames.push('左臂');
-      spawnSeveredLimb(skel.shL.x, skel.shL.y, skel.armL.ex, skel.armL.ey, -1);
+      spawnSeveredLimb(skel.shL.x, skel.shL.y, skel.armL.ex, skel.armL.ey, -1, 'arm');
     }
     if (ev.hits.armR && limbsAlive.armR) {
       limbsAlive.armR = false; lostNames.push('右臂');
-      spawnSeveredLimb(skel.shR.x, skel.shR.y, skel.armR.ex, skel.armR.ey, 1);
+      spawnSeveredLimb(skel.shR.x, skel.shR.y, skel.armR.ex, skel.armR.ey, 1, 'arm');
     }
     if (ev.hits.legL && limbsAlive.legL) {
       limbsAlive.legL = false; lostNames.push('左腿');
-      spawnSeveredLimb(skel.hipL.x, skel.hipL.y, skel.legL.ex, skel.legL.ey, -1);
+      spawnSeveredLimb(skel.hipL.x, skel.hipL.y, skel.legL.ex, skel.legL.ey, -1, 'leg');
     }
     if (ev.hits.legR && limbsAlive.legR) {
       limbsAlive.legR = false; lostNames.push('右腿');
-      spawnSeveredLimb(skel.hipR.x, skel.hipR.y, skel.legR.ex, skel.legR.ey, 1);
+      spawnSeveredLimb(skel.hipR.x, skel.hipR.y, skel.legR.ex, skel.legR.ey, 1, 'leg');
     }
 
     if (lostNames.length > 0) {
@@ -504,8 +527,8 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       callouts.length = 0;
       callouts.push({
         x: layout.box.cx, y: layout.box.top + 38,
-        text: `${lostNames.join('+')}被切! 完好度 ${getIntegrityPct()}%`,
-        color: '#FCA5A5', life: 1.15, maxLife: 1.15,
+        text: `${lostNames.join('+')}飞了! 贴上创可贴继续闯 (${getIntegrityPct()}%)`,
+        color: '#FCA5A5', life: 1.25, maxLife: 1.25,
       });
     } else {
       // 100% CLEAN MILLIMETER DODGE!!
@@ -529,10 +552,19 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     }
   }
 
-  // Pointer Interaction: Grab ANY joint handle, drag body, or tap Quick-Poses / Instant Pass!
+  // Pointer Interaction: Swap Abstract Skin, Grab ANY joint handle, drag body, or tap Quick-Poses / Instant Pass!
   function onPointerDown(pt, layout) {
     audio.unlock();
     if (!isFeed && (phase === 'pose' || phase === 'sweep')) syncBgm(true);
+
+    // 0. Check Top-Left Abstract Skin Switch Pill (`🐼 换角`) anytime!
+    if (!isFeed && layout && layout.skinBtn) {
+      const sb = layout.skinBtn;
+      if (pt.x >= sb.x && pt.x <= sb.x + sb.w && pt.y >= sb.y && pt.y <= sb.y + sb.h) {
+        cycleSkin();
+        return true;
+      }
+    }
 
     if (phase === 'dead' && phaseT >= 0.45) {
       audio.play('base:click', 0.65, 1.1);
@@ -572,7 +604,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       }
     }
 
-    // 3. Grab nearest Joint Handle (generous 40px touch radius!) or grab whole Spy body!
+    // 3. Grab nearest Joint Handle (generous 42px touch radius!) or grab whole Ragdoll body!
     const skel = computeSkeleton(layout.box);
     const handles = [
       { id: 'head', x: skel.head.x, y: skel.head.y, alive: true },
@@ -712,159 +744,430 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     }
   }
 
-  function drawTacticalSpy(ctx, skel, ev) {
+  function drawAbstractRagdoll(ctx, skel, ev) {
     const sc = skel.scale;
+    const sk = getSkin();
     const isAllSafe = !ev.anyHit;
-    const accentSafe = isAllSafe ? '#10B981' : '#38BDF8';
+    const intPct = getIntegrityPct();
 
-    // Sculpted tapered anatomical tactical armor limb segment!
-    const drawTaperedLimb = (x0, y0, x1, y1, r0, r1, isHit) => {
-      const dx = x1 - x0, dy = y1 - y0;
-      const len = Math.hypot(dx, dy);
-      if (len < 1) return;
-      const nx = -dy / len, ny = dx / len;
+    // Determine live comedy expression!
+    let mood = 'smug';
+    if (ev.anyHit && phase === 'pose') mood = 'panic';
+    else if (activeDragHandle && !ev.anyHit && phase === 'pose') mood = 'dizzy';
+    else if (intPct < 100 && phase !== 'victory') mood = 'teary';
+
+    // 1. Stretchy Rubber-Hose Cartoon Noodle Limb (`root -> elbow/knee -> hand/foot`)
+    const drawNoodleLimb = (rx, ry, jx, jy, ex, ey, thickness, isHit) => {
       ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(x0 + nx * r0, y0 + ny * r0);
-      ctx.lineTo(x1 + nx * r1, y1 + ny * r1);
-      ctx.arc(x1, y1, r1, Math.atan2(ny, nx), Math.atan2(-ny, -nx), false);
-      ctx.lineTo(x0 - nx * r0, y0 - ny * r0);
-      ctx.arc(x0, y0, r0, Math.atan2(-ny, -nx), Math.atan2(ny, nx), false);
-      ctx.closePath();
-
-      const grad = ctx.createLinearGradient(x0 + nx * r0, y0 + ny * r0, x0 - nx * r0, y0 - ny * r0);
-      if (isHit) {
-        grad.addColorStop(0, '#991B1B'); grad.addColorStop(0.5, '#DC2626'); grad.addColorStop(1, '#450A0A');
-      } else {
-        grad.addColorStop(0, '#334155'); grad.addColorStop(0.35, '#1E293B'); grad.addColorStop(1, '#090D16');
-      }
-      ctx.fillStyle = grad;
-      ctx.fill();
-      ctx.strokeStyle = isHit ? '#FF4D4D' : (isAllSafe ? 'rgba(52, 211, 153, 0.85)' : 'rgba(56, 189, 248, 0.62)');
-      ctx.lineWidth = isHit ? 2.0 : 1.3;
-      ctx.stroke();
-
-      // Sleek centered glowing exo-seam along limb
-      ctx.strokeStyle = isHit ? '#FCA5A5' : accentSafe;
-      ctx.globalAlpha = isHit ? 0.95 : 0.72;
-      ctx.lineWidth = Math.max(1.5, r1 * 0.34);
       ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(lerp(x0, x1, 0.14), lerp(y0, y1, 0.14));
-      ctx.lineTo(lerp(x0, x1, 0.86), lerp(y0, y1, 0.86));
+      ctx.lineJoin = 'round';
+      const drawCurve = () => {
+        ctx.beginPath();
+        ctx.moveTo(rx, ry);
+        ctx.quadraticCurveTo(jx, jy, ex, ey);
+      };
+      if (isHit) {
+        ctx.shadowColor = '#EF4444';
+        ctx.shadowBlur = 14;
+      }
+      // Bold cartoon ink outline
+      drawCurve();
+      ctx.strokeStyle = isHit ? '#DC2626' : sk.outline;
+      ctx.lineWidth = thickness + 5.0 * sc;
+      ctx.stroke();
+
+      // Rubber-hose inner fill
+      ctx.shadowBlur = 0;
+      drawCurve();
+      ctx.strokeStyle = isHit ? '#FCA5A5' : sk.limb;
+      ctx.lineWidth = thickness;
+      ctx.stroke();
+
+      // Subtle glossy toon highlight
+      drawCurve();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.36)';
+      ctx.lineWidth = Math.max(1.4, thickness * 0.24);
       ctx.stroke();
       ctx.restore();
     };
 
-    const drawArmorJoint = (x, y, r, isHit) => {
+    // Oversized Puffy Cartoon Glove / Hand
+    const drawCartoonGlove = (x, y, ang, isHit) => {
       ctx.save();
-      ctx.fillStyle = isHit ? '#EF4444' : '#1E293B';
-      ctx.strokeStyle = isHit ? '#FECACA' : '#64748B';
+      ctx.translate(x, y);
+      ctx.rotate(ang);
+      const r = 9.2 * sc;
+      ctx.fillStyle = isHit ? '#FECACA' : sk.glove;
+      ctx.strokeStyle = isHit ? '#DC2626' : sk.outline;
+      ctx.lineWidth = 2.2;
+      // Cuff ring
+      roundRectPath(ctx, -r * 0.95, -r * 0.52, r * 0.55, r * 1.04, 3);
+      ctx.fill(); ctx.stroke();
+      // Puffy glove palm + thumb
+      ctx.beginPath();
+      ctx.ellipse(r * 0.12, 0, r * 0.88, r * 0.74, 0, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(r * 0.05, -r * 0.68, r * 0.42, r * 0.28, -0.45, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+      // Classic cartoon 3-dash knuckle lines
+      ctx.strokeStyle = isHit ? '#B91C1C' : sk.outline;
       ctx.lineWidth = 1.4;
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = isHit ? '#FFFFFF' : accentSafe;
-      ctx.beginPath(); ctx.arc(x, y, r * 0.36, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(r * 0.15, -r * 0.24); ctx.lineTo(r * 0.56, -r * 0.28);
+      ctx.moveTo(r * 0.18, 0); ctx.lineTo(r * 0.62, 0);
+      ctx.moveTo(r * 0.15, r * 0.24); ctx.lineTo(r * 0.56, r * 0.28);
+      ctx.stroke();
       ctx.restore();
     };
 
-    // Soft ambient shadow cast onto glossy corridor floor
-    const shadowY = Math.max(skel.hip.y + 8, skel.legL.ey, skel.legR.ey);
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
-    ctx.beginPath(); ctx.ellipse(skel.hip.x, shadowY + 2, 36 * sc, 7 * sc, 0, 0, Math.PI * 2); ctx.fill();
+    // Oversized Goofy Yellow Sneaker / Cartoon Slipper
+    const drawCartoonShoe = (x, y, dir, isHit) => {
+      ctx.save();
+      ctx.translate(x, y);
+      const sw = 15.5 * sc, sh = 9.0 * sc;
+      ctx.scale(dir, 1);
+      ctx.fillStyle = isHit ? '#FCA5A5' : sk.shoe;
+      ctx.strokeStyle = isHit ? '#DC2626' : sk.outline;
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      ctx.ellipse(sw * 0.22, 0, sw * 0.72, sh * 0.62, 0, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+      // White rubber toe-cap + sole highlight
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.ellipse(sw * 0.68, sh * 0.04, sw * 0.26, sh * 0.40, 0, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+      // Cute red sneaker stripe
+      ctx.strokeStyle = '#EF4444';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(-sw * 0.35, sh * 0.36); ctx.lineTo(sw * 0.80, sh * 0.36);
+      ctx.stroke();
+      ctx.restore();
+    };
 
-    // 1. Sculpted Armored Legs + Tactical Boots
+    // Hilarious Cartoon Cross-Bandage Stump for Severed Limbs (`➕`)!
+    const drawBandageStump = (x, y) => {
+      ctx.save();
+      ctx.translate(x, y);
+      const r = 8.2 * sc;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = '#1E293B';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#EF4444';
+      ctx.fillRect(-r * 0.52, -r * 0.18, r * 1.04, r * 0.36);
+      ctx.fillRect(-r * 0.18, -r * 0.52, r * 0.36, r * 1.04);
+      ctx.restore();
+    };
+
+    // Soft cartoon ground shadow on glossy white lab floor
+    const shadowY = Math.max(skel.hip.y + 8, skel.legL.ey, skel.legR.ey);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.20)';
+    ctx.beginPath(); ctx.ellipse(skel.hip.x, shadowY + 5, 38 * sc, 7.5 * sc, 0, 0, Math.PI * 2); ctx.fill();
+
+    // 1. Stretchy Rubber-Hose Legs + Goofy Oversized Sneakers (or Bandage Stumps!)
     if (limbsAlive.legL) {
-      drawTaperedLimb(skel.hipL.x, skel.hipL.y, skel.legL.jx, skel.legL.jy, 8.2 * sc, 6.2 * sc, ev.hits.legL);
-      drawTaperedLimb(skel.legL.jx, skel.legL.jy, skel.legL.ex, skel.legL.ey, 6.0 * sc, 4.6 * sc, ev.hits.legL);
-      drawArmorJoint(skel.legL.jx, skel.legL.jy, 5.0 * sc, ev.hits.legL);
-      drawArmorJoint(skel.legL.ex, skel.legL.ey, 5.2 * sc, ev.hits.legL);
+      drawNoodleLimb(skel.hipL.x, skel.hipL.y, skel.legL.jx, skel.legL.jy, skel.legL.ex, skel.legL.ey, 8.2 * sc, ev.hits.legL);
+      drawCartoonShoe(skel.legL.ex, skel.legL.ey, -1, ev.hits.legL);
+    } else {
+      drawBandageStump(skel.hipL.x, skel.hipL.y);
     }
     if (limbsAlive.legR) {
-      drawTaperedLimb(skel.hipR.x, skel.hipR.y, skel.legR.jx, skel.legR.jy, 8.2 * sc, 6.2 * sc, ev.hits.legR);
-      drawTaperedLimb(skel.legR.jx, skel.legR.jy, skel.legR.ex, skel.legR.ey, 6.0 * sc, 4.6 * sc, ev.hits.legR);
-      drawArmorJoint(skel.legR.jx, skel.legR.jy, 5.0 * sc, ev.hits.legR);
-      drawArmorJoint(skel.legR.ex, skel.legR.ey, 5.2 * sc, ev.hits.legR);
-    }
-
-    // 2. Athletic V-Tapered Stealth Chest Vest + Waist Belt + Shoulder Pauldrons!
-    ctx.save();
-    const dxT = skel.sh.x - skel.hip.x, dyT = skel.sh.y - skel.hip.y;
-    const tLen = Math.max(1, Math.hypot(dxT, dyT));
-    const px = -dyT / tLen, py = dxT / tLen;
-    const shHalf = 17.5 * sc, waistHalf = 10.5 * sc;
-    ctx.beginPath();
-    ctx.moveTo(skel.sh.x - px * shHalf, skel.sh.y - py * shHalf);
-    ctx.lineTo(skel.sh.x + px * shHalf, skel.sh.y + py * shHalf);
-    ctx.lineTo(skel.hip.x + px * waistHalf, skel.hip.y + py * waistHalf);
-    ctx.arc(skel.hip.x, skel.hip.y, waistHalf, Math.atan2(py, px), Math.atan2(-py, -px), false);
-    ctx.closePath();
-    const vestGrad = ctx.createLinearGradient(skel.sh.x - px * shHalf, skel.sh.y, skel.sh.x + px * shHalf, skel.sh.y);
-    if (ev.hits.core) {
-      vestGrad.addColorStop(0, '#991B1B'); vestGrad.addColorStop(0.5, '#DC2626'); vestGrad.addColorStop(1, '#450A0A');
+      drawNoodleLimb(skel.hipR.x, skel.hipR.y, skel.legR.jx, skel.legR.jy, skel.legR.ex, skel.legR.ey, 8.2 * sc, ev.hits.legR);
+      drawCartoonShoe(skel.legR.ex, skel.legR.ey, 1, ev.hits.legR);
     } else {
-      vestGrad.addColorStop(0, '#334155'); vestGrad.addColorStop(0.42, '#0F172A'); vestGrad.addColorStop(1, '#020617');
+      drawBandageStump(skel.hipR.x, skel.hipR.y);
     }
-    ctx.fillStyle = vestGrad; ctx.fill();
-    ctx.strokeStyle = ev.hits.core ? '#FF4D4D' : accentSafe;
-    ctx.lineWidth = ev.hits.core ? 2.2 : 1.6; ctx.stroke();
 
-    // Glowing Tactical Reactor Core / V-Harness on chest
-    const midX = lerp(skel.hip.x, skel.sh.x, 0.54), midY = lerp(skel.hip.y, skel.sh.y, 0.54);
-    ctx.strokeStyle = ev.hits.core ? '#FCA5A5' : accentSafe;
-    ctx.lineWidth = 2.4 * sc; ctx.lineCap = 'round';
+    // 2. Chubby Cartoon Bean Torso + Iconic Red Polka-Dot Boxer Shorts (`红裤衩`)!!
+    ctx.save();
+    const midTx = (skel.hip.x + skel.sh.x) * 0.5;
+    const midTy = (skel.hip.y + skel.sh.y) * 0.5;
+    const torsoH = Math.max(24, dist2(skel.hip.x, skel.hip.y, skel.sh.x, skel.sh.y));
+    ctx.translate(midTx, midTy);
+    ctx.rotate(pose.tilt);
+    const bodyRx = (sk.id === 'alien' ? 14.5 : 19.5) * sc;
+    const bodyRy = torsoH * 0.58;
+
+    // Upper chubby bean body
+    ctx.fillStyle = ev.hits.core ? '#FCA5A5' : sk.body;
+    ctx.strokeStyle = ev.hits.core ? '#DC2626' : sk.outline;
+    ctx.lineWidth = 2.8;
     ctx.beginPath();
-    ctx.moveTo(skel.shL.x, skel.shL.y); ctx.lineTo(midX, midY); ctx.lineTo(skel.shR.x, skel.shR.y);
-    ctx.stroke();
-    ctx.fillStyle = ev.hits.core ? '#FFFFFF' : (isAllSafe ? '#6EE7B7' : '#7DD3FC');
-    ctx.beginPath(); ctx.arc(midX, midY, 3.6 * sc, 0, Math.PI * 2); ctx.fill();
+    ctx.ellipse(0, 0, bodyRx, bodyRy, 0, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+
+    // Cute tummy patch + comical little belly button
+    if (!ev.hits.core) {
+      ctx.fillStyle = sk.belly;
+      ctx.beginPath();
+      ctx.ellipse(0, -bodyRy * 0.14, bodyRx * 0.58, bodyRy * 0.42, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = sk.outline;
+      ctx.globalAlpha = 0.42;
+      ctx.beginPath(); ctx.arc(0, bodyRy * 0.04, 1.8 * sc, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    // Iconic Bright Boxer Shorts (`红裤衩`) wrapping lower waist!
+    const sw = bodyRx * 1.06;
+    const sy = bodyRy * 0.14;
+    const sh = bodyRy * 0.90;
+    ctx.fillStyle = ev.hits.core ? '#EF4444' : sk.shorts;
+    ctx.strokeStyle = ev.hits.core ? '#991B1B' : sk.outline;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-sw * 0.94, sy);
+    ctx.lineTo(sw * 0.94, sy);
+    ctx.lineTo(sw * 1.08, sy + sh * 0.92);
+    ctx.lineTo(sw * 0.12, sy + sh * 0.92);
+    ctx.lineTo(0, sy + sh * 0.58);
+    ctx.lineTo(-sw * 0.12, sy + sh * 0.92);
+    ctx.lineTo(-sw * 1.08, sy + sh * 0.92);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+
+    // Elastic waistband + adorable white polka dots!
+    ctx.fillStyle = sk.shortsTrim;
+    ctx.fillRect(-sw * 0.92, sy + 1, sw * 1.84, 5.2 * sc);
+    ctx.strokeStyle = sk.outline; ctx.lineWidth = 1.4;
+    ctx.strokeRect(-sw * 0.92, sy + 1, sw * 1.84, 5.2 * sc);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.beginPath(); ctx.arc(-sw * 0.52, sy + sh * 0.54, 2.6 * sc, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(sw * 0.52, sy + sh * 0.52, 2.6 * sc, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, sy + sh * 0.34, 2.2 * sc, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
 
-    // 3. Sculpted Armored Arms + Tactical Gloves
+    // 3. Stretchy Rubber-Hose Arms + Oversized Puffy Cartoon Gloves (or Bandage Stumps!)
     if (limbsAlive.armL) {
-      drawTaperedLimb(skel.shL.x, skel.shL.y, skel.armL.jx, skel.armL.jy, 6.4 * sc, 5.0 * sc, ev.hits.armL);
-      drawTaperedLimb(skel.armL.jx, skel.armL.jy, skel.armL.ex, skel.armL.ey, 4.8 * sc, 3.8 * sc, ev.hits.armL);
-      drawArmorJoint(skel.shL.x, skel.shL.y, 6.0 * sc, ev.hits.armL);
-      drawArmorJoint(skel.armL.jx, skel.armL.jy, 4.2 * sc, ev.hits.armL);
+      drawNoodleLimb(skel.shL.x, skel.shL.y, skel.armL.jx, skel.armL.jy, skel.armL.ex, skel.armL.ey, 7.0 * sc, ev.hits.armL);
+      const angL = Math.atan2(skel.armL.ey - skel.armL.jy, skel.armL.ex - skel.armL.jx);
+      drawCartoonGlove(skel.armL.ex, skel.armL.ey, angL, ev.hits.armL);
+    } else {
+      drawBandageStump(skel.shL.x, skel.shL.y);
     }
     if (limbsAlive.armR) {
-      drawTaperedLimb(skel.shR.x, skel.shR.y, skel.armR.jx, skel.armR.jy, 6.4 * sc, 5.0 * sc, ev.hits.armR);
-      drawTaperedLimb(skel.armR.jx, skel.armR.jy, skel.armR.ex, skel.armR.ey, 4.8 * sc, 3.8 * sc, ev.hits.armR);
-      drawArmorJoint(skel.shR.x, skel.shR.y, 6.0 * sc, ev.hits.armR);
-      drawArmorJoint(skel.armR.jx, skel.armR.jy, 4.2 * sc, ev.hits.armR);
-    }
-
-    // 4. Sleek Cyber-Ops Tactical Helmet + Glowing Spec-Ops Visor!
-    ctx.save();
-    ctx.translate(skel.head.x, skel.head.y);
-    ctx.rotate(pose.tilt);
-    const hr = skel.headR;
-    const hGrad = ctx.createRadialGradient(-hr * 0.25, -hr * 0.3, hr * 0.1, 0, 0, hr);
-    if (ev.hits.core) {
-      hGrad.addColorStop(0, '#EF4444'); hGrad.addColorStop(1, '#450A0A');
+      drawNoodleLimb(skel.shR.x, skel.shR.y, skel.armR.jx, skel.armR.jy, skel.armR.ex, skel.armR.ey, 7.0 * sc, ev.hits.armR);
+      const angR = Math.atan2(skel.armR.ey - skel.armR.jy, skel.armR.ex - skel.armR.jx);
+      drawCartoonGlove(skel.armR.ex, skel.armR.ey, angR, ev.hits.armR);
     } else {
-      hGrad.addColorStop(0, '#475569'); hGrad.addColorStop(0.55, '#0F172A'); hGrad.addColorStop(1, '#020617');
+      drawBandageStump(skel.shR.x, skel.shR.y);
     }
-    ctx.fillStyle = hGrad;
-    ctx.strokeStyle = ev.hits.core ? '#FF4D4D' : accentSafe;
-    ctx.lineWidth = 2.0;
-    ctx.beginPath(); ctx.ellipse(0, 0, hr * 0.94, hr * 1.04, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
-    // Glowing dual-slit Spec-Ops Goggle Visor!
-    ctx.fillStyle = ev.hits.core ? '#FECACA' : (isAllSafe ? '#34D399' : '#38BDF8');
-    ctx.shadowColor = ev.hits.core ? '#EF4444' : accentSafe;
-    ctx.shadowBlur = 8;
-    roundRectPath(ctx, -hr * 0.64, -hr * 0.22, hr * 1.28, hr * 0.32, 4);
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(-hr * 0.44, -hr * 0.13, hr * 0.32, hr * 0.11);
-    ctx.fillRect(hr * 0.12, -hr * 0.13, hr * 0.32, hr * 0.11);
+    // 4. GIANT EXPRESSIVE ABSTRACT MEME HEAD (`🐼 / 🐸 / 🐔 / 👽`) WITH LIVE REACTIVE FACES!!
+    ctx.save();
+    const panicJx = mood === 'panic' ? Math.sin(t * 62) * 1.9 : 0;
+    const panicJy = mood === 'panic' ? Math.cos(t * 51) * 1.4 : 0;
+    // Slight upward offset along spine so big meme head sits proudly above shoulders
+    const headPush = 5.5 * sc;
+    ctx.translate(skel.head.x + Math.sin(pose.tilt) * headPush + panicJx, skel.head.y - Math.cos(pose.tilt) * headPush + panicJy);
+    ctx.rotate(pose.tilt);
+
+    const hr = skel.headR * 1.46;
+    const inkCol = ev.hits.core ? '#DC2626' : sk.outline;
+
+    // -- Skin-specific head silhouettes & ears/combs/antennae --
+    if (sk.id === 'panda') {
+      // Classic round black Panda-Meme ears
+      ctx.fillStyle = '#111827';
+      ctx.beginPath(); ctx.arc(-hr * 0.80, -hr * 0.72, hr * 0.36, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(hr * 0.80, -hr * 0.72, hr * 0.36, 0, Math.PI * 2); ctx.fill();
+      // Chalk-white Biaoqingbao round-oval meme head
+      ctx.fillStyle = ev.hits.core ? '#FEE2E2' : '#FFFFFF';
+      ctx.strokeStyle = inkCol; ctx.lineWidth = 3.0;
+      ctx.beginPath(); ctx.ellipse(0, 0, hr * 1.12, hr * 0.98, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // Iconic Panda-Meme sketchy gray cheek contour shading
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.14)'; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.arc(0, hr * 0.08, hr * 0.88, 0.25, Math.PI - 0.25); ctx.stroke();
+    } else if (sk.id === 'frog') {
+      // Wide squishy lime-green frog head
+      ctx.fillStyle = ev.hits.core ? '#FCA5A5' : '#84CC16';
+      ctx.strokeStyle = inkCol; ctx.lineWidth = 3.0;
+      ctx.beginPath(); ctx.ellipse(0, hr * 0.10, hr * 1.18, hr * 0.82, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // Bulging top-mounted frog eye mounds!
+      ctx.beginPath(); ctx.arc(-hr * 0.54, -hr * 0.62, hr * 0.44, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(hr * 0.54, -hr * 0.62, hr * 0.44, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else if (sk.id === 'chicken') {
+      // Floppy red 3-lobe rubber-chicken comb on top!
+      ctx.fillStyle = '#EF4444'; ctx.strokeStyle = inkCol; ctx.lineWidth = 2.4;
+      const sway = Math.sin(t * 9) * 2.2;
+      ctx.beginPath();
+      ctx.ellipse(-hr * 0.28 + sway * 0.4, -hr * 1.18, hr * 0.24, hr * 0.34, -0.35, 0, Math.PI * 2);
+      ctx.ellipse(sway * 0.7, -hr * 1.26, hr * 0.26, hr * 0.38, 0, 0, Math.PI * 2);
+      ctx.ellipse(hr * 0.28 + sway * 0.4, -hr * 1.14, hr * 0.22, hr * 0.30, 0.35, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+      // Tall yellow rubber-chicken head
+      ctx.fillStyle = ev.hits.core ? '#FCA5A5' : '#FACC15';
+      ctx.strokeStyle = inkCol; ctx.lineWidth = 3.0;
+      ctx.beginPath(); ctx.ellipse(0, 0, hr * 0.90, hr * 1.10, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else {
+      // Alien bouncy antennae
+      const antSway = Math.sin(t * 8.5) * 4.5;
+      ctx.strokeStyle = inkCol; ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-hr * 0.42, -hr * 0.85); ctx.quadraticCurveTo(-hr * 0.68, -hr * 1.28, -hr * 0.58 + antSway, -hr * 1.45);
+      ctx.moveTo(hr * 0.42, -hr * 0.85); ctx.quadraticCurveTo(hr * 0.68, -hr * 1.28, hr * 0.58 + antSway, -hr * 1.45);
+      ctx.stroke();
+      ctx.fillStyle = '#FEF08A';
+      ctx.beginPath(); ctx.arc(-hr * 0.58 + antSway, -hr * 1.45, hr * 0.16, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(hr * 0.58 + antSway, -hr * 1.45, hr * 0.16, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // Inverted-pear big-cranium Alien head
+      ctx.fillStyle = ev.hits.core ? '#FCA5A5' : '#4ADE80';
+      ctx.strokeStyle = inkCol; ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.moveTo(0, hr * 1.05);
+      ctx.bezierCurveTo(hr * 0.95, hr * 0.72, hr * 1.18, -hr * 0.62, 0, -hr * 1.02);
+      ctx.bezierCurveTo(-hr * 1.18, -hr * 0.62, -hr * 0.95, hr * 0.72, 0, hr * 1.05);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+    }
+
+    // -- Live Reactive Facial Features (Eyes + Mouth + Sweat / Tears / Shades!) --
+    const eyeY = sk.id === 'frog' ? -hr * 0.62 : -hr * 0.16;
+    const eyeDx = sk.id === 'frog' ? hr * 0.54 : hr * 0.42;
+
+    if (mood === 'panic') {
+      // 😱 BULGING UNEQUAL GOOGLY PANIC EYES + SCREAMING MOUTH + FLYING SWEAT DROPS!!
+      const rL = hr * 0.34, rR = hr * 0.25;
+      ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = '#111827'; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.arc(-eyeDx, eyeY, rL, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(eyeDx, eyeY, rR, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // Trembling tiny terrified pupils
+      const pxJ = Math.sin(t * 48) * 1.8, pyJ = Math.cos(t * 41) * 1.6;
+      ctx.fillStyle = '#111827';
+      ctx.beginPath(); ctx.arc(-eyeDx + pxJ, eyeY + pyJ, rL * 0.24, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(eyeDx - pxJ, eyeY + pyJ, rR * 0.28, 0, Math.PI * 2); ctx.fill();
+
+      // Panicked angled eyebrows
+      ctx.strokeStyle = '#111827'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-eyeDx - rL * 0.7, eyeY - rL * 0.9); ctx.lineTo(-eyeDx + rL * 0.5, eyeY - rL * 1.35);
+      ctx.moveTo(eyeDx + rR * 0.8, eyeY - rR * 0.9); ctx.lineTo(eyeDx - rR * 0.5, eyeY - rR * 1.45);
+      ctx.stroke();
+
+      // Giant Screaming O-Mouth / Screaming Chicken Beak!
+      if (sk.id === 'chicken') {
+        ctx.fillStyle = '#F97316'; ctx.strokeStyle = '#451A03'; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.ellipse(0, hr * 0.42, hr * 0.48, hr * 0.44, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#7F1D1D';
+        ctx.beginPath(); ctx.ellipse(0, hr * 0.44, hr * 0.34, hr * 0.30, 0, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.fillStyle = '#7F1D1D'; ctx.strokeStyle = '#111827'; ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.ellipse(0, hr * 0.44, hr * 0.42, hr * 0.36, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        // Top tooth bar + pink tongue
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(-hr * 0.26, hr * 0.14, hr * 0.52, hr * 0.12);
+        ctx.fillStyle = '#FB7185';
+        ctx.beginPath(); ctx.ellipse(0, hr * 0.62, hr * 0.24, hr * 0.14, 0, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // Animated Flying Cyan Sweat Drops (`💦`) shooting off temples!
+      const dropPhase = (t * 2.8) % 1;
+      for (const side of [-1, 1]) {
+        const dxS = side * (hr * 1.15 + dropPhase * 12);
+        const dyS = -hr * 0.45 - Math.sin(dropPhase * Math.PI) * 10 + dropPhase * 8;
+        ctx.save();
+        ctx.globalAlpha = 1 - dropPhase * 0.7;
+        ctx.fillStyle = '#38BDF8'; ctx.strokeStyle = '#0284C7'; ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(dxS, dyS - 6);
+        ctx.quadraticCurveTo(dxS + 5, dyS + 2, dxS, dyS + 5);
+        ctx.quadraticCurveTo(dxS - 5, dyS + 2, dxS, dyS - 6);
+        ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
+    } else if (mood === 'dizzy') {
+      // 😵‍💫 SPIRAL DIZZY PUPPET EYES + WAVY MOUTH!
+      ctx.strokeStyle = '#111827'; ctx.lineWidth = 2.2;
+      for (const sgn of [-1, 1]) {
+        const cxE = sgn * eyeDx;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath(); ctx.arc(cxE, eyeY, hr * 0.28, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.beginPath();
+        for (let a = 0; a < Math.PI * 4; a += 0.35) {
+          const rSp = (a / (Math.PI * 4)) * hr * 0.22;
+          const sx = cxE + Math.cos(a + t * 8 * sgn) * rSp;
+          const sy = eyeY + Math.sin(a + t * 8 * sgn) * rSp;
+          if (a === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        }
+        ctx.stroke();
+      }
+      // Wavy goofy mouth
+      ctx.strokeStyle = '#111827'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-hr * 0.34, hr * 0.42);
+      ctx.quadraticCurveTo(-hr * 0.17, hr * 0.28, 0, hr * 0.42);
+      ctx.quadraticCurveTo(hr * 0.17, hr * 0.56, hr * 0.34, hr * 0.42);
+      ctx.stroke();
+    } else if (mood === 'teary') {
+      // 😭 "I'M FINE" TEARY WATERFALL MEME EYES + BRAVE GOOFY SMILE!
+      for (const sgn of [-1, 1]) {
+        const cxE = sgn * eyeDx;
+        // Twin blue waterfall tear streams
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.72)';
+        ctx.fillRect(cxE - hr * 0.12, eyeY + hr * 0.12, hr * 0.24, hr * 0.65);
+        ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = '#111827'; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.arc(cxE, eyeY, hr * 0.26, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#111827';
+        ctx.beginPath(); ctx.arc(cxE, eyeY + 1, hr * 0.13, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath(); ctx.arc(cxE - 2.5, eyeY - 2, hr * 0.06, 0, Math.PI * 2); ctx.fill();
+      }
+      // Brave wide smiling mouth!
+      ctx.strokeStyle = '#111827'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, hr * 0.26, hr * 0.34, 0.2, Math.PI - 0.2);
+      ctx.stroke();
+    } else {
+      // 😎 SMUG SAFE / VICTORY EXPRESSION: ICONIC PIXELATED "DEAL WITH IT" SUNGLASSES + CHEEKY SMIRK!!
+      if (sk.id === 'panda') {
+        // Subtle black panda eye circles behind shades
+        ctx.fillStyle = 'rgba(17, 24, 39, 0.85)';
+        ctx.beginPath(); ctx.ellipse(-eyeDx, eyeY + 2, hr * 0.32, hr * 0.24, -0.2, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(eyeDx, eyeY + 2, hr * 0.32, hr * 0.24, 0.2, 0, Math.PI * 2); ctx.fill();
+      }
+      // Rosy proud cheeks
+      ctx.fillStyle = 'rgba(251, 113, 133, 0.45)';
+      ctx.beginPath(); ctx.ellipse(-hr * 0.68, hr * 0.20, hr * 0.20, hr * 0.12, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(hr * 0.68, hr * 0.20, hr * 0.20, hr * 0.12, 0, 0, Math.PI * 2); ctx.fill();
+
+      // Cool Black Pixel Sunglasses!
+      const sgW = hr * 0.72, sgH = hr * 0.36;
+      ctx.fillStyle = '#090D16'; ctx.strokeStyle = '#1E293B'; ctx.lineWidth = 1.6;
+      // Bridge + frames
+      ctx.fillRect(-hr * 0.94, eyeY - sgH * 0.56, hr * 1.88, sgH * 0.24);
+      roundRectPath(ctx, -eyeDx - sgW * 0.5, eyeY - sgH * 0.52, sgW, sgH, 3); ctx.fill(); ctx.stroke();
+      roundRectPath(ctx, eyeDx - sgW * 0.5, eyeY - sgH * 0.52, sgW, sgH, 3); ctx.fill(); ctx.stroke();
+      // Crisp white diagonal sunglasses gleam!
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(-eyeDx - sgW * 0.24, eyeY - sgH * 0.26, sgW * 0.24, sgH * 0.16);
+      ctx.fillRect(-eyeDx - sgW * 0.08, eyeY - sgH * 0.04, sgW * 0.22, sgH * 0.16);
+      ctx.fillRect(eyeDx - sgW * 0.24, eyeY - sgH * 0.26, sgW * 0.24, sgH * 0.16);
+      ctx.fillRect(eyeDx - sgW * 0.08, eyeY - sgH * 0.04, sgW * 0.22, sgH * 0.16);
+
+      // Cocky Meme Smirk / Proud Beak
+      if (sk.id === 'chicken') {
+        ctx.fillStyle = '#F97316'; ctx.strokeStyle = '#451A03'; ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(-hr * 0.30, hr * 0.34); ctx.lineTo(hr * 0.34, hr * 0.28); ctx.lineTo(0, hr * 0.62);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      } else {
+        ctx.strokeStyle = '#111827'; ctx.lineWidth = 2.8; ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-hr * 0.26, hr * 0.44);
+        ctx.quadraticCurveTo(hr * 0.08, hr * 0.60, hr * 0.42, hr * 0.28);
+        ctx.stroke();
+      }
+    }
     ctx.restore();
 
-    // 5. Sleek Understated Drag Handles during Pose Phase (Zero clutter — pops bright when grabbed!)
+    // 5. Sleek Understated Drag Handles on hands/feet/waist (never cover the hilarious meme face unless grabbing head!)
     if (phase === 'pose' && !isFeed) {
       const rings = [
-        { id: 'head', x: skel.head.x, y: skel.head.y, ok: true },
-        { id: 'body', x: skel.hip.x, y: skel.hip.y, ok: true },
+        { id: 'head', x: skel.head.x, y: skel.head.y, ok: activeDragHandle === 'head' },
+        { id: 'body', x: skel.hip.x, y: skel.hip.y, ok: activeDragHandle === 'body' },
         { id: 'hl', x: skel.armL.ex, y: skel.armL.ey, ok: limbsAlive.armL },
         { id: 'hr', x: skel.armR.ex, y: skel.armR.ey, ok: limbsAlive.armR },
         { id: 'fl', x: skel.legL.ex, y: skel.legL.ey, ok: limbsAlive.legL },
@@ -875,25 +1178,26 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
         if (!rg.ok) continue;
         const active = activeDragHandle === rg.id;
         ctx.save();
-        ctx.strokeStyle = active ? '#FEF08A' : (isAllSafe ? 'rgba(52, 211, 153, 0.55)' : 'rgba(56, 189, 248, 0.62)');
-        ctx.fillStyle = active ? 'rgba(254, 240, 138, 0.28)' : 'rgba(56, 189, 248, 0.08)';
-        ctx.lineWidth = active ? 2.4 : 1.3;
+        ctx.strokeStyle = active ? '#FEF08A' : (isAllSafe ? 'rgba(16, 185, 129, 0.55)' : 'rgba(56, 189, 248, 0.62)');
+        ctx.fillStyle = active ? 'rgba(254, 240, 138, 0.32)' : 'rgba(56, 189, 248, 0.08)';
+        ctx.lineWidth = active ? 2.5 : 1.4;
         ctx.beginPath();
-        ctx.arc(rg.x, rg.y, (active ? 14 : 8.5) * pulse, 0, Math.PI * 2);
+        ctx.arc(rg.x, rg.y, (active ? 15 : 8.5) * pulse, 0, Math.PI * 2);
         ctx.fill(); ctx.stroke();
         ctx.restore();
       }
     }
 
-    // Crisp Compact Crimson Danger Crosshairs on exact laser-limb intersections (no messy giant red rings!)
+    // Crisp Compact Crimson Danger Crosshairs on laser-limb intersections (skip overlapping the center of the meme face!)
     if (phase === 'pose' && ev.hitPts.length > 0) {
       const p = 0.72 + Math.sin(t * 20) * 0.28;
       for (const hp of ev.hitPts) {
+        if (dist2(hp.x, hp.y, skel.head.x, skel.head.y) < skel.headR * 1.1) continue;
         ctx.save();
         ctx.translate(hp.x, hp.y);
         ctx.strokeStyle = `rgba(255, 59, 48, ${p.toFixed(3)})`;
-        ctx.lineWidth = 2.2;
-        const r = 7;
+        ctx.lineWidth = 2.4;
+        const r = 7.5;
         ctx.beginPath();
         ctx.moveTo(-r, -r); ctx.lineTo(r, r);
         ctx.moveTo(r, -r); ctx.lineTo(-r, r);
@@ -910,7 +1214,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       const p1 = normToScreen(seg[1][0], seg[1][1], box, z);
 
       if (isPreview) {
-        // 1. Subtle 3D Perspective Wall Emitter Rails connecting approaching laser `(waveZ)` forward to Spy's slice plane `(z=1.0)`!
+        // 1. Subtle 3D Perspective Wall Emitter Rails connecting approaching laser `(waveZ)` forward to slice plane `(z=1.0)`!
         const f0 = normToScreen(seg[0][0], seg[0][1], box, waveZ);
         const f1 = normToScreen(seg[1][0], seg[1][1], box, waveZ);
         ctx.save();
@@ -919,7 +1223,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
         ctx.beginPath(); ctx.moveTo(f0.x, f0.y); ctx.lineTo(p0.x, p0.y); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(f1.x, f1.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
 
-        // 2. Unmistakable Crimson Danger Slice Ribbon + Crisp Dashed Laser Arrival Line right on the Spy's z=1.0 plane!
+        // 2. Unmistakable Crimson Danger Slice Ribbon + Crisp Dashed Laser Arrival Line right on the z=1.0 plane!
         ctx.strokeStyle = 'rgba(239, 68, 68, 0.16)';
         ctx.lineWidth = 11;
         ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
@@ -942,24 +1246,20 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
         const intensity = clamp(0.45 + z * 0.75, 0.4, 1.2);
         ctx.save();
         ctx.lineCap = 'round';
-        // Outer volumetric crimson bloom
         ctx.strokeStyle = 'rgba(239, 68, 68, 0.42)';
         ctx.shadowColor = '#EF4444';
         ctx.shadowBlur = 22 * intensity;
         ctx.lineWidth = 14 * intensity;
         ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
 
-        // Rich neon scarlet laser body
         ctx.strokeStyle = '#FF2D20';
         ctx.lineWidth = 5.2 * intensity;
         ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
 
-        // Blinding pure-white hot laser filament core!
         ctx.strokeStyle = '#FFFFFF';
         ctx.lineWidth = 2.0 * intensity;
         ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
 
-        // Glowing red emitter contact orbs on left/right chrome rails!
         ctx.fillStyle = '#FFFFFF';
         ctx.beginPath(); ctx.arc(p0.x, p0.y, 4.5 * intensity, 0, Math.PI * 2); ctx.fill();
         ctx.beginPath(); ctx.arc(p1.x, p1.y, 4.5 * intensity, 0, Math.PI * 2); ctx.fill();
@@ -1011,36 +1311,41 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       ctx.fillRect(0, 0, w, h);
     }
 
-    // 2. APPROACHING 3D LASER WALL BEHIND SPY (when waveZ < 1.0) + TARGET PROJECTION ON SPY PLANE!
+    // 2. APPROACHING 3D LASER WALL BEHIND CHARACTER (`waveZ < 1.0`) + TARGET PROJECTION!
     if (phase === 'pose' || (phase === 'sweep' && waveZ < 1.0)) {
       drawLaserWall(ctx, box, waveZ, false);
       if (phase === 'pose') drawLaserWall(ctx, box, 1.0, true);
     }
 
-    // 3. TUMBLING DETACHED CYBER-LIMBS ON GLOSSY CORRIDOR FLOOR!
+    // 3. TUMBLING DETACHED CARTOON LIMBS (WITH GLOVES / SNEAKERS!) ON CORRIDOR FLOOR!
     for (const d of detachedLimbs) {
       ctx.save();
       ctx.globalAlpha = clamp(d.life, 0, 1);
       ctx.translate(d.x, d.y);
       ctx.rotate(d.ang);
-      ctx.strokeStyle = '#111827'; ctx.lineWidth = 10; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(-d.len * 0.5, 0); ctx.lineTo(d.len * 0.5, 0); ctx.stroke();
-      ctx.strokeStyle = '#38BDF8'; ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = d.outline || '#111827'; ctx.lineWidth = 12;
+      ctx.beginPath(); ctx.moveTo(-d.len * 0.45, 0); ctx.lineTo(d.len * 0.45, 0); ctx.stroke();
+      ctx.strokeStyle = d.color || '#FFFDF7'; ctx.lineWidth = 7.5;
       ctx.stroke();
+      // Cartoon glove or sneaker cap at limb tip!
+      ctx.fillStyle = d.tipColor || '#FACC15';
+      ctx.strokeStyle = d.outline || '#111827'; ctx.lineWidth = 2.0;
+      ctx.beginPath(); ctx.arc(d.len * 0.48, 0, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.restore();
     }
 
-    // 4. SLEEK ARTICULATED IK TACTICAL SPY
+    // 4. HILARIOUS ABSTRACT RUBBER-HOSE RAGDOLL CHARACTER!!
     if (phase !== 'dead') {
-      drawTacticalSpy(ctx, skel, ev);
+      drawAbstractRagdoll(ctx, skel, ev);
     }
 
-    // 5. FOREGROUND LASER SWEEP PASSING IN FRONT OF SPY (`waveZ >= 1.0`)!
+    // 5. FOREGROUND LASER SWEEP PASSING IN FRONT OF CHARACTER (`waveZ >= 1.0`)!
     if (phase === 'sweep' && waveZ >= 1.0 && waveZ <= 1.24) {
       drawLaserWall(ctx, box, waveZ, false);
     }
 
-    // Cyber-sparks & floating millimeter / sever callouts
+    // Sparks & floating millimeter / sever callouts
     for (const s of sparks) {
       ctx.fillStyle = s.color;
       ctx.globalAlpha = clamp(s.life * 2, 0, 1);
@@ -1051,7 +1356,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     for (const c of callouts) {
       ctx.save();
       ctx.globalAlpha = clamp(c.life / c.maxLife * 1.4, 0, 1);
-      fillFittedText(ctx, c.text, clamp(c.x, 95, w - 95), c.y, w - 36, 17, {
+      fillFittedText(ctx, c.text, clamp(c.x, 95, w - 95), c.y, w - 36, 16.5, {
         weight: 900, color: c.color, strokeColor: 'rgba(15, 23, 42, 0.90)', strokeWidth: 4,
       });
       ctx.restore();
@@ -1070,33 +1375,47 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       ctx.fillRect(0, 0, w, h);
     }
 
-    // 6. ULTRA-CLEAN TOP HUD CAPSULE (`第 3/8 关 · 完好度 100%` + LIVE SAFE/DANGER PILL!)
+    // 6. TOP HUD: LEFT `🐼 换角` SKIN-SWITCH PILL + CENTER WAVE/SAFE CAPSULE!
     const quickBtns = [];
     let goBtn = null;
     let endlessBtn = null;
+    let skinBtn = null;
+
+    if (!isFeed && (phase === 'pose' || phase === 'sweep' || phase === 'victory')) {
+      const sk = getSkin();
+      skinBtn = { x: safe.left + 2, y: safe.top + 4, w: 66, h: 28 };
+      roundRectPath(ctx, skinBtn.x, skinBtn.y, skinBtn.w, skinBtn.h, 14);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.84)'; ctx.fill();
+      ctx.strokeStyle = '#FEF08A'; ctx.lineWidth = 1.4; ctx.stroke();
+      fillFittedText(ctx, `${sk.icon} 换角`, skinBtn.x + skinBtn.w * 0.5, skinBtn.y + 14.5, skinBtn.w - 8, 11.8, {
+        weight: 900, color: '#FEF08A',
+      });
+    }
 
     if (!isFeed && (phase === 'pose' || phase === 'sweep')) {
-      const capW = Math.min(264, w * 0.74);
+      const capLeft = skinBtn ? (skinBtn.x + skinBtn.w + 6) : (safe.left + 8);
+      const capRight = safe.right - 46;
+      const capW = Math.min(248, Math.max(176, capRight - capLeft));
+      const capX = capLeft + Math.max(0, (capRight - capLeft - capW) * 0.5);
       const capH = 28;
-      const capX = cx - capW * 0.5;
       const capY = safe.top + 4;
       roundRectPath(ctx, capX, capY, capW, capH, 14);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.80)'; ctx.fill();
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.82)'; ctx.fill();
       ctx.strokeStyle = ev.anyHit ? 'rgba(239, 68, 68, 0.85)' : 'rgba(16, 185, 129, 0.85)';
       ctx.lineWidth = 1.5; ctx.stroke();
 
-      const waveLbl = endlessMode ? `无尽 #${waveIdx + 1}` : `第 ${waveIdx + 1}/${WAVES.length} 道红线`;
+      const waveLbl = endlessMode ? `无尽 #${waveIdx + 1}` : `第 ${waveIdx + 1}/${WAVES.length} 关`;
       const intPct = getIntegrityPct();
-      fillFittedText(ctx, `${waveLbl} · 完好 ${intPct}%`, cx - 34, capY + 14.5, capW - 92, 12, {
+      fillFittedText(ctx, `${waveLbl} · 完好 ${intPct}%`, capX + (capW - 64) * 0.5 + 3, capY + 14.5, capW - 72, 11.8, {
         weight: 900, color: '#FFFFFF',
       });
 
       // Live Safe / Danger status badge inside top capsule!
       const statusTxt = ev.anyHit ? '⚠️ 压线' : '✅ 安全';
       const statusBg = ev.anyHit ? '#DC2626' : '#059669';
-      roundRectPath(ctx, capX + capW - 64, capY + 4, 58, 20, 10);
+      roundRectPath(ctx, capX + capW - 62, capY + 4, 56, 20, 10);
       ctx.fillStyle = statusBg; ctx.fill();
-      fillFittedText(ctx, statusTxt, capX + capW - 35, capY + 14.5, 52, 11, {
+      fillFittedText(ctx, statusTxt, capX + capW - 34, capY + 14.5, 50, 10.8, {
         weight: 900, color: '#FFFFFF',
       });
 
@@ -1146,7 +1465,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       fillFittedText(ctx, '过线!', goBtn.x + goBtn.w * 0.5, goBtn.y + 37, goBtn.w - 6, 11, { weight: 900, color: '#FFFFFF' });
 
       // Crisp 1-line drag hint directly above pose bar
-      fillFittedText(ctx, '拽动人物任意关节摆姿势，或点下方一键特技', cx, barY - 12, w - 24, 11, {
+      fillFittedText(ctx, '拽动橡胶四肢摆姿，或点左上角切换4款抽象大头', cx, barY - 12, w - 24, 11, {
         weight: 800, color: '#1E293B', strokeColor: 'rgba(255,255,255,0.9)', strokeWidth: 3,
       });
     }
@@ -1160,7 +1479,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       ctx.fillStyle = 'rgba(15, 23, 42, 0.88)'; ctx.fill();
       ctx.strokeStyle = '#EF4444'; ctx.lineWidth = 2; ctx.stroke();
 
-      fillFittedText(ctx, '被红线切中核心!', cx, cardY + 38, cardW - 24, 28, { weight: 900, color: '#FCA5A5' });
+      fillFittedText(ctx, '大头被红线切飞了!', cx, cardY + 38, cardW - 24, 27, { weight: 900, color: '#FCA5A5' });
       fillFittedText(ctx, `止步第 ${waveIdx + 1} 道红线 · 完美过关 ${cleanWaves} 次`, cx, cardY + 76, cardW - 24, 14.5, { weight: 800, color: '#E2E8F0' });
 
       if (phaseT >= 0.45) {
@@ -1173,16 +1492,16 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       }
     } else if (!isFeed && phase === 'victory') {
       const intPct = getIntegrityPct();
-      const title = intPct === 100 ? '完美逃出生化廊!' : (intPct >= 70 ? '轻伤绝境逃生!' : '残躯极限逃生!!');
+      const title = intPct === 100 ? '完美逃出生化廊!' : (intPct >= 70 ? '创可贴极限逃生!' : '只剩大头也逃了!!');
       const cardW = Math.min(316, w - 32), cardH = 126;
       const cardX = cx - cardW * 0.5, cardY = safe.top + 54;
       roundRectPath(ctx, cardX, cardY, cardW, cardH, 22);
       ctx.fillStyle = 'rgba(15, 23, 42, 0.88)'; ctx.fill();
       ctx.strokeStyle = '#34D399'; ctx.lineWidth = 2.2; ctx.stroke();
 
-      fillFittedText(ctx, title, cx, cardY + 38, cardW - 24, 29, { weight: 900, color: '#FEF08A' });
-      fillFittedText(ctx, `身体完好度 ${intPct}% · 完美躲过 ${cleanWaves}/${WAVES.length} 关`, cx, cardY + 74, cardW - 24, 15, { weight: 800, color: '#FFFFFF' });
-      const grazeLbl = closestGrazeMm < 900 ? `最极限贴线：仅差 ${closestGrazeMm}mm!` : '硬核铁血特工!';
+      fillFittedText(ctx, title, cx, cardY + 38, cardW - 24, 28, { weight: 900, color: '#FEF08A' });
+      fillFittedText(ctx, `${getSkin().icon} 完好度 ${intPct}% · 完美躲过 ${cleanWaves}/${WAVES.length} 关`, cx, cardY + 74, cardW - 24, 15, { weight: 800, color: '#FFFFFF' });
+      const grazeLbl = closestGrazeMm < 900 ? `最极限贴线：仅差 ${closestGrazeMm}mm!` : '硬核抽象杂技王!';
       fillFittedText(ctx, grazeLbl, cx, cardY + 102, cardW - 24, 13.5, { weight: 800, color: '#6EE7B7' });
 
       if (phaseT >= 0.85) {
@@ -1202,7 +1521,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       }
     }
 
-    return { w, h, box, quickBtns, goBtn, endlessBtn };
+    return { w, h, box, quickBtns, goBtn, endlessBtn, skinBtn };
   }
 
   startRun(false);
@@ -1223,11 +1542,18 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     onPointerUp,
     applyQuickPose,
     triggerInstantSweep,
+    cycleSkin,
     reset() { startRun(false); },
     getState() {
-      return { phase, waveIdx, waveName: activeWave.name, integrity: getIntegrityPct(), cleanWaves, closestGrazeMm, limbsAlive: { ...limbsAlive } };
+      return {
+        phase, waveIdx, waveName: activeWave.name,
+        skinId: getSkin().id, skinName: getSkin().name,
+        integrity: getIntegrityPct(), cleanWaves, closestGrazeMm,
+        limbsAlive: { ...limbsAlive },
+      };
     },
     // Deterministic verification hook for Playwright mobile testing
+    _testSkin(idx) { skinIdx = ((idx | 0) % ABSTRACT_SKINS.length + ABSTRACT_SKINS.length) % ABSTRACT_SKINS.length; },
     _testWave(idx, presetId, zOverride = null, severArm = false) {
       callouts.length = 0;
       startWave(idx);
