@@ -1,5 +1,15 @@
 export const ONETAP_CATALOG = [
   {
+    id: 'tofu-dodge-slash',
+    tag: 'TOP · 严苛躲避',
+    title: '严苛躲避：刀下留腐',
+    short: '刀下留腐',
+    icon: '🔪',
+    hashtag: '#严苛的躲避几乎要了我的命 #斩击豆腐 #高能躲避',
+    desc: '化身一块白嫩嫩的3D豆腐沿料理台冲向双刀大厨！单指左右极限丝滑微操，躲开交叉刀光、3×3切丁激光网与6道乱刃绝杀阵，冲到尽头顶翻大厨戴上大红包登基帽顶！',
+    path: 'games/tofu-dodge-slash/index.html',
+  },
+  {
     id: 'onetap-09-hydraulic-press',
     tag: 'TOP · 暴力解压',
     title: '千吨液压机：一键压爆万物',
