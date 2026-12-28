@@ -95,19 +95,19 @@ const TIER_META = {
 const WAVES = [
   // ===================== TIER 1 (Stages 1–5) =====================
   {
-    tier: 1, dur: 4.30, validPoses: ['crouch', 'prone', 'frog_squat', 'superman'],
+    tier: 1, dur: 4.50, validPoses: ['crouch', 'prone', 'frog_squat', 'superman'],
     lines: [[[-1, 0.60], [1, 0.60]]],
     zones: [[[-1, 0.0], [1, 0.0], [1, 0.60], [-1, 0.60]]],
     demoPose: { hipX: 0.0, hipY: 0.88, tilt: 0.0, hl: [-0.16, 0.88], hr: [0.16, 0.88], fl: [-0.20, 0.96], fr: [0.20, 0.96] },
   },
   {
-    tier: 1, dur: 4.20, validPoses: ['wall'],
+    tier: 1, dur: 4.40, validPoses: ['wall'],
     lines: [[[-1, 0.64], [1, 0.64]]],
     zones: [[[-1, 0.64], [1, 0.64], [1, 1.0], [-1, 1.0]]],
     demoPose: { hipX: 0.0, hipY: 0.35, tilt: 0.0, hl: [-0.86, 0.22], hr: [0.86, 0.22], fl: [-0.86, 0.46], fr: [0.86, 0.46] },
   },
   {
-    tier: 1, dur: 4.10, validPoses: ['pencil', 'crouch', 'frog_squat'],
+    tier: 1, dur: 4.30, validPoses: ['pencil', 'crouch', 'frog_squat'],
     lines: [[[-0.44, 0.0], [-0.44, 1.0]], [[0.44, 0.0], [0.44, 1.0]]],
     zones: [
       [[-1, 0.0], [-0.44, 0.0], [-0.44, 1.0], [-1, 1.0]],
@@ -116,7 +116,7 @@ const WAVES = [
     demoPose: { hipX: 0.0, hipY: 0.68, tilt: 0.0, hl: [-0.12, 0.82], hr: [0.12, 0.82], fl: [-0.12, 0.96], fr: [0.12, 0.96] },
   },
   {
-    tier: 1, dur: 4.00, validPoses: ['crouch', 'frog_squat'],
+    tier: 1, dur: 4.25, validPoses: ['crouch', 'frog_squat'],
     lines: [[[-1, 0.54], [1, 0.54]], [[0.08, 0.54], [0.08, 1.0]]],
     zones: [
       [[-1, 0.0], [1, 0.0], [1, 0.54], [-1, 0.54]],
@@ -125,7 +125,7 @@ const WAVES = [
     demoPose: { hipX: -0.46, hipY: 0.88, tilt: 0.0, hl: [-0.60, 0.88], hr: [-0.30, 0.88], fl: [-0.62, 0.96], fr: [-0.26, 0.96] },
   },
   {
-    tier: 1, dur: 3.90, validPoses: ['crouch', 'frog_squat'],
+    tier: 1, dur: 4.15, validPoses: ['crouch', 'frog_squat'],
     lines: [[[-1, 0.54], [1, 0.54]], [[-0.08, 0.54], [-0.08, 1.0]]],
     zones: [
       [[-1, 0.0], [1, 0.0], [1, 0.54], [-1, 0.54]],
@@ -136,7 +136,7 @@ const WAVES = [
 
   // ===================== TIER 2 (Stages 6–10) =====================
   {
-    tier: 2, dur: 3.80, validPoses: ['lean_right'],
+    tier: 2, dur: 4.05, validPoses: ['lean_right'],
     lines: [[[-1, 0.98], [0.14, 0.0]], [[-0.24, 1.0], [1, 0.14]]],
     zones: [
       [[-1, 0.0], [0.14, 0.0], [-1, 0.98]],
@@ -145,7 +145,7 @@ const WAVES = [
     demoPose: { hipX: -0.26, hipY: 0.74, tilt: 0.42, hl: [-0.26, 0.56], hr: [0.06, 0.54], fl: [-0.48, 0.95], fr: [-0.32, 0.95] },
   },
   {
-    tier: 2, dur: 3.70, validPoses: ['lean_left'],
+    tier: 2, dur: 4.00, validPoses: ['lean_left'],
     lines: [[[-0.14, 0.0], [1, 0.98]], [[-1, 0.14], [0.24, 1.0]]],
     zones: [
       [[-0.14, 0.0], [1, 0.0], [1, 0.98]],
@@ -154,7 +154,7 @@ const WAVES = [
     demoPose: { hipX: 0.26, hipY: 0.74, tilt: -0.42, hl: [-0.06, 0.54], hr: [0.26, 0.56], fl: [0.32, 0.95], fr: [0.48, 0.95] },
   },
   {
-    tier: 2, dur: 3.60, validPoses: ['split'],
+    tier: 2, dur: 3.95, validPoses: ['split'],
     lines: [
       [[-1, 0.24], [1, 0.24]],
       [[-0.20, 0.75], [0.20, 0.75]],
@@ -170,13 +170,13 @@ const WAVES = [
     demoPose: { hipX: 0.0, hipY: 0.64, tilt: 0.0, hl: [-0.40, 0.54], hr: [0.40, 0.54], fl: [-0.62, 0.95], fr: [0.62, 0.95] },
   },
   {
-    tier: 2, dur: 3.55, validPoses: ['prone', 'superman'],
+    tier: 2, dur: 3.90, validPoses: ['prone', 'superman'],
     lines: [[[-1, 0.74], [1, 0.74]]],
     zones: [[[-1, 0.0], [1, 0.0], [1, 0.74], [-1, 0.74]]],
     demoPose: { hipX: -0.14, hipY: 0.91, tilt: 1.44, hl: [0.26, 0.94], hr: [0.44, 0.95], fl: [-0.62, 0.94], fr: [-0.46, 0.96] },
   },
   {
-    tier: 2, dur: 3.45, validPoses: ['crouch', 'frog_squat'],
+    tier: 2, dur: 3.85, validPoses: ['crouch', 'frog_squat'],
     lines: [[[-1, 0.0], [1, 1.0]], [[1, 0.0], [-1, 1.0]]],
     zones: [
       [[-1, 0.0], [1, 0.0], [0.0, 0.50]],
@@ -188,7 +188,7 @@ const WAVES = [
 
   // ===================== TIER 3 (Stages 11–15) =====================
   {
-    tier: 3, dur: 3.35, validPoses: ['wall'],
+    tier: 3, dur: 3.75, validPoses: ['wall'],
     lines: [[[-1, 0.12], [1, 0.12]], [[-1, 0.58], [1, 0.58]]],
     zones: [
       [[-1, 0.0], [1, 0.0], [1, 0.12], [-1, 0.12]],
@@ -197,7 +197,7 @@ const WAVES = [
     demoPose: { hipX: 0.0, hipY: 0.35, tilt: 0.0, hl: [-0.86, 0.22], hr: [0.86, 0.22], fl: [-0.86, 0.46], fr: [0.86, 0.46] },
   },
   {
-    tier: 3, dur: 3.28, validPoses: ['crouch', 'frog_squat'],
+    tier: 3, dur: 3.70, validPoses: ['crouch', 'frog_squat'],
     lines: [[[-0.74, 1.0], [0.0, 0.24]], [[0.0, 0.24], [0.74, 1.0]]],
     zones: [
       [[-1, 0.0], [0.0, 0.0], [0.0, 0.24], [-0.74, 1.0], [-1, 1.0]],
@@ -206,7 +206,7 @@ const WAVES = [
     demoPose: { hipX: 0.0, hipY: 0.88, tilt: 0.0, hl: [-0.16, 0.88], hr: [0.16, 0.88], fl: [-0.20, 0.96], fr: [0.20, 0.96] },
   },
   {
-    tier: 3, dur: 3.20, validPoses: ['split'],
+    tier: 3, dur: 3.65, validPoses: ['split'],
     lines: [
       [[-1, 0.24], [1, 0.24]],
       [[-0.38, 0.76], [-0.06, 0.76]],
@@ -222,7 +222,7 @@ const WAVES = [
     demoPose: { hipX: -0.22, hipY: 0.64, tilt: 0.0, hl: [-0.62, 0.54], hr: [0.18, 0.54], fl: [-0.80, 0.95], fr: [0.36, 0.95] },
   },
   {
-    tier: 3, dur: 3.12, validPoses: ['pencil'],
+    tier: 3, dur: 3.60, validPoses: ['pencil'],
     lines: [[[-0.35, 0.0], [-0.35, 1.0]], [[0.35, 0.0], [0.35, 1.0]]],
     zones: [
       [[-1, 0.0], [-0.35, 0.0], [-0.35, 1.0], [-1, 1.0]],
@@ -231,7 +231,7 @@ const WAVES = [
     demoPose: { hipX: 0.0, hipY: 0.68, tilt: 0.0, hl: [-0.12, 0.82], hr: [0.12, 0.82], fl: [-0.12, 0.96], fr: [0.12, 0.96] },
   },
   {
-    tier: 3, dur: 3.05, validPoses: ['wall'],
+    tier: 3, dur: 3.55, validPoses: ['wall'],
     lines: [[[-1, 0.16], [1, 0.16]], [[-1, 0.54], [1, 0.54]]],
     zones: [
       [[-1, 0.0], [1, 0.0], [1, 0.16], [-1, 0.16]],
@@ -242,7 +242,7 @@ const WAVES = [
 
   // ===================== TIER 4 (Stages 16–20) =====================
   {
-    tier: 4, dur: 2.98, validPoses: ['lean_right'],
+    tier: 4, dur: 3.50, validPoses: ['lean_right'],
     lines: [[[-1, 0.98], [0.06, 0.0]], [[-0.32, 1.0], [1, 0.06]]],
     zones: [
       [[-1, 0.0], [0.06, 0.0], [-1, 0.98]],
@@ -251,7 +251,7 @@ const WAVES = [
     demoPose: { hipX: -0.32, hipY: 0.74, tilt: 0.43, hl: [-0.32, 0.56], hr: [0.00, 0.54], fl: [-0.54, 0.95], fr: [-0.38, 0.95] },
   },
   {
-    tier: 4, dur: 2.90, validPoses: ['crouch', 'frog_squat'],
+    tier: 4, dur: 3.45, validPoses: ['crouch', 'frog_squat'],
     lines: [
       [[-1, 0.58], [1, 0.58]],
       [[-0.86, 0.58], [-0.86, 1.0]],
@@ -265,7 +265,7 @@ const WAVES = [
     demoPose: { hipX: -0.44, hipY: 0.87, tilt: 0.0, hl: [-0.58, 0.90], hr: [-0.30, 0.90], fl: [-0.60, 0.96], fr: [-0.28, 0.96] },
   },
   {
-    tier: 4, dur: 2.84, validPoses: ['split'],
+    tier: 4, dur: 3.40, validPoses: ['split'],
     lines: [
       [[-1, 0.36], [1, 0.36]],
       [[-0.22, 0.75], [0.22, 0.75]],
@@ -281,7 +281,7 @@ const WAVES = [
     demoPose: { hipX: 0.0, hipY: 0.64, tilt: 0.0, hl: [-0.40, 0.54], hr: [0.40, 0.54], fl: [-0.62, 0.95], fr: [0.62, 0.95] },
   },
   {
-    tier: 4, dur: 2.76, validPoses: ['prone', 'superman'],
+    tier: 4, dur: 3.35, validPoses: ['prone', 'superman'],
     lines: [
       [[-1, 0.76], [1, 0.76]],
       [[-0.78, 0.76], [-0.78, 1.0]],
@@ -295,7 +295,7 @@ const WAVES = [
     demoPose: { hipX: -0.14, hipY: 0.91, tilt: 1.44, hl: [0.26, 0.94], hr: [0.44, 0.95], fl: [-0.62, 0.94], fr: [-0.46, 0.96] },
   },
   {
-    tier: 4, dur: 2.70, validPoses: ['crouch', 'frog_squat'],
+    tier: 4, dur: 3.30, validPoses: ['crouch', 'frog_squat'],
     lines: [
       [[-0.43, 0.0], [-0.43, 1.0]],
       [[0.43, 0.0], [0.43, 1.0]],
@@ -311,20 +311,35 @@ const WAVES = [
   },
 ];
 
-// 12 Hilarious Rubber-Hose Action Poses rolled on every single tap! (relative offsets around `hipX`, except `wall` which braces both glass walls!)
+// 24 Hilarious Rubber-Hose Action Poses!
+// Core 9 functional poses + 15 increasingly chaotic comedy decoy poses unlocked progressively as stages get harder!
 const RANDOM_POSES = [
-  { id: 'crouch',     anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.86, tilt: 0.0,   hl: [-0.14, 0.90], hr: [0.14, 0.90], fl: [-0.16, 0.96], fr: [0.16, 0.96] } },
-  { id: 'prone',      anchorCenter: false, pose: { hipX: -0.14, hipY: 0.91, tilt: 1.44,  hl: [0.40, 0.94],  hr: [0.58, 0.95], fl: [-0.48, 0.94], fr: [-0.32, 0.96] } },
-  { id: 'wall',       anchorCenter: true,  pose: { hipX: 0.0,   hipY: 0.35, tilt: 0.0,   hl: [-0.86, 0.22], hr: [0.86, 0.22], fl: [-0.86, 0.46], fr: [0.86, 0.46] } },
-  { id: 'split',      anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.64, tilt: 0.0,   hl: [-0.40, 0.54], hr: [0.40, 0.54], fl: [-0.62, 0.95], fr: [0.62, 0.95] } },
-  { id: 'lean_right', anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.74, tilt: 0.43,  hl: [0.00, 0.56],  hr: [0.32, 0.54], fl: [-0.22, 0.95], fr: [-0.06, 0.95] } },
-  { id: 'lean_left',  anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.74, tilt: -0.43, hl: [-0.32, 0.54], hr: [0.00, 0.56], fl: [0.06, 0.95],  fr: [0.22, 0.95] } },
-  { id: 'pencil',     anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.68, tilt: 0.0,   hl: [-0.12, 0.82], hr: [0.12, 0.82], fl: [-0.12, 0.96], fr: [0.12, 0.96] } },
-  { id: 'frog_squat', anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.87, tilt: 0.0,   hl: [-0.15, 0.90], hr: [0.15, 0.90], fl: [-0.18, 0.96], fr: [0.18, 0.96] } },
-  { id: 'superman',   anchorCenter: false, pose: { hipX: 0.14,  hipY: 0.91, tilt: -1.44, hl: [-0.58, 0.95], hr: [-0.40, 0.94], fl: [0.32, 0.96], fr: [0.48, 0.94] } },
-  { id: 'starfish',   anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.66, tilt: 0.0,   hl: [-0.66, 0.36], hr: [0.66, 0.36], fl: [-0.50, 0.95], fr: [0.50, 0.95] } },
-  { id: 'crane_kick', anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.66, tilt: 0.14,  hl: [-0.56, 0.44], hr: [0.56, 0.38], fl: [-0.14, 0.96], fr: [0.42, 0.68] } },
-  { id: 'yoga_tuck',  anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.82, tilt: -0.88, hl: [-0.36, 0.72], hr: [-0.16, 0.86], fl: [0.22, 0.94], fr: [0.42, 0.84] } },
+  // Core functional clearance poses (0–8)
+  { id: 'crouch',       anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.86, tilt: 0.0,   hl: [-0.14, 0.90], hr: [0.14, 0.90], fl: [-0.16, 0.96], fr: [0.16, 0.96] } },
+  { id: 'prone',        anchorCenter: false, pose: { hipX: -0.14, hipY: 0.91, tilt: 1.44,  hl: [0.40, 0.94],  hr: [0.58, 0.95], fl: [-0.48, 0.94], fr: [-0.32, 0.96] } },
+  { id: 'wall',         anchorCenter: true,  pose: { hipX: 0.0,   hipY: 0.35, tilt: 0.0,   hl: [-0.86, 0.22], hr: [0.86, 0.22], fl: [-0.86, 0.46], fr: [0.86, 0.46] } },
+  { id: 'split',        anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.64, tilt: 0.0,   hl: [-0.40, 0.54], hr: [0.40, 0.54], fl: [-0.62, 0.95], fr: [0.62, 0.95] } },
+  { id: 'lean_right',   anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.74, tilt: 0.43,  hl: [0.00, 0.56],  hr: [0.32, 0.54], fl: [-0.22, 0.95], fr: [-0.06, 0.95] } },
+  { id: 'lean_left',    anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.74, tilt: -0.43, hl: [-0.32, 0.54], hr: [0.00, 0.56], fl: [0.06, 0.95],  fr: [0.22, 0.95] } },
+  { id: 'pencil',       anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.68, tilt: 0.0,   hl: [-0.12, 0.82], hr: [0.12, 0.82], fl: [-0.12, 0.96], fr: [0.12, 0.96] } },
+  { id: 'frog_squat',   anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.87, tilt: 0.0,   hl: [-0.15, 0.90], hr: [0.15, 0.90], fl: [-0.18, 0.96], fr: [0.18, 0.96] } },
+  { id: 'superman',     anchorCenter: false, pose: { hipX: 0.14,  hipY: 0.91, tilt: -1.44, hl: [-0.58, 0.95], hr: [-0.40, 0.94], fl: [0.32, 0.96], fr: [0.48, 0.94] } },
+  // Chaotic comedy decoy poses (9–23) — progressively dilute the pool in later stages!
+  { id: 'starfish',     anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.66, tilt: 0.0,   hl: [-0.66, 0.36], hr: [0.66, 0.36], fl: [-0.50, 0.95], fr: [0.50, 0.95] } },
+  { id: 'crane_kick',   anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.66, tilt: 0.14,  hl: [-0.56, 0.44], hr: [0.56, 0.38], fl: [-0.14, 0.96], fr: [0.44, 0.68] } },
+  { id: 't_pose',       anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.66, tilt: 0.0,   hl: [-0.68, 0.50], hr: [0.68, 0.50], fl: [-0.14, 0.96], fr: [0.14, 0.96] } },
+  { id: 'cheer_v',      anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.66, tilt: 0.0,   hl: [-0.48, 0.24], hr: [0.48, 0.24], fl: [-0.30, 0.96], fr: [0.30, 0.96] } },
+  { id: 'dab_left',     anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.68, tilt: -0.22, hl: [-0.66, 0.30], hr: [-0.26, 0.48], fl: [-0.36, 0.96], fr: [0.28, 0.96] } },
+  { id: 'dab_right',    anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.68, tilt: 0.22,  hl: [0.26, 0.48],  hr: [0.66, 0.30], fl: [-0.28, 0.96], fr: [0.36, 0.96] } },
+  { id: 'disco_point',  anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.66, tilt: 0.12,  hl: [-0.42, 0.72], hr: [0.46, 0.22], fl: [-0.32, 0.96], fr: [0.26, 0.96] } },
+  { id: 'ballet_spin',  anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.65, tilt: -0.18, hl: [-0.34, 0.26], hr: [0.60, 0.44], fl: [-0.10, 0.96], fr: [0.56, 0.72] } },
+  { id: 'zombie_reach', anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.68, tilt: 0.28,  hl: [0.48, 0.48],  hr: [0.60, 0.56], fl: [-0.26, 0.96], fr: [0.18, 0.96] } },
+  { id: 'karate_chop',  anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.70, tilt: -0.16, hl: [-0.62, 0.56], hr: [0.54, 0.38], fl: [-0.44, 0.96], fr: [0.44, 0.96] } },
+  { id: 'sumo_wide',    anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.74, tilt: 0.0,   hl: [-0.56, 0.64], hr: [0.56, 0.64], fl: [-0.52, 0.96], fr: [0.52, 0.96] } },
+  { id: 'lunge_left',   anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.72, tilt: -0.32, hl: [-0.58, 0.44], hr: [0.42, 0.66], fl: [-0.58, 0.96], fr: [0.42, 0.96] } },
+  { id: 'lunge_right',  anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.72, tilt: 0.32,  hl: [-0.42, 0.66], hr: [0.58, 0.44], fl: [-0.42, 0.96], fr: [0.58, 0.96] } },
+  { id: 'jumping_jack', anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.65, tilt: 0.0,   hl: [-0.58, 0.24], hr: [0.58, 0.24], fl: [-0.54, 0.94], fr: [0.54, 0.94] } },
+  { id: 'yoga_tuck',    anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.76, tilt: -0.68, hl: [-0.44, 0.58], hr: [0.34, 0.48], fl: [-0.28, 0.94], fr: [0.48, 0.74] } },
 ];
 
 // 4 Switchable Hilarious Abstract Ragdoll Skins contrasting with the serious Bio-Lab Laser Corridor!
@@ -458,13 +473,28 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
   let tapsSinceValid = 0;
   let diceSpin = 0;
   let pointerStart = null;
+  let runCount = 0;
+  let hasDraggedOnce = false;
+  let grabbedCenter = false;
+  const waveSeenDecoys = new Set();
+
+  // True escalating random-pose difficulty across all 20 stages!
+  // Early stages: small pool + high hit rate (1–3 taps). Late stages: full 24-pose chaos roulette (5–11 frantic taps)!
+  function getRollProfile(idx) {
+    if (idx <= 2)  return { decoyCount: 4,  validChance: 0.44, pityMax: 2 };
+    if (idx <= 5)  return { decoyCount: 7,  validChance: 0.30, pityMax: 3 };
+    if (idx <= 9)  return { decoyCount: 11, validChance: 0.21, pityMax: 5 };
+    if (idx <= 13) return { decoyCount: 15, validChance: 0.14, pityMax: 7 };
+    if (idx <= 16) return { decoyCount: 19, validChance: 0.10, pityMax: 8 };
+    return { decoyCount: 22, validChance: 0.075, pityMax: 10 };
+  }
 
   function buildWave(idx) {
     if (idx < WAVES.length) return WAVES[idx];
     const pick = WAVES[10 + ((idx * 3 + 1) % 10)];
     return {
       tier: 4,
-      dur: Math.max(2.10, 2.65 - (idx - WAVES.length) * 0.06),
+      dur: Math.max(2.75, 3.25 - (idx - WAVES.length) * 0.05),
       validPoses: pick.validPoses,
       lines: pick.lines,
       zones: pick.zones,
@@ -482,10 +512,15 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     waveTimer = waveDur;
     sweepChecked = false;
     tapsSinceValid = 0;
+    waveSeenDecoys.clear();
     if (!isFeed) audio.play('laser_charge', 0.56, 0.94 + Math.min(0.32, idx * 0.016));
   }
 
   function startRun(isEndless = false) {
+    if (runCount > 0 && !isFeed) {
+      skinIdx = runCount % ABSTRACT_SKINS.length;
+    }
+    runCount++;
     endlessMode = isEndless;
     limbsAlive.armL = true; limbsAlive.armR = true;
     limbsAlive.legL = true; limbsAlive.legR = true;
@@ -496,6 +531,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     diceSpin = 0;
     pointerStart = null;
     activeDragHandle = null;
+    grabbedCenter = false;
     detachedLimbs.length = 0;
     sparks.length = 0;
     callouts.length = 0;
@@ -542,15 +578,35 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
   function rollRandomPose() {
     if (phase !== 'pose') return null;
     const valid = activeWave.validPoses || ['crouch'];
-    let pool = RANDOM_POSES.filter((p) => p.id !== lastPoseId);
-    // Fair chaos: guarantee at least one viable pose for this stage appears within 3 taps!
-    if (tapsSinceValid >= 2) {
-      const validPool = pool.filter((p) => valid.includes(p.id));
-      if (validPool.length > 0) pool = validPool;
+    const prof = getRollProfile(waveIdx);
+    const validPool = RANDOM_POSES.filter((p) => valid.includes(p.id) && p.id !== lastPoseId);
+    const allDecoys = RANDOM_POSES.filter((p) => !valid.includes(p.id));
+    const stageDecoys = allDecoys.slice(0, Math.min(allDecoys.length, prof.decoyCount));
+
+    let picked = null;
+    const alreadyOnValid = valid.includes(lastPoseId);
+
+    // If player already landed a winning pose and reflexively taps again -> rolls OFF into a decoy (classic panic overshoot!)
+    const hitValid = !alreadyOnValid && validPool.length > 0 && (
+      tapsSinceValid >= prof.pityMax || Math.random() < prof.validChance
+    );
+
+    if (hitValid) {
+      picked = validPool[Math.floor(Math.random() * validPool.length)];
+      tapsSinceValid = 0;
+    } else {
+      // Fresh non-repeating comedy decoy from this stage's escalating decoy deck!
+      let decoyPool = stageDecoys.filter((p) => p.id !== lastPoseId && !waveSeenDecoys.has(p.id));
+      if (decoyPool.length === 0) {
+        waveSeenDecoys.clear();
+        decoyPool = stageDecoys.filter((p) => p.id !== lastPoseId);
+      }
+      if (decoyPool.length === 0) decoyPool = allDecoys;
+      picked = decoyPool[Math.floor(Math.random() * decoyPool.length)] || RANDOM_POSES[0];
+      waveSeenDecoys.add(picked.id);
+      tapsSinceValid++;
     }
-    const picked = pool[Math.floor(Math.random() * pool.length)] || RANDOM_POSES[0];
-    if (valid.includes(picked.id)) tapsSinceValid = 0;
-    else tapsSinceValid++;
+
     applyPoseById(picked.id, true);
     return picked.id;
   }
@@ -827,18 +883,10 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     }
   }
 
-  // Ultra-Simple Interaction: Tap anywhere (or 🎲) = Random Hilarious Pose; Drag anywhere = Slide Position; Tap ⚡ = Instant Pass!
+  // Ultra-Simple Interaction: Tap anywhere (or 🎲) = Random Hilarious Pose; Press & Drag character center (or anywhere) = Slide Position; Tap ⚡ = Instant Pass!
   function onPointerDown(pt, layout) {
     audio.unlock();
     if (!isFeed && (phase === 'pose' || phase === 'sweep')) syncBgm(true);
-
-    if (!isFeed && layout && layout.skinBtn) {
-      const sb = layout.skinBtn;
-      if (pt.x >= sb.x && pt.x <= sb.x + sb.w && pt.y >= sb.y && pt.y <= sb.y + sb.h) {
-        cycleSkin();
-        return true;
-      }
-    }
 
     if (phase === 'dead' && phaseT >= 0.45) {
       audio.play('base:click', 0.65, 1.1);
@@ -875,6 +923,9 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       }
     }
 
+    grabbedCenter = Boolean(
+      layout.hipCenter && Math.hypot(pt.x - layout.hipCenter.x, pt.y - layout.hipCenter.y) <= 48,
+    );
     pointerStart = { x: pt.x, y: pt.y, moved: false };
     activeDragHandle = 'body';
     dragPrev = { x: pt.x, y: pt.y };
@@ -883,8 +934,10 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
 
   function onPointerMove(pt, layout) {
     if (!activeDragHandle || phase !== 'pose' || !layout || !layout.box) return;
-    if (pointerStart && !pointerStart.moved && Math.hypot(pt.x - pointerStart.x, pt.y - pointerStart.y) >= 8) {
+    const thresh = grabbedCenter ? 4 : 8;
+    if (pointerStart && !pointerStart.moved && Math.hypot(pt.x - pointerStart.x, pt.y - pointerStart.y) >= thresh) {
       pointerStart.moved = true;
+      hasDraggedOnce = true;
     }
     if (pointerStart && !pointerStart.moved) return;
 
@@ -924,6 +977,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     pointerStart = null;
     activeDragHandle = null;
     dragPrev = null;
+    grabbedCenter = false;
   }
 
   function update(dt, layout) {
@@ -956,8 +1010,8 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       targetPose.fr[1] = clamp(targetPose.fr[1] + drop, 0.14, 0.98);
     }
 
-    // Silky springy interpolation toward target pose
-    const k = Math.min(1, step * 20.0);
+    // Snappy springy interpolation toward target pose (responsive even at 6+ taps/sec!)
+    const k = Math.min(1, step * 25.0);
     pose.hipX = lerp(pose.hipX, targetPose.hipX, k);
     pose.hipY = lerp(pose.hipY, targetPose.hipY, k);
     pose.tilt = lerp(pose.tilt, targetPose.tilt, k);
@@ -1518,6 +1572,103 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
         ctx.restore();
       }
     }
+
+    // 7. PURE-VISUAL CENTER DRAG HANDLE (`↔` grounded / `↕` wall-braced) + ANIMATED MOTION ARROWS (ZERO TEXT!)
+    if (!isFeed && phase === 'pose') {
+      const hx = skel.hip.x;
+      const hy = skel.hip.y;
+      const isDraggingNow = Boolean(activeDragHandle && (pointerStart?.moved || grabbedCenter));
+      const pulse = 0.5 + 0.5 * Math.sin(t * 5.6);
+      const slideWave = (t * 1.45) % 1; // 0 -> 1 outward chevron glide!
+      const handleR = isDraggingNow ? 19 : 15.5;
+      const accent = isDraggingNow ? '#FACC15' : '#38BDF8';
+
+      ctx.save();
+
+      // Active dotted slide rail across corridor while dragging so positioning feels razor-precise!
+      if (isDraggingNow) {
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        if (bracedNow) {
+          ctx.moveTo(hx, box.top + box.h * 0.16);
+          ctx.lineTo(hx, box.top + box.h * 0.58);
+        } else {
+          ctx.moveTo(box.left + 16, hy);
+          ctx.lineTo(box.right - 16, hy);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // First-time onboarding subtle breathing halo around character center until player drags once!
+      if (!hasDraggedOnce && !isDraggingNow) {
+        const haloR = handleR + 5 + slideWave * 16;
+        const haloA = (1 - slideWave) * 0.58;
+        ctx.strokeStyle = `rgba(56, 189, 248, ${haloA.toFixed(3)})`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(hx, hy, haloR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Animated outward directional chevrons (`◀  ▶` or `▲  ▼`) visually teaching press-and-drag!
+      const chevOffset = handleR + 7 + Math.sin(t * 6.0) * 4.5 + (hasDraggedOnce ? 0 : 3);
+      const chevAlpha = isDraggingNow ? 0.96 : (hasDraggedOnce ? (0.48 + pulse * 0.28) : (0.72 + pulse * 0.28));
+      const cs = hasDraggedOnce ? 5.5 : 7.0;
+      ctx.strokeStyle = isDraggingNow ? `rgba(250, 204, 21, ${chevAlpha.toFixed(2)})` : `rgba(56, 189, 248, ${chevAlpha.toFixed(2)})`;
+      ctx.lineWidth = hasDraggedOnce ? 2.4 : 3.0;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      if (bracedNow) {
+        // Up & Down chevrons when wall-braced!
+        ctx.beginPath();
+        ctx.moveTo(hx - cs, hy - chevOffset + cs * 0.7); ctx.lineTo(hx, hy - chevOffset); ctx.lineTo(hx + cs, hy - chevOffset + cs * 0.7);
+        ctx.moveTo(hx - cs, hy + chevOffset - cs * 0.7); ctx.lineTo(hx, hy + chevOffset); ctx.lineTo(hx + cs, hy + chevOffset - cs * 0.7);
+        ctx.stroke();
+      } else {
+        // Left & Right chevrons when grounded!
+        ctx.beginPath();
+        ctx.moveTo(hx - chevOffset + cs * 0.7, hy - cs); ctx.lineTo(hx - chevOffset, hy); ctx.lineTo(hx - chevOffset + cs * 0.7, hy + cs);
+        ctx.moveTo(hx + chevOffset - cs * 0.7, hy - cs); ctx.lineTo(hx + chevOffset, hy); ctx.lineTo(hx + chevOffset - cs * 0.7, hy + cs);
+        ctx.stroke();
+      }
+
+      // Frosted dark-glass center waist grip badge
+      ctx.shadowColor = isDraggingNow ? 'rgba(250, 204, 21, 0.75)' : 'rgba(56, 189, 248, 0.55)';
+      ctx.shadowBlur = isDraggingNow ? 14 : 9;
+      ctx.fillStyle = isDraggingNow ? 'rgba(15, 23, 42, 0.88)' : 'rgba(15, 23, 42, 0.72)';
+      ctx.beginPath();
+      ctx.arc(hx, hy, handleR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = isDraggingNow ? 2.8 : 2.2;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Crisp inner vector `↔` or `↕` double-arrow emblem
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const ar = handleR * 0.48;
+      const tip = 3.8;
+      ctx.beginPath();
+      if (bracedNow) {
+        ctx.moveTo(hx, hy - ar); ctx.lineTo(hx, hy + ar);
+        ctx.moveTo(hx - tip, hy - ar + tip); ctx.lineTo(hx, hy - ar); ctx.lineTo(hx + tip, hy - ar + tip);
+        ctx.moveTo(hx - tip, hy + ar - tip); ctx.lineTo(hx, hy + ar); ctx.lineTo(hx + tip, hy + ar - tip);
+      } else {
+        ctx.moveTo(hx - ar, hy); ctx.lineTo(hx + ar, hy);
+        ctx.moveTo(hx - ar + tip, hy - tip); ctx.lineTo(hx - ar, hy); ctx.lineTo(hx - ar + tip, hy + tip);
+        ctx.moveTo(hx + ar - tip, hy - tip); ctx.lineTo(hx + ar, hy); ctx.lineTo(hx + ar - tip, hy + tip);
+      }
+      ctx.stroke();
+
+      ctx.restore();
+    }
   }
 
   function drawLaserWall(ctx, box, z, isPreview = false) {
@@ -1748,22 +1899,10 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       ctx.fillRect(0, 0, w, h);
     }
 
-    // 6. TOP HUD: ZERO-TEXT MINIMALIST ICON + NUMERIC HUD!
+    // 6. TOP HUD: ZERO-TEXT MINIMALIST NUMERIC CAPSULE (no unused top-left button!)
     let diceBtn = null;
     let goBtn = null;
     let endlessBtn = null;
-    let skinBtn = null;
-
-    if (!isFeed && (phase === 'pose' || phase === 'sweep' || phase === 'victory')) {
-      const sk = getSkin();
-      skinBtn = { x: safe.left + 4, y: safe.top + 4, w: 38, h: 34 };
-      roundRectPath(ctx, skinBtn.x, skinBtn.y, skinBtn.w, skinBtn.h, 17);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.84)'; ctx.fill();
-      ctx.strokeStyle = 'rgba(254, 240, 138, 0.85)'; ctx.lineWidth = 1.5; ctx.stroke();
-      fillFittedText(ctx, sk.icon, skinBtn.x + skinBtn.w * 0.5, skinBtn.y + 18, 28, 18, {
-        weight: 900, color: '#FFFFFF',
-      });
-    }
 
     if (!isFeed && (phase === 'pose' || phase === 'sweep')) {
       const capW = 192;
@@ -1914,7 +2053,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       }
     }
 
-    return { w, h, box, diceBtn, goBtn, endlessBtn, skinBtn };
+    return { w, h, box, hipCenter: { x: skel.hip.x, y: skel.hip.y }, diceBtn, goBtn, endlessBtn };
   }
 
   startRun(false);
@@ -1944,6 +2083,9 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
         phase, waveIdx, waveCount: WAVES.length,
         tier: activeWave.tier || 1, tierLabel: tInfo.label, dur: activeWave.dur,
         lastPoseId, validPoses: activeWave.validPoses || [],
+        rollProfile: getRollProfile(waveIdx),
+        totalPoses: RANDOM_POSES.length,
+        hasDraggedOnce,
         skinId: getSkin().id, skinName: getSkin().name,
         score, streak, wallBraced: isWallBraced(pose),
         integrity: getIntegrityPct(), cleanWaves, closestGrazeMm,
