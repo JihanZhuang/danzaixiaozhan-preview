@@ -93,50 +93,50 @@ const TIER_META = {
 };
 
 const WAVES = [
-  // ===================== TIER 1 · 热身入门 (Stages 1–5) =====================
+  // ===================== TIER 1 (Stages 1–5) =====================
   {
-    tier: 1, name: '水平腰斩幕', hint: '上半区全封! 立刻下蹲或趴地!', dur: 3.80,
+    tier: 1, dur: 4.30, validPoses: ['crouch', 'prone', 'frog_squat', 'superman'],
     lines: [[[-1, 0.60], [1, 0.60]]],
     zones: [[[-1, 0.0], [1, 0.0], [1, 0.60], [-1, 0.60]]],
-    demoPose: { hipX: 0.0, hipY: 0.88, tilt: 0.0, hl: [-0.18, 0.86], hr: [0.18, 0.86], fl: [-0.22, 0.96], fr: [0.22, 0.96] },
+    demoPose: { hipX: 0.0, hipY: 0.88, tilt: 0.0, hl: [-0.16, 0.88], hr: [0.16, 0.88], fl: [-0.20, 0.96], fr: [0.20, 0.96] },
   },
   {
-    tier: 1, name: '贴地剃脚刀', hint: '地面全封! 抓两边玻璃墙「吸墙」悬空!', dur: 3.70,
+    tier: 1, dur: 4.20, validPoses: ['wall'],
     lines: [[[-1, 0.64], [1, 0.64]]],
     zones: [[[-1, 0.64], [1, 0.64], [1, 1.0], [-1, 1.0]]],
-    demoPose: { hipX: 0.0, hipY: 0.34, tilt: 0.0, hl: [-0.86, 0.20], hr: [0.86, 0.20], fl: [-0.86, 0.50], fr: [0.86, 0.50] },
+    demoPose: { hipX: 0.0, hipY: 0.35, tilt: 0.0, hl: [-0.86, 0.22], hr: [0.86, 0.22], fl: [-0.86, 0.46], fr: [0.86, 0.46] },
   },
   {
-    tier: 1, name: '魔鬼窄门缝', hint: '两侧封死禁贴边! 把手脚贴身缩进中缝!', dur: 3.60,
+    tier: 1, dur: 4.10, validPoses: ['pencil', 'crouch', 'frog_squat'],
     lines: [[[-0.44, 0.0], [-0.44, 1.0]], [[0.44, 0.0], [0.44, 1.0]]],
     zones: [
       [[-1, 0.0], [-0.44, 0.0], [-0.44, 1.0], [-1, 1.0]],
       [[0.44, 0.0], [1, 0.0], [1, 1.0], [0.44, 1.0]],
     ],
-    demoPose: { hipX: 0.0, hipY: 0.68, tilt: 0.0, hl: [-0.14, 0.80], hr: [0.14, 0.80], fl: [-0.14, 0.96], fr: [0.14, 0.96] },
+    demoPose: { hipX: 0.0, hipY: 0.68, tilt: 0.0, hl: [-0.12, 0.82], hr: [0.12, 0.82], fl: [-0.12, 0.96], fr: [0.12, 0.96] },
   },
   {
-    tier: 1, name: '左下狗洞门', hint: '右上全封! 把身子拽进左下狗洞缩紧!', dur: 3.50,
+    tier: 1, dur: 4.00, validPoses: ['crouch', 'frog_squat'],
     lines: [[[-1, 0.54], [1, 0.54]], [[0.08, 0.54], [0.08, 1.0]]],
     zones: [
       [[-1, 0.0], [1, 0.0], [1, 0.54], [-1, 0.54]],
       [[0.08, 0.54], [1, 0.54], [1, 1.0], [0.08, 1.0]],
     ],
-    demoPose: { hipX: -0.46, hipY: 0.88, tilt: 0.0, hl: [-0.60, 0.86], hr: [-0.30, 0.86], fl: [-0.62, 0.96], fr: [-0.26, 0.96] },
+    demoPose: { hipX: -0.46, hipY: 0.88, tilt: 0.0, hl: [-0.60, 0.88], hr: [-0.30, 0.88], fl: [-0.62, 0.96], fr: [-0.26, 0.96] },
   },
   {
-    tier: 1, name: '右下镜像狗洞', hint: '反方向! 火速横移拽进右下狗洞!', dur: 3.40,
+    tier: 1, dur: 3.90, validPoses: ['crouch', 'frog_squat'],
     lines: [[[-1, 0.54], [1, 0.54]], [[-0.08, 0.54], [-0.08, 1.0]]],
     zones: [
       [[-1, 0.0], [1, 0.0], [1, 0.54], [-1, 0.54]],
       [[-1, 0.54], [-0.08, 0.54], [-0.08, 1.0], [-1, 1.0]],
     ],
-    demoPose: { hipX: 0.46, hipY: 0.88, tilt: 0.0, hl: [0.30, 0.86], hr: [0.60, 0.86], fl: [0.26, 0.96], fr: [0.62, 0.96] },
+    demoPose: { hipX: 0.46, hipY: 0.88, tilt: 0.0, hl: [0.30, 0.88], hr: [0.60, 0.88], fl: [0.26, 0.96], fr: [0.62, 0.96] },
   },
 
-  // ===================== TIER 2 · 进阶杂技 (Stages 6–10) =====================
+  // ===================== TIER 2 (Stages 6–10) =====================
   {
-    tier: 2, name: '黑客帝国右斜缝', hint: '拽大头向右歪身! 顺着斜缝钻过去!', dur: 3.30,
+    tier: 2, dur: 3.80, validPoses: ['lean_right'],
     lines: [[[-1, 0.98], [0.14, 0.0]], [[-0.24, 1.0], [1, 0.14]]],
     zones: [
       [[-1, 0.0], [0.14, 0.0], [-1, 0.98]],
@@ -145,7 +145,7 @@ const WAVES = [
     demoPose: { hipX: -0.26, hipY: 0.74, tilt: 0.42, hl: [-0.26, 0.56], hr: [0.06, 0.54], fl: [-0.48, 0.95], fr: [-0.32, 0.95] },
   },
   {
-    tier: 2, name: '黑客帝国左斜缝', hint: '反向斜缝! 拽大头向左歪身闪避!', dur: 3.20,
+    tier: 2, dur: 3.70, validPoses: ['lean_left'],
     lines: [[[-0.14, 0.0], [1, 0.98]], [[-1, 0.14], [0.24, 1.0]]],
     zones: [
       [[-0.14, 0.0], [1, 0.0], [1, 0.98]],
@@ -154,7 +154,7 @@ const WAVES = [
     demoPose: { hipX: 0.26, hipY: 0.74, tilt: -0.42, hl: [-0.06, 0.54], hr: [0.26, 0.56], fl: [0.32, 0.95], fr: [0.48, 0.95] },
   },
   {
-    tier: 2, name: '极限劈叉跨刀', hint: '中路激光墩+两侧封边! 一字马劈叉跨过去!', dur: 3.15,
+    tier: 2, dur: 3.60, validPoses: ['split'],
     lines: [
       [[-1, 0.24], [1, 0.24]],
       [[-0.20, 0.75], [0.20, 0.75]],
@@ -167,46 +167,46 @@ const WAVES = [
       [[-1, 0.24], [-0.80, 0.24], [-0.80, 1.0], [-1, 1.0]],
       [[0.80, 0.24], [1, 0.24], [1, 1.0], [0.80, 1.0]],
     ],
-    demoPose: { hipX: 0.0, hipY: 0.62, tilt: 0.0, hl: [-0.42, 0.50], hr: [0.42, 0.50], fl: [-0.60, 0.95], fr: [0.60, 0.95] },
+    demoPose: { hipX: 0.0, hipY: 0.64, tilt: 0.0, hl: [-0.40, 0.54], hr: [0.40, 0.54], fl: [-0.62, 0.95], fr: [0.62, 0.95] },
   },
   {
-    tier: 2, name: '贴地邮筒扁缝', hint: '蹲着也会削头! 立刻「趴地」贴地板爬!', dur: 3.10,
+    tier: 2, dur: 3.55, validPoses: ['prone', 'superman'],
     lines: [[[-1, 0.74], [1, 0.74]]],
     zones: [[[-1, 0.0], [1, 0.0], [1, 0.74], [-1, 0.74]]],
-    demoPose: { hipX: -0.14, hipY: 0.91, tilt: 1.44, hl: [0.26, 0.94], hr: [0.44, 0.95], fl: [-0.64, 0.94], fr: [-0.48, 0.96] },
+    demoPose: { hipX: -0.14, hipY: 0.91, tilt: 1.44, hl: [0.26, 0.94], hr: [0.44, 0.95], fl: [-0.62, 0.94], fr: [-0.46, 0.96] },
   },
   {
-    tier: 2, name: '双刃 X 绞肉机', hint: '上左右全封! 缩进底部正中三角区!', dur: 3.00,
+    tier: 2, dur: 3.45, validPoses: ['crouch', 'frog_squat'],
     lines: [[[-1, 0.0], [1, 1.0]], [[1, 0.0], [-1, 1.0]]],
     zones: [
       [[-1, 0.0], [1, 0.0], [0.0, 0.50]],
       [[-1, 0.0], [0.0, 0.50], [-1, 1.0]],
       [[1, 0.0], [1, 1.0], [0.0, 0.50]],
     ],
-    demoPose: { hipX: 0.0, hipY: 0.88, tilt: 0.0, hl: [-0.16, 0.88], hr: [0.16, 0.88], fl: [-0.24, 0.96], fr: [0.24, 0.96] },
+    demoPose: { hipX: 0.0, hipY: 0.88, tilt: 0.0, hl: [-0.16, 0.88], hr: [0.16, 0.88], fl: [-0.22, 0.96], fr: [0.22, 0.96] },
   },
 
-  // ===================== TIER 3 · 高危特工 (Stages 11–15) =====================
+  // ===================== TIER 3 (Stages 11–15) =====================
   {
-    tier: 3, name: '高空天窗吸墙', hint: '上下双重封锁! 吸墙悬停在空中狭缝!', dur: 2.95,
+    tier: 3, dur: 3.35, validPoses: ['wall'],
     lines: [[[-1, 0.12], [1, 0.12]], [[-1, 0.58], [1, 0.58]]],
     zones: [
       [[-1, 0.0], [1, 0.0], [1, 0.12], [-1, 0.12]],
       [[-1, 0.58], [1, 0.58], [1, 1.0], [-1, 1.0]],
     ],
-    demoPose: { hipX: 0.0, hipY: 0.36, tilt: 0.0, hl: [-0.86, 0.22], hr: [0.86, 0.22], fl: [-0.86, 0.48], fr: [0.86, 0.48] },
+    demoPose: { hipX: 0.0, hipY: 0.35, tilt: 0.0, hl: [-0.86, 0.22], hr: [0.86, 0.22], fl: [-0.86, 0.46], fr: [0.86, 0.46] },
   },
   {
-    tier: 3, name: '尖顶金字塔缝', hint: '两侧斜幕压顶! 居中下蹲收紧双臂!', dur: 2.90,
+    tier: 3, dur: 3.28, validPoses: ['crouch', 'frog_squat'],
     lines: [[[-0.74, 1.0], [0.0, 0.24]], [[0.0, 0.24], [0.74, 1.0]]],
     zones: [
       [[-1, 0.0], [0.0, 0.0], [0.0, 0.24], [-0.74, 1.0], [-1, 1.0]],
       [[0.0, 0.0], [1, 0.0], [1, 1.0], [0.74, 1.0], [0.0, 0.24]],
     ],
-    demoPose: { hipX: 0.0, hipY: 0.88, tilt: 0.0, hl: [-0.16, 0.88], hr: [0.16, 0.88], fl: [-0.22, 0.96], fr: [0.22, 0.96] },
+    demoPose: { hipX: 0.0, hipY: 0.88, tilt: 0.0, hl: [-0.16, 0.88], hr: [0.16, 0.88], fl: [-0.20, 0.96], fr: [0.20, 0.96] },
   },
   {
-    tier: 3, name: '左偏激光墩劈叉', hint: '非对称偏心墩! 先向左拽身再劈叉跨墩!', dur: 2.85,
+    tier: 3, dur: 3.20, validPoses: ['split'],
     lines: [
       [[-1, 0.24], [1, 0.24]],
       [[-0.38, 0.76], [-0.06, 0.76]],
@@ -219,10 +219,10 @@ const WAVES = [
       [[-1, 0.24], [-0.88, 0.24], [-0.88, 1.0], [-1, 1.0]],
       [[0.76, 0.24], [1, 0.24], [1, 1.0], [0.76, 1.0]],
     ],
-    demoPose: { hipX: -0.22, hipY: 0.64, tilt: 0.0, hl: [-0.58, 0.52], hr: [0.16, 0.52], fl: [-0.74, 0.95], fr: [0.34, 0.95] },
+    demoPose: { hipX: -0.22, hipY: 0.64, tilt: 0.0, hl: [-0.62, 0.54], hr: [0.18, 0.54], fl: [-0.80, 0.95], fr: [0.36, 0.95] },
   },
   {
-    tier: 3, name: '一线天深井缝', hint: '超窄垂直深井! 双手双脚严格夹紧躯干!', dur: 2.78,
+    tier: 3, dur: 3.12, validPoses: ['pencil'],
     lines: [[[-0.35, 0.0], [-0.35, 1.0]], [[0.35, 0.0], [0.35, 1.0]]],
     zones: [
       [[-1, 0.0], [-0.35, 0.0], [-0.35, 1.0], [-1, 1.0]],
@@ -231,27 +231,27 @@ const WAVES = [
     demoPose: { hipX: 0.0, hipY: 0.68, tilt: 0.0, hl: [-0.12, 0.82], hr: [0.12, 0.82], fl: [-0.12, 0.96], fr: [0.12, 0.96] },
   },
   {
-    tier: 3, name: '双夹击高空吊桥', hint: '极窄空中通道! 吸墙后把双脚再往上提!', dur: 2.70,
+    tier: 3, dur: 3.05, validPoses: ['wall'],
     lines: [[[-1, 0.16], [1, 0.16]], [[-1, 0.54], [1, 0.54]]],
     zones: [
       [[-1, 0.0], [1, 0.0], [1, 0.16], [-1, 0.16]],
       [[-1, 0.54], [1, 0.54], [1, 1.0], [-1, 1.0]],
     ],
-    demoPose: { hipX: 0.0, hipY: 0.36, tilt: 0.0, hl: [-0.86, 0.24], hr: [0.86, 0.24], fl: [-0.86, 0.45], fr: [0.86, 0.45] },
+    demoPose: { hipX: 0.0, hipY: 0.35, tilt: 0.0, hl: [-0.86, 0.22], hr: [0.86, 0.22], fl: [-0.86, 0.46], fr: [0.86, 0.46] },
   },
 
-  // ===================== TIER 4 · 生化地狱 (Stages 16–20) =====================
+  // ===================== TIER 4 (Stages 16–20) =====================
   {
-    tier: 4, name: '极窄右斜一线天', hint: '地狱斜缝变窄加速! 精准斜倾贴缝穿行!', dur: 2.65,
+    tier: 4, dur: 2.98, validPoses: ['lean_right'],
     lines: [[[-1, 0.98], [0.06, 0.0]], [[-0.32, 1.0], [1, 0.06]]],
     zones: [
       [[-1, 0.0], [0.06, 0.0], [-1, 0.98]],
       [[1, 0.06], [1, 1.0], [-0.32, 1.0]],
     ],
-    demoPose: { hipX: -0.32, hipY: 0.74, tilt: 0.44, hl: [-0.30, 0.58], hr: [0.00, 0.56], fl: [-0.52, 0.95], fr: [-0.38, 0.95] },
+    demoPose: { hipX: -0.32, hipY: 0.74, tilt: 0.43, hl: [-0.32, 0.56], hr: [0.00, 0.54], fl: [-0.54, 0.95], fr: [-0.38, 0.95] },
   },
   {
-    tier: 4, name: '左下极限微狗洞', hint: '左墙也通电了! 精准塞进左下小格别碰边!', dur: 2.58,
+    tier: 4, dur: 2.90, validPoses: ['crouch', 'frog_squat'],
     lines: [
       [[-1, 0.58], [1, 0.58]],
       [[-0.86, 0.58], [-0.86, 1.0]],
@@ -262,10 +262,10 @@ const WAVES = [
       [[-1, 0.58], [-0.86, 0.58], [-0.86, 1.0], [-1, 1.0]],
       [[-0.02, 0.58], [1, 0.58], [1, 1.0], [-0.02, 1.0]],
     ],
-    demoPose: { hipX: -0.44, hipY: 0.88, tilt: 0.0, hl: [-0.54, 0.92], hr: [-0.34, 0.92], fl: [-0.58, 0.96], fr: [-0.30, 0.96] },
+    demoPose: { hipX: -0.44, hipY: 0.87, tilt: 0.0, hl: [-0.58, 0.90], hr: [-0.30, 0.90], fl: [-0.60, 0.96], fr: [-0.28, 0.96] },
   },
   {
-    tier: 4, name: '压顶宽墩劈叉狱', hint: '顶棚压低+宽激光墩! 低重心精准劈叉!', dur: 2.50,
+    tier: 4, dur: 2.84, validPoses: ['split'],
     lines: [
       [[-1, 0.36], [1, 0.36]],
       [[-0.22, 0.75], [0.22, 0.75]],
@@ -278,10 +278,10 @@ const WAVES = [
       [[-1, 0.36], [-0.82, 0.36], [-0.82, 1.0], [-1, 1.0]],
       [[0.82, 0.36], [1, 0.36], [1, 1.0], [0.82, 1.0]],
     ],
-    demoPose: { hipX: 0.0, hipY: 0.64, tilt: 0.0, hl: [-0.38, 0.56], hr: [0.38, 0.56], fl: [-0.64, 0.95], fr: [0.64, 0.95] },
+    demoPose: { hipX: 0.0, hipY: 0.64, tilt: 0.0, hl: [-0.40, 0.54], hr: [0.40, 0.54], fl: [-0.62, 0.95], fr: [0.62, 0.95] },
   },
   {
-    tier: 4, name: '刀锋俯卧绝境缝', hint: '极低顶幕+两边通电! 趴平并把四肢收进中区!', dur: 2.42,
+    tier: 4, dur: 2.76, validPoses: ['prone', 'superman'],
     lines: [
       [[-1, 0.76], [1, 0.76]],
       [[-0.78, 0.76], [-0.78, 1.0]],
@@ -295,7 +295,7 @@ const WAVES = [
     demoPose: { hipX: -0.14, hipY: 0.91, tilt: 1.44, hl: [0.26, 0.94], hr: [0.44, 0.95], fl: [-0.62, 0.94], fr: [-0.46, 0.96] },
   },
   {
-    tier: 4, name: '终极生化死亡网格!!', hint: '最终关!! 8格全封·缩进正中唯一单格!', dur: 2.35,
+    tier: 4, dur: 2.70, validPoses: ['crouch', 'frog_squat'],
     lines: [
       [[-0.43, 0.0], [-0.43, 1.0]],
       [[0.43, 0.0], [0.43, 1.0]],
@@ -311,33 +311,20 @@ const WAVES = [
   },
 ];
 
-// 4 Physical Starter Stances (starting shapes only — mid/late waves still demand real manual sculpting!)
-const QUICK_POSES = [
-  {
-    id: 'crouch',
-    label: '缩蹲',
-    icon: '🧎',
-    pose: { hipX: 0.0, hipY: 0.88, tilt: 0.0, hl: [-0.18, 0.88], hr: [0.18, 0.88], fl: [-0.22, 0.96], fr: [0.22, 0.96] },
-  },
-  {
-    id: 'prone',
-    label: '趴地',
-    icon: '🪱',
-    pose: { hipX: -0.14, hipY: 0.91, tilt: 1.44, hl: [0.26, 0.94], hr: [0.44, 0.95], fl: [-0.62, 0.94], fr: [-0.46, 0.96] },
-  },
-  {
-    id: 'split',
-    label: '劈叉',
-    icon: '🤸',
-    pose: { hipX: 0.0, hipY: 0.62, tilt: 0.0, hl: [-0.42, 0.50], hr: [0.42, 0.50], fl: [-0.60, 0.95], fr: [0.60, 0.95] },
-  },
-  {
-    id: 'wall',
-    label: '吸墙',
-    icon: '🕷️',
-    // Real Spider-Man wall brace: BOTH hands & feet firmly suction-gripped to glass walls (`|x| >= 0.84`)!
-    pose: { hipX: 0.0, hipY: 0.34, tilt: 0.0, hl: [-0.86, 0.20], hr: [0.86, 0.20], fl: [-0.86, 0.50], fr: [0.86, 0.50] },
-  },
+// 12 Hilarious Rubber-Hose Action Poses rolled on every single tap! (relative offsets around `hipX`, except `wall` which braces both glass walls!)
+const RANDOM_POSES = [
+  { id: 'crouch',     anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.86, tilt: 0.0,   hl: [-0.14, 0.90], hr: [0.14, 0.90], fl: [-0.16, 0.96], fr: [0.16, 0.96] } },
+  { id: 'prone',      anchorCenter: false, pose: { hipX: -0.14, hipY: 0.91, tilt: 1.44,  hl: [0.40, 0.94],  hr: [0.58, 0.95], fl: [-0.48, 0.94], fr: [-0.32, 0.96] } },
+  { id: 'wall',       anchorCenter: true,  pose: { hipX: 0.0,   hipY: 0.35, tilt: 0.0,   hl: [-0.86, 0.22], hr: [0.86, 0.22], fl: [-0.86, 0.46], fr: [0.86, 0.46] } },
+  { id: 'split',      anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.64, tilt: 0.0,   hl: [-0.40, 0.54], hr: [0.40, 0.54], fl: [-0.62, 0.95], fr: [0.62, 0.95] } },
+  { id: 'lean_right', anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.74, tilt: 0.43,  hl: [0.00, 0.56],  hr: [0.32, 0.54], fl: [-0.22, 0.95], fr: [-0.06, 0.95] } },
+  { id: 'lean_left',  anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.74, tilt: -0.43, hl: [-0.32, 0.54], hr: [0.00, 0.56], fl: [0.06, 0.95],  fr: [0.22, 0.95] } },
+  { id: 'pencil',     anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.68, tilt: 0.0,   hl: [-0.12, 0.82], hr: [0.12, 0.82], fl: [-0.12, 0.96], fr: [0.12, 0.96] } },
+  { id: 'frog_squat', anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.87, tilt: 0.0,   hl: [-0.15, 0.90], hr: [0.15, 0.90], fl: [-0.18, 0.96], fr: [0.18, 0.96] } },
+  { id: 'superman',   anchorCenter: false, pose: { hipX: 0.14,  hipY: 0.91, tilt: -1.44, hl: [-0.58, 0.95], hr: [-0.40, 0.94], fl: [0.32, 0.96], fr: [0.48, 0.94] } },
+  { id: 'starfish',   anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.66, tilt: 0.0,   hl: [-0.66, 0.36], hr: [0.66, 0.36], fl: [-0.50, 0.95], fr: [0.50, 0.95] } },
+  { id: 'crane_kick', anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.66, tilt: 0.14,  hl: [-0.56, 0.44], hr: [0.56, 0.38], fl: [-0.14, 0.96], fr: [0.42, 0.68] } },
+  { id: 'yoga_tuck',  anchorCenter: false, pose: { hipX: 0.0,   hipY: 0.82, tilt: -0.88, hl: [-0.36, 0.72], hr: [-0.16, 0.86], fl: [0.22, 0.94], fr: [0.42, 0.84] } },
 ];
 
 // 4 Switchable Hilarious Abstract Ragdoll Skins contrasting with the serious Bio-Lab Laser Corridor!
@@ -417,15 +404,10 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
   let activeWave = WAVES[0];
 
   function getSkin() { return ABSTRACT_SKINS[skinIdx % ABSTRACT_SKINS.length]; }
-  function showSpeech(text, dur = 1.4) {
-    speechBubble.text = text;
-    speechBubble.timer = dur;
-  }
+  function showSpeech() {}
   function cycleSkin() {
     skinIdx = (skinIdx + 1) % ABSTRACT_SKINS.length;
     if (!isFeed) audio.play('base:click', 0.62, 1.24);
-    const sk = getSkin();
-    showSpeech(`换装：${sk.name}登场!`, 1.2);
   }
 
   // Ragdoll pose in normalized corridor space (smoothly lerped from target pose!)
@@ -472,15 +454,18 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     return leftGrip && rightGrip;
   }
 
+  let lastPoseId = 'stand';
+  let tapsSinceValid = 0;
+  let diceSpin = 0;
+  let pointerStart = null;
+
   function buildWave(idx) {
     if (idx < WAVES.length) return WAVES[idx];
-    // Endless hell mode cycles Tier 3–4 stages with accelerating countdowns down to 1.85s!
     const pick = WAVES[10 + ((idx * 3 + 1) % 10)];
     return {
       tier: 4,
-      name: `无尽地狱 #${idx + 1}`,
-      hint: pick.hint,
-      dur: Math.max(1.85, 2.30 - (idx - WAVES.length) * 0.06),
+      dur: Math.max(2.10, 2.65 - (idx - WAVES.length) * 0.06),
+      validPoses: pick.validPoses,
       lines: pick.lines,
       zones: pick.zones,
       demoPose: pick.demoPose,
@@ -496,6 +481,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     waveDur = isFeed ? 1.95 : activeWave.dur;
     waveTimer = waveDur;
     sweepChecked = false;
+    tapsSinceValid = 0;
     if (!isFeed) audio.play('laser_charge', 0.56, 0.94 + Math.min(0.32, idx * 0.016));
   }
 
@@ -505,6 +491,10 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     limbsAlive.legL = true; limbsAlive.legR = true;
     clonePoseTo(STAND_POSE, pose);
     clonePoseTo(STAND_POSE, targetPose);
+    lastPoseId = 'stand';
+    tapsSinceValid = 0;
+    diceSpin = 0;
+    pointerStart = null;
     activeDragHandle = null;
     detachedLimbs.length = 0;
     sparks.length = 0;
@@ -525,26 +515,48 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     if (!isFeed) syncBgm(true);
   }
 
-  function applyQuickPose(presetId) {
+  function applyPoseById(poseId, keepCurrentX = true) {
     if (phase !== 'pose') return;
-    const mappedId = presetId === 'tuck' ? 'crouch' : presetId;
-    const found = QUICK_POSES.find((p) => p.id === mappedId);
+    const mappedId = poseId === 'tuck' ? 'crouch' : poseId;
+    const found = RANDOM_POSES.find((p) => p.id === mappedId);
     if (!found) return;
-    clonePoseTo(found.pose, targetPose);
-    if (mappedId === 'crouch') {
-      const shiftX = clamp(pose.hipX, -0.56, 0.56);
-      targetPose.hipX = shiftX;
-      targetPose.hl[0] = clamp(found.pose.hl[0] + shiftX, -0.92, 0.92);
-      targetPose.hr[0] = clamp(found.pose.hr[0] + shiftX, -0.92, 0.92);
-      targetPose.fl[0] = clamp(found.pose.fl[0] + shiftX, -0.92, 0.92);
-      targetPose.fr[0] = clamp(found.pose.fr[0] + shiftX, -0.92, 0.92);
-      if (!isFeed) audio.play('base:click', 0.55, 1.15);
-    } else if (mappedId === 'wall') {
-      if (!isFeed) audio.play('wall_grip', 0.85, 1.0);
-      showSpeech('吸墙大法好!!', 1.1);
-    } else {
-      if (!isFeed) audio.play('base:click', 0.55, 1.18);
+    lastPoseId = found.id;
+    const base = found.pose;
+    const shiftX = (!found.anchorCenter && keepCurrentX) ? clamp(targetPose.hipX, -0.62, 0.62) : 0;
+    targetPose.hipX = clamp(base.hipX + shiftX, -0.68, 0.68);
+    targetPose.hipY = base.hipY;
+    targetPose.tilt = base.tilt;
+    const actShift = targetPose.hipX - base.hipX;
+    targetPose.hl = [clamp(base.hl[0] + actShift, -0.94, 0.94), base.hl[1]];
+    targetPose.hr = [clamp(base.hr[0] + actShift, -0.94, 0.94), base.hr[1]];
+    targetPose.fl = [clamp(base.fl[0] + actShift, -0.94, 0.94), base.fl[1]];
+    targetPose.fr = [clamp(base.fr[0] + actShift, -0.94, 0.94), base.fr[1]];
+    diceSpin = 1.0;
+
+    if (!isFeed) {
+      if (found.id === 'wall') audio.play('wall_grip', 0.85, 1.0);
+      else audio.play('base:click', 0.62, 0.94 + Math.random() * 0.42);
     }
+  }
+
+  function rollRandomPose() {
+    if (phase !== 'pose') return null;
+    const valid = activeWave.validPoses || ['crouch'];
+    let pool = RANDOM_POSES.filter((p) => p.id !== lastPoseId);
+    // Fair chaos: guarantee at least one viable pose for this stage appears within 3 taps!
+    if (tapsSinceValid >= 2) {
+      const validPool = pool.filter((p) => valid.includes(p.id));
+      if (validPool.length > 0) pool = validPool;
+    }
+    const picked = pool[Math.floor(Math.random() * pool.length)] || RANDOM_POSES[0];
+    if (valid.includes(picked.id)) tapsSinceValid = 0;
+    else tapsSinceValid++;
+    applyPoseById(picked.id, true);
+    return picked.id;
+  }
+
+  function applyQuickPose(presetId) {
+    applyPoseById(presetId, true);
   }
 
   function triggerInstantSweep() {
@@ -773,12 +785,11 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       alertFlash = 0.85;
       if (!isFeed) audio.play('limb_slice', 0.90, 1.05);
       juice.punch(10, 1, 0, 0.02);
-      showSpeech('手脚飞了问题不大!', 1.5);
       callouts.length = 0;
       callouts.push({
         x: layout.box.cx, y: layout.box.top + 42,
-        text: `${lostNames.join('+')}飞了! 贴创可贴继续闯 (${getIntegrityPct()}%)`,
-        color: '#FCA5A5', life: 1.25, maxLife: 1.25,
+        text: `-${lostNames.length * 15}%`,
+        color: '#FCA5A5', life: 0.95, maxLife: 0.95,
       });
     } else {
       // 100% CLEAN DODGE -> SPEED BONUS + MATRIX BULLET-TIME EXTREME GRAZE!!
@@ -796,22 +807,17 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
         grazeFlash = 0.85;
         if (!isFeed) audio.play('bullet_graze', 0.92, 1.0);
         juice.punch(8.5, 0, 1, 0);
-        showSpeech('就差几毫米!! 吓死我了!', 1.4);
       } else {
         if (!isFeed) audio.play('graze_ting', 0.86, 1.0 + Math.min(0.4, cleanWaves * 0.04));
         juice.punch(4.5, 0, 1, 0);
-        showSpeech(streak >= 3 ? `${streak}连丝滑! 就这?` : '丝滑拿捏~', 1.15);
       }
 
-      const txt = isExtremeGraze
-        ? `🔥 极限贴线 ${ev.clearMm}mm!! +${wavePts}`
-        : `丝滑躲过! +${wavePts}分 (${ev.clearMm}mm)`;
       callouts.length = 0;
       callouts.push({
         x: layout.box.cx, y: layout.box.top + 42,
-        text: txt,
+        text: isExtremeGraze ? `⚡ ${ev.clearMm}mm · +${wavePts}` : `+${wavePts}`,
         color: isExtremeGraze ? '#FEF08A' : '#34D399',
-        life: 1.15, maxLife: 1.15,
+        life: 0.95, maxLife: 0.95,
       });
       for (let k = 0; k < (isExtremeGraze ? 28 : 16); k++) {
         const a = Math.random() * Math.PI * 2;
@@ -821,7 +827,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     }
   }
 
-  // Pointer Interaction: Swap Skin, Grab ANY joint handle, drag body (with real gravity!), or tap Stances / Instant Pass!
+  // Ultra-Simple Interaction: Tap anywhere (or 🎲) = Random Hilarious Pose; Drag anywhere = Slide Position; Tap ⚡ = Instant Pass!
   function onPointerDown(pt, layout) {
     audio.unlock();
     if (!isFeed && (phase === 'pose' || phase === 'sweep')) syncBgm(true);
@@ -854,78 +860,68 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
 
     if (phase !== 'pose' || !layout) return false;
 
-    if (layout.quickBtns) {
-      for (const qb of layout.quickBtns) {
-        if (pt.x >= qb.x && pt.x <= qb.x + qb.w && pt.y >= qb.y && pt.y <= qb.y + qb.h) {
-          applyQuickPose(qb.id);
-          return true;
-        }
+    if (layout.diceBtn) {
+      const b = layout.diceBtn;
+      if (Math.hypot(pt.x - b.cx, pt.y - b.cy) <= b.r + 8) {
+        rollRandomPose();
+        return true;
       }
     }
     if (layout.goBtn) {
       const b = layout.goBtn;
-      if (pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h) {
+      if (Math.hypot(pt.x - b.cx, pt.y - b.cy) <= b.r + 8) {
         triggerInstantSweep();
         return true;
       }
     }
 
-    const skel = computeSkeleton(layout.box);
-    const handles = [
-      { id: 'head', x: skel.head.x, y: skel.head.y, alive: true },
-      { id: 'hl', x: skel.armL.ex, y: skel.armL.ey, alive: limbsAlive.armL },
-      { id: 'hr', x: skel.armR.ex, y: skel.armR.ey, alive: limbsAlive.armR },
-      { id: 'fl', x: skel.legL.ex, y: skel.legL.ey, alive: limbsAlive.legL },
-      { id: 'fr', x: skel.legR.ex, y: skel.legR.ey, alive: limbsAlive.legR },
-      { id: 'body', x: skel.hip.x, y: skel.hip.y, alive: true },
-    ];
-    let best = null, bestD = 44;
-    for (const hd of handles) {
-      if (!hd.alive) continue;
-      const d = Math.hypot(pt.x - hd.x, pt.y - hd.y);
-      if (d < bestD) { bestD = d; best = hd.id; }
-    }
-    activeDragHandle = best || 'body';
+    pointerStart = { x: pt.x, y: pt.y, moved: false };
+    activeDragHandle = 'body';
     dragPrev = { x: pt.x, y: pt.y };
     return true;
   }
 
   function onPointerMove(pt, layout) {
     if (!activeDragHandle || phase !== 'pose' || !layout || !layout.box) return;
+    if (pointerStart && !pointerStart.moved && Math.hypot(pt.x - pointerStart.x, pt.y - pointerStart.y) >= 8) {
+      pointerStart.moved = true;
+    }
+    if (pointerStart && !pointerStart.moved) return;
+
     const box = layout.box;
     const n = screenToNorm(pt.x, pt.y, box);
+    const prevN = screenToNorm(dragPrev.x, dragPrev.y, box);
+    const dx = n.nx - prevN.nx;
+    const dy = n.ny - prevN.ny;
+    const braced = isWallBraced(targetPose);
 
-    if (activeDragHandle === 'body') {
-      const prevN = screenToNorm(dragPrev.x, dragPrev.y, box);
-      const dx = n.nx - prevN.nx;
-      const dy = n.ny - prevN.ny;
-      const braced = isWallBraced(targetPose);
-      // Real physics! Without gripping BOTH walls, cannot levitate above standing height (ny >= 0.62)!
-      const minHipY = braced ? 0.22 : 0.62;
-      if (!braced && targetPose.hipY + dy < 0.60) {
-        showSpeech('不会飞! 先抓两边墙!', 1.0);
-      }
-      const nextHipX = clamp(targetPose.hipX + dx, -0.68, 0.68);
-      const nextHipY = clamp(targetPose.hipY + dy, minHipY, 0.94);
-      const actDx = nextHipX - targetPose.hipX;
+    if (braced) {
+      // Wall-braced: hands/feet stay locked onto left & right glass walls while player slides up/down!
+      const nextHipY = clamp(targetPose.hipY + dy, 0.24, 0.50);
       const actDy = nextHipY - targetPose.hipY;
-      targetPose.hipX = nextHipX;
       targetPose.hipY = nextHipY;
-      targetPose.hl = [clamp(targetPose.hl[0] + actDx, -0.94, 0.94), clamp(targetPose.hl[1] + actDy, 0.08, 0.98)];
-      targetPose.hr = [clamp(targetPose.hr[0] + actDx, -0.94, 0.94), clamp(targetPose.hr[1] + actDy, 0.08, 0.98)];
-      targetPose.fl = [clamp(targetPose.fl[0] + actDx, -0.94, 0.94), clamp(targetPose.fl[1] + actDy, 0.14, 0.98)];
-      targetPose.fr = [clamp(targetPose.fr[0] + actDx, -0.94, 0.94), clamp(targetPose.fr[1] + actDy, 0.14, 0.98)];
-      dragPrev = { x: pt.x, y: pt.y };
-    } else if (activeDragHandle === 'head') {
-      const hip = normToScreen(targetPose.hipX, targetPose.hipY, box, 1.0);
-      const ang = Math.atan2(pt.x - hip.x, -(pt.y - hip.y));
-      targetPose.tilt = clamp(ang, -1.50, 1.50);
+      targetPose.hl = [targetPose.hl[0], clamp(targetPose.hl[1] + actDy, 0.12, 0.44)];
+      targetPose.hr = [targetPose.hr[0], clamp(targetPose.hr[1] + actDy, 0.12, 0.44)];
+      targetPose.fl = [targetPose.fl[0], clamp(targetPose.fl[1] + actDy, 0.34, 0.62)];
+      targetPose.fr = [targetPose.fr[0], clamp(targetPose.fr[1] + actDy, 0.34, 0.62)];
     } else {
-      targetPose[activeDragHandle] = [clamp(n.nx, -0.94, 0.94), clamp(n.ny, 0.08, 0.98)];
+      // Grounded pose: smooth horizontal corridor slide (real gravity prevents floating upward!)
+      const nextHipX = clamp(targetPose.hipX + dx, -0.68, 0.68);
+      const actDx = nextHipX - targetPose.hipX;
+      targetPose.hipX = nextHipX;
+      targetPose.hl = [clamp(targetPose.hl[0] + actDx, -0.94, 0.94), targetPose.hl[1]];
+      targetPose.hr = [clamp(targetPose.hr[0] + actDx, -0.94, 0.94), targetPose.hr[1]];
+      targetPose.fl = [clamp(targetPose.fl[0] + actDx, -0.94, 0.94), targetPose.fl[1]];
+      targetPose.fr = [clamp(targetPose.fr[0] + actDx, -0.94, 0.94), targetPose.fr[1]];
     }
+    dragPrev = { x: pt.x, y: pt.y };
   }
 
   function onPointerUp() {
+    if (pointerStart && !pointerStart.moved && phase === 'pose') {
+      rollRandomPose();
+    }
+    pointerStart = null;
     activeDragHandle = null;
     dragPrev = null;
   }
@@ -942,13 +938,12 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     if (flashAlpha > 0) flashAlpha = Math.max(0, flashAlpha - rawStep * 3.2);
     if (alertFlash > 0) alertFlash = Math.max(0, alertFlash - rawStep * 2.5);
     if (grazeFlash > 0) grazeFlash = Math.max(0, grazeFlash - rawStep * 2.6);
-    if (speechBubble.timer > 0) speechBubble.timer = Math.max(0, speechBubble.timer - rawStep);
+    if (diceSpin > 0) diceSpin = Math.max(0, diceSpin - rawStep * 4.5);
 
     // REAL GRAVITY: If NOT wall-braced, smoothly pull airborne ragdoll down to grounded height!
     const braced = isWallBraced(targetPose);
     if (braced && !wasWallBraced && phase === 'pose' && !isFeed) {
       audio.play('wall_grip', 0.78, 1.05);
-      showSpeech('⚡ 吸墙稳住了!', 1.0);
     }
     wasWallBraced = braced;
 
@@ -962,7 +957,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     }
 
     // Silky springy interpolation toward target pose
-    const k = Math.min(1, step * 18.0);
+    const k = Math.min(1, step * 20.0);
     pose.hipX = lerp(pose.hipX, targetPose.hipX, k);
     pose.hipY = lerp(pose.hipY, targetPose.hipY, k);
     pose.tilt = lerp(pose.tilt, targetPose.tilt, k);
@@ -971,7 +966,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     pose.fl[0] = lerp(pose.fl[0], targetPose.fl[0], k); pose.fl[1] = lerp(pose.fl[1], targetPose.fl[1], k);
     pose.fr[0] = lerp(pose.fr[0], targetPose.fr[0], k); pose.fr[1] = lerp(pose.fr[1], targetPose.fr[1], k);
 
-    // Feed auto-demo: showcases crazy Matrix diagonal lean, wall-grip, narrow squeeze, doggy door!
+    // Feed auto-demo: showcases rapid funny random poses snapping into each wave's gap!
     if (isFeed && phase === 'pose') {
       if (phaseT > 0.30 && phaseT < 0.45 && activeWave.demoPose) {
         clonePoseTo(activeWave.demoPose, targetPose);
@@ -1011,22 +1006,18 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
           audio.play('door_escape', 0.92, 1.0);
           juice.punch(9, 0, 1, 0);
         } else {
-          // Every 5 stages milestone (Stages 5, 10, 15): Bio-Serum heals severed limbs & announces tier upgrade!
+          // Every 5 stages milestone (Stages 5, 10, 15): Bio-Serum restores severed limbs!
           if (!endlessMode && (next === 5 || next === 10 || next === 15)) {
             const missing = !limbsAlive.armL || !limbsAlive.armR || !limbsAlive.legL || !limbsAlive.legR;
             limbsAlive.armL = true; limbsAlive.armR = true;
             limbsAlive.legL = true; limbsAlive.legR = true;
-            const nextTier = TIER_META[Math.floor(next / 5) + 1] || TIER_META[4];
             if (missing) {
-              showSpeech('🧬 血清修复! 手脚长回来了!', 1.8);
               callouts.push({
                 x: layout && layout.box ? layout.box.cx : 195,
                 y: layout && layout.box ? layout.box.top + 66 : 185,
-                text: `🧬 进入【${nextTier.label}】区 · 断肢已血清修复!`,
-                color: '#6EE7B7', life: 1.7, maxLife: 1.7,
+                text: '🧬 100%',
+                color: '#6EE7B7', life: 1.3, maxLife: 1.3,
               });
-            } else {
-              showSpeech(`进入【${nextTier.label}】区! 提速了!`, 1.5);
             }
           }
           startWave(next);
@@ -1510,32 +1501,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       }
     }
 
-    // 6. Sleek Understated Drag Handles on hands/feet/waist (never cover the hilarious meme face unless grabbing head!)
-    if (phase === 'pose' && !isFeed) {
-      const rings = [
-        { id: 'head', x: skel.head.x, y: skel.head.y, ok: activeDragHandle === 'head' },
-        { id: 'body', x: skel.hip.x, y: skel.hip.y, ok: activeDragHandle === 'body' },
-        { id: 'hl', x: skel.armL.ex, y: skel.armL.ey, ok: limbsAlive.armL },
-        { id: 'hr', x: skel.armR.ex, y: skel.armR.ey, ok: limbsAlive.armR },
-        { id: 'fl', x: skel.legL.ex, y: skel.legL.ey, ok: limbsAlive.legL },
-        { id: 'fr', x: skel.legR.ex, y: skel.legR.ey, ok: limbsAlive.legR },
-      ];
-      const pulse = 1 + Math.sin(t * 6.0) * 0.10;
-      for (const rg of rings) {
-        if (!rg.ok) continue;
-        const active = activeDragHandle === rg.id;
-        ctx.save();
-        ctx.strokeStyle = active ? '#FEF08A' : (isAllSafe ? 'rgba(16, 185, 129, 0.55)' : 'rgba(56, 189, 248, 0.62)');
-        ctx.fillStyle = active ? 'rgba(254, 240, 138, 0.32)' : 'rgba(56, 189, 248, 0.08)';
-        ctx.lineWidth = active ? 2.5 : 1.4;
-        ctx.beginPath();
-        ctx.arc(rg.x, rg.y, (active ? 15 : 8.5) * pulse, 0, Math.PI * 2);
-        ctx.fill(); ctx.stroke();
-        ctx.restore();
-      }
-    }
-
-    // Crisp Compact Crimson Danger Crosshairs on laser-limb intersections (skip overlapping the center of the meme face!)
+    // 6. Crisp Compact Crimson Danger Crosshairs on laser-limb intersections (skip overlapping the center of the meme face!)
     if (phase === 'pose' && ev.hitPts.length > 0) {
       const p = 0.72 + Math.sin(t * 20) * 0.28;
       for (const hp of ev.hitPts) {
@@ -1551,39 +1517,6 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
         ctx.stroke();
         ctx.restore();
       }
-    }
-
-    // 7. Hilarious Live Comic Speech Bubble beside the giant meme head!
-    const liveSpeech = !isFeed
-      ? (speechBubble.timer > 0
-        ? speechBubble.text
-        : (phase === 'pose' && ev.anyHit && Math.abs(pose.hipX) > 0.42 ? '贴边也有红幕! 救命!' : ''))
-      : '';
-    if (liveSpeech && box) {
-      const bw = Math.min(138, Math.max(88, liveSpeech.length * 10.5 + 22));
-      const bh = 25;
-      const putLeft = skel.head.x > box.cx + 12;
-      const rawBx = putLeft ? (skel.head.x - skel.headR * 1.8 - bw) : (skel.head.x + skel.headR * 1.8);
-      const bx = clamp(rawBx, box.left + 4, box.right - bw - 4);
-      const by = clamp(skel.head.y - skel.headR * 1.65 - bh * 0.5, box.top + 8, box.bot - bh - 12);
-      ctx.save();
-      ctx.globalAlpha = speechBubble.timer > 0 ? clamp(speechBubble.timer * 3.2, 0, 1) : 0.96;
-      roundRectPath(ctx, bx, by, bw, bh, 11);
-      ctx.fillStyle = '#FFFFFF'; ctx.fill();
-      ctx.strokeStyle = '#0F172A'; ctx.lineWidth = 2.0; ctx.stroke();
-      // Little comic pointer triangle toward head
-      const tx = putLeft ? bx + bw - 10 : bx + 10;
-      const ty = by + bh - 1;
-      ctx.beginPath();
-      ctx.moveTo(tx - 4, ty); ctx.lineTo(tx + 4, ty);
-      ctx.lineTo(putLeft ? tx + 6 : tx - 6, ty + 7);
-      ctx.closePath();
-      ctx.fillStyle = '#FFFFFF'; ctx.fill();
-      ctx.strokeStyle = '#0F172A'; ctx.lineWidth = 1.6; ctx.stroke();
-      fillFittedText(ctx, liveSpeech, bx + bw * 0.5, by + bh * 0.5 + 0.5, bw - 12, 11.2, {
-        weight: 900, color: ev.anyHit ? '#DC2626' : '#0F172A',
-      });
-      ctx.restore();
     }
   }
 
@@ -1815,117 +1748,126 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       ctx.fillRect(0, 0, w, h);
     }
 
-    // 6. TOP HUD: LEFT `🐼 换角` SKIN-SWITCH PILL + CENTER WAVE/SAFE CAPSULE!
-    const quickBtns = [];
+    // 6. TOP HUD: ZERO-TEXT MINIMALIST ICON + NUMERIC HUD!
+    let diceBtn = null;
     let goBtn = null;
     let endlessBtn = null;
     let skinBtn = null;
 
     if (!isFeed && (phase === 'pose' || phase === 'sweep' || phase === 'victory')) {
       const sk = getSkin();
-      skinBtn = { x: safe.left + 2, y: safe.top + 4, w: 66, h: 28 };
-      roundRectPath(ctx, skinBtn.x, skinBtn.y, skinBtn.w, skinBtn.h, 14);
+      skinBtn = { x: safe.left + 4, y: safe.top + 4, w: 38, h: 34 };
+      roundRectPath(ctx, skinBtn.x, skinBtn.y, skinBtn.w, skinBtn.h, 17);
       ctx.fillStyle = 'rgba(15, 23, 42, 0.84)'; ctx.fill();
-      ctx.strokeStyle = '#FEF08A'; ctx.lineWidth = 1.4; ctx.stroke();
-      fillFittedText(ctx, `${sk.icon} 换角`, skinBtn.x + skinBtn.w * 0.5, skinBtn.y + 14.5, skinBtn.w - 8, 11.8, {
-        weight: 900, color: '#FEF08A',
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.85)'; ctx.lineWidth = 1.5; ctx.stroke();
+      fillFittedText(ctx, sk.icon, skinBtn.x + skinBtn.w * 0.5, skinBtn.y + 18, 28, 18, {
+        weight: 900, color: '#FFFFFF',
       });
     }
 
     if (!isFeed && (phase === 'pose' || phase === 'sweep')) {
-      const capLeft = skinBtn ? (skinBtn.x + skinBtn.w + 6) : (safe.left + 8);
-      const capRight = safe.right - 46;
-      const capW = Math.min(248, Math.max(176, capRight - capLeft));
-      const capX = capLeft + Math.max(0, (capRight - capLeft - capW) * 0.5);
-      const capH = 28;
+      const capW = 192;
+      const capX = cx - capW * 0.5;
+      const capH = 34;
       const capY = safe.top + 4;
-      roundRectPath(ctx, capX, capY, capW, capH, 14);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.82)'; ctx.fill();
-      ctx.strokeStyle = ev.anyHit ? 'rgba(239, 68, 68, 0.85)' : 'rgba(16, 185, 129, 0.85)';
-      ctx.lineWidth = 1.5; ctx.stroke();
+      roundRectPath(ctx, capX, capY, capW, capH, 17);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.84)'; ctx.fill();
+      ctx.strokeStyle = ev.anyHit ? 'rgba(239, 68, 68, 0.90)' : 'rgba(16, 185, 129, 0.90)';
+      ctx.lineWidth = 1.8; ctx.stroke();
 
-      const waveLbl = endlessMode ? `无尽 #${waveIdx + 1}` : `第 ${waveIdx + 1}/${WAVES.length} 关`;
+      const waveNum = endlessMode ? `∞ ${waveIdx + 1}` : `${waveIdx + 1}/${WAVES.length}`;
       const intPct = getIntegrityPct();
-      fillFittedText(ctx, `${waveLbl} · 完好 ${intPct}%`, capX + (capW - 64) * 0.5 + 3, capY + 14.5, capW - 72, 11.8, {
+      fillFittedText(ctx, `${waveNum}  ·  ❤️ ${intPct}%`, capX + (capW - 34) * 0.5 + 4, capY + 17.5, capW - 44, 13.5, {
         weight: 900, color: '#FFFFFF',
       });
 
-      // Live Safe / Danger status badge inside top capsule!
-      const statusTxt = ev.anyHit ? '⚠️ 压线' : '✅ 安全';
-      const statusBg = ev.anyHit ? '#DC2626' : '#059669';
-      roundRectPath(ctx, capX + capW - 62, capY + 4, 56, 20, 10);
-      ctx.fillStyle = statusBg; ctx.fill();
-      fillFittedText(ctx, statusTxt, capX + capW - 34, capY + 14.5, 50, 10.8, {
+      // Live Safe (✓) / Danger (✕) glowing dot indicator — ZERO text!
+      const dotX = capX + capW - 18;
+      const dotY = capY + 17;
+      ctx.save();
+      ctx.fillStyle = ev.anyHit ? '#DC2626' : '#059669';
+      ctx.shadowColor = ev.anyHit ? 'rgba(239, 68, 68, 0.7)' : 'rgba(16, 185, 129, 0.7)';
+      ctx.shadowBlur = 8;
+      ctx.beginPath(); ctx.arc(dotX, dotY, 11, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      fillFittedText(ctx, ev.anyHit ? '✕' : '✓', dotX, dotY + 0.5, 16, 13, {
         weight: 900, color: '#FFFFFF',
       });
 
-      // Wave tier badge + name + countdown bar (+ live score if > 0) right beneath capsule
+      // Slim countdown bar ONLY right beneath capsule (+ numeric ⭐ score when > 0)
       if (phase === 'pose') {
         const tierInfo = TIER_META[activeWave.tier || 1] || TIER_META[4];
         const timerFrac = clamp(waveTimer / Math.max(0.1, waveDur), 0, 1);
-        const bw = 158, bx = cx - bw * 0.5, by = capY + 35;
-        roundRectPath(ctx, bx, by, bw, 6, 3);
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.38)'; ctx.fill();
-        roundRectPath(ctx, bx, by, Math.max(6, bw * timerFrac), 6, 3);
+        const bw = 166, bx = cx - bw * 0.5, by = capY + 42;
+        roundRectPath(ctx, bx, by, bw, 7, 3.5);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.42)'; ctx.fill();
+        roundRectPath(ctx, bx, by, Math.max(7, bw * timerFrac), 7, 3.5);
         ctx.fillStyle = timerFrac < 0.3 ? '#EF4444' : tierInfo.color; ctx.fill();
 
-        const waveTitleStr = score > 0
-          ? `【${tierInfo.label}】${activeWave.name} · ${waveTimer.toFixed(1)}s · ⭐${score}`
-          : `【${tierInfo.label}】${activeWave.name} · ${waveTimer.toFixed(1)}s`;
-        fillFittedText(ctx, waveTitleStr, cx, by + 18, w - 24, 13.5, {
-          weight: 900, color: activeWave.tier >= 4 ? '#B91C1C' : '#0F172A', strokeColor: 'rgba(255,255,255,0.94)', strokeWidth: 3.6,
-        });
+        if (score > 0) {
+          fillFittedText(ctx, `⭐ ${score}`, cx, by + 20, 120, 13, {
+            weight: 900, color: '#0F172A', strokeColor: 'rgba(255,255,255,0.92)', strokeWidth: 3.4,
+          });
+        }
       }
 
-      // 7. BOTTOM ERGONOMIC POSE BAR (4 Starter Physical Stances + Instant `⚡过线!` Trigger!)
-      const barY = safe.bottom - 58;
-      const gap = 6;
-      const totalBtns = QUICK_POSES.length + 1;
-      const btnW = Math.min(68, (w - 22 - gap * (totalBtns - 1)) / totalBtns);
-      const btnH = 48;
-      const startX = cx - (btnW * totalBtns + gap * (totalBtns - 1)) * 0.5;
+      // 7. BOTTOM FLOATING ICON-ONLY CONTROLS: 🎲 (Random Pose) + ⚡ (Instant Sweep) — ZERO TEXT!
+      const ctrlCy = safe.bottom - 44;
+      diceBtn = { cx: cx - 38, cy: ctrlCy, r: 32 };
+      goBtn = { cx: cx + 44, cy: ctrlCy, r: 26 };
 
-      for (let i = 0; i < QUICK_POSES.length; i++) {
-        const qp = QUICK_POSES[i];
-        const rx = startX + i * (btnW + gap);
-        const r = { id: qp.id, x: rx, y: barY, w: btnW, h: btnH };
-        quickBtns.push(r);
-        roundRectPath(ctx, r.x, r.y, r.w, r.h, 14);
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.84)'; ctx.fill();
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)'; ctx.lineWidth = 1.4; ctx.stroke();
-        fillFittedText(ctx, qp.icon, r.x + r.w * 0.5, r.y + 17, r.w - 8, 17, { weight: 800, color: '#FFFFFF' });
-        fillFittedText(ctx, qp.label, r.x + r.w * 0.5, r.y + 37, r.w - 6, 10.6, { weight: 800, color: '#E2E8F0' });
+      // 🎲 Random Pose Circle Button (spins smoothly on every tap!)
+      ctx.save();
+      ctx.shadowColor = 'rgba(15, 23, 42, 0.42)';
+      ctx.shadowBlur = 14;
+      const dg = ctx.createRadialGradient(diceBtn.cx - 8, diceBtn.cy - 10, 4, diceBtn.cx, diceBtn.cy, diceBtn.r);
+      dg.addColorStop(0, '#334155');
+      dg.addColorStop(1, '#0F172A');
+      ctx.fillStyle = dg;
+      ctx.beginPath(); ctx.arc(diceBtn.cx, diceBtn.cy, diceBtn.r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = diceSpin > 0.05 ? '#FACC15' : 'rgba(254, 240, 138, 0.78)';
+      ctx.lineWidth = diceSpin > 0.05 ? 3 : 2;
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(diceBtn.cx, diceBtn.cy);
+      ctx.rotate(diceSpin * Math.PI * 2);
+      const dScale = 1 + Math.sin(diceSpin * Math.PI) * 0.18;
+      ctx.scale(dScale, dScale);
+      fillFittedText(ctx, '🎲', 0, 1.5, 42, 30, { weight: 900, color: '#FFFFFF' });
+      ctx.restore();
+
+      // ⚡ Instant Pass Circle Button (glows bright emerald when safe!)
+      ctx.save();
+      if (!ev.anyHit) {
+        const pulse = 0.5 + 0.5 * Math.sin(t * 9);
+        ctx.strokeStyle = `rgba(110, 231, 183, ${(0.35 + pulse * 0.5).toFixed(2)})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(goBtn.cx, goBtn.cy, goBtn.r + 4 + pulse * 3, 0, Math.PI * 2); ctx.stroke();
       }
-
-      // Final slot: Instant Pass (`⚡ 过线!`) glowing bright emerald when pose is 100% safe!
-      const gx = startX + QUICK_POSES.length * (btnW + gap);
-      goBtn = { x: gx, y: barY, w: btnW, h: btnH };
-      roundRectPath(ctx, goBtn.x, goBtn.y, goBtn.w, goBtn.h, 14);
-      ctx.fillStyle = ev.anyHit ? 'rgba(51, 65, 85, 0.74)' : '#059669';
-      ctx.fill();
-      ctx.strokeStyle = ev.anyHit ? 'rgba(148, 163, 184, 0.42)' : '#6EE7B7';
-      ctx.lineWidth = ev.anyHit ? 1.2 : 2.0; ctx.stroke();
-      fillFittedText(ctx, '⚡', goBtn.x + goBtn.w * 0.5, goBtn.y + 17, goBtn.w - 8, 16, { weight: 900, color: '#FFFFFF' });
-      fillFittedText(ctx, '过线!', goBtn.x + goBtn.w * 0.5, goBtn.y + 37, goBtn.w - 6, 11, { weight: 900, color: '#FFFFFF' });
-
-      // Crisp 1-line wave-specific puzzle hint right above pose bar!
-      const hintTxt = activeWave.hint || '拖拽大头与四肢躲避红色激光禁区';
-      fillFittedText(ctx, hintTxt, cx, barY - 13, w - 24, 12, {
-        weight: 900, color: ev.anyHit ? '#B91C1C' : '#0F172A', strokeColor: 'rgba(255,255,255,0.94)', strokeWidth: 3.5,
-      });
+      ctx.shadowColor = ev.anyHit ? 'rgba(15, 23, 42, 0.32)' : 'rgba(16, 185, 129, 0.55)';
+      ctx.shadowBlur = ev.anyHit ? 8 : 16;
+      ctx.fillStyle = ev.anyHit ? 'rgba(51, 65, 85, 0.78)' : '#059669';
+      ctx.beginPath(); ctx.arc(goBtn.cx, goBtn.cy, goBtn.r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = ev.anyHit ? 'rgba(148, 163, 184, 0.45)' : '#6EE7B7';
+      ctx.lineWidth = ev.anyHit ? 1.5 : 2.2;
+      ctx.stroke();
+      ctx.restore();
+      fillFittedText(ctx, '⚡', goBtn.cx, goBtn.cy + 1, 32, 24, { weight: 900, color: '#FFFFFF' });
     }
 
-    // 8. DEFEAT & VICTORY OVERLAYS!
+    // 8. DEFEAT & VICTORY OVERLAYS (ULTRA-MINIMAL ICON + NUMERIC SCORE CARD, ZERO VERBOSE TEXT!)
     const btnCy = opts.btnCy ?? (safe.bottom - 56);
     if (!isFeed && phase === 'dead') {
-      const cardW = Math.min(312, w - 32), cardH = 120;
-      const cardX = cx - cardW * 0.5, cardY = h * 0.44 - cardH * 0.5;
+      const cardW = Math.min(264, w - 48), cardH = 114;
+      const cardX = cx - cardW * 0.5, cardY = h * 0.43 - cardH * 0.5;
       roundRectPath(ctx, cardX, cardY, cardW, cardH, 22);
       ctx.fillStyle = 'rgba(15, 23, 42, 0.90)'; ctx.fill();
-      ctx.strokeStyle = '#EF4444'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.strokeStyle = '#EF4444'; ctx.lineWidth = 2.2; ctx.stroke();
 
-      fillFittedText(ctx, '大头被红线切飞了!', cx, cardY + 38, cardW - 24, 27, { weight: 900, color: '#FCA5A5' });
-      fillFittedText(ctx, `止步第 ${waveIdx + 1}/${WAVES.length} 关 · 得分 ${score} · 完美 ${cleanWaves} 次`, cx, cardY + 78, cardW - 24, 14.5, { weight: 800, color: '#E2E8F0' });
+      fillFittedText(ctx, `💀  ${waveIdx + 1} / ${WAVES.length}`, cx, cardY + 38, cardW - 24, 30, { weight: 900, color: '#FCA5A5' });
+      fillFittedText(ctx, `⭐ ${score}   ·   ⚡ ${cleanWaves}`, cx, cardY + 80, cardW - 24, 17, { weight: 900, color: '#E2E8F0' });
 
       if (phaseT >= 0.45) {
         ctx.save();
@@ -1937,36 +1879,42 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       }
     } else if (!isFeed && phase === 'victory') {
       const intPct = getIntegrityPct();
-      const title = intPct === 100 ? '完美通关20关生化廊!' : (intPct >= 70 ? '创可贴硬闯20关!' : '只剩大头也通关了!!');
-      const cardW = Math.min(316, w - 32), cardH = 128;
+      const cardW = Math.min(284, w - 40), cardH = 122;
       const cardX = cx - cardW * 0.5, cardY = safe.top + 54;
       roundRectPath(ctx, cardX, cardY, cardW, cardH, 22);
       ctx.fillStyle = 'rgba(15, 23, 42, 0.90)'; ctx.fill();
       ctx.strokeStyle = '#34D399'; ctx.lineWidth = 2.2; ctx.stroke();
 
-      fillFittedText(ctx, title, cx, cardY + 38, cardW - 24, 26.5, { weight: 900, color: '#FEF08A' });
-      fillFittedText(ctx, `${getSkin().icon} 得分 ${score} · 完好 ${intPct}% · 完美 ${cleanWaves}/${WAVES.length}`, cx, cardY + 75, cardW - 24, 14.5, { weight: 800, color: '#FFFFFF' });
-      const grazeLbl = closestGrazeMm < 900 ? `最极限贴线：仅差 ${closestGrazeMm}mm!` : '硬核20关抽象杂技王!';
-      fillFittedText(ctx, grazeLbl, cx, cardY + 104, cardW - 24, 13.5, { weight: 800, color: '#6EE7B7' });
+      fillFittedText(ctx, `🏆  ${WAVES.length} / ${WAVES.length}`, cx, cardY + 38, cardW - 24, 30, { weight: 900, color: '#FEF08A' });
+      fillFittedText(ctx, `${getSkin().icon}  ⭐ ${score}  ·  ❤️ ${intPct}%`, cx, cardY + 76, cardW - 24, 16.5, { weight: 900, color: '#FFFFFF' });
+      if (closestGrazeMm < 900) {
+        fillFittedText(ctx, `⚡ ${closestGrazeMm}mm`, cx, cardY + 104, cardW - 24, 14, { weight: 900, color: '#6EE7B7' });
+      }
 
       if (phaseT >= 0.85) {
-        const bw = 132, bh = 46;
-        const r1 = { x: cx - bw - 8, y: btnCy - bh * 0.5, w: bw, h: bh };
-        const r2 = { x: cx + 8, y: btnCy - bh * 0.5, w: bw, h: bh };
+        const r1 = { x: cx - 74, y: btnCy - 28, w: 56, h: 56 };
+        const r2 = { x: cx + 18, y: btnCy - 28, w: 56, h: 56 };
         endlessBtn = r2;
-        roundRectPath(ctx, r1.x, r1.y, r1.w, r1.h, 23);
-        ctx.fillStyle = '#10B981'; ctx.fill();
-        ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 1.8; ctx.stroke();
-        fillFittedText(ctx, '再闯一次', r1.x + r1.w * 0.5, btnCy + 1, r1.w - 16, 15.5, { weight: 900, color: '#FFFFFF' });
 
-        roundRectPath(ctx, r2.x, r2.y, r2.w, r2.h, 23);
-        ctx.fillStyle = '#DC2626'; ctx.fill();
+        ctx.save();
+        ctx.shadowColor = 'rgba(16, 185, 129, 0.45)'; ctx.shadowBlur = 14;
+        ctx.fillStyle = '#10B981';
+        ctx.beginPath(); ctx.arc(r1.x + 28, btnCy, 28, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.restore();
+        drawRefreshIcon(ctx, r1.x + 28, btnCy, 12, '#FFFFFF', 3.2);
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(220, 38, 38, 0.45)'; ctx.shadowBlur = 14;
+        ctx.fillStyle = '#DC2626';
+        ctx.beginPath(); ctx.arc(r2.x + 28, btnCy, 28, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = '#FEF08A'; ctx.lineWidth = 2; ctx.stroke();
-        fillFittedText(ctx, '无尽地狱廊', r2.x + r2.w * 0.5, btnCy + 1, r2.w - 16, 15.5, { weight: 900, color: '#FEF08A' });
+        ctx.restore();
+        fillFittedText(ctx, '∞', r2.x + 28, btnCy + 1, 34, 28, { weight: 900, color: '#FEF08A' });
       }
     }
 
-    return { w, h, box, quickBtns, goBtn, endlessBtn, skinBtn };
+    return { w, h, box, diceBtn, goBtn, endlessBtn, skinBtn };
   }
 
   startRun(false);
@@ -1985,6 +1933,7 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     onPointerDown,
     onPointerMove,
     onPointerUp,
+    rollRandomPose,
     applyQuickPose,
     triggerInstantSweep,
     cycleSkin,
@@ -1992,8 +1941,9 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     getState() {
       const tInfo = TIER_META[activeWave.tier || 1] || TIER_META[4];
       return {
-        phase, waveIdx, waveCount: WAVES.length, waveName: activeWave.name,
+        phase, waveIdx, waveCount: WAVES.length,
         tier: activeWave.tier || 1, tierLabel: tInfo.label, dur: activeWave.dur,
+        lastPoseId, validPoses: activeWave.validPoses || [],
         skinId: getSkin().id, skinName: getSkin().name,
         score, streak, wallBraced: isWallBraced(pose),
         integrity: getIntegrityPct(), cleanWaves, closestGrazeMm,
@@ -2005,13 +1955,12 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
     _testSkin(idx) { skinIdx = ((idx | 0) % ABSTRACT_SKINS.length + ABSTRACT_SKINS.length) % ABSTRACT_SKINS.length; },
     _testWave(idx, presetId, zOverride = null, severArm = false) {
       callouts.length = 0;
-      speechBubble.timer = 0;
       startWave(idx);
       if (presetId === 'demo' && activeWave.demoPose) {
         clonePoseTo(activeWave.demoPose, targetPose);
         clonePoseTo(activeWave.demoPose, pose);
       } else if (presetId) {
-        applyQuickPose(presetId);
+        applyPoseById(presetId, false);
         clonePoseTo(targetPose, pose);
       } else {
         clonePoseTo(STAND_POSE, targetPose);
@@ -2045,7 +1994,11 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       const ev = evaluateLaserHits(skel, box);
       return { ...ev, wallBraced: isWallBraced(pose), hipX: pose.hipX, hipY: pose.hipY };
     },
-    _testSpeech(txt) { showSpeech(txt, 2.0); },
+    _testDefeat() {
+      callouts.length = 0;
+      phase = 'dead'; phaseT = 0.8; score = 1850; cleanWaves = 5;
+      syncBgm(false);
+    },
     _testVictory(intMode = 'partial') {
       callouts.length = 0;
       limbsAlive.armL = intMode !== 'partial';
@@ -2055,8 +2008,8 @@ export function createLaserCorridorCore({ isFeed = false } = {}) {
       const vicPose = { hipX: 0, hipY: 0.72, tilt: 0, hl: [-0.46, 0.36], hr: [0.46, 0.36], fl: [-0.22, 0.96], fr: [0.22, 0.96] };
       clonePoseTo(vicPose, targetPose);
       clonePoseTo(vicPose, pose);
-      score = 3850;
-      cleanWaves = 6; closestGrazeMm = 4; phase = 'victory'; phaseT = 1.2;
+      score = 5850;
+      cleanWaves = 18; closestGrazeMm = 4; phase = 'victory'; phaseT = 1.2;
     },
   };
 }
