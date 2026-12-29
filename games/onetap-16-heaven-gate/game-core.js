@@ -1440,8 +1440,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       drawCalligraphyBanner(ctx, w, layout.topSafe + 68, bannerP);
     }
 
-    drawTopHud(ctx, layout);
-
+    // Detail mode keeps the entire sky clean with zero top banner clutter!
     if (phase === 'miss') {
       drawMissBottomBar(ctx, layout);
     } else if (phase === 'open') {
