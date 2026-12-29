@@ -2,35 +2,35 @@ import { drawPillButton, roundRectPath, hitRect } from '../../shared/canvas-ui.j
 
 const STORAGE_KEY = 'onetap_heaven_gate_v2';
 
-// Exact 9:16 video reference dimensions & measured landmark coordinates from sky_idle.webp (720x1280)
+// Exact 9:16 video reference dimensions & calibrated landmarks from sky_idle.webp (720x1280)
 const REF_W = 720;
 const REF_H = 1280;
-const STAR_NX = 0.5001;  // Dead-center solitary star-point X in sky_idle.webp & heaven_open.mp4
-const STAR_NY = 0.2892;  // Exact star-point Y in swirling dark cloud vortex
-const SWORD_PIVOT_NY = 0.616; // Hovers crisply above the white-robed swordsman's head (御剑凌空)
+const STAR_NX = 0.5001;
+const STAR_NY = 0.2892;
+const SWORD_PIVOT_NY = 0.616;
 
 // Fast sword oscillation & razor single-point threshold ("只有一个点，剑晃动比较快，比较难一击命中")
-const BASE_SWING_OMEGA = 4.10;  // rad/s -> blisteringly fast sweep (~0.76s side-to-side)
-const HIT_THRESHOLD = 0.064;    // ~31ms crossing center single star-point!
-const ZONE_BARRIER_MAX = 0.20;  // Zone 1: Golden Bagua celestial shield + hairline sky crack
-const ZONE_THUNDER_MAX = 0.46;  // Zone 2: Violet-gold thunderstorm vortex burst
-const ZONE_CRESCENT_MAX = 0.76; // Zone 3: Song-ink celadon crescent sword-wave (beyond = Zone 4 mist wave)
+const BASE_SWING_OMEGA = 4.10;
+const HIT_THRESHOLD = 0.064;
+const ZONE_BARRIER_MAX = 0.20;
+const ZONE_THUNDER_MAX = 0.46;
+const ZONE_CRESCENT_MAX = 0.76;
 
-const OPEN_VIDEO_DURATION = 19.625; // seconds (Act 1 sword->dragon 9.19s + Act 2 warp->armillary->pre-whale cosmic eclipse 10.41s)
+const OPEN_VIDEO_DURATION = 19.625;
 
-// 4 Real-CGI pure-black additive ('lighter') WebP VFX sprite sheets (5x4 = 20 frames each!)
+// Single-GPU-page (<=1024px) real-CGI additive ('lighter') WebP VFX sprite sheets (5x4 = 20 frames each!)
 const VFX_SHEETS = {
-  resonance: { cols: 5, rows: 4, count: 20, tw: 256, th: 256 },
-  barrier: { cols: 5, rows: 4, count: 20, tw: 240, th: 280 },
-  thunder: { cols: 5, rows: 4, count: 20, tw: 240, th: 286 },
-  crescent: { cols: 5, rows: 4, count: 20, tw: 240, th: 280 },
+  resonance: { cols: 5, rows: 4, count: 20, tw: 160, th: 160 },
+  barrier: { cols: 5, rows: 4, count: 20, tw: 160, th: 186 },
+  thunder: { cols: 5, rows: 4, count: 20, tw: 160, th: 190 },
+  crescent: { cols: 5, rows: 4, count: 20, tw: 160, th: 186 },
 };
 
-// 19 unique real-CGI swordsman+hand+sword frames extracted from gemini_generated_video_ac1f9df1.mp4
+// 19 unique real-CGI swordsman+hand+sword frames packed in a single 960x1024 GPU page (<=1024px!)
 // Each tuple: [angleRad, hiltNormX, hiltNormY, tipNormX, tipNormY] in 720x1280 video space
 const SWING_SHEET = {
   cropX: 190, cropY: 610, cropW: 340, cropH: 440,
-  tileW: 272, tileH: 352, cols: 5, rows: 4, count: 19,
+  tileW: 192, tileH: 256, cols: 5, rows: 4, count: 19,
   frames: [
     [-0.6266, 0.4953, 0.6502, 0.3828, 0.5628],
     [-0.5529, 0.4974, 0.6502, 0.3931, 0.5551],
@@ -64,87 +64,181 @@ function easeOutCubic(t) {
   const k = 1 - clamp(t, 0, 1);
   return 1 - k * k * k;
 }
-function loadImage(src) {
+
+function loadDecodedImage(src, onReady, makeBitmap = false) {
   const img = new Image();
   img.decoding = 'async';
   img.src = src;
+  const finish = () => {
+    const done = () => { if (onReady) onReady(img); };
+    const afterDecode = () => {
+      if (makeBitmap && typeof createImageBitmap === 'function' && img.naturalWidth > 0) {
+        createImageBitmap(img).then((bmp) => {
+          img._bitmap = bmp;
+        }).catch(() => {}).finally(done);
+      } else {
+        done();
+      }
+    };
+    if (typeof img.decode === 'function') {
+      img.decode().catch(() => {}).finally(afterDecode);
+    } else {
+      afterDecode();
+    }
+  };
+  if (img.complete && img.naturalWidth > 0) finish();
+  else {
+    img.onload = finish;
+    img.onerror = () => { if (onReady) onReady(img); };
+  }
   return img;
 }
 
-function createHiddenVideo(src, { loop = false } = {}) {
+// Pre-bake tiny 64x64 offscreen radial glow sprites ONCE (eliminates ALL per-frame CanvasGradient & shadowBlur!)
+function makeGlowSprite(stops, size = 64) {
   if (typeof document === 'undefined') return null;
-  const v = document.createElement('video');
-  v.src = src;
-  v.muted = true;
-  v.defaultMuted = true;
-  v.loop = loop;
-  v.playsInline = true;
-  v.preload = 'auto';
-  v.setAttribute('muted', '');
-  v.setAttribute('playsinline', '');
-  v.setAttribute('webkit-playsinline', '');
-  v.setAttribute('x5-playsinline', '');
-  v.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0.001;pointer-events:none;';
-  document.body.appendChild(v);
-  try { v.load(); } catch (_) {}
-  return v;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const gctx = c.getContext('2d');
+  if (!gctx) return null;
+  const half = size * 0.5;
+  const g = gctx.createRadialGradient(half, half, 0.5, half, half, half);
+  for (let i = 0; i < stops.length; i++) {
+    g.addColorStop(stops[i][0], stops[i][1]);
+  }
+  gctx.fillStyle = g;
+  gctx.fillRect(0, 0, size, size);
+  return c;
+}
+
+function makeVerticalStrip(stops, h = 128) {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 4;
+  c.height = h;
+  const gctx = c.getContext('2d');
+  if (!gctx) return null;
+  const g = gctx.createLinearGradient(0, 0, 0, h);
+  for (let i = 0; i < stops.length; i++) {
+    g.addColorStop(stops[i][0], stops[i][1]);
+  }
+  gctx.fillStyle = g;
+  gctx.fillRect(0, 0, 4, h);
+  return c;
 }
 
 function createAudioBank() {
-  const files = {
+  const sfxFiles = {
     sword_draw: './assets/sword_draw.mp3',
     sword_slash: './assets/sword_slash.mp3',
     gate_clang: './assets/gate_clang.mp3',
     cloud_cut: './assets/cloud_cut.mp3',
+  };
+  const allFiles = {
+    ...sfxFiles,
     heaven_open_audio: './assets/heaven_open_audio.mp3',
   };
   let ctx = null;
   let unlocked = false;
+  let sfxFetched = false;
+  let sfxDecodedKickoff = false;
+  const rawArrays = new Map();
+  const fetching = new Map();
   const buffers = new Map();
-  const loading = new Map();
+  const decoding = new Map();
   const htmlFallback = new Map();
   let activeOpenSrc = null;
 
-  function ensureCtx() {
+  function createCtxOnly() {
     if (!ctx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (AC) ctx = new AC();
-    }
-    if (ctx && ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) ctx = new AC();
+      } catch (_) {}
     }
     return ctx;
   }
 
-  function loadOne(key) {
-    if (buffers.has(key) || loading.has(key)) return loading.get(key);
-    const url = files[key];
-    if (!url) return Promise.resolve();
+  function ensureCtx() {
+    const ac = createCtxOnly();
+    if (ac && ac.state === 'suspended') {
+      ac.resume().catch(() => {});
+    }
+    return ac;
+  }
+
+  function fetchRaw(key) {
+    if (rawArrays.has(key) || buffers.has(key)) return Promise.resolve(rawArrays.get(key) || null);
+    if (fetching.has(key)) return fetching.get(key);
+    const url = allFiles[key];
+    if (!url) return Promise.resolve(null);
     const p = fetch(url)
       .then((r) => (r.ok ? r.arrayBuffer() : null))
       .then((arr) => {
+        if (arr) rawArrays.set(key, arr);
+        return arr;
+      })
+      .catch(() => null)
+      .finally(() => fetching.delete(key));
+    fetching.set(key, p);
+    return p;
+  }
+
+  function decodeOne(key, resumeNow = false) {
+    if (buffers.has(key)) return Promise.resolve(buffers.get(key));
+    if (decoding.has(key)) return decoding.get(key);
+    const p = fetchRaw(key)
+      .then((arr) => {
         if (!arr) return null;
-        const ac = ensureCtx();
+        const ac = resumeNow ? ensureCtx() : createCtxOnly();
         if (!ac) return null;
         return ac.decodeAudioData(arr.slice(0));
       })
       .then((buf) => {
-        if (buf) buffers.set(key, buf);
+        if (buf) {
+          buffers.set(key, buf);
+          rawArrays.delete(key);
+        }
+        return buf || null;
       })
-      .catch(() => {})
-      .finally(() => loading.delete(key));
-    loading.set(key, p);
+      .catch(() => null)
+      .finally(() => decoding.delete(key));
+    decoding.set(key, p);
     return p;
   }
 
+  function prefetchSfxRaw() {
+    if (sfxFetched) return;
+    sfxFetched = true;
+    // Create suspended AudioContext & decode tiny SFX (~85KB) during Stage 1 idle -> 0.2ms first-tap response!
+    createCtxOnly();
+    Object.keys(sfxFiles).forEach((k) => decodeOne(k, false));
+  }
+
   function preload() {
-    Object.keys(files).forEach((k) => loadOne(k));
+    prefetchSfxRaw();
+  }
+
+  function preloadOpenAudio() {
+    decodeOne('heaven_open_audio', false);
   }
 
   function unlock() {
+    if (unlocked) {
+      if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+      return;
+    }
     unlocked = true;
     ensureCtx();
-    preload();
+    if (!sfxFetched) {
+      prefetchSfxRaw();
+    } else if (!sfxDecodedKickoff) {
+      sfxDecodedKickoff = true;
+      Object.keys(sfxFiles).forEach((k) => {
+        if (!buffers.has(k) && !decoding.has(k)) decodeOne(k, false);
+      });
+    }
   }
 
   function stopOpenAudio() {
@@ -158,45 +252,56 @@ function createAudioBank() {
     }
   }
 
+  function startBuffer(ac, key, buf, vol, rate) {
+    try {
+      if (key === 'heaven_open_audio') stopOpenAudio();
+      const src = ac.createBufferSource();
+      src.buffer = buf;
+      src.playbackRate.value = rate;
+      const g = ac.createGain();
+      g.gain.value = vol;
+      src.connect(g);
+      g.connect(ac.destination);
+      src.start(0);
+      if (key === 'heaven_open_audio') {
+        activeOpenSrc = src;
+        src.onended = () => {
+          if (activeOpenSrc === src) activeOpenSrc = null;
+        };
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function play(key, vol = 0.88, rate = 1.0) {
     if (!unlocked) return;
     const ac = ensureCtx();
     const buf = buffers.get(key);
-    if (ac && buf) {
-      try {
-        if (key === 'heaven_open_audio') stopOpenAudio();
-        const src = ac.createBufferSource();
-        src.buffer = buf;
-        src.playbackRate.value = rate;
-        const g = ac.createGain();
-        g.gain.value = vol;
-        src.connect(g);
-        g.connect(ac.destination);
-        src.start(0);
-        if (key === 'heaven_open_audio') {
-          activeOpenSrc = src;
-          src.onended = () => {
-            if (activeOpenSrc === src) activeOpenSrc = null;
-          };
-        }
-        return;
-      } catch (_) {}
+    if (ac && buf && startBuffer(ac, key, buf, vol, rate)) return;
+    if (ac) {
+      // Decode this single requested buffer asynchronously off-thread (never stall pointerdown with HTMLAudio!)
+      decodeOne(key).then((decoded) => {
+        if (decoded && ctx) startBuffer(ctx, key, decoded, vol, rate);
+      });
+      return;
     }
     try {
       let el = htmlFallback.get(key);
       if (!el) {
-        el = new Audio(files[key]);
+        el = new Audio(allFiles[key]);
         el.preload = 'auto';
         htmlFallback.set(key, el);
       }
-      el.currentTime = 0;
+      if (el.currentTime > 0.05) el.currentTime = 0;
       el.volume = clamp(vol, 0, 1);
       el.playbackRate = rate;
       el.play().catch(() => {});
     } catch (_) {}
   }
 
-  return { preload, unlock, play, stopOpenAudio };
+  return { preload, prefetchSfxRaw, preloadOpenAudio, unlock, play, stopOpenAudio };
 }
 
 function loadStats() {
@@ -222,39 +327,200 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
   const audio = createAudioBank();
   const stats = loadStats();
 
-  // Museum-grade stills + seamless cinema videos ("无门之门 · 苍穹即天门")
+  // Hardware-composited native DOM layers behind the transparent FX canvas (0.0ms bg/video Canvas blit!)
+  const stageEl = typeof document !== 'undefined' ? document.getElementById('stage') : null;
+  const bgEl = typeof document !== 'undefined' ? document.getElementById('bgLayer') : null;
+  const vidEl = typeof document !== 'undefined' ? document.getElementById('vidLayer') : null;
+  const useDomStage = !!(stageEl && bgEl && vidEl);
+
+  // Pre-baked tiny glow sprites (zero per-frame gradient allocations, zero ctx.shadowBlur!)
+  const sprGold = makeGlowSprite([
+    [0, 'rgba(255, 255, 255, 0.95)'],
+    [0.25, 'rgba(254, 240, 138, 0.78)'],
+    [0.58, 'rgba(245, 158, 11, 0.28)'],
+    [1, 'rgba(245, 158, 11, 0)'],
+  ], 64);
+  const sprCyan = makeGlowSprite([
+    [0, 'rgba(240, 253, 250, 0.95)'],
+    [0.32, 'rgba(153, 246, 228, 0.65)'],
+    [0.68, 'rgba(45, 212, 191, 0.20)'],
+    [1, 'rgba(45, 212, 191, 0)'],
+  ], 64);
+  const sprBlue = makeGlowSprite([
+    [0, 'rgba(224, 242, 254, 0.80)'],
+    [0.45, 'rgba(147, 197, 253, 0.36)'],
+    [1, 'rgba(56, 189, 248, 0)'],
+  ], 64);
+  const sprStar = makeGlowSprite([
+    [0, 'rgba(255, 255, 255, 1)'],
+    [0.26, 'rgba(254, 240, 138, 0.92)'],
+    [0.56, 'rgba(94, 234, 212, 0.36)'],
+    [1, 'rgba(245, 158, 11, 0)'],
+  ], 64);
+  const sprFeedVig = makeVerticalStrip([
+    [0, 'rgba(6, 10, 20, 0)'],
+    [1, 'rgba(6, 10, 20, 0.72)'],
+  ], 128);
+
+  // Staged Asset Loading (Stage 0: <98KB instant playable -> Stage 1: 4 VFX atlases -> Stage 2: 2.9MB video!)
+  let destroyed = false;
+  let stage1Started = false;
+  let stage2Started = false;
+  let stage1Timer = null;
+  let stage2Timer = null;
+  let openVideoAttached = false;
+
   const imgs = {
-    skyIdle: loadImage('./assets/sky_idle.webp'),
-    skyFinale: loadImage('./assets/sky_open_finale.webp'),
-    feedPoster: loadImage('./assets/feed_poster.webp'),
-    swingSheet: loadImage('./assets/sword_swing_sheet.webp'),
-    vfxResonance: isFeed ? null : loadImage('./assets/vfx_resonance.webp'),
-    vfxBarrier: isFeed ? null : loadImage('./assets/vfx_barrier.webp'),
-    vfxThunder: isFeed ? null : loadImage('./assets/vfx_thunder.webp'),
-    vfxCrescent: isFeed ? null : loadImage('./assets/vfx_crescent.webp'),
+    skyIdle: null,
+    skyFinale: null,
+    feedPoster: null,
+    swingSheet: null,
+    vfxResonance: null,
+    vfxBarrier: null,
+    vfxThunder: null,
+    vfxCrescent: null,
   };
 
-  const openVideo = isFeed ? null : createHiddenVideo('./assets/heaven_open.mp4', { loop: false });
-  const feedVideo = isFeed ? createHiddenVideo('./assets/feed_hook.mp4', { loop: true }) : null;
-
-  if (feedVideo) {
-    feedVideo.play().catch(() => {});
+  function startStage1Assets() {
+    if (destroyed || isFeed || stage1Started) return;
+    stage1Started = true;
+    let remaining = 5;
+    const onOneDone = () => {
+      remaining -= 1;
+      if (remaining <= 0 && !destroyed && !stage2Started) {
+        // Warm the 2.9MB open video after initial swings settle (or immediately on bullseye / after 1st miss)!
+        stage2Timer = setTimeout(startStage2Media, 2600);
+      }
+    };
+    imgs.vfxResonance = loadDecodedImage('./assets/vfx_resonance.webp', onOneDone, true);
+    imgs.vfxBarrier = loadDecodedImage('./assets/vfx_barrier.webp', onOneDone, true);
+    imgs.vfxThunder = loadDecodedImage('./assets/vfx_thunder.webp', onOneDone, true);
+    imgs.vfxCrescent = loadDecodedImage('./assets/vfx_crescent.webp', onOneDone, true);
+    imgs.skyFinale = loadDecodedImage('./assets/sky_open_finale.webp', onOneDone, false);
+    // Warm suspended AudioContext + 4 tiny gameplay SFX (~85KB) 280ms after first paint -> fast boot + <2ms first tap!
+    setTimeout(() => {
+      if (!destroyed) audio.prefetchSfxRaw();
+    }, 280);
   }
 
-  // Ambient rain streaks & golden celestial stardust motes
-  const rainDrops = Array.from({ length: 42 }, (_, i) => ({
+  function ensureOpenVideoAttached() {
+    if (destroyed || isFeed || openVideoAttached || !vidEl) return;
+    openVideoAttached = true;
+    vidEl.loop = false;
+    vidEl.muted = true;
+    vidEl.defaultMuted = true;
+    vidEl.preload = 'auto';
+    if (!vidEl.src || !vidEl.src.includes('heaven_open.mp4')) {
+      vidEl.src = './assets/heaven_open.mp4';
+      try { vidEl.load(); } catch (_) {}
+    }
+  }
+
+  function startStage2Media() {
+    if (destroyed || isFeed || stage2Started) return;
+    stage2Started = true;
+    ensureOpenVideoAttached();
+    audio.preloadOpenAudio();
+  }
+
+  // Configure DOM stage & kick off Stage 0 immediately!
+  let currentBgUrl = '';
+  let currentVidOpacity = -1;
+  let lastShakeTransform = '';
+
+  function setDomBg(url) {
+    if (!useDomStage || currentBgUrl === url) return;
+    currentBgUrl = url;
+    if (bgEl.getAttribute('src') !== url) {
+      bgEl.src = url;
+    }
+  }
+
+  function setDomVidOpacity(op) {
+    if (!useDomStage || currentVidOpacity === op) return;
+    currentVidOpacity = op;
+    vidEl.style.opacity = String(op);
+  }
+
+  function setDomShake(sx, sy) {
+    if (!useDomStage) return;
+    // Pure compositor-thread translate3d ONLY (NO scale() change -> ZERO subtree re-rasterization jank!)
+    const cx = Math.round(clamp(sx, -6, 6) * 2) * 0.5;
+    const cy = Math.round(clamp(sy, -6, 6) * 2) * 0.5;
+    const tr = (Math.abs(cx) >= 0.5 || Math.abs(cy) >= 0.5)
+      ? `translate3d(${cx}px,${cy}px,0)`
+      : 'translate3d(0,0,0)';
+    if (tr !== lastShakeTransform) {
+      lastShakeTransform = tr;
+      stageEl.style.transform = tr;
+    }
+  }
+
+  if (isFeed) {
+    imgs.feedPoster = loadDecodedImage('./assets/feed_poster.webp');
+    setDomBg('./assets/feed_poster.webp');
+    if (vidEl) {
+      vidEl.loop = true;
+      vidEl.muted = true;
+      vidEl.defaultMuted = true;
+      vidEl.preload = 'auto';
+      vidEl.src = './assets/feed_hook.mp4';
+      try { vidEl.load(); } catch (_) {}
+      vidEl.play().then(() => {
+        if (!destroyed) setDomVidOpacity(1);
+      }).catch(() => {});
+    }
+  } else {
+    setDomBg('./assets/sky_idle.webp');
+    setDomVidOpacity(0);
+    if (vidEl) {
+      try { vidEl.pause(); } catch (_) {}
+    }
+    // Stage 0 critical assets (~98KB total!): reuse DOM #bgLayer directly (no duplicate sky decode!)
+    let stage0Left = 2;
+    const onStage0Done = () => {
+      stage0Left -= 1;
+      if (stage0Left <= 0 && !destroyed && !stage1Started) {
+        // Yield 1 animation frame so the first interactive frame paints instantaneously before Stage 1 starts!
+        requestAnimationFrame(() => {
+          if (!destroyed) startStage1Assets();
+        });
+      }
+    };
+    if (useDomStage && bgEl) {
+      imgs.skyIdle = bgEl;
+      if (bgEl.complete && bgEl.naturalWidth > 0) {
+        onStage0Done();
+      } else {
+        const doneBg = () => {
+          bgEl.removeEventListener('load', doneBg);
+          bgEl.removeEventListener('error', doneBg);
+          onStage0Done();
+        };
+        bgEl.addEventListener('load', doneBg);
+        bgEl.addEventListener('error', doneBg);
+      }
+    } else {
+      imgs.skyIdle = loadDecodedImage('./assets/sky_idle.webp', onStage0Done);
+    }
+    imgs.swingSheet = loadDecodedImage('./assets/sword_swing_sheet.webp', onStage0Done, true);
+    // Safety fallback only if Stage 0 stalls unexpectedly on a broken connection
+    stage1Timer = setTimeout(startStage1Assets, 2500);
+  }
+
+  // Lightweight ambient rain (16 batched strokes) & soft glow motes (14 sprites)
+  const rainDrops = Array.from({ length: 16 }, (_, i) => ({
     x: ((i * 73) % 1000) / 1000,
     y: ((i * 191) % 1000) / 1000,
-    len: 14 + (i % 5) * 7,
-    spd: 0.42 + (i % 4) * 0.14,
-    alpha: 0.08 + (i % 4) * 0.035,
+    len: 14 + (i % 4) * 7,
+    spd: 0.44 + (i % 4) * 0.14,
   }));
 
-  const motes = Array.from({ length: 76 }, (_, i) => ({
+  const motes = Array.from({ length: 14 }, (_, i) => ({
     x: ((i * 97) % 1000) / 1000,
     y: ((i * 211) % 1000) / 1000,
-    r: 1.0 + (i % 5) * 0.55,
-    vy: 0.016 + (i % 7) * 0.007,
+    r: 3.0 + (i % 4) * 1.4,
+    vy: 0.018 + (i % 5) * 0.008,
     vx: Math.sin(i * 2.1) * 0.010,
     phase: i * 0.77,
   }));
@@ -263,7 +529,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
   let phase = 'aim'; // 'aim' | 'miss' | 'open'
   let time = 0;
   let phaseT = 0;
-  let impactFrameT = 0; // 0.14s Song-ink black & white impact frame!
+  let impactFrameT = 0;
 
   let attempts = 0;
   let openStreak = 0;
@@ -277,7 +543,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
   // Strike & 4-zone spatial miss VFX state
   let strikeNorm = 0;
   let strikeAngle = 0;
-  let missKind = 'barrier'; // 'barrier' | 'thunder' | 'crescent' | 'mist'
+  let missKind = 'barrier';
   let missCun = 0;
   let missSide = 0;
   let barrierRipple = null;
@@ -290,12 +556,14 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
   let openShatterShook = false;
   let openWarpShook = false;
   let openEclipseShook = false;
+  let openBgSwapped = false;
+  let canvasWasNonEmpty = true;
 
   // Screen & particle FX
   let shakeAmp = 0;
   let flashAlpha = 0;
   let flashColor = '#FFFDF5';
-  let lightningTimer = 1.9;
+  let lightningTimer = 2.1;
   let lightningFlash = 0;
   let lightningBolts = [];
   let particles = [];
@@ -305,10 +573,25 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
   let retryBtnRect = null;
   let cleanBtnRect = null;
 
-  if (openVideo) {
-    openVideo.addEventListener('ended', () => {
+  const onVidEnded = () => {
+    if (!isFeed && phase === 'open') {
       openVideoEnded = true;
-    });
+      setDomBg('./assets/sky_open_finale.webp');
+      setDomVidOpacity(0);
+    }
+  };
+  const onVidPlaying = () => {
+    if (destroyed) return;
+    if (isFeed) {
+      setDomVidOpacity(1);
+    } else if (phase === 'open') {
+      openVideoStarted = true;
+      setDomVidOpacity(1);
+    }
+  };
+  if (vidEl) {
+    vidEl.addEventListener('ended', onVidEnded);
+    vidEl.addEventListener('playing', onVidPlaying);
   }
 
   function getSwingOmega() {
@@ -317,17 +600,16 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
 
   function generateLightningBolts(w, h, starX, starY) {
     const bolts = [];
-    const count = 2 + (Math.random() < 0.45 ? 1 : 0);
+    const count = 2;
     for (let b = 0; b < count; b++) {
-      const side = b % 2 === 0 ? -1 : 1;
+      const side = b === 0 ? -1 : 1;
       const pts = [];
-      let cx = starX + side * (22 + Math.random() * 44);
-      let cy = starY + (Math.random() - 0.5) * 34;
+      let cx = starX + side * (24 + Math.random() * 40);
+      let cy = starY + (Math.random() - 0.5) * 30;
       pts.push({ x: cx, y: cy });
-      const segs = 7;
-      for (let s = 0; s < segs; s++) {
-        cx += side * (16 + Math.random() * 28);
-        cy += (Math.random() - 0.45) * 38;
+      for (let s = 0; s < 6; s++) {
+        cx += side * (18 + Math.random() * 26);
+        cy += (Math.random() - 0.45) * 34;
         pts.push({ x: cx, y: cy });
       }
       bolts.push(pts);
@@ -356,11 +638,17 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     openShatterShook = false;
     openWarpShook = false;
     openEclipseShook = false;
+    openBgSwapped = false;
+    canvasWasNonEmpty = true;
 
-    if (openVideo) {
+    setDomBg('./assets/sky_idle.webp');
+    setDomVidOpacity(0);
+    setDomShake(0, 0);
+
+    if (vidEl && !isFeed) {
       try {
-        openVideo.pause();
-        openVideo.currentTime = 0;
+        vidEl.pause();
+        if (vidEl.currentTime > 0.05) vidEl.currentTime = 0;
       } catch (_) {}
     }
     audio.stopOpenAudio();
@@ -385,7 +673,6 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     const botSafe = safe?.bottom ?? (h - 14);
     const ctaTop = opts.ctaTop || null;
 
-    // Exact shared cover rect so sky_idle.webp, heaven_open.mp4, and sky_open_finale.webp align to 0.0px!
     const scale = Math.max(w / REF_W, h / REF_H);
     const dw = REF_W * scale;
     const dh = REF_H * scale;
@@ -395,7 +682,6 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     const pointX = dx + STAR_NX * dw;
     const pointY = dy + STAR_NY * dh;
 
-    // Sword pivot hovers cleanly right above the white-robed swordsman's shoulders
     const pivotX = dx + 0.500 * dw;
     const rawPivotY = dy + SWORD_PIVOT_NY * dh;
     const pivotY = ctaTop ? Math.min(rawPivotY, ctaTop - 28) : rawPivotY;
@@ -403,34 +689,30 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     const dyToPoint = Math.max(150, pivotY - pointY);
     const swordLen = clamp(dyToPoint * 0.39, 86, 126);
 
-    // Wide dramatic sweep spanning the entire swirling cloud vortex left-to-right
-    const maxSweepPx = Math.min(w * 0.455, dw * 0.42);
-    const maxAngle = clamp(Math.atan(maxSweepPx / dyToPoint), 0.38, 0.58);
-
     return {
       w, h, safe, topSafe, botSafe, ctaTop,
       dx, dy, dw, dh,
       pointX, pointY,
-      pivotX, pivotY, swordLen, dyToPoint, maxAngle, maxSweepPx,
+      pivotX, pivotY, swordLen, dyToPoint,
     };
   }
 
   function spawnParticles(x, y, count, cfg) {
-    for (let i = 0; i < count; i++) {
+    const cap = Math.min(count, 28);
+    for (let i = 0; i < cap; i++) {
       const ang = (cfg.baseAng ?? -Math.PI * 0.5) + (Math.random() - 0.5) * (cfg.spread ?? Math.PI * 2);
-      const spd = lerp(cfg.minSpd ?? 60, cfg.maxSpd ?? 300, Math.random());
+      const spd = lerp(cfg.minSpd ?? 60, cfg.maxSpd ?? 290, Math.random());
       particles.push({
         x: x + (Math.random() - 0.5) * (cfg.jitter ?? 6),
         y: y + (Math.random() - 0.5) * (cfg.jitter ?? 6),
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd,
-        r: lerp(cfg.minR ?? 1.4, cfg.maxR ?? 3.8, Math.random()),
+        r: lerp(cfg.minR ?? 1.4, cfg.maxR ?? 3.4, Math.random()),
         life: 0,
-        maxLife: lerp(cfg.minLife ?? 0.38, cfg.maxLife ?? 1.05, Math.random()),
-        gravity: cfg.gravity ?? 260,
+        maxLife: lerp(cfg.minLife ?? 0.38, cfg.maxLife ?? 1.0, Math.random()),
+        gravity: cfg.gravity ?? 250,
         drag: cfg.drag ?? 0.965,
         color: cfg.colors[i % cfg.colors.length],
-        glow: !!cfg.glow,
         streak: !!cfg.streak,
       });
     }
@@ -464,90 +746,22 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     };
   }
 
-  function drawRealCgiSwordsman(ctx, norm, layout, lockedOn) {
+  function drawRealCgiSwordsman(ctx, norm, layout) {
     const pose = sampleSwingPose(norm, layout);
     const sh = imgs.swingSheet;
-    if (sh && sh.complete && sh.naturalWidth > 0) {
+    const src = sh && (sh._bitmap || (sh.complete && sh.naturalWidth > 0 ? sh : null));
+    if (src) {
       const col = pose.frameIdx % SWING_SHEET.cols;
       const row = Math.floor(pose.frameIdx / SWING_SHEET.cols);
       const sx = col * SWING_SHEET.tileW;
       const sy = row * SWING_SHEET.tileH;
-      const dstX = layout.dx + (SWING_SHEET.cropX / REF_W) * layout.dw;
-      const dstY = layout.dy + (SWING_SHEET.cropY / REF_H) * layout.dh;
-      const dstW = (SWING_SHEET.cropW / REF_W) * layout.dw;
-      const dstH = (SWING_SHEET.cropH / REF_H) * layout.dh;
-      ctx.drawImage(sh, sx, sy, SWING_SHEET.tileW, SWING_SHEET.tileH, dstX, dstY, dstW, dstH);
-    } else {
-      // Brief fallback before 98KB sprite sheet decodes
-      drawCeladonSpiritSword(ctx, layout.pivotX, layout.pivotY, pose.angle, layout.swordLen, 0.9, lockedOn ? 0.9 : 0.15);
+      const dstX = Math.round(layout.dx + (SWING_SHEET.cropX / REF_W) * layout.dw);
+      const dstY = Math.round(layout.dy + (SWING_SHEET.cropY / REF_H) * layout.dh);
+      const dstW = Math.round((SWING_SHEET.cropW / REF_W) * layout.dw);
+      const dstH = Math.round((SWING_SHEET.cropH / REF_H) * layout.dh);
+      ctx.drawImage(src, sx, sy, SWING_SHEET.tileW, SWING_SHEET.tileH, dstX, dstY, dstW, dstH);
     }
     return pose;
-  }
-
-  function buildCrackPolyline() {
-    const main = [];
-    let cx = 0;
-    let cy = -82;
-    main.push({ x: cx, y: cy });
-    for (let i = 1; i <= 14; i++) {
-      cx += (Math.random() - 0.5) * 14;
-      cy += 11.8;
-      main.push({ x: cx, y: cy });
-    }
-    // 2 jagged splinter forks echoing the sky-shatter cracks in heaven_open.mp4
-    const forks = [];
-    for (const idx of [4, 9]) {
-      const origin = main[idx];
-      const side = idx === 4 ? -1 : 1;
-      const fPts = [{ x: origin.x, y: origin.y }];
-      let fx = origin.x;
-      let fy = origin.y;
-      for (let k = 1; k <= 5; k++) {
-        fx += side * (8 + Math.random() * 8);
-        fy += (idx === 4 ? -1 : 1) * (4 + Math.random() * 6);
-        fPts.push({ x: fx, y: fy });
-      }
-      forks.push(fPts);
-    }
-    return { main, forks };
-  }
-
-  function buildThunderBolts(count = 6) {
-    const bolts = [];
-    for (let b = 0; b < count; b++) {
-      const baseA = (b / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.36;
-      const len = 84 + Math.random() * 64;
-      const main = [{ x: 0, y: 0 }];
-      const segs = 14;
-      let drift = 0;
-      const perp = baseA + Math.PI * 0.5;
-      for (let s = 1; s <= segs; s++) {
-        const frac = s / segs;
-        const env = Math.sin(frac * Math.PI);
-        drift = drift * 0.52 + (Math.random() - 0.5) * (24 * env + 6);
-        main.push({
-          x: Math.cos(baseA) * len * frac + Math.cos(perp) * drift,
-          y: Math.sin(baseA) * len * frac + Math.sin(perp) * drift,
-        });
-      }
-      // Secondary fork branching out halfway
-      const origin = main[6];
-      const forkA = baseA + (b % 2 === 0 ? 0.55 : -0.55);
-      const forkLen = len * 0.48;
-      const fork = [{ x: origin.x, y: origin.y }];
-      const fPerp = forkA + Math.PI * 0.5;
-      let fDrift = 0;
-      for (let k = 1; k <= 7; k++) {
-        const frac = k / 7;
-        fDrift = fDrift * 0.5 + (Math.random() - 0.5) * 14;
-        fork.push({
-          x: origin.x + Math.cos(forkA) * forkLen * frac + Math.cos(fPerp) * fDrift,
-          y: origin.y + Math.sin(forkA) * forkLen * frac + Math.sin(fPerp) * fDrift,
-        });
-      }
-      bolts.push({ main, fork });
-    }
-    return bolts;
   }
 
   function triggerStrike(layout) {
@@ -568,11 +782,11 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
 
     if (absErr <= HIT_THRESHOLD) {
       // ================================================================
-      // BULLSEYE ON THE SOLITARY STAR-POINT -> 一剑开天门 (SEAMLESS VIDEO!)
+      // BULLSEYE -> 一剑开三重天 (Hardware-Composited Native <video>!)
       // ================================================================
       phase = 'open';
       phaseT = 0;
-      impactFrameT = 0.14; // 140ms Song-ink black/white impact frame hides decoder startup cleanly!
+      impactFrameT = 0.14;
       openStreak += 1;
       cleanView = false;
       openVideoEnded = false;
@@ -580,24 +794,23 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       openShatterShook = false;
       openWarpShook = false;
       openEclipseShook = false;
-      shakeAmp = 18;
-      flashAlpha = 0.95;
+      openBgSwapped = false;
+      canvasWasNonEmpty = true;
+      shakeAmp = 14;
+      flashAlpha = 0.92;
       flashColor = '#FFFDF5';
 
       stats.totalOpens += 1;
-      if (stats.bestAttempts === null || attempts < stats.bestAttempts) {
-        stats.bestAttempts = attempts;
-      }
-      if (stats.bestCun === null || missCun < stats.bestCun) {
-        stats.bestCun = missCun;
-      }
+      if (stats.bestAttempts === null || attempts < stats.bestAttempts) stats.bestAttempts = attempts;
+      if (stats.bestCun === null || missCun < stats.bestCun) stats.bestCun = missCun;
       saveStats(stats);
 
-      // Start muted inline video synchronously inside user gesture + synced WebAudio stereo soundtrack!
-      if (openVideo) {
+      ensureOpenVideoAttached();
+      if (vidEl) {
         try {
-          openVideo.currentTime = 0;
-          const pr = openVideo.play();
+          if (vidEl.currentTime > 0.05) vidEl.currentTime = 0;
+          setDomVidOpacity(1);
+          const pr = vidEl.play();
           if (pr && typeof pr.then === 'function') {
             pr.then(() => { openVideoStarted = true; }).catch(() => {});
           } else {
@@ -614,32 +827,28 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         y1: -60,
         epic: true,
         life: 0,
-        maxLife: 0.62,
+        maxLife: 0.56,
       };
 
-      spawnParticles(layout.pointX, layout.pointY, 48, {
-        minSpd: 90, maxSpd: 480, minR: 1.5, maxR: 4.5,
-        minLife: 0.45, maxLife: 1.35, gravity: 45, drag: 0.955,
+      spawnParticles(layout.pointX, layout.pointY, 26, {
+        minSpd: 100, maxSpd: 450, minR: 1.5, maxR: 4.0,
+        minLife: 0.42, maxLife: 1.15, gravity: 45, drag: 0.955,
         colors: ['#FFFFFF', '#FEF08A', '#99F6E4', '#F59E0B'],
-        glow: true, streak: true, jitter: 6,
+        streak: true, jitter: 6,
       });
     } else {
       // ================================================================
-      // 4-ZONE SPATIAL MISS VFX (Distinct feedback by impact distance!)
+      // 4-ZONE SPATIAL MISS VFX (Real-CGI Additive WebP Sprite Sheets!)
       // ================================================================
       phase = 'miss';
       phaseT = 0;
-      impactFrameT = absErr <= ZONE_BARRIER_MAX ? 0.05 : 0.03;
+      impactFrameT = absErr <= ZONE_BARRIER_MAX ? 0.045 : 0.025;
+      canvasWasNonEmpty = true;
 
-      if (absErr <= ZONE_BARRIER_MAX) {
-        missKind = 'barrier';
-      } else if (absErr <= ZONE_THUNDER_MAX) {
-        missKind = 'thunder';
-      } else if (absErr <= ZONE_CRESCENT_MAX) {
-        missKind = 'crescent';
-      } else {
-        missKind = 'mist';
-      }
+      if (absErr <= ZONE_BARRIER_MAX) missKind = 'barrier';
+      else if (absErr <= ZONE_THUNDER_MAX) missKind = 'thunder';
+      else if (absErr <= ZONE_CRESCENT_MAX) missKind = 'crescent';
+      else missKind = 'mist';
 
       const clampedHitX = clamp(hitX, 26, layout.w - 26);
       const dx = Math.sin(strikeAngle);
@@ -658,107 +867,74 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         y1: pose.tipY + dy * reach,
         epic: false,
         life: 0,
-        maxLife: 0.50,
+        maxLife: 0.46,
       };
 
       if (missKind === 'barrier') {
-        // Zone 1: Golden Bagua Celestial Shield + Jagged Molten-Gold Sky Fracture!
-        shakeAmp = 12.0;
-        flashAlpha = 0.30;
+        shakeAmp = 10.5;
+        flashAlpha = 0.26;
         flashColor = '#FEF08A';
         audio.play('gate_clang', 0.88, 1.02 + Math.random() * 0.05);
-        barrierRipple = {
-          x: clampedHitX,
-          y: hitY,
-          life: 0,
-          maxLife: 1.32,
-          rxMax: clamp(layout.w * 0.44, 132, 188),
-          ryMax: clamp(layout.w * 0.16, 48, 70),
-          crack: buildCrackPolyline(),
-        };
-        spawnParticles(clampedHitX, hitY, 48, {
-          baseAng: Math.PI * 0.5,
-          spread: Math.PI * 1.7,
-          minSpd: 75, maxSpd: 325, minR: 1.3, maxR: 3.5,
-          minLife: 0.48, maxLife: 1.28, gravity: 310, drag: 0.968,
-          colors: ['#FFFFFF', '#FEF08A', '#FBBF24', '#F59E0B', '#99F6E4'],
-          glow: true, streak: true, jitter: 10,
+        barrierRipple = { x: clampedHitX, y: hitY, life: 0, maxLife: 1.32 };
+        spawnParticles(clampedHitX, hitY, 22, {
+          baseAng: Math.PI * 0.5, spread: Math.PI * 1.6,
+          minSpd: 75, maxSpd: 310, minR: 1.4, maxR: 3.2,
+          minLife: 0.45, maxLife: 1.15, gravity: 310, drag: 0.968,
+          colors: ['#FFFFFF', '#FEF08A', '#FBBF24', '#F59E0B'],
+          streak: true, jitter: 10,
         });
       } else if (missKind === 'thunder') {
-        // Zone 2: Volumetric Violet-Gold Thunderstorm Vortex Lightning Burst!
-        shakeAmp = 9.5;
-        flashAlpha = 0.24;
+        shakeAmp = 8.5;
+        flashAlpha = 0.22;
         flashColor = '#DDD6FE';
         audio.play('cloud_cut', 0.82, 1.06 + Math.random() * 0.06);
         audio.play('gate_clang', 0.34, 1.34 + Math.random() * 0.06);
-        thunderBurst = {
-          x: clampedHitX,
-          y: hitY + 12,
-          life: 0,
-          maxLife: 1.22,
-          maxR: clamp(layout.w * 0.34, 102, 146),
-          bolts: buildThunderBolts(6),
-        };
-        spawnParticles(clampedHitX, hitY + 12, 42, {
-          baseAng: -Math.PI * 0.5,
-          spread: Math.PI * 2,
-          minSpd: 90, maxSpd: 360, minR: 1.2, maxR: 3.0,
-          minLife: 0.38, maxLife: 1.05, gravity: 110, drag: 0.955,
-          colors: ['#FFFFFF', '#DDD6FE', '#A78BFA', '#FEF08A', '#7C3AED'],
-          glow: true, streak: true, jitter: 12,
+        thunderBurst = { x: clampedHitX, y: hitY + 12, life: 0, maxLife: 1.22 };
+        spawnParticles(clampedHitX, hitY + 12, 22, {
+          baseAng: -Math.PI * 0.5, spread: Math.PI * 2,
+          minSpd: 90, maxSpd: 340, minR: 1.2, maxR: 2.8,
+          minLife: 0.36, maxLife: 0.98, gravity: 110, drag: 0.955,
+          colors: ['#FFFFFF', '#DDD6FE', '#A78BFA', '#FEF08A'],
+          streak: true, jitter: 12,
         });
       } else if (missKind === 'crescent') {
-        // Zone 3: Calligraphic Song-Ink Celadon Crescent Sword-Wave (framed cleanly inside mobile viewport!)
-        shakeAmp = 6.2;
-        flashAlpha = 0.16;
+        shakeAmp = 5.5;
+        flashAlpha = 0.14;
         flashColor = '#CCFBF1';
         audio.play('cloud_cut', 0.78, 0.94 + Math.random() * 0.06);
         const cX = clamp(lerp(pose.tipX, hitX, 0.56), 96, layout.w - 96);
         const cY = lerp(pose.tipY, hitY, 0.62);
-        inkCrescent = {
-          x: cX,
-          y: cY,
-          angle: strikeAngle,
-          life: 0,
-          maxLife: 1.12,
-        };
-        spawnParticles(cX, cY, 34, {
-          baseAng: -Math.PI * 0.5 + strikeAngle,
-          spread: 1.3,
-          minSpd: 75, maxSpd: 265, minR: 1.3, maxR: 2.8,
-          minLife: 0.45, maxLife: 1.05, gravity: 24, drag: 0.945,
+        inkCrescent = { x: cX, y: cY, angle: strikeAngle, life: 0, maxLife: 1.22 };
+        spawnParticles(cX, cY, 18, {
+          baseAng: -Math.PI * 0.5 + strikeAngle, spread: 1.3,
+          minSpd: 75, maxSpd: 250, minR: 1.3, maxR: 2.6,
+          minLife: 0.42, maxLife: 0.96, gravity: 24, drag: 0.945,
           colors: ['#F0FDFA', '#5EEAD4', '#2DD4BF', '#FEF08A'],
-          glow: true, streak: true, jitter: 18,
+          streak: true, jitter: 18,
         });
       } else {
-        // Zone 4: Wide Horizon Billowing Mountain-Sea Cloud Mist & Wind Gusts!
-        shakeAmp = 4.2;
-        flashAlpha = 0.11;
+        shakeAmp = 3.8;
+        flashAlpha = 0.10;
         flashColor = '#BAE6FD';
         audio.play('cloud_cut', 0.72, 0.76 + Math.random() * 0.05);
         const mX = clamp(lerp(pose.tipX, hitX, 0.64), 88, layout.w - 88);
         const mY = lerp(pose.tipY, hitY, 0.64);
         mistWave = {
-          x: mX,
-          y: mY,
-          life: 0,
-          maxLife: 1.22,
+          x: mX, y: mY, life: 0, maxLife: 1.20,
           maxRx: clamp(layout.w * 0.34, 108, 146),
           puffs: [
-            { dx: 0, dy: 0, r0: 24, r1: 86, a: 1.0 },
-            { dx: -52, dy: -12, r0: 18, r1: 68, a: 0.82 },
-            { dx: 56, dy: 10, r0: 18, r1: 72, a: 0.80 },
-            { dx: -28, dy: 18, r0: 14, r1: 58, a: 0.68 },
-            { dx: 34, dy: -18, r0: 14, r1: 56, a: 0.66 },
+            { dx: 0, dy: 0, r0: 26, r1: 86, a: 0.95 },
+            { dx: -52, dy: -10, r0: 18, r1: 68, a: 0.78 },
+            { dx: 54, dy: 10, r0: 18, r1: 70, a: 0.76 },
+            { dx: -26, dy: 18, r0: 14, r1: 56, a: 0.64 },
           ],
         };
-        spawnParticles(mX, mY, 26, {
-          baseAng: strikeAngle < 0 ? Math.PI : 0,
-          spread: 1.1,
-          minSpd: 60, maxSpd: 210, minR: 1.0, maxR: 2.2,
-          minLife: 0.45, maxLife: 1.05, gravity: -12, drag: 0.945,
+        spawnParticles(mX, mY, 16, {
+          baseAng: strikeAngle < 0 ? Math.PI : 0, spread: 1.1,
+          minSpd: 60, maxSpd: 200, minR: 1.0, maxR: 2.0,
+          minLife: 0.44, maxLife: 0.98, gravity: -12, drag: 0.945,
           colors: ['#E0F2FE', '#93C5FD', '#CBD5E1', '#5EEAD4'],
-          glow: true, streak: true, jitter: 24,
+          streak: true, jitter: 22,
         });
       }
     }
@@ -787,10 +963,12 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     if (phase === 'open') {
       if (cleanView) {
         cleanView = false;
+        canvasWasNonEmpty = true;
         return;
       }
       if (cleanBtnRect && hitRect(pt, cleanBtnRect)) {
         cleanView = true;
+        canvasWasNonEmpty = true;
         return;
       }
       if (retryBtnRect && hitRect(pt, retryBtnRect)) {
@@ -804,90 +982,86 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     time += step;
 
     if (isFeed) {
-      if (feedVideo && feedVideo.paused) {
-        feedVideo.play().catch(() => {});
+      if (vidEl && vidEl.paused) {
+        vidEl.play().then(() => { if (!destroyed) setDomVidOpacity(1); }).catch(() => {});
       }
       return;
     }
 
-    // Ambient golden lightning & slanting storm rain while sky is closed
+    // Ambient storm rain & distant golden lightning while sky is closed
     if (phase !== 'open') {
       lightningTimer -= step;
       if (lightningTimer <= 0 && layout) {
         lightningFlash = 0.85;
         lightningBolts = generateLightningBolts(layout.w, layout.h, layout.pointX, layout.pointY);
-        lightningTimer = 2.4 + Math.random() * 3.4;
+        lightningTimer = 2.6 + Math.random() * 3.4;
       }
-      if (lightningFlash > 0) {
-        lightningFlash = Math.max(0, lightningFlash - step * 3.8);
-      }
-      for (const r of rainDrops) {
+      if (lightningFlash > 0) lightningFlash = Math.max(0, lightningFlash - step * 4.0);
+
+      for (let i = 0; i < rainDrops.length; i++) {
+        const r = rainDrops[i];
         r.y += r.spd * step;
         r.x -= r.spd * 0.14 * step;
         if (r.y > 1.05) { r.y = -0.05; r.x = (r.x + 0.37) % 1; }
         if (r.x < -0.05) r.x += 1.1;
       }
+
+      const moteBoost = 0.65 + lockFlash * 1.1;
+      for (let i = 0; i < motes.length; i++) {
+        const m = motes[i];
+        m.y -= m.vy * moteBoost * step;
+        m.x += Math.sin(time * 0.7 + m.phase) * m.vx * step;
+        if (m.y < -0.04) { m.y = 1.04; m.x = (m.x + 0.37) % 1; }
+      }
     } else {
       lightningFlash = 0;
-    }
-
-    // Floating stardust / golden motes (accelerate gently during 天人感应!)
-    const moteBoost = phase === 'open' ? 1.85 : (0.65 + lockFlash * 1.1);
-    for (const m of motes) {
-      m.y -= m.vy * moteBoost * step;
-      m.x += Math.sin(time * 0.7 + m.phase) * m.vx * step;
-      if (m.y < -0.04) {
-        m.y = 1.04;
-        m.x = (m.x + 0.37) % 1;
+      // Swap hidden underlying bg image cleanly to finale once video has started so video->end has 0ms flash!
+      if (!openBgSwapped && phaseT > 1.4) {
+        openBgSwapped = true;
+        setDomBg('./assets/sky_open_finale.webp');
       }
     }
 
-    if (impactFrameT > 0) {
-      impactFrameT = Math.max(0, impactFrameT - step);
-    }
-
+    if (impactFrameT > 0) impactFrameT = Math.max(0, impactFrameT - step);
     phaseT += step;
 
-    // Trigger resonant cinema rumbles at each of the Three Realms' breakthroughs!
     if (phase === 'open') {
       if (!openShatterShook && phaseT >= 0.56) {
         openShatterShook = true;
-        shakeAmp = Math.max(shakeAmp, 14);
+        shakeAmp = Math.max(shakeAmp, 12);
       }
       if (!openWarpShook && phaseT >= 10.15) {
         openWarpShook = true;
-        shakeAmp = Math.max(shakeAmp, 9);
+        shakeAmp = Math.max(shakeAmp, 8);
       }
       if (!openEclipseShook && phaseT >= 17.35) {
         openEclipseShook = true;
-        shakeAmp = Math.max(shakeAmp, 7);
+        shakeAmp = Math.max(shakeAmp, 6);
       }
     }
 
-    if (shakeAmp > 0) shakeAmp = Math.max(0, shakeAmp - step * (phase === 'open' ? 16 : 24));
-    if (flashAlpha > 0) flashAlpha = Math.max(0, flashAlpha - step * (phase === 'open' ? 2.4 : 2.6));
-    if (lockFlash > 0 && !testFreezeAim) {
-      lockFlash = Math.max(0, lockFlash - step * 4.4);
+    if (shakeAmp > 0) {
+      shakeAmp = Math.max(0, shakeAmp - step * (phase === 'open' ? 16 : 24));
+      if (shakeAmp > 0.2) {
+        setDomShake((Math.random() - 0.5) * shakeAmp * 1.6, (Math.random() - 0.5) * shakeAmp * 1.6);
+      } else {
+        setDomShake(0, 0);
+      }
     }
 
-    // Fast swinging sword physics + 天人感应 center-crossing resonance trigger
+    if (flashAlpha > 0) flashAlpha = Math.max(0, flashAlpha - step * (phase === 'open' ? 2.6 : 2.8));
+    if (lockFlash > 0 && !testFreezeAim) lockFlash = Math.max(0, lockFlash - step * 4.4);
+
     if (phase === 'aim') {
       if (!testFreezeAim) {
-        const omega = getSwingOmega();
-        swingPhase += omega * step;
+        swingPhase += getSwingOmega() * step;
         aimNorm = Math.sin(swingPhase);
       }
       const nowLocked = Math.abs(aimNorm) <= HIT_THRESHOLD;
       if (nowLocked && !wasLockedOn) {
         lockFlash = 1.0;
         if (layout) {
-          resonanceRings.push({
-            x: layout.pointX,
-            y: layout.pointY,
-            life: 0,
-            maxLife: 0.44,
-            maxR: 98,
-          });
+          resonanceRings.push({ x: layout.pointX, y: layout.pointY, life: 0, maxLife: 0.42, maxR: 94 });
         }
         audio.play('sword_draw', 0.14, 1.78);
       }
@@ -898,9 +1072,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
 
     for (let i = resonanceRings.length - 1; i >= 0; i--) {
       resonanceRings[i].life += step;
-      if (resonanceRings[i].life >= resonanceRings[i].maxLife) {
-        resonanceRings.splice(i, 1);
-      }
+      if (resonanceRings[i].life >= resonanceRings[i].maxLife) resonanceRings.splice(i, 1);
     }
 
     if (beamSlash) {
@@ -928,71 +1100,66 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       const p = particles[i];
       p.life += step;
       if (p.life >= p.maxLife) {
-        particles.splice(i, 1);
+        particles[i] = particles[particles.length - 1];
+        particles.pop();
         continue;
       }
       p.vy += p.gravity * step;
-      p.vx *= Math.pow(p.drag, step * 60);
-      p.vy *= Math.pow(p.drag, step * 60);
+      const damp = Math.pow(p.drag, step * 60);
+      p.vx *= damp;
+      p.vy *= damp;
       p.x += p.vx * step;
       p.y += p.vy * step;
     }
   }
 
   // -------------------------------------------------------
-  // Visual Renderers
+  // Ultra-Fast Zero-ShadowBlur, Zero-Gradient Renderers
   // -------------------------------------------------------
-  function drawMediaCover(ctx, media, layout) {
-    if (!media) return false;
-    const isVid = media.tagName === 'VIDEO';
-    if (isVid) {
-      if (media.readyState < 2 || !media.videoWidth) return false;
+  function drawGlow(ctx, spr, cx, cy, rx, ry, alpha) {
+    if (!spr || alpha <= 0.01) return;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(spr, cx - rx, cy - ry, rx * 2, ry * 2);
+  }
+
+  function drawVfxSheetTile(ctx, img, cfg, frameIdx, cx, cy, drawW, drawH, alpha = 1, rot = 0, flipX = false) {
+    const src = img && (img._bitmap || (img.complete && img.naturalWidth > 0 ? img : null));
+    if (!src || alpha <= 0.01) return false;
+    const idx = clamp(Math.floor(frameIdx), 0, cfg.count - 1);
+    const col = idx % cfg.cols;
+    const row = Math.floor(idx / cfg.cols);
+    const sx = col * cfg.tw;
+    const sy = row * cfg.th;
+
+    // True-RGBA WebP atlases composite seamlessly over the DOM #bgLayer with zero black box & faster source-over!
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+    if (!rot && !flipX) {
+      const rw = Math.round(drawW);
+      const rh = Math.round(drawH);
+      ctx.drawImage(src, sx, sy, cfg.tw, cfg.th, Math.round(cx - rw * 0.5), Math.round(cy - rh * 0.5), rw, rh);
     } else {
-      if (!media.complete || !media.naturalWidth) return false;
+      ctx.translate(cx, cy);
+      if (rot) ctx.rotate(rot);
+      if (flipX) ctx.scale(-1, 1);
+      ctx.drawImage(src, sx, sy, cfg.tw, cfg.th, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
     }
-    ctx.drawImage(media, layout.dx, layout.dy, layout.dw, layout.dh);
+    ctx.restore();
     return true;
   }
 
   function drawResonanceAtmosphere(ctx, layout, resBoost, lockedOn) {
-    // Pure atmospheric Heaven-Earth spirit luminescence (ZERO lines touching sword or swordsman!)
     const rPow = resBoost * resBoost;
-    const alpha = clamp(rPow * (lockedOn ? 0.56 : 0.38), 0, 0.58);
+    const alpha = clamp(rPow * (lockedOn ? 0.50 : 0.32), 0, 0.52);
     if (alpha <= 0.01) return;
-
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-
-    // 1. Soft golden cloud-crown glow blooming wide behind the swirling storm vortex
-    const skyR = clamp(layout.w * 0.52, 160, 240) * (0.82 + 0.25 * resBoost);
-    const skyGlow = ctx.createRadialGradient(layout.pointX, layout.pointY, 6, layout.pointX, layout.pointY, skyR);
-    skyGlow.addColorStop(0, `rgba(254, 240, 138, ${alpha * 0.75})`);
-    skyGlow.addColorStop(0.38, `rgba(245, 158, 11, ${alpha * 0.34})`);
-    skyGlow.addColorStop(0.72, `rgba(94, 234, 212, ${alpha * 0.14})`);
-    skyGlow.addColorStop(1, 'rgba(245, 158, 11, 0)');
-    ctx.fillStyle = skyGlow;
-    ctx.beginPath();
-    ctx.arc(layout.pointX, layout.pointY, skyR, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 2. Subtle warm golden cliff-mist breath rising softly behind the mountain peak base
+    ctx.globalCompositeOperation = 'source-over';
+    const skyR = clamp(layout.w * 0.38, 120, 168) * (0.84 + 0.20 * resBoost);
+    drawGlow(ctx, sprGold, layout.pointX, layout.pointY, skyR, skyR, alpha * 0.72);
     const baseX = layout.dx + 0.50 * layout.dw;
     const baseY = layout.dy + 0.78 * layout.dh;
-    const baseRx = layout.w * 0.42;
-    const baseRy = layout.h * 0.13;
-    const mistG = ctx.createRadialGradient(baseX, baseY, 8, baseX, baseY, baseRx);
-    mistG.addColorStop(0, `rgba(254, 240, 138, ${alpha * 0.34})`);
-    mistG.addColorStop(0.55, `rgba(94, 234, 212, ${alpha * 0.16})`);
-    mistG.addColorStop(1, 'rgba(94, 234, 212, 0)');
-    ctx.save();
-    ctx.translate(baseX, baseY);
-    ctx.scale(1, baseRy / Math.max(1, baseRx));
-    ctx.fillStyle = mistG;
-    ctx.beginPath();
-    ctx.arc(0, 0, baseRx, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
+    drawGlow(ctx, sprCyan, baseX, baseY, layout.w * 0.34, layout.h * 0.09, alpha * 0.34);
     ctx.restore();
   }
 
@@ -1003,154 +1170,60 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     const r = lerp(14, rr.maxR, easeOutCubic(p));
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = fade;
-    ctx.strokeStyle = 'rgba(254, 240, 138, 0.88)';
-    ctx.shadowColor = '#F59E0B';
-    ctx.shadowBlur = 16;
-    ctx.lineWidth = lerp(2.8, 0.7, p);
+    // 2-pass concentric translucent ring (replaces expensive shadowBlur!)
+    ctx.globalAlpha = fade * 0.32;
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = lerp(7.0, 2.0, p);
     ctx.beginPath();
     ctx.arc(rr.x, rr.y, r, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Subtle celadon echo ring slightly trailing behind
-    ctx.strokeStyle = 'rgba(94, 234, 212, 0.52)';
-    ctx.lineWidth = lerp(1.5, 0.5, p);
+    ctx.globalAlpha = fade * 0.90;
+    ctx.strokeStyle = '#FEF08A';
+    ctx.lineWidth = lerp(2.2, 0.7, p);
+    ctx.stroke();
+
+    ctx.globalAlpha = fade * 0.45;
+    ctx.strokeStyle = '#5EEAD4';
+    ctx.lineWidth = lerp(1.4, 0.5, p);
     ctx.beginPath();
     ctx.arc(rr.x, rr.y, r * 0.84, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
 
-  function drawVfxSheetTile(ctx, img, cfg, frameIdx, cx, cy, drawW, drawH, alpha = 1, rot = 0, flipX = false) {
-    if (!img || !img.complete || img.naturalWidth <= 0 || alpha <= 0.01) return false;
-    const idx = clamp(Math.floor(frameIdx), 0, cfg.count - 1);
-    const col = idx % cfg.cols;
-    const row = Math.floor(idx / cfg.cols);
-    const sx = col * cfg.tw;
-    const sy = row * cfg.th;
-
-    ctx.save();
-    ctx.translate(cx, cy);
-    if (rot) ctx.rotate(rot);
-    if (flipX) ctx.scale(-1, 1);
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = clamp(alpha, 0, 1);
-    ctx.drawImage(img, sx, sy, cfg.tw, cfg.th, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
-    ctx.restore();
-    return true;
-  }
-
-  function drawTaperedBolt(ctx, pts, maxPts, widthBase, outerColor, shadowColor, alpha) {
-    if (!pts || pts.length < 2 || maxPts < 2 || alpha <= 0.01) return;
-    const count = Math.min(pts.length, maxPts);
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.globalAlpha = alpha;
-    ctx.shadowColor = shadowColor;
-    ctx.shadowBlur = 14;
-    for (let i = 1; i < count; i++) {
-      const frac = i / (pts.length - 1);
-      const w = Math.max(0.55, widthBase * (1 - frac * 0.78));
-      ctx.strokeStyle = outerColor;
-      ctx.lineWidth = w;
-      ctx.beginPath();
-      ctx.moveTo(pts[i - 1].x, pts[i - 1].y);
-      ctx.lineTo(pts[i].x, pts[i].y);
-      ctx.stroke();
-
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-      ctx.lineWidth = Math.max(0.35, w * 0.36);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  function buildProceduralBolt(dirA, totalLen, seed, segs = 12) {
-    const pts = [{ x: 0, y: 0 }];
-    const perp = dirA + Math.PI * 0.5;
-    let drift = 0;
-    for (let s = 1; s <= segs; s++) {
-      const frac = s / segs;
-      const env = Math.sin(frac * Math.PI);
-      const h = Math.sin(seed * 12.9898 + s * 78.233) * 43758.5453;
-      const rnd = (h - Math.floor(h)) * 2 - 1;
-      drift = drift * 0.55 + rnd * (15 * env + 4);
-      pts.push({
-        x: Math.cos(dirA) * totalLen * frac + Math.cos(perp) * drift,
-        y: Math.sin(dirA) * totalLen * frac + Math.sin(perp) * drift,
-      });
-    }
-    return pts;
-  }
-
   function drawSingleStarPoint(ctx, px, py, resBoost, lockedOn, layout) {
-    // STRICTLY ONE SINGLE POINT ("天门的命中点一定要只有一个点") + REAL-CGI 天人感应 · 九霄星阵聚灵!
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     const pulse = 0.88 + 0.12 * Math.sin(time * 6.8);
     const resEase = easeOutCubic(resBoost);
-    const haloR = lerp(18 * pulse, lockedOn ? 52 : 42, resEase);
+    const haloR = lerp(20 * pulse, lockedOn ? 54 : 44, resEase);
 
-    // 1. REAL-CGI Additive Sprite Sequence: Golden Bagua Celestial Ring + Celadon Fluid Vortex + Fractal Lightning!
+    // 1. REAL-CGI Additive Sprite Sequence: Golden Bagua Celestial Ring + Celadon Vortex + Lightning!
     if (resBoost > 0.05) {
       const wRef = layout ? layout.w : 390;
       const vfxAlpha = clamp(Math.pow(resBoost, 1.05) * (lockedOn ? 1.0 : 0.88), 0, 1);
       const vfxSize = lerp(wRef * 0.42, lockedOn ? wRef * 0.86 : wRef * 0.72, resEase);
       const fIdx = Math.floor(time * 13.5) % VFX_SHEETS.resonance.count;
-      const drewReal = drawVfxSheetTile(
-        ctx,
-        imgs.vfxResonance,
-        VFX_SHEETS.resonance,
-        fIdx,
-        px,
-        py,
-        vfxSize,
-        vfxSize,
-        vfxAlpha
-      );
-
-      // Clean procedural fallback only before the 302KB sprite atlas decodes
+      const drewReal = drawVfxSheetTile(ctx, imgs.vfxResonance, VFX_SHEETS.resonance, fIdx, px, py, vfxSize, vfxSize, vfxAlpha);
       if (!drewReal) {
-        const ringAlpha = clamp(Math.pow(resBoost, 1.15) * (lockedOn ? 0.94 : 0.74), 0, 0.96);
-        const rOuter = lerp(22, lockedOn ? 62 : 52, resEase);
-        const rotOuter = time * 1.65;
-        ctx.save();
-        ctx.translate(px, py);
-        ctx.globalAlpha = ringAlpha;
-        ctx.strokeStyle = lockedOn ? 'rgba(254, 240, 138, 0.92)' : 'rgba(251, 191, 36, 0.72)';
-        ctx.lineWidth = lockedOn ? 1.55 : 1.15;
-        ctx.shadowColor = '#F59E0B';
-        ctx.shadowBlur = 14;
+        const rOuter = lerp(22, lockedOn ? 58 : 48, resEase);
+        ctx.globalAlpha = vfxAlpha * 0.85;
+        ctx.strokeStyle = '#FEF08A';
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(0, 0, rOuter, 0, Math.PI * 2);
+        ctx.arc(px, py, rOuter, 0, Math.PI * 2);
         ctx.stroke();
-        const pts = buildProceduralBolt(rotOuter, rOuter * 1.6, Math.floor(time * 18), 10);
-        drawTaperedBolt(ctx, pts, pts.length, 2.0, 'rgba(254, 240, 138, 0.9)', '#F59E0B', ringAlpha);
-        ctx.restore();
       }
     }
 
-    // 2. Central solitary star-point radial luminescence
-    const halo = ctx.createRadialGradient(px, py, 0.5, px, py, haloR);
-    if (resBoost > 0.45 || lockedOn) {
-      halo.addColorStop(0, 'rgba(255, 255, 255, 1)');
-      halo.addColorStop(0.26, 'rgba(254, 240, 138, 0.96)');
-      halo.addColorStop(0.58, 'rgba(94, 234, 212, 0.45)');
-      halo.addColorStop(1, 'rgba(245, 158, 11, 0)');
-    } else {
-      halo.addColorStop(0, 'rgba(255, 253, 240, 0.92)');
-      halo.addColorStop(0.35, 'rgba(254, 240, 138, 0.45)');
-      halo.addColorStop(1, 'rgba(245, 158, 11, 0)');
-    }
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(px, py, haloR, 0, Math.PI * 2);
-    ctx.fill();
+    // 2. Central solitary star-point pre-baked glow sprite (0.02ms, zero gradient!)
+    drawGlow(ctx, (resBoost > 0.45 || lockedOn) ? sprStar : sprGold, px, py, haloR, haloR, 1);
 
     // Razor cross-glint strictly centered on the solitary star-point
     const armH = lerp(12 * pulse, lockedOn ? 34 : 24, resEase);
     const armV = lerp(16 * pulse, lockedOn ? 46 : 32, resEase);
+    ctx.globalAlpha = 1;
     ctx.strokeStyle = lockedOn ? '#FFFFFF' : 'rgba(254, 249, 195, 0.88)';
     ctx.lineWidth = lockedOn ? 2.4 : lerp(1.25, 2.0, resEase);
     ctx.beginPath();
@@ -1168,134 +1241,58 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
   }
 
   function drawCelestialBarrierRipple(ctx, br, layout) {
-    // Zone 1 (absErr <= 0.20): REAL-CGI 3D Golden Bagua Taiji Shield + Vertical Crack + Molten Ember Rain!
     const p = clamp(br.life / br.maxLife, 0, 1);
     const fade = p < 0.08 ? p / 0.08 : (p > 0.82 ? Math.pow(1 - (p - 0.82) / 0.18, 1.4) : 1.0);
     if (fade <= 0.01) return;
-
     const wRef = layout ? layout.w : 390;
     const drawW = clamp(wRef * 0.96, 300, 385);
     const drawH = drawW * (VFX_SHEETS.barrier.th / VFX_SHEETS.barrier.tw);
     const fIdx = Math.min(VFX_SHEETS.barrier.count - 1, Math.floor(p * VFX_SHEETS.barrier.count));
+    if (drawVfxSheetTile(ctx, imgs.vfxBarrier, VFX_SHEETS.barrier, fIdx, br.x, br.y + drawH * 0.08, drawW, drawH, fade)) return;
 
-    const drewReal = drawVfxSheetTile(
-      ctx,
-      imgs.vfxBarrier,
-      VFX_SHEETS.barrier,
-      fIdx,
-      br.x,
-      br.y + drawH * 0.08,
-      drawW,
-      drawH,
-      fade
-    );
-    if (drewReal) return;
-
-    // Fallback before image decodes
-    const grow = easeOutCubic(Math.min(1, p / 0.32));
-    const rx = lerp(18, br.rxMax, grow);
-    const ry = lerp(7, br.ryMax, grow);
     ctx.save();
-    ctx.translate(br.x, br.y);
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = fade;
-    ctx.strokeStyle = 'rgba(254, 240, 138, 0.94)';
-    ctx.lineWidth = 2.1;
-    ctx.shadowColor = '#F59E0B';
-    ctx.shadowBlur = 18;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-    ctx.stroke();
+    drawGlow(ctx, sprGold, br.x, br.y, 120 * easeOutCubic(p), 44 * easeOutCubic(p), fade);
     ctx.restore();
   }
 
   function drawThunderBurstVfx(ctx, tb, layout) {
-    // Zone 2 (0.20 < absErr <= 0.46): REAL-CGI Explosive Violet-Gold Fractal Thunderbolts!
     const p = clamp(tb.life / tb.maxLife, 0, 1);
     const fade = p < 0.06 ? p / 0.06 : (p > 0.82 ? Math.pow(1 - (p - 0.82) / 0.18, 1.35) : 1.0);
     if (fade <= 0.01) return;
-
     const wRef = layout ? layout.w : 390;
     const drawW = clamp(wRef * 0.90, 285, 360);
     const drawH = drawW * (VFX_SHEETS.thunder.th / VFX_SHEETS.thunder.tw);
     const fIdx = Math.min(VFX_SHEETS.thunder.count - 1, Math.floor(p * VFX_SHEETS.thunder.count));
+    if (drawVfxSheetTile(ctx, imgs.vfxThunder, VFX_SHEETS.thunder, fIdx, tb.x, tb.y, drawW, drawH, fade)) return;
 
-    const drewReal = drawVfxSheetTile(
-      ctx,
-      imgs.vfxThunder,
-      VFX_SHEETS.thunder,
-      fIdx,
-      tb.x,
-      tb.y,
-      drawW,
-      drawH,
-      fade
-    );
-    if (drewReal) return;
-
-    // Fallback before image decodes
     ctx.save();
-    ctx.translate(tb.x, tb.y);
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = fade;
-    for (let b = 0; b < tb.bolts.length; b++) {
-      const bolt = tb.bolts[b];
-      drawTaperedBolt(ctx, bolt.main, bolt.main.length, 3.0, 'rgba(196, 181, 253, 0.96)', '#A78BFA', fade);
-    }
+    drawGlow(ctx, sprBlue, tb.x, tb.y, 110 * easeOutCubic(p), 110 * easeOutCubic(p), fade);
     ctx.restore();
   }
 
   function drawInkCrescentVfx(ctx, ic, layout) {
-    // Zone 3 (0.46 < absErr <= 0.76): REAL-CGI Song-Ink Celadon Crescent Sword-Wave + Dissolving Runes!
     const p = clamp(ic.life / ic.maxLife, 0, 1);
     const travel = easeOutCubic(p);
     const fade = p < 0.08 ? p / 0.08 : (p > 0.84 ? Math.pow(1 - (p - 0.84) / 0.16, 1.4) : 1.0);
     if (fade <= 0.01) return;
-
     const dist = travel * 42;
     const cx = ic.x + Math.sin(ic.angle) * dist;
     const cy = ic.y - Math.cos(ic.angle) * dist;
-
     const wRef = layout ? layout.w : 390;
     const drawW = clamp(wRef * 0.82, 260, 330);
     const drawH = drawW * (VFX_SHEETS.crescent.th / VFX_SHEETS.crescent.tw);
     const fIdx = Math.min(VFX_SHEETS.crescent.count - 1, Math.floor(p * VFX_SHEETS.crescent.count));
-    // Mirror crescent cleanly to open along the player's left/right slash arc!
-    const flipX = ic.angle > 0;
+    if (drawVfxSheetTile(ctx, imgs.vfxCrescent, VFX_SHEETS.crescent, fIdx, cx, cy, drawW, drawH, fade, ic.angle * 0.36, ic.angle > 0)) return;
 
-    const drewReal = drawVfxSheetTile(
-      ctx,
-      imgs.vfxCrescent,
-      VFX_SHEETS.crescent,
-      fIdx,
-      cx,
-      cy,
-      drawW,
-      drawH,
-      fade,
-      ic.angle * 0.36,
-      flipX
-    );
-    if (drewReal) return;
-
-    // Fallback before image decodes
-    const span = lerp(52, 102, travel);
     ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(ic.angle);
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = fade;
-    ctx.strokeStyle = 'rgba(94, 234, 212, 0.95)';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(-span, 18);
-    ctx.quadraticCurveTo(0, -28, span, 18);
-    ctx.stroke();
+    drawGlow(ctx, sprCyan, cx, cy, 85, 36, fade);
     ctx.restore();
   }
 
   function drawMountainMistVfx(ctx, mw) {
-    // Zone 4 (absErr > 0.76): Billowing Mountain-Sea Cloud Swirls + Sweeping Wind-Gust Ribbons!
     const p = clamp(mw.life / mw.maxLife, 0, 1);
     const spread = easeOutCubic(p);
     const fade = p < 0.14 ? p / 0.14 : Math.pow(1 - (p - 0.14) / 0.86, 1.25);
@@ -1305,244 +1302,98 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     ctx.translate(mw.x, mw.y);
     ctx.globalCompositeOperation = 'lighter';
 
-    // 1. 5 billowing soft cold-azure & silver cloud-mist puffs parting horizontally!
-    for (const pf of mw.puffs) {
-      const px = pf.dx * spread;
-      const py = pf.dy * spread;
+    // Pre-baked soft radial mist puffs (0 gradient allocations!)
+    for (let i = 0; i < mw.puffs.length; i++) {
+      const pf = mw.puffs[i];
       const r = lerp(pf.r0, pf.r1, spread);
-      const g = ctx.createRadialGradient(px, py, 2, px, py, r);
-      g.addColorStop(0, `rgba(224, 242, 254, ${0.42 * pf.a * fade})`);
-      g.addColorStop(0.48, `rgba(147, 197, 253, ${0.22 * pf.a * fade})`);
-      g.addColorStop(1, 'rgba(56, 189, 248, 0)');
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.scale(1.45, 0.62);
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      drawGlow(ctx, sprBlue, pf.dx * spread, pf.dy * spread, r * 1.45, r * 0.62, pf.a * fade * 0.65);
     }
 
-    // 2. Twin tapered calligraphic wind-gust ribbons curling across the horizon clouds
+    // Twin calligraphic wind-gust ribbons (2-pass stroke, zero shadowBlur!)
     const span = lerp(32, mw.maxRx, spread);
+    ctx.lineCap = 'round';
     for (let k = 0; k < 2; k++) {
       const sign = k === 0 ? -1 : 1;
       const yOff = k === 0 ? -10 : 12;
-      const grad = ctx.createLinearGradient(-span, 0, span, 0);
-      grad.addColorStop(0, 'rgba(186, 230, 253, 0)');
-      grad.addColorStop(0.32, `rgba(186, 230, 253, ${0.72 * fade})`);
-      grad.addColorStop(0.55, `rgba(240, 249, 255, ${0.88 * fade})`);
-      grad.addColorStop(1, 'rgba(147, 197, 253, 0)');
-
-      ctx.strokeStyle = grad;
-      ctx.shadowColor = '#38BDF8';
-      ctx.shadowBlur = 12;
-      ctx.lineWidth = lerp(2.8, 0.8, p);
-      ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(-span, yOff + sign * 8);
-      ctx.bezierCurveTo(
-        -span * 0.35, yOff - sign * 24,
-        span * 0.35, yOff + sign * 22,
-        span, yOff - sign * 10
-      );
+      ctx.bezierCurveTo(-span * 0.35, yOff - sign * 24, span * 0.35, yOff + sign * 22, span, yOff - sign * 10);
+
+      ctx.globalAlpha = fade * 0.30;
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = lerp(7.5, 2.5, p);
+      ctx.stroke();
+
+      ctx.globalAlpha = fade * 0.85;
+      ctx.strokeStyle = '#E0F2FE';
+      ctx.lineWidth = lerp(2.2, 0.7, p);
       ctx.stroke();
     }
-
-    ctx.restore();
-  }
-
-  function drawCeladonSpiritSword(ctx, pivotX, pivotY, angle, len, alpha = 1.0, glowBoost = 0) {
-    // Exquisite Song-dynasty celadon-jade & liquid-silver spirit sword matching heaven_open.mp4!
-    ctx.save();
-    ctx.translate(pivotX, pivotY);
-    ctx.rotate(angle);
-    ctx.globalAlpha = alpha;
-
-    const guardY = -12;
-    const tipY = guardY - len;
-    const hiltBotY = 18;
-
-    // Swirling translucent celadon-gold aura veil
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const aura = ctx.createLinearGradient(0, guardY, 0, tipY - 22);
-    aura.addColorStop(0, `rgba(94, 234, 212, ${0.26 + glowBoost * 0.45})`);
-    aura.addColorStop(0.55, `rgba(204, 251, 241, ${0.42 + glowBoost * 0.45})`);
-    aura.addColorStop(1, `rgba(254, 240, 138, ${0.52 + glowBoost * 0.48})`);
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.moveTo(0, tipY - 18);
-    ctx.quadraticCurveTo(10 + glowBoost * 6, guardY - len * 0.48, 6.5, guardY);
-    ctx.lineTo(-6.5, guardY);
-    ctx.quadraticCurveTo(-(10 + glowBoost * 6), guardY - len * 0.48, 0, tipY - 18);
-    ctx.closePath();
-    ctx.fill();
-
-    // Delicate ethereal white-ink silk aura ribbon spiraling around the blade (echoes video 0.875s!)
-    if (alpha > 0.7) {
-      ctx.strokeStyle = `rgba(240, 253, 250, ${0.42 + glowBoost * 0.35})`;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      const ph = time * 8.5;
-      for (let i = 0; i <= 14; i++) {
-        const f = i / 14;
-        const yy = lerp(guardY - 6, tipY + 14, f);
-        const xx = Math.sin(f * Math.PI * 2.2 - ph) * (8.5 * (1 - f * 0.65));
-        if (i === 0) ctx.moveTo(xx, yy);
-        else ctx.lineTo(xx, yy);
-      }
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    // Slender translucent jade-silver blade right facet
-    const br = ctx.createLinearGradient(0, tipY, 5, guardY);
-    br.addColorStop(0, '#FFFFFF');
-    br.addColorStop(0.32, '#CCFBF1');
-    br.addColorStop(1, '#5EEAD4');
-    ctx.fillStyle = br;
-    ctx.beginPath();
-    ctx.moveTo(0, tipY);
-    ctx.lineTo(4.6, tipY + 18);
-    ctx.lineTo(4.0, guardY);
-    ctx.lineTo(0, guardY);
-    ctx.closePath();
-    ctx.fill();
-
-    // Blade left facet (cool forged celadon shadow)
-    const bl = ctx.createLinearGradient(-4.5, tipY, 0, guardY);
-    bl.addColorStop(0, '#F0FDFA');
-    bl.addColorStop(0.45, '#5EEAD4');
-    bl.addColorStop(1, '#115E59');
-    ctx.fillStyle = bl;
-    ctx.beginPath();
-    ctx.moveTo(0, tipY);
-    ctx.lineTo(-4.6, tipY + 18);
-    ctx.lineTo(-4.0, guardY);
-    ctx.lineTo(0, guardY);
-    ctx.closePath();
-    ctx.fill();
-
-    // Molten gold central spine ridge
-    ctx.strokeStyle = glowBoost > 0.3 ? '#FFFFFF' : 'rgba(254, 240, 138, 0.9)';
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    ctx.moveTo(0, tipY + 8);
-    ctx.lineTo(0, guardY);
-    ctx.stroke();
-
-    // Ornate filigree gold crossguard (云纹金格)
-    const gg = ctx.createLinearGradient(-15, guardY - 4, 15, guardY + 5);
-    gg.addColorStop(0, '#B45309');
-    gg.addColorStop(0.5, '#FEF08A');
-    gg.addColorStop(1, '#B45309');
-    ctx.fillStyle = gg;
-    ctx.beginPath();
-    ctx.moveTo(0, guardY - 7);
-    ctx.lineTo(15, guardY - 2);
-    ctx.lineTo(10, guardY + 4);
-    ctx.lineTo(0, guardY + 2);
-    ctx.lineTo(-10, guardY + 4);
-    ctx.lineTo(-15, guardY - 2);
-    ctx.closePath();
-    ctx.fill();
-
-    // Center celadon gem
-    ctx.fillStyle = glowBoost > 0.3 ? '#FFFFFF' : '#99F6E4';
-    ctx.beginPath();
-    ctx.arc(0, guardY - 1, 2.3, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Slender gold-wrapped jade hilt & glowing pommel
-    ctx.fillStyle = '#0F172A';
-    ctx.fillRect(-2.4, guardY + 2, 4.8, hiltBotY - (guardY + 2));
-    ctx.strokeStyle = '#F59E0B';
-    ctx.lineWidth = 1.0;
-    for (let y = guardY + 6; y < hiltBotY - 1; y += 4.8) {
-      ctx.beginPath();
-      ctx.moveTo(-2.4, y);
-      ctx.lineTo(2.4, y + 2);
-      ctx.stroke();
-    }
-    ctx.fillStyle = '#FDE047';
-    ctx.beginPath();
-    ctx.arc(0, hiltBotY + 1, 3.4, 0, Math.PI * 2);
-    ctx.fill();
-
     ctx.restore();
   }
 
   function drawInkImpactFrame(ctx, layout) {
-    // 0.14s Song-Dynasty High-Contrast Black & White Ink Impact Frame (黑白水墨冲击帧!)
     const p = clamp(1 - impactFrameT / 0.14, 0, 1);
     ctx.save();
     if (p < 0.52) {
-      // Phase A: Stark sumi-e ink black void with blinding white-gold sky-cleaving calligraphy slash!
       ctx.fillStyle = '#04060C';
-      ctx.fillRect(-20, -20, layout.w + 40, layout.h + 40);
+      ctx.fillRect(0, 0, layout.w, layout.h);
 
-      // Blinding pure-white vertical cleft tearing straight through the star-point
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.shadowColor = '#FEF08A';
-      ctx.shadowBlur = 32;
-      ctx.lineWidth = lerp(22, 64, p / 0.52);
+      const bw = lerp(22, 60, p / 0.52);
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.42)';
+      ctx.lineWidth = bw * 1.75;
       ctx.beginPath();
       ctx.moveTo(layout.pivotX, layout.h + 20);
       ctx.lineTo(layout.pointX, -40);
       ctx.stroke();
 
-      // Stark jagged white-gold glass fracture rays exploding from the solitary star-point
-      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = bw;
+      ctx.stroke();
+
+      ctx.lineWidth = 3.0;
       const dirs = [-2.6, -2.0, -1.2, -0.5, 0.35, 0.95, 1.85, 2.55];
-      for (const ang of dirs) {
-        ctx.beginPath();
+      ctx.beginPath();
+      for (let i = 0; i < dirs.length; i++) {
+        const ang = dirs[i];
         ctx.moveTo(layout.pointX, layout.pointY);
-        const mx = layout.pointX + Math.cos(ang) * 95 + Math.sin(ang * 3) * 18;
-        const my = layout.pointY + Math.sin(ang) * 95;
-        ctx.lineTo(mx, my);
+        ctx.lineTo(layout.pointX + Math.cos(ang) * 95 + Math.sin(ang * 3) * 18, layout.pointY + Math.sin(ang) * 95);
         ctx.lineTo(layout.pointX + Math.cos(ang) * 280, layout.pointY + Math.sin(ang) * 280);
-        ctx.stroke();
       }
+      ctx.stroke();
     } else {
-      // Phase B: Brief pure-white blinding peak dissolving smoothly into Frame 0 of heaven_open.mp4!
       const fade = 1 - (p - 0.52) / 0.48;
       ctx.fillStyle = `rgba(255, 253, 244, ${fade * 0.92})`;
-      ctx.fillRect(-20, -20, layout.w + 40, layout.h + 40);
+      ctx.fillRect(0, 0, layout.w, layout.h);
     }
     ctx.restore();
   }
 
   function drawCalligraphyBanner(ctx, w, y, progress) {
-    if (progress <= 0 || progress >= 1) return;
+    if (progress <= 0 || progress >= 1) return false;
     const fadeIn = easeOutCubic(Math.min(1, progress / 0.24));
     const fadeOut = progress > 0.72 ? 1 - easeOutCubic((progress - 0.72) / 0.28) : 1;
     const alpha = fadeIn * fadeOut;
-    if (alpha <= 0.01) return;
+    if (alpha <= 0.01) return false;
 
     ctx.save();
     ctx.globalAlpha = alpha;
-    const sc = lerp(1.18, 1.0, fadeIn);
+    const sc = lerp(1.16, 1.0, fadeIn);
     ctx.translate(w * 0.5, y);
     ctx.scale(sc, sc);
-
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = '900 32px "Songti SC", "STSong", "Noto Serif SC", "PingFang SC", serif';
-    ctx.shadowColor = 'rgba(180, 83, 9, 0.92)';
-    ctx.shadowBlur = 22;
 
-    const tg = ctx.createLinearGradient(0, -16, 0, 16);
-    tg.addColorStop(0, '#FFFFFF');
-    tg.addColorStop(0.5, '#FEF08A');
-    tg.addColorStop(1, '#F59E0B');
-    ctx.fillStyle = tg;
+    // Crisp drop-contour instead of expensive shadowBlur!
+    ctx.strokeStyle = 'rgba(120, 53, 15, 0.85)';
+    ctx.lineWidth = 4.5;
+    ctx.strokeText('一 剑 开 天 门', 0, 1);
+    ctx.fillStyle = '#FEF08A';
     ctx.fillText('一 剑 开 天 门', 0, 0);
 
-    ctx.shadowBlur = 8;
     ctx.strokeStyle = 'rgba(254, 240, 138, 0.72)';
-    ctx.lineWidth = 1.1;
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.moveTo(-128, 0);
     ctx.lineTo(-104, 0);
@@ -1550,6 +1401,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     ctx.lineTo(128, 0);
     ctx.stroke();
     ctx.restore();
+    return true;
   }
 
   function drawTopHud(ctx, layout) {
@@ -1557,35 +1409,19 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     const { w, topSafe } = layout;
     const pillH = 28;
     const y = topSafe + 4;
+    const label = '苍穹唯有一点 · 你几剑能开天门？';
+
     ctx.save();
     ctx.font = '800 12.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-
-    let label = '';
-    if (isFeed) {
-      label = '苍穹唯有一点 · 你几剑能开天门？';
-    } else if (phase === 'open') {
-      label = openStreak > 1
-        ? `⚡ 连开 ${openStreak} 重天门 · 第 ${attempts} 剑成道`
-        : `⚡ 第 ${attempts} 剑开天门`;
-    } else if (attempts === 0) {
-      label = stats.bestAttempts !== null
-        ? `天心唯有一点 · 最佳 ${stats.bestAttempts} 剑`
-        : '锁定天心一点 · 一剑开天门';
-    } else {
-      label = `第 ${attempts + (phase === 'aim' ? 1 : 0)} 剑` + (stats.bestAttempts !== null ? ` · 最佳 ${stats.bestAttempts} 剑` : ' · 苍穹未开');
-    }
-
-    const tw = ctx.measureText(label).width;
-    const pw = tw + 26;
+    const pw = 232;
     const px = (w - pw) * 0.5;
     roundRectPath(ctx, px, y, pw, pillH, 999);
-    ctx.fillStyle = phase === 'open' ? 'rgba(69, 26, 3, 0.52)' : 'rgba(8, 13, 28, 0.56)';
+    ctx.fillStyle = 'rgba(8, 13, 28, 0.58)';
     ctx.fill();
-    ctx.strokeStyle = phase === 'open' ? 'rgba(253, 224, 71, 0.65)' : 'rgba(148, 163, 184, 0.34)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.36)';
     ctx.lineWidth = 1;
     ctx.stroke();
-
-    ctx.fillStyle = phase === 'open' ? '#FEF08A' : '#E2E8F0';
+    ctx.fillStyle = '#E2E8F0';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(label, w * 0.5, y + pillH * 0.5 + 0.5);
@@ -1614,7 +1450,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     ctx.save();
     ctx.globalAlpha = fade;
     roundRectPath(ctx, cardX, cardY, cardW, cardH, 18);
-    ctx.fillStyle = 'rgba(8, 13, 26, 0.84)';
+    ctx.fillStyle = 'rgba(8, 13, 26, 0.86)';
     ctx.fill();
     ctx.strokeStyle = zoneTheme.border;
     ctx.lineWidth = 1.25;
@@ -1650,15 +1486,14 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     if (isFeed || cleanView) {
       retryBtnRect = null;
       cleanBtnRect = null;
-      return;
+      return false;
     }
-    // Let the player drink in the full 19.6s Three-Realm epic before showing the bottom card over the mirror ocean!
     const revealAt = 18.2;
     const fade = easeOutCubic(clamp((phaseT - revealAt) / 0.75, 0, 1));
     if (fade <= 0.01) {
       retryBtnRect = null;
       cleanBtnRect = null;
-      return;
+      return false;
     }
 
     const { w, botSafe } = layout;
@@ -1670,10 +1505,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     ctx.save();
     ctx.globalAlpha = fade;
     roundRectPath(ctx, cardX, cardY, cardW, cardH, 18);
-    const bg = ctx.createLinearGradient(cardX, cardY, cardX, cardY + cardH);
-    bg.addColorStop(0, 'rgba(10, 18, 36, 0.72)');
-    bg.addColorStop(1, 'rgba(5, 10, 22, 0.86)');
-    ctx.fillStyle = bg;
+    ctx.fillStyle = 'rgba(7, 13, 28, 0.80)';
     ctx.fill();
     ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
     ctx.lineWidth = 1.35;
@@ -1724,6 +1556,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       shimmer: time,
     });
     ctx.restore();
+    return true;
   }
 
   function draw(ctx, w, h, safe, opts = {}) {
@@ -1732,302 +1565,274 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     cleanBtnRect = null;
 
     // =========================================================
-    // FEED MODE: Cinema Hook Video (feed_hook.mp4) + 0ms Poster!
+    // FEED MODE: Hardware Native <video> behind Transparent Canvas!
     // =========================================================
     if (isFeed) {
-      ctx.fillStyle = '#070B14';
-      ctx.fillRect(0, 0, w, h);
-      const drewVid = drawMediaCover(ctx, feedVideo, layout);
-      if (!drewVid) {
-        drawMediaCover(ctx, imgs.feedPoster, layout);
+      ctx.clearRect(0, 0, w, h);
+      if (sprFeedVig) {
+        ctx.drawImage(sprFeedVig, 0, h * 0.72, w, h * 0.28);
       }
-      // Subtle bottom dark mirror-water vignette so the Feed CTA button pops with museum contrast
-      const vig = ctx.createLinearGradient(0, h * 0.72, 0, h);
-      vig.addColorStop(0, 'rgba(6, 10, 20, 0)');
-      vig.addColorStop(1, 'rgba(6, 10, 20, 0.72)');
-      ctx.fillStyle = vig;
-      ctx.fillRect(0, h * 0.72, w, h * 0.28);
-
       drawTopHud(ctx, layout);
       return layout;
     }
 
     // =========================================================
-    // DETAIL MODE: Seamless Hybrid Interactive Canvas + Cinema Video
+    // DETAIL OPEN MODE: Hardware Native <video> + Zero-Work Idle Skip!
     // =========================================================
-    const sx = shakeAmp > 0.2 ? (Math.random() - 0.5) * shakeAmp * 2 : 0;
-    const sy = shakeAmp > 0.2 ? (Math.random() - 0.5) * shakeAmp * 2 : 0;
-
-    ctx.save();
-    ctx.translate(sx, sy);
-    ctx.fillStyle = '#070B14';
-    ctx.fillRect(-20, -20, w + 40, h + 40);
-
     if (phase === 'open') {
-      // 1. Background: Seamless heaven_open.mp4 -> holds gracefully on sky_open_finale.webp when finished!
-      let drewVideo = false;
-      if (openVideo && !openVideoEnded && openVideo.readyState >= 2 && (openVideoStarted || openVideo.currentTime > 0)) {
-        drewVideo = drawMediaCover(ctx, openVideo, layout);
-      }
-      if (!drewVideo) {
-        drawMediaCover(ctx, openVideoEnded || phaseT > 1.2 ? imgs.skyFinale : imgs.skyIdle, layout);
+      const bannerP = (phaseT - 1.65) / 2.65;
+      const hasBanner = bannerP > 0 && bannerP < 1;
+      const hasPlaque = !cleanView && phaseT >= 18.2;
+      const hasFx = impactFrameT > 0 || !!beamSlash || particles.length > 0 || flashAlpha > 0.01;
+
+      // During pure video playback (4.3s..18.2s or cleanView), skip redrawing canvas completely (0.00ms/frame!)
+      if (!hasFx && !hasBanner && !hasPlaque) {
+        if (canvasWasNonEmpty) {
+          ctx.clearRect(0, 0, w, h);
+          canvasWasNonEmpty = false;
+        }
+        return layout;
       }
 
-      // Subtle living sunlit golden motes floating upward over the opened paradise
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      const moteA = easeOutCubic(clamp((phaseT - 1.5) / 1.5, 0, 1));
-      for (const m of motes) {
-        const mx = m.x * w;
-        const my = m.y * h;
-        const tw = 0.45 + 0.55 * Math.sin(time * 2.8 + m.phase);
-        ctx.fillStyle = `rgba(254, 249, 195, ${0.55 * tw * moteA})`;
-        ctx.beginPath();
-        ctx.arc(mx, my, m.r * 1.15, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
+      ctx.clearRect(0, 0, w, h);
+      canvasWasNonEmpty = true;
 
-      // Song-ink Black & White Impact Frame (first 0.14s hides decoder startup & multiplies strike awe!)
       if (impactFrameT > 0) {
         drawInkImpactFrame(ctx, layout);
+      } else {
+        drawBeamAndParticles(ctx, w, h);
       }
-    } else {
-      // 1. Exact Frame 0 Still (sky_idle.webp) — 100% pixel-identical to heaven_open.mp4!
-      drawMediaCover(ctx, imgs.skyIdle, layout);
-
-      // 2. Living Storm Atmosphere: subtle golden lightning bolts + delicate slanting rain streaks
-      if (lightningFlash > 0.02 && lightningBolts.length > 0) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        // Soft radial lightning illumination in upper storm vortex
-        const lg = ctx.createRadialGradient(layout.pointX, layout.pointY, 10, layout.pointX, layout.pointY, w * 0.62);
-        lg.addColorStop(0, `rgba(254, 240, 138, ${0.22 * lightningFlash})`);
-        lg.addColorStop(0.6, `rgba(147, 197, 253, ${0.09 * lightningFlash})`);
-        lg.addColorStop(1, 'rgba(147, 197, 253, 0)');
-        ctx.fillStyle = lg;
-        ctx.fillRect(0, 0, w, h * 0.6);
-
-        ctx.strokeStyle = `rgba(254, 243, 199, ${0.72 * lightningFlash})`;
-        ctx.shadowColor = '#F59E0B';
-        ctx.shadowBlur = 12;
-        ctx.lineWidth = 1.6;
-        for (const bolt of lightningBolts) {
-          ctx.beginPath();
-          bolt.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-
-      // Delicate slanting storm mist rain & floating embers
-      ctx.save();
-      ctx.strokeStyle = 'rgba(203, 213, 225, 0.14)';
-      ctx.lineWidth = 0.9;
-      for (const r of rainDrops) {
-        const rx = r.x * w;
-        const ry = r.y * h;
-        ctx.globalAlpha = r.alpha;
-        ctx.beginPath();
-        ctx.moveTo(rx, ry);
-        ctx.lineTo(rx - r.len * 0.18, ry + r.len);
-        ctx.stroke();
-      }
-      ctx.restore();
-
-      ctx.save();
-      const lockedOn = phase === 'aim' && Math.abs(aimNorm) <= HIT_THRESHOLD;
-      const resonance = phase === 'aim' ? clamp(1 - Math.abs(aimNorm) / 0.16, 0, 1) : 0;
-      const resBoost = Math.max(resonance, lockFlash * 0.85);
-
-      ctx.globalCompositeOperation = 'lighter';
-      for (const m of motes) {
-        if (m.y < 0.36) continue; // keep rising mist embers around mountain peak & cliff!
-        const mx = m.x * w;
-        const my = m.y * h;
-        const tw = 0.4 + 0.6 * Math.sin(time * 3.0 + m.phase);
-        if (resBoost > 0.15) {
-          ctx.fillStyle = `rgba(254, 240, 138, ${(0.24 + resBoost * 0.42) * tw})`;
-        } else {
-          ctx.fillStyle = `rgba(153, 246, 228, ${0.24 * tw})`;
-        }
-        ctx.beginPath();
-        ctx.arc(mx, my, m.r * (0.85 + resBoost * 0.45), 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-
-      // 2B. Atmospheric Cliff-Peak Spirit Aura during 天人感应 (no lines on person/sword!)
-      if (resBoost > 0.04) {
-        drawResonanceAtmosphere(ctx, layout, resBoost, lockedOn);
-      }
-
-      // 3. THE ONE SINGLE CELESTIAL STAR-POINT + REAL-CGI 天人感应 · 九霄星阵聚灵序列帧
-      drawSingleStarPoint(ctx, layout.pointX, layout.pointY, resBoost, lockedOn, layout);
-
-      // 3B. Expanding Golden Resonance Ripple Rings triggered when blade crosses dead-center
-      for (const rr of resonanceRings) {
-        drawResonanceRing(ctx, rr);
-      }
-
-      // 4. 4-Zone Spatial Miss Impact VFX (REAL-CGI additive sprite sheets + mist billows, zero dashed lines!)
-      if (phase === 'miss') {
-        if (barrierRipple) drawCelestialBarrierRipple(ctx, barrierRipple, layout);
-        if (thunderBurst) drawThunderBurstVfx(ctx, thunderBurst, layout);
-        if (inkCrescent) drawInkCrescentVfx(ctx, inkCrescent, layout);
-        if (mistWave) drawMountainMistVfx(ctx, mistWave);
-      }
-
-      // 5. Real CGI White-Robed Swordsman Holding & Swinging Fixed-Length Forged Steel Sword (100% pure, ZERO helper lines!)
-      if (phase === 'aim') {
-        drawRealCgiSwordsman(ctx, aimNorm, layout, lockedOn);
-
-        // Minimalist bottom tap hint resting cleanly over the dark mirror-sea
-        if (attempts === 0) {
-          const hintA = 0.56 + 0.34 * Math.sin(time * 4.5);
-          ctx.save();
-          ctx.globalAlpha = hintA;
-          ctx.font = '700 12.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-          ctx.fillStyle = '#E2E8F0';
-          ctx.textAlign = 'center';
-          ctx.shadowColor = 'rgba(0,0,0,0.85)';
-          ctx.shadowBlur = 8;
-          ctx.fillText('剑锋感应天心一点时 · 轻点屏幕出剑', w * 0.5, layout.botSafe - 12);
-          ctx.restore();
-        }
-      } else if (phase === 'miss') {
-        // Freeze the real CGI swordsman at the exact strike angle he released!
-        drawRealCgiSwordsman(ctx, strikeNorm, layout, false);
-      }
+      if (hasBanner) drawCalligraphyBanner(ctx, w, layout.topSafe + 68, bannerP);
+      if (hasPlaque) drawOpenVictoryPlaque(ctx, layout);
+      return layout;
     }
 
-    // Shared Sword-Beam Slash & Burst Particles (only during active strike, never while aiming!)
+    // =========================================================
+    // DETAIL AIM / MISS MODE: Native Retina <img> bg + Ultra-Light FX Canvas!
+    // =========================================================
+    ctx.clearRect(0, 0, w, h);
+    canvasWasNonEmpty = true;
+
+    // 1. Occasional distant storm lightning (zero shadowBlur!)
+    if (lightningFlash > 0.02 && lightningBolts.length > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      drawGlow(ctx, sprGold, layout.pointX, layout.pointY, w * 0.55, w * 0.45, lightningFlash * 0.16);
+      ctx.strokeStyle = `rgba(254, 243, 199, ${lightningFlash * 0.65})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let b = 0; b < lightningBolts.length; b++) {
+        const bolt = lightningBolts[b];
+        for (let i = 0; i < bolt.length; i++) {
+          if (i === 0) ctx.moveTo(bolt[i].x, bolt[i].y);
+          else ctx.lineTo(bolt[i].x, bolt[i].y);
+        }
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 2. Single-call batched rain streaks (24 drops -> 1 stroke()!)
+    ctx.strokeStyle = 'rgba(203, 213, 225, 0.13)';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    for (let i = 0; i < rainDrops.length; i++) {
+      const r = rainDrops[i];
+      const rx = r.x * w;
+      const ry = r.y * h;
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx - r.len * 0.18, ry + r.len);
+    }
+    ctx.stroke();
+
+    // 3. Soft glowing rising motes using pre-baked 64x64 sprite (zero arc() tessellations!)
+    const lockedOn = phase === 'aim' && Math.abs(aimNorm) <= HIT_THRESHOLD;
+    const resonance = phase === 'aim' ? clamp(1 - Math.abs(aimNorm) / 0.17, 0, 1) : 0;
+    const resBoost = Math.max(resonance, lockFlash * 0.88);
+    const moteSpr = resBoost > 0.18 ? sprGold : sprCyan;
+    const moteScale = 1 + resBoost * 0.42;
+
+    ctx.save();
+    for (let i = 0; i < motes.length; i++) {
+      const m = motes[i];
+      if (m.y < 0.36) continue;
+      const mx = m.x * w;
+      const my = m.y * h;
+      const r = m.r * moteScale;
+      const a = (0.30 + resBoost * 0.44) * (0.5 + 0.5 * Math.sin(time * 3.0 + m.phase));
+      ctx.globalAlpha = a;
+      ctx.drawImage(moteSpr, mx - r, my - r, r * 2, r * 2);
+    }
+    ctx.restore();
+
+    // 4. 天人感应 Atmosphere + Real-CGI Resonance Sprite + Shock Rings
+    if (resBoost > 0.04) drawResonanceAtmosphere(ctx, layout, resBoost, lockedOn);
+    drawSingleStarPoint(ctx, layout.pointX, layout.pointY, resBoost, lockedOn, layout);
+    for (let i = 0; i < resonanceRings.length; i++) drawResonanceRing(ctx, resonanceRings[i]);
+
+    // 5. 4-Zone Spatial Miss Impact VFX (REAL-CGI Additive Sprite Sheets + Mist Billows!)
+    if (phase === 'miss') {
+      if (barrierRipple) drawCelestialBarrierRipple(ctx, barrierRipple, layout);
+      if (thunderBurst) drawThunderBurstVfx(ctx, thunderBurst, layout);
+      if (inkCrescent) drawInkCrescentVfx(ctx, inkCrescent, layout);
+      if (mistWave) drawMountainMistVfx(ctx, mistWave);
+    }
+
+    // 6. Real CGI Swordsman + Forged Steel Sword (100% pure, ZERO helper lines!)
+    if (phase === 'aim') {
+      drawRealCgiSwordsman(ctx, aimNorm, layout);
+
+      if (attempts === 0) {
+        const hintA = 0.56 + 0.34 * Math.sin(time * 4.5);
+        ctx.save();
+        ctx.globalAlpha = hintA;
+        ctx.font = '700 12.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
+        ctx.fillText('剑锋感应天心一点时 · 轻点屏幕出剑', w * 0.5, layout.botSafe - 11);
+        ctx.fillStyle = '#E2E8F0';
+        ctx.fillText('剑锋感应天心一点时 · 轻点屏幕出剑', w * 0.5, layout.botSafe - 12);
+        ctx.restore();
+      }
+    } else if (phase === 'miss') {
+      drawRealCgiSwordsman(ctx, strikeNorm, layout);
+    }
+
+    drawBeamAndParticles(ctx, w, h);
+
+    if (phase === 'miss') drawMissBottomBar(ctx, layout);
+
+    return layout;
+  }
+
+  function drawBeamAndParticles(ctx, w, h) {
     if (beamSlash && impactFrameT <= 0) {
       const p = clamp(beamSlash.life / beamSlash.maxLife, 0, 1);
       const a = Math.pow(1 - p, 1.75);
-      const bw = beamSlash.epic ? lerp(46, 8, easeOutCubic(p)) : lerp(15, 2, p);
-      const beamPalette = beamSlash.epic
-        ? { outer: `rgba(254, 240, 138, ${0.72 * a})`, shadow: '#F59E0B' }
-        : missKind === 'barrier'
-          ? { outer: `rgba(254, 240, 138, ${0.68 * a})`, shadow: '#F59E0B' }
-          : missKind === 'thunder'
-            ? { outer: `rgba(196, 181, 253, ${0.72 * a})`, shadow: '#8B5CF6' }
-            : missKind === 'crescent'
-              ? { outer: `rgba(94, 234, 212, ${0.68 * a})`, shadow: '#14B8A6' }
-              : { outer: `rgba(147, 197, 253, ${0.58 * a})`, shadow: '#38BDF8' };
+      const bw = beamSlash.epic ? lerp(42, 8, easeOutCubic(p)) : lerp(14, 2, p);
+      const outerCol = beamSlash.epic || missKind === 'barrier'
+        ? '#F59E0B'
+        : missKind === 'thunder'
+          ? '#8B5CF6'
+          : missKind === 'crescent'
+            ? '#14B8A6'
+            : '#38BDF8';
 
+      // Zero-shadowBlur 3-layer luminous beam!
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.lineCap = 'round';
-      ctx.strokeStyle = beamPalette.outer;
-      ctx.lineWidth = bw;
-      ctx.shadowColor = beamPalette.shadow;
-      ctx.shadowBlur = beamSlash.epic ? 30 : 18;
       ctx.beginPath();
       ctx.moveTo(beamSlash.x0, beamSlash.y0);
       ctx.lineTo(beamSlash.x1, beamSlash.y1);
+
+      ctx.globalAlpha = a * 0.30;
+      ctx.strokeStyle = outerCol;
+      ctx.lineWidth = bw * 2.1;
       ctx.stroke();
 
-      ctx.strokeStyle = `rgba(255, 255, 255, ${0.95 * a})`;
+      ctx.globalAlpha = a * 0.68;
+      ctx.lineWidth = bw;
+      ctx.stroke();
+
+      ctx.globalAlpha = a * 0.95;
+      ctx.strokeStyle = '#FFFFFF';
       ctx.lineWidth = Math.max(2, bw * 0.34);
-      ctx.beginPath();
-      ctx.moveTo(beamSlash.x0, beamSlash.y0);
-      ctx.lineTo(beamSlash.x1, beamSlash.y1);
       ctx.stroke();
       ctx.restore();
     }
 
     if (particles.length > 0 && impactFrameT <= 0) {
       ctx.save();
-      for (const p of particles) {
-        const a = clamp(1 - p.life / p.maxLife, 0, 1);
-        ctx.globalCompositeOperation = p.glow ? 'lighter' : 'source-over';
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      for (let i = 0; i < particles.length; i++) {
+        const pt = particles[i];
+        const a = clamp(1 - pt.life / pt.maxLife, 0, 1);
         ctx.globalAlpha = a;
-        ctx.fillStyle = p.color;
-        if (p.streak) {
-          ctx.strokeStyle = p.color;
-          ctx.lineWidth = p.r * 0.85;
-          ctx.lineCap = 'round';
+        if (pt.streak) {
+          ctx.strokeStyle = pt.color;
+          ctx.lineWidth = pt.r * 0.85;
           ctx.beginPath();
-          ctx.moveTo(p.x, p.y);
-          ctx.lineTo(p.x - p.vx * 0.032, p.y - p.vy * 0.032);
+          ctx.moveTo(pt.x, pt.y);
+          ctx.lineTo(pt.x - pt.vx * 0.032, pt.y - pt.vy * 0.032);
           ctx.stroke();
         } else {
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.fillStyle = pt.color;
+          ctx.fillRect(pt.x - pt.r, pt.y - pt.r, pt.r * 2, pt.r * 2);
         }
       }
       ctx.restore();
     }
 
-    // Impact Flash
     if (flashAlpha > 0.01 && impactFrameT <= 0) {
       ctx.save();
       ctx.fillStyle = flashColor;
       ctx.globalAlpha = flashAlpha;
-      ctx.fillRect(-20, -20, w + 40, h + 40);
+      ctx.fillRect(0, 0, w, h);
       ctx.restore();
     }
-
-    ctx.restore(); // End screen shake
-
-    // Grand golden calligraphy crest floating gracefully as the clouds part & star-ring glows (1.6s..4.3s)
-    if (phase === 'open') {
-      const bannerP = (phaseT - 1.65) / 2.65;
-      drawCalligraphyBanner(ctx, w, layout.topSafe + 68, bannerP);
-    }
-
-    // Detail mode keeps the entire sky clean with zero top banner clutter!
-    if (phase === 'miss') {
-      drawMissBottomBar(ctx, layout);
-    } else if (phase === 'open') {
-      drawOpenVictoryPlaque(ctx, layout);
-    }
-
-    return layout;
   }
 
   function destroy() {
+    destroyed = true;
+    if (stage1Timer) clearTimeout(stage1Timer);
+    if (stage2Timer) clearTimeout(stage2Timer);
     audio.stopOpenAudio();
-    for (const v of [openVideo, feedVideo]) {
-      if (v) {
-        try { v.pause(); v.removeAttribute('src'); v.load(); v.remove(); } catch (_) {}
+    setDomShake(0, 0);
+    setDomVidOpacity(0);
+    Object.keys(imgs).forEach((k) => {
+      const im = imgs[k];
+      if (im && im._bitmap && typeof im._bitmap.close === 'function') {
+        try { im._bitmap.close(); } catch (_) {}
+        im._bitmap = null;
       }
+    });
+    if (vidEl) {
+      vidEl.removeEventListener('ended', onVidEnded);
+      vidEl.removeEventListener('playing', onVidPlaying);
+      try { vidEl.pause(); } catch (_) {}
     }
   }
 
-  // Deterministic QA test hooks for Playwright verification
+  // Deterministic QA test hooks
   if (typeof window !== 'undefined') {
     window.__heavenGate = {
-      getState: () => ({
-        isFeed,
-        phase,
-        phaseT: Number(phaseT.toFixed(3)),
-        attempts,
-        openStreak,
-        aimNorm: Number(aimNorm.toFixed(4)),
-        strikeNorm: Number(strikeNorm.toFixed(4)),
-        missKind,
-        missCun,
-        cleanView,
-        swingOmega: getSwingOmega(),
-        hitThreshold: HIT_THRESHOLD,
-        openVideoReady: openVideo ? openVideo.readyState : -1,
-        openVideoTime: openVideo ? Number(openVideo.currentTime.toFixed(2)) : -1,
-        openVideoEnded,
-        feedVideoReady: feedVideo ? feedVideo.readyState : -1,
-        feedVideoTime: feedVideo ? Number(feedVideo.currentTime.toFixed(2)) : -1,
-        imagesReady: isFeed
-          ? (imgs.feedPoster.complete && imgs.feedPoster.naturalWidth > 0)
-          : (imgs.skyIdle.complete && imgs.skyIdle.naturalWidth > 0
-            && imgs.skyFinale.complete && imgs.skyFinale.naturalWidth > 0
-            && imgs.swingSheet.complete && imgs.swingSheet.naturalWidth > 0
-            && imgs.vfxResonance.complete && imgs.vfxResonance.naturalWidth > 0
-            && imgs.vfxBarrier.complete && imgs.vfxBarrier.naturalWidth > 0
-            && imgs.vfxThunder.complete && imgs.vfxThunder.naturalWidth > 0
-            && imgs.vfxCrescent.complete && imgs.vfxCrescent.naturalWidth > 0),
-      }),
+      getState: () => {
+        const playableReady = isFeed
+          ? !!(imgs.feedPoster && imgs.feedPoster.complete && imgs.feedPoster.naturalWidth > 0)
+          : !!(imgs.skyIdle && imgs.skyIdle.complete && imgs.skyIdle.naturalWidth > 0
+            && imgs.swingSheet && imgs.swingSheet.complete && imgs.swingSheet.naturalWidth > 0);
+        const imagesReady = isFeed
+          ? playableReady
+          : (playableReady
+            && !!(imgs.skyFinale && imgs.skyFinale.complete && imgs.skyFinale.naturalWidth > 0)
+            && !!(imgs.vfxResonance && imgs.vfxResonance.complete && imgs.vfxResonance.naturalWidth > 0)
+            && !!(imgs.vfxBarrier && imgs.vfxBarrier.complete && imgs.vfxBarrier.naturalWidth > 0)
+            && !!(imgs.vfxThunder && imgs.vfxThunder.complete && imgs.vfxThunder.naturalWidth > 0)
+            && !!(imgs.vfxCrescent && imgs.vfxCrescent.complete && imgs.vfxCrescent.naturalWidth > 0));
+        return {
+          isFeed,
+          phase,
+          phaseT: Number(phaseT.toFixed(3)),
+          attempts,
+          openStreak,
+          aimNorm: Number(aimNorm.toFixed(4)),
+          strikeNorm: Number(strikeNorm.toFixed(4)),
+          missKind,
+          missCun,
+          cleanView,
+          swingOmega: getSwingOmega(),
+          hitThreshold: HIT_THRESHOLD,
+          openVideoReady: vidEl && !isFeed ? vidEl.readyState : -1,
+          openVideoTime: vidEl && !isFeed ? Number(vidEl.currentTime.toFixed(2)) : -1,
+          openVideoEnded,
+          feedVideoReady: vidEl && isFeed ? vidEl.readyState : -1,
+          feedVideoTime: vidEl && isFeed ? Number(vidEl.currentTime.toFixed(2)) : -1,
+          playableReady,
+          imagesReady,
+        };
+      },
       _testSetAim: (norm) => {
         const c = clamp(norm, -0.999, 0.999);
         swingPhase = Math.asin(c);
@@ -2039,9 +1844,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
           const c = clamp(norm, -0.999, 0.999);
           swingPhase = Math.asin(c);
           aimNorm = c;
-          if (Math.abs(c) <= HIT_THRESHOLD) {
-            lockFlash = 1.0;
-          }
+          if (Math.abs(c) <= HIT_THRESHOLD) lockFlash = 1.0;
         }
       },
       _testStrike: () => {
@@ -2049,25 +1852,33 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         triggerStrike(l);
       },
       _testSeekOpen: (sec) => {
-        if (openVideo) {
-          openVideo.currentTime = clamp(sec, 0, OPEN_VIDEO_DURATION - 0.05);
+        ensureOpenVideoAttached();
+        if (vidEl && !isFeed) {
+          vidEl.currentTime = clamp(sec, 0, OPEN_VIDEO_DURATION - 0.05);
           openVideoStarted = true;
           openVideoEnded = sec >= OPEN_VIDEO_DURATION - 0.08;
+          setDomBg(sec > 1.2 ? './assets/sky_open_finale.webp' : './assets/sky_idle.webp');
+          setDomVidOpacity(openVideoEnded ? 0 : 1);
         }
         phaseT = sec;
         impactFrameT = 0;
         flashAlpha = 0;
+        canvasWasNonEmpty = true;
       },
       _testSeekFeed: (sec) => {
-        if (feedVideo) {
-          feedVideo.currentTime = clamp(sec, 0, 9.8);
+        if (vidEl && isFeed) {
+          vidEl.currentTime = clamp(sec, 0, 6.8);
+          setDomVidOpacity(1);
         }
       },
       _testReset: (resetAttempts = true) => {
         testFreezeAim = false;
         resetToAim({ resetAttempts, playDraw: false });
       },
-      _testToggleCleanView: (val) => { cleanView = typeof val === 'boolean' ? val : !cleanView; },
+      _testToggleCleanView: (val) => {
+        cleanView = typeof val === 'boolean' ? val : !cleanView;
+        canvasWasNonEmpty = true;
+      },
     };
   }
 

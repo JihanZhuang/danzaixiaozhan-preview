@@ -6,7 +6,7 @@
  */
 import { setCtxLogicalSize } from './canvas-ui.js';
 
-export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = 'detail' }) {
+export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = 'detail', maxDpr = 2 }) {
   if (typeof window !== 'undefined' && !window.dy) {
     try {
       if (window.parent && window.parent !== window && typeof window.parent.__attachDouyinContainer === 'function') {
@@ -32,7 +32,7 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
     uiScale: 1,
     width: window.innerWidth || 390,
     height: window.innerHeight || 844,
-    dpr: Math.min(2, Math.max(1, window.devicePixelRatio || 1)),
+    dpr: Math.min(maxDpr, Math.max(1, window.devicePixelRatio || 1)),
     snapshot: null,
     active: null,
     feed: null,
@@ -167,7 +167,7 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
     state.uiScale = uiScale;
     state.width = rw / uiScale;
     state.height = rh / uiScale;
-    state.dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+    state.dpr = Math.min(maxDpr, Math.max(1, window.devicePixelRatio || 1));
     canvas.width = Math.round(rw * state.dpr);
     canvas.height = Math.round(rh * state.dpr);
     refreshCanvasRect();
