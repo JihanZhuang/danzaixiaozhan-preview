@@ -16,7 +16,15 @@ const ZONE_BARRIER_MAX = 0.20;  // Zone 1: Golden Bagua celestial shield + hairl
 const ZONE_THUNDER_MAX = 0.46;  // Zone 2: Violet-gold thunderstorm vortex burst
 const ZONE_CRESCENT_MAX = 0.76; // Zone 3: Song-ink celadon crescent sword-wave (beyond = Zone 4 mist wave)
 
-const OPEN_VIDEO_DURATION = 9.33; // seconds (trimmed from exact sword-eruption frame t=0.66s)
+const OPEN_VIDEO_DURATION = 19.625; // seconds (Act 1 sword->dragon 9.19s + Act 2 warp->armillary->pre-whale cosmic eclipse 10.41s)
+
+// 4 Real-CGI pure-black additive ('lighter') WebP VFX sprite sheets (5x4 = 20 frames each!)
+const VFX_SHEETS = {
+  resonance: { cols: 5, rows: 4, count: 20, tw: 256, th: 256 },
+  barrier: { cols: 5, rows: 4, count: 20, tw: 240, th: 280 },
+  thunder: { cols: 5, rows: 4, count: 20, tw: 240, th: 286 },
+  crescent: { cols: 5, rows: 4, count: 20, tw: 240, th: 280 },
+};
 
 // 19 unique real-CGI swordsman+hand+sword frames extracted from gemini_generated_video_ac1f9df1.mp4
 // Each tuple: [angleRad, hiltNormX, hiltNormY, tipNormX, tipNormY] in 720x1280 video space
@@ -220,6 +228,10 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     skyFinale: loadImage('./assets/sky_open_finale.webp'),
     feedPoster: loadImage('./assets/feed_poster.webp'),
     swingSheet: loadImage('./assets/sword_swing_sheet.webp'),
+    vfxResonance: isFeed ? null : loadImage('./assets/vfx_resonance.webp'),
+    vfxBarrier: isFeed ? null : loadImage('./assets/vfx_barrier.webp'),
+    vfxThunder: isFeed ? null : loadImage('./assets/vfx_thunder.webp'),
+    vfxCrescent: isFeed ? null : loadImage('./assets/vfx_crescent.webp'),
   };
 
   const openVideo = isFeed ? null : createHiddenVideo('./assets/heaven_open.mp4', { loop: false });
@@ -276,6 +288,8 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
   let openVideoEnded = false;
   let openVideoStarted = false;
   let openShatterShook = false;
+  let openWarpShook = false;
+  let openEclipseShook = false;
 
   // Screen & particle FX
   let shakeAmp = 0;
@@ -340,6 +354,8 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     openVideoEnded = false;
     openVideoStarted = false;
     openShatterShook = false;
+    openWarpShook = false;
+    openEclipseShook = false;
 
     if (openVideo) {
       try {
@@ -562,6 +578,8 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       openVideoEnded = false;
       openVideoStarted = false;
       openShatterShook = false;
+      openWarpShook = false;
+      openEclipseShook = false;
       shakeAmp = 18;
       flashAlpha = 0.95;
       flashColor = '#FFFDF5';
@@ -830,10 +848,20 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
 
     phaseT += step;
 
-    // Trigger subtle resonant screen rumble right when the sky shatters into golden cracks (~0.62s into heaven_open.mp4!)
-    if (phase === 'open' && !openShatterShook && phaseT >= 0.56) {
-      openShatterShook = true;
-      shakeAmp = Math.max(shakeAmp, 14);
+    // Trigger resonant cinema rumbles at each of the Three Realms' breakthroughs!
+    if (phase === 'open') {
+      if (!openShatterShook && phaseT >= 0.56) {
+        openShatterShook = true;
+        shakeAmp = Math.max(shakeAmp, 14);
+      }
+      if (!openWarpShook && phaseT >= 10.15) {
+        openWarpShook = true;
+        shakeAmp = Math.max(shakeAmp, 9);
+      }
+      if (!openEclipseShook && phaseT >= 17.35) {
+        openEclipseShook = true;
+        shakeAmp = Math.max(shakeAmp, 7);
+      }
     }
 
     if (shakeAmp > 0) shakeAmp = Math.max(0, shakeAmp - step * (phase === 'open' ? 16 : 24));
@@ -993,6 +1021,25 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     ctx.restore();
   }
 
+  function drawVfxSheetTile(ctx, img, cfg, frameIdx, cx, cy, drawW, drawH, alpha = 1, rot = 0, flipX = false) {
+    if (!img || !img.complete || img.naturalWidth <= 0 || alpha <= 0.01) return false;
+    const idx = clamp(Math.floor(frameIdx), 0, cfg.count - 1);
+    const col = idx % cfg.cols;
+    const row = Math.floor(idx / cfg.cols);
+    const sx = col * cfg.tw;
+    const sy = row * cfg.th;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (rot) ctx.rotate(rot);
+    if (flipX) ctx.scale(-1, 1);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+    ctx.drawImage(img, sx, sy, cfg.tw, cfg.th, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+    ctx.restore();
+    return true;
+  }
+
   function drawTaperedBolt(ctx, pts, maxPts, widthBase, outerColor, shadowColor, alpha) {
     if (!pts || pts.length < 2 || maxPts < 2 || alpha <= 0.01) return;
     const count = Math.min(pts.length, maxPts);
@@ -1025,7 +1072,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     let drift = 0;
     for (let s = 1; s <= segs; s++) {
       const frac = s / segs;
-      const env = Math.sin(frac * Math.PI); // pin both root & tip slightly, wilder in middle
+      const env = Math.sin(frac * Math.PI);
       const h = Math.sin(seed * 12.9898 + s * 78.233) * 43758.5453;
       const rnd = (h - Math.floor(h)) * 2 - 1;
       drift = drift * 0.55 + rnd * (15 * env + 4);
@@ -1037,126 +1084,54 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     return pts;
   }
 
-  function drawSingleStarPoint(ctx, px, py, resBoost, lockedOn) {
-    // STRICTLY ONE SINGLE POINT ("天门的命中点一定要只有一个点") + 天人感应 · 剑心共鸣 FX!
+  function drawSingleStarPoint(ctx, px, py, resBoost, lockedOn, layout) {
+    // STRICTLY ONE SINGLE POINT ("天门的命中点一定要只有一个点") + REAL-CGI 天人感应 · 九霄星阵聚灵!
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     const pulse = 0.88 + 0.12 * Math.sin(time * 6.8);
     const resEase = easeOutCubic(resBoost);
     const haloR = lerp(18 * pulse, lockedOn ? 52 : 42, resEase);
 
-    // 1. 天人感应 · Rotating Ancient Celestial Star-Astrolabe Ghost (fades in smoothly when blade approaches center!)
-    if (resBoost > 0.06) {
-      const ringAlpha = clamp(Math.pow(resBoost, 1.15) * (lockedOn ? 0.94 : 0.74), 0, 0.96);
-      const rOuter = lerp(22, lockedOn ? 62 : 52, resEase);
-      const rInner = rOuter * 0.64;
-      const rotOuter = time * 1.65;
-      const rotInner = -time * 2.35;
+    // 1. REAL-CGI Additive Sprite Sequence: Golden Bagua Celestial Ring + Celadon Fluid Vortex + Fractal Lightning!
+    if (resBoost > 0.05) {
+      const wRef = layout ? layout.w : 390;
+      const vfxAlpha = clamp(Math.pow(resBoost, 1.05) * (lockedOn ? 1.0 : 0.88), 0, 1);
+      const vfxSize = lerp(wRef * 0.42, lockedOn ? wRef * 0.86 : wRef * 0.72, resEase);
+      const fIdx = Math.floor(time * 13.5) % VFX_SHEETS.resonance.count;
+      const drewReal = drawVfxSheetTile(
+        ctx,
+        imgs.vfxResonance,
+        VFX_SHEETS.resonance,
+        fIdx,
+        px,
+        py,
+        vfxSize,
+        vfxSize,
+        vfxAlpha
+      );
 
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.globalAlpha = ringAlpha;
-
-      // Outer filigree golden circle (hairline starlight etched feel)
-      ctx.strokeStyle = lockedOn ? 'rgba(254, 240, 138, 0.92)' : 'rgba(251, 191, 36, 0.72)';
-      ctx.lineWidth = lockedOn ? 1.55 : 1.15;
-      ctx.shadowColor = '#F59E0B';
-      ctx.shadowBlur = lockedOn ? 18 : 10;
-      ctx.beginPath();
-      ctx.arc(0, 0, rOuter, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // Delicate dashed celestial outer halo
-      ctx.strokeStyle = 'rgba(94, 234, 212, 0.58)';
-      ctx.lineWidth = 0.95;
-      ctx.setLineDash([4, 7]);
-      ctx.beginPath();
-      ctx.arc(0, 0, rOuter + 7, rotOuter, rotOuter + Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Inner counter-rotating celestial ring
-      ctx.strokeStyle = 'rgba(254, 249, 195, 0.72)';
-      ctx.lineWidth = 1.0;
-      ctx.beginPath();
-      ctx.arc(0, 0, rInner, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // Rotating 8-point ancient star octagram (two offset squares)
-      ctx.save();
-      ctx.rotate(rotInner);
-      ctx.strokeStyle = lockedOn ? 'rgba(255, 251, 235, 0.68)' : 'rgba(254, 240, 138, 0.42)';
-      ctx.lineWidth = 0.9;
-      for (let sq = 0; sq < 2; sq++) {
+      // Clean procedural fallback only before the 302KB sprite atlas decodes
+      if (!drewReal) {
+        const ringAlpha = clamp(Math.pow(resBoost, 1.15) * (lockedOn ? 0.94 : 0.74), 0, 0.96);
+        const rOuter = lerp(22, lockedOn ? 62 : 52, resEase);
+        const rotOuter = time * 1.65;
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.globalAlpha = ringAlpha;
+        ctx.strokeStyle = lockedOn ? 'rgba(254, 240, 138, 0.92)' : 'rgba(251, 191, 36, 0.72)';
+        ctx.lineWidth = lockedOn ? 1.55 : 1.15;
+        ctx.shadowColor = '#F59E0B';
+        ctx.shadowBlur = 14;
         ctx.beginPath();
-        for (let c = 0; c < 4; c++) {
-          const a = sq * (Math.PI * 0.25) + c * (Math.PI * 0.5);
-          const vx = Math.cos(a) * rInner;
-          const vy = Math.sin(a) * rInner;
-          if (c === 0) ctx.moveTo(vx, vy);
-          else ctx.lineTo(vx, vy);
-        }
-        ctx.closePath();
+        ctx.arc(0, 0, rOuter, 0, Math.PI * 2);
         ctx.stroke();
+        const pts = buildProceduralBolt(rotOuter, rOuter * 1.6, Math.floor(time * 18), 10);
+        drawTaperedBolt(ctx, pts, pts.length, 2.0, 'rgba(254, 240, 138, 0.9)', '#F59E0B', ringAlpha);
+        ctx.restore();
       }
-      ctx.restore();
-
-      // 12 constellation meridian needle ticks + 4 cardinal star pearls
-      ctx.strokeStyle = 'rgba(254, 240, 138, 0.82)';
-      ctx.lineWidth = 1.1;
-      for (let i = 0; i < 12; i++) {
-        const a = rotOuter + (i / 12) * Math.PI * 2;
-        const isCard = i % 3 === 0;
-        const r0 = isCard ? rInner * 0.94 : rOuter * 0.85;
-        const r1 = isCard ? rOuter * 1.15 : rOuter * 1.02;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
-        ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
-        ctx.stroke();
-        if (isCard) {
-          ctx.fillStyle = '#FFFFFF';
-          ctx.beginPath();
-          ctx.arc(Math.cos(a) * rOuter, Math.sin(a) * rOuter, lockedOn ? 2.4 : 1.6, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      // 2. Organic Multi-Segment Fractal Golden Sky-Lightning Arcs snapping into the storm vortex!
-      if (resBoost > 0.36 || lockedOn) {
-        const boltAlpha = clamp((resBoost - 0.30) / 0.70, 0.38, 1.0) * ringAlpha;
-        const tick = Math.floor(time * 20);
-        const boltCount = lockedOn ? 5 : 2;
-        const baseAngles = [-0.26, Math.PI + 0.24, -2.55, 0.58, -1.05];
-        for (let b = 0; b < boltCount; b++) {
-          const seed = tick * 19 + b * 41;
-          const dirA = baseAngles[b] + Math.sin(seed * 1.17) * 0.22;
-          const totalLen = lerp(48, lockedOn ? 116 : 82, resEase) * (b < 2 ? 1.0 : 0.76);
-          const pts = buildProceduralBolt(dirA, totalLen, seed, 12);
-          const isJade = b === 4;
-          drawTaperedBolt(
-            ctx,
-            pts,
-            pts.length,
-            b < 2 ? 2.6 : 1.8,
-            isJade ? 'rgba(153, 246, 228, 0.92)' : 'rgba(254, 240, 138, 0.94)',
-            isJade ? '#2DD4BF' : '#F59E0B',
-            boltAlpha
-          );
-          // Delicate forked side-branch halfway along the main arc
-          if (pts.length > 6 && b < 3) {
-            const origin = pts[5];
-            const forkA = dirA + (b % 2 === 0 ? 0.52 : -0.52);
-            const forkPts = buildProceduralBolt(forkA, totalLen * 0.42, seed + 99, 6)
-              .map((pt) => ({ x: pt.x + origin.x, y: pt.y + origin.y }));
-            drawTaperedBolt(ctx, forkPts, forkPts.length, 1.35, 'rgba(254, 240, 138, 0.85)', '#F59E0B', boltAlpha * 0.78);
-          }
-        }
-      }
-
-      ctx.restore();
     }
 
-    // 3. Central solitary star-point radial luminescence
+    // 2. Central solitary star-point radial luminescence
     const halo = ctx.createRadialGradient(px, py, 0.5, px, py, haloR);
     if (resBoost > 0.45 || lockedOn) {
       halo.addColorStop(0, 'rgba(255, 255, 255, 1)');
@@ -1192,196 +1167,130 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     ctx.restore();
   }
 
-  function drawCelestialBarrierRipple(ctx, br) {
-    // Zone 1 (absErr <= 0.20): 3D Golden Bagua Celestial Star-Shield + Jagged Molten-Gold Sky Fracture!
+  function drawCelestialBarrierRipple(ctx, br, layout) {
+    // Zone 1 (absErr <= 0.20): REAL-CGI 3D Golden Bagua Taiji Shield + Vertical Crack + Molten Ember Rain!
     const p = clamp(br.life / br.maxLife, 0, 1);
-    const grow = easeOutCubic(Math.min(1, p / 0.32));
-    const fade = p < 0.22 ? p / 0.22 : Math.pow(1 - (p - 0.22) / 0.78, 1.35);
+    const fade = p < 0.08 ? p / 0.08 : (p > 0.82 ? Math.pow(1 - (p - 0.82) / 0.18, 1.4) : 1.0);
     if (fade <= 0.01) return;
 
+    const wRef = layout ? layout.w : 390;
+    const drawW = clamp(wRef * 0.96, 300, 385);
+    const drawH = drawW * (VFX_SHEETS.barrier.th / VFX_SHEETS.barrier.tw);
+    const fIdx = Math.min(VFX_SHEETS.barrier.count - 1, Math.floor(p * VFX_SHEETS.barrier.count));
+
+    const drewReal = drawVfxSheetTile(
+      ctx,
+      imgs.vfxBarrier,
+      VFX_SHEETS.barrier,
+      fIdx,
+      br.x,
+      br.y + drawH * 0.08,
+      drawW,
+      drawH,
+      fade
+    );
+    if (drewReal) return;
+
+    // Fallback before image decodes
+    const grow = easeOutCubic(Math.min(1, p / 0.32));
     const rx = lerp(18, br.rxMax, grow);
     const ry = lerp(7, br.ryMax, grow);
-
     ctx.save();
     ctx.translate(br.x, br.y);
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = fade;
-
-    // Warm glowing radial shield disc
-    const disc = ctx.createRadialGradient(0, 0, 4, 0, 0, rx);
-    disc.addColorStop(0, 'rgba(255, 253, 232, 0.72)');
-    disc.addColorStop(0.42, 'rgba(254, 240, 138, 0.34)');
-    disc.addColorStop(0.78, 'rgba(245, 158, 11, 0.16)');
-    disc.addColorStop(1, 'rgba(245, 158, 11, 0)');
-    ctx.fillStyle = disc;
+    ctx.strokeStyle = 'rgba(254, 240, 138, 0.94)';
+    ctx.lineWidth = 2.1;
+    ctx.shadowColor = '#F59E0B';
+    ctx.shadowBlur = 18;
     ctx.beginPath();
     ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Concentric golden arcane rings (Bagua / star-astrolabe aesthetic!)
-    const rings = [1.0, 0.76, 0.48];
-    for (let k = 0; k < rings.length; k++) {
-      ctx.strokeStyle = k === 0 ? 'rgba(254, 240, 138, 0.94)' : 'rgba(251, 191, 36, 0.65)';
-      ctx.lineWidth = k === 0 ? 2.1 : 1.15;
-      ctx.shadowColor = '#F59E0B';
-      ctx.shadowBlur = k === 0 ? 18 : 8;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, rx * rings[k], ry * rings[k], 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    // 16 rotating celestial rune ticks
-    const rot = time * 1.45;
-    ctx.strokeStyle = 'rgba(254, 243, 199, 0.85)';
-    ctx.lineWidth = 1.4;
-    for (let i = 0; i < 16; i++) {
-      const a = rot + (i / 16) * Math.PI * 2;
-      const ca = Math.cos(a);
-      const sa = Math.sin(a);
-      ctx.beginPath();
-      ctx.moveTo(ca * rx * 0.78, sa * ry * 0.78);
-      ctx.lineTo(ca * rx * 0.99, sa * ry * 0.99);
-      ctx.stroke();
-    }
-
-    // Jagged molten-gold sky-fracture crack + branching splinters (echoes heaven_open.mp4!)
-    if (br.crack && br.crack.main && br.crack.main.length > 1) {
-      const crackA = p < 0.14 ? p / 0.14 : Math.pow(Math.max(0, 1 - (p - 0.14) / 0.65), 1.4);
-      if (crackA > 0.02) {
-        drawTaperedBolt(ctx, br.crack.main, br.crack.main.length, lerp(4.0, 1.0, p), 'rgba(254, 240, 138, 0.96)', '#F59E0B', crackA);
-        for (const fk of br.crack.forks) {
-          drawTaperedBolt(ctx, fk, fk.length, lerp(2.2, 0.6, p), 'rgba(254, 240, 138, 0.9)', '#F59E0B', crackA * 0.85);
-        }
-      }
-    }
+    ctx.stroke();
     ctx.restore();
   }
 
-  function drawThunderBurstVfx(ctx, tb) {
-    // Zone 2 (0.20 < absErr <= 0.46): Volumetric Violet-Indigo Storm Flash + Fractal Forked Lightning!
+  function drawThunderBurstVfx(ctx, tb, layout) {
+    // Zone 2 (0.20 < absErr <= 0.46): REAL-CGI Explosive Violet-Gold Fractal Thunderbolts!
     const p = clamp(tb.life / tb.maxLife, 0, 1);
-    const fade = p < 0.12 ? p / 0.12 : Math.pow(1 - (p - 0.12) / 0.88, 1.42);
+    const fade = p < 0.06 ? p / 0.06 : (p > 0.82 ? Math.pow(1 - (p - 0.82) / 0.18, 1.35) : 1.0);
     if (fade <= 0.01) return;
 
+    const wRef = layout ? layout.w : 390;
+    const drawW = clamp(wRef * 0.90, 285, 360);
+    const drawH = drawW * (VFX_SHEETS.thunder.th / VFX_SHEETS.thunder.tw);
+    const fIdx = Math.min(VFX_SHEETS.thunder.count - 1, Math.floor(p * VFX_SHEETS.thunder.count));
+
+    const drewReal = drawVfxSheetTile(
+      ctx,
+      imgs.vfxThunder,
+      VFX_SHEETS.thunder,
+      fIdx,
+      tb.x,
+      tb.y,
+      drawW,
+      drawH,
+      fade
+    );
+    if (drewReal) return;
+
+    // Fallback before image decodes
     ctx.save();
     ctx.translate(tb.x, tb.y);
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = fade;
-
-    // 1. Multi-lobe volumetric storm-cloud flash (lights up dark clouds organically — NO flat vector circles!)
-    const lobes = [
-      { ox: 0, oy: 0, r: lerp(34, 136, easeOutCubic(Math.min(1, p * 1.6))), a: 0.95 },
-      { ox: -44, oy: -20, r: lerp(24, 92, easeOutCubic(p)), a: 0.52 },
-      { ox: 48, oy: 18, r: lerp(22, 86, easeOutCubic(p)), a: 0.48 },
-    ];
-    for (const lb of lobes) {
-      const g = ctx.createRadialGradient(lb.ox, lb.oy, 2, lb.ox, lb.oy, lb.r);
-      g.addColorStop(0, `rgba(255, 255, 255, ${0.88 * lb.a})`);
-      g.addColorStop(0.24, `rgba(221, 214, 254, ${0.68 * lb.a})`);
-      g.addColorStop(0.56, `rgba(139, 92, 246, ${0.38 * lb.a})`);
-      g.addColorStop(1, 'rgba(76, 29, 149, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(lb.ox, lb.oy, lb.r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 2. High-detail 14-segment fractal branching violet-white & gold lightning whips + sub-forks!
-    const grow = easeOutCubic(Math.min(1, p / 0.22));
     for (let b = 0; b < tb.bolts.length; b++) {
       const bolt = tb.bolts[b];
-      const maxIdx = Math.max(2, Math.ceil(bolt.main.length * grow));
-      const isGold = b % 3 === 1;
-      const col = isGold ? 'rgba(254, 240, 138, 0.95)' : 'rgba(196, 181, 253, 0.96)';
-      const sh = isGold ? '#F59E0B' : '#A78BFA';
-      drawTaperedBolt(ctx, bolt.main, maxIdx, lerp(3.4, 1.0, p), col, sh, fade);
-      if (grow > 0.52 && bolt.fork && bolt.fork.length > 1) {
-        const fMax = Math.max(2, Math.ceil(bolt.fork.length * clamp((grow - 0.45) / 0.55, 0, 1)));
-        drawTaperedBolt(ctx, bolt.fork, fMax, lerp(1.9, 0.55, p), col, sh, fade * 0.82);
-      }
+      drawTaperedBolt(ctx, bolt.main, bolt.main.length, 3.0, 'rgba(196, 181, 253, 0.96)', '#A78BFA', fade);
     }
     ctx.restore();
   }
 
-  function drawInkCrescentVfx(ctx, ic) {
-    // Zone 3 (0.46 < absErr <= 0.76): Calligraphic Song-Ink Celadon Crescent Sword-Wave!
+  function drawInkCrescentVfx(ctx, ic, layout) {
+    // Zone 3 (0.46 < absErr <= 0.76): REAL-CGI Song-Ink Celadon Crescent Sword-Wave + Dissolving Runes!
     const p = clamp(ic.life / ic.maxLife, 0, 1);
     const travel = easeOutCubic(p);
-    const fade = p < 0.14 ? p / 0.14 : Math.pow(1 - (p - 0.14) / 0.86, 1.35);
+    const fade = p < 0.08 ? p / 0.08 : (p > 0.84 ? Math.pow(1 - (p - 0.84) / 0.16, 1.4) : 1.0);
     if (fade <= 0.01) return;
 
-    const dist = travel * 64;
+    const dist = travel * 42;
     const cx = ic.x + Math.sin(ic.angle) * dist;
     const cy = ic.y - Math.cos(ic.angle) * dist;
-    const span = lerp(52, 102, travel);
-    const thickness = lerp(26, 10, p);
 
+    const wRef = layout ? layout.w : 390;
+    const drawW = clamp(wRef * 0.82, 260, 330);
+    const drawH = drawW * (VFX_SHEETS.crescent.th / VFX_SHEETS.crescent.tw);
+    const fIdx = Math.min(VFX_SHEETS.crescent.count - 1, Math.floor(p * VFX_SHEETS.crescent.count));
+    // Mirror crescent cleanly to open along the player's left/right slash arc!
+    const flipX = ic.angle > 0;
+
+    const drewReal = drawVfxSheetTile(
+      ctx,
+      imgs.vfxCrescent,
+      VFX_SHEETS.crescent,
+      fIdx,
+      cx,
+      cy,
+      drawW,
+      drawH,
+      fade,
+      ic.angle * 0.36,
+      flipX
+    );
+    if (drewReal) return;
+
+    // Fallback before image decodes
+    const span = lerp(52, 102, travel);
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(ic.angle);
-
-    // 1. Soft atmospheric teal-jade bloom behind the crescent
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const glowG = ctx.createRadialGradient(0, -6, 6, 0, -6, span * 0.95);
-    glowG.addColorStop(0, `rgba(94, 234, 212, ${0.34 * fade})`);
-    glowG.addColorStop(0.55, `rgba(20, 184, 166, ${0.14 * fade})`);
-    glowG.addColorStop(1, 'rgba(20, 184, 166, 0)');
-    ctx.scale(1, 0.55);
-    ctx.fillStyle = glowG;
-    ctx.beginPath();
-    ctx.arc(0, 0, span * 0.95, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // 2. Dark Song-ink wash cloud wake trailing behind the crescent
-    ctx.save();
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = fade * 0.55;
-    ctx.fillStyle = '#042F2E';
-    ctx.beginPath();
-    ctx.moveTo(-span, 26);
-    ctx.quadraticCurveTo(0, -16, span, 26);
-    ctx.quadraticCurveTo(0, 14 + thickness * 1.15, -span, 26);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-
-    // 3. Luminous celadon-jade crescent sword-wave arc
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = fade;
-    const grad = ctx.createLinearGradient(-span, 0, span, 0);
-    grad.addColorStop(0, 'rgba(94, 234, 212, 0)');
-    grad.addColorStop(0.20, 'rgba(45, 212, 191, 0.88)');
-    grad.addColorStop(0.5, 'rgba(240, 253, 250, 1)');
-    grad.addColorStop(0.80, 'rgba(45, 212, 191, 0.88)');
-    grad.addColorStop(1, 'rgba(94, 234, 212, 0)');
-
-    ctx.fillStyle = grad;
-    ctx.shadowColor = '#2DD4BF';
-    ctx.shadowBlur = 24;
+    ctx.strokeStyle = 'rgba(94, 234, 212, 0.95)';
+    ctx.lineWidth = 5;
     ctx.beginPath();
     ctx.moveTo(-span, 18);
-    ctx.quadraticCurveTo(0, -30, span, 18);
-    ctx.quadraticCurveTo(0, -30 + thickness, -span, 18);
-    ctx.closePath();
-    ctx.fill();
-
-    // 4. Razor silver-white crescent crest + secondary trailing silk aura
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
-    ctx.lineWidth = lerp(2.8, 0.9, p);
-    ctx.beginPath();
-    ctx.moveTo(-span * 0.88, 12);
-    ctx.quadraticCurveTo(0, -28, span * 0.88, 12);
+    ctx.quadraticCurveTo(0, -28, span, 18);
     ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(254, 240, 138, 0.62)';
-    ctx.lineWidth = 1.15;
-    ctx.beginPath();
-    ctx.moveTo(-span * 0.72, 20);
-    ctx.quadraticCurveTo(0, -10, span * 0.72, 20);
-    ctx.stroke();
-
     ctx.restore();
   }
 
@@ -1743,9 +1652,9 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       cleanBtnRect = null;
       return;
     }
-    // Let the player drink in the full breathtaking sky-splitting & golden dragon emergence first!
-    const revealAt = 6.2;
-    const fade = easeOutCubic(clamp((phaseT - revealAt) / 0.65, 0, 1));
+    // Let the player drink in the full 19.6s Three-Realm epic before showing the bottom card over the mirror ocean!
+    const revealAt = 18.2;
+    const fade = easeOutCubic(clamp((phaseT - revealAt) / 0.75, 0, 1));
     if (fade <= 0.01) {
       retryBtnRect = null;
       cleanBtnRect = null;
@@ -1762,8 +1671,8 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     ctx.globalAlpha = fade;
     roundRectPath(ctx, cardX, cardY, cardW, cardH, 18);
     const bg = ctx.createLinearGradient(cardX, cardY, cardX, cardY + cardH);
-    bg.addColorStop(0, 'rgba(30, 18, 6, 0.72)');
-    bg.addColorStop(1, 'rgba(15, 10, 4, 0.84)');
+    bg.addColorStop(0, 'rgba(10, 18, 36, 0.72)');
+    bg.addColorStop(1, 'rgba(5, 10, 22, 0.86)');
     ctx.fillStyle = bg;
     ctx.fill();
     ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
@@ -1771,11 +1680,11 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     ctx.stroke();
 
     const rankTitle = attempts === 1
-      ? '👑 一剑封神 · 苍穹洞开!'
+      ? '👑 一剑封神 · 三重天门洞开!'
       : attempts <= 3
         ? '⚡ 剑仙降世 · 一剑开天门!'
         : attempts <= 8
-          ? '✨ 破境开天 · 仙途大开!'
+          ? '✨ 破境开天 · 直抵太虚星穹!'
           : '🔥 百折成剑 · 终开天门!';
 
     ctx.textAlign = 'center';
@@ -1953,19 +1862,19 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         drawResonanceAtmosphere(ctx, layout, resBoost, lockedOn);
       }
 
-      // 3. THE ONE SINGLE CELESTIAL STAR-POINT + 天人感应 · 剑心共鸣 (Astrolabe Ring + Sky Lightning)
-      drawSingleStarPoint(ctx, layout.pointX, layout.pointY, resBoost, lockedOn);
+      // 3. THE ONE SINGLE CELESTIAL STAR-POINT + REAL-CGI 天人感应 · 九霄星阵聚灵序列帧
+      drawSingleStarPoint(ctx, layout.pointX, layout.pointY, resBoost, lockedOn, layout);
 
       // 3B. Expanding Golden Resonance Ripple Rings triggered when blade crosses dead-center
       for (const rr of resonanceRings) {
         drawResonanceRing(ctx, rr);
       }
 
-      // 4. 4-Zone Spatial Miss Impact VFX (zero dashed helper lines!)
+      // 4. 4-Zone Spatial Miss Impact VFX (REAL-CGI additive sprite sheets + mist billows, zero dashed lines!)
       if (phase === 'miss') {
-        if (barrierRipple) drawCelestialBarrierRipple(ctx, barrierRipple);
-        if (thunderBurst) drawThunderBurstVfx(ctx, thunderBurst);
-        if (inkCrescent) drawInkCrescentVfx(ctx, inkCrescent);
+        if (barrierRipple) drawCelestialBarrierRipple(ctx, barrierRipple, layout);
+        if (thunderBurst) drawThunderBurstVfx(ctx, thunderBurst, layout);
+        if (inkCrescent) drawInkCrescentVfx(ctx, inkCrescent, layout);
         if (mistWave) drawMountainMistVfx(ctx, mistWave);
       }
 
@@ -2113,7 +2022,11 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
           ? (imgs.feedPoster.complete && imgs.feedPoster.naturalWidth > 0)
           : (imgs.skyIdle.complete && imgs.skyIdle.naturalWidth > 0
             && imgs.skyFinale.complete && imgs.skyFinale.naturalWidth > 0
-            && imgs.swingSheet.complete && imgs.swingSheet.naturalWidth > 0),
+            && imgs.swingSheet.complete && imgs.swingSheet.naturalWidth > 0
+            && imgs.vfxResonance.complete && imgs.vfxResonance.naturalWidth > 0
+            && imgs.vfxBarrier.complete && imgs.vfxBarrier.naturalWidth > 0
+            && imgs.vfxThunder.complete && imgs.vfxThunder.naturalWidth > 0
+            && imgs.vfxCrescent.complete && imgs.vfxCrescent.naturalWidth > 0),
       }),
       _testSetAim: (norm) => {
         const c = clamp(norm, -0.999, 0.999);
