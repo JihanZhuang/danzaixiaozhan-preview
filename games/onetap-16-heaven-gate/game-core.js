@@ -16,6 +16,34 @@ const BARRIER_MISS_LIMIT = 0.44; // hits the celestial golden Bagua barrier; bey
 
 const OPEN_VIDEO_DURATION = 9.33; // seconds (trimmed from exact sword-eruption frame t=0.66s)
 
+// 19 unique real-CGI swordsman+hand+sword frames extracted from gemini_generated_video_ac1f9df1.mp4
+// Each tuple: [angleRad, hiltNormX, hiltNormY, tipNormX, tipNormY] in 720x1280 video space
+const SWING_SHEET = {
+  cropX: 190, cropY: 610, cropW: 340, cropH: 440,
+  tileW: 272, tileH: 352, cols: 5, rows: 4, count: 19,
+  frames: [
+    [-0.6266, 0.4953, 0.6502, 0.3828, 0.5628],
+    [-0.5529, 0.4974, 0.6502, 0.3931, 0.5551],
+    [-0.4720, 0.4990, 0.6501, 0.4062, 0.5478],
+    [-0.4304, 0.4997, 0.6501, 0.4140, 0.5450],
+    [-0.3374, 0.4990, 0.6500, 0.4301, 0.5395],
+    [-0.2907, 0.4994, 0.6500, 0.4394, 0.5372],
+    [-0.2081, 0.4996, 0.6499, 0.4553, 0.5319],
+    [-0.1302, 0.4994, 0.6498, 0.4715, 0.5298],
+    [-0.0724, 0.5001, 0.6497, 0.4844, 0.5274],
+    [ 0.0000, 0.5012, 0.6496, 0.5014, 0.5250],
+    [ 0.0672, 0.5001, 0.6497, 0.5147, 0.5281],
+    [ 0.1296, 0.5003, 0.6497, 0.5283, 0.5287],
+    [ 0.1964, 0.5000, 0.6496, 0.5425, 0.5298],
+    [ 0.2603, 0.5014, 0.6499, 0.5567, 0.5334],
+    [ 0.3411, 0.5003, 0.6498, 0.5714, 0.5372],
+    [ 0.4133, 0.5012, 0.6498, 0.5864, 0.5406],
+    [ 0.4936, 0.4999, 0.6498, 0.6008, 0.5441],
+    [ 0.5594, 0.5018, 0.6498, 0.6142, 0.5488],
+    [ 0.6361, 0.5007, 0.6497, 0.6275, 0.5530],
+  ],
+};
+
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
 }
@@ -189,6 +217,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     skyIdle: loadImage('./assets/sky_idle.webp'),
     skyFinale: loadImage('./assets/sky_open_finale.webp'),
     feedPoster: loadImage('./assets/feed_poster.webp'),
+    swingSheet: loadImage('./assets/sword_swing_sheet.webp'),
   };
 
   const openVideo = isFeed ? null : createHiddenVideo('./assets/heaven_open.mp4', { loop: false });
@@ -380,14 +409,93 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     }
   }
 
+  function sampleSwingPose(norm, layout) {
+    const u = clamp((norm + 1) * 0.5, 0, 1);
+    const fFloat = u * (SWING_SHEET.count - 1);
+    const i0 = Math.floor(fFloat);
+    const i1 = Math.min(SWING_SHEET.count - 1, i0 + 1);
+    const frac = fFloat - i0;
+    const a = SWING_SHEET.frames[i0];
+    const b = SWING_SHEET.frames[i1];
+
+    const angle = lerp(a[0], b[0], frac);
+    const hx = layout.dx + lerp(a[1], b[1], frac) * layout.dw;
+    const hy = layout.dy + lerp(a[2], b[2], frac) * layout.dh;
+    const tx = layout.dx + lerp(a[3], b[3], frac) * layout.dw;
+    const ty = layout.dy + lerp(a[4], b[4], frac) * layout.dh;
+    const dyToStar = Math.max(40, ty - layout.pointY);
+    const hitAtStarX = tx + Math.tan(angle) * dyToStar;
+
+    return {
+      frameIdx: Math.round(fFloat),
+      angle,
+      hiltX: hx,
+      hiltY: hy,
+      tipX: tx,
+      tipY: ty,
+      hitAtStarX,
+    };
+  }
+
+  function drawRealCgiSwordsman(ctx, norm, layout, lockedOn) {
+    const pose = sampleSwingPose(norm, layout);
+    const sh = imgs.swingSheet;
+    if (sh && sh.complete && sh.naturalWidth > 0) {
+      const col = pose.frameIdx % SWING_SHEET.cols;
+      const row = Math.floor(pose.frameIdx / SWING_SHEET.cols);
+      const sx = col * SWING_SHEET.tileW;
+      const sy = row * SWING_SHEET.tileH;
+      const dstX = layout.dx + (SWING_SHEET.cropX / REF_W) * layout.dw;
+      const dstY = layout.dy + (SWING_SHEET.cropY / REF_H) * layout.dh;
+      const dstW = (SWING_SHEET.cropW / REF_W) * layout.dw;
+      const dstH = (SWING_SHEET.cropH / REF_H) * layout.dh;
+      ctx.drawImage(sh, sx, sy, SWING_SHEET.tileW, SWING_SHEET.tileH, dstX, dstY, dstW, dstH);
+    } else {
+      // Brief fallback before 98KB sprite sheet decodes
+      drawCeladonSpiritSword(ctx, layout.pivotX, layout.pivotY, pose.angle, layout.swordLen, 0.9, lockedOn ? 0.9 : 0.15);
+    }
+
+    // Subtle forged-steel edge gleam hugging the REAL CGI sword blade (flares bright gold right at center!)
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    const sheen = ctx.createLinearGradient(pose.hiltX, pose.hiltY, pose.tipX, pose.tipY);
+    if (lockedOn) {
+      sheen.addColorStop(0, 'rgba(254, 240, 138, 0.55)');
+      sheen.addColorStop(0.55, 'rgba(255, 255, 255, 0.88)');
+      sheen.addColorStop(1, 'rgba(254, 240, 138, 0.95)');
+    } else {
+      sheen.addColorStop(0, 'rgba(153, 246, 228, 0.08)');
+      sheen.addColorStop(0.6, 'rgba(204, 251, 241, 0.24)');
+      sheen.addColorStop(1, 'rgba(255, 255, 255, 0.42)');
+    }
+    ctx.strokeStyle = sheen;
+    ctx.lineWidth = lockedOn ? 4.2 : 1.8;
+    ctx.shadowColor = lockedOn ? '#FEF08A' : '#5EEAD4';
+    ctx.shadowBlur = lockedOn ? 18 : 6;
+    ctx.beginPath();
+    ctx.moveTo(pose.hiltX, pose.hiltY);
+    ctx.lineTo(pose.tipX, pose.tipY);
+    ctx.stroke();
+
+    // Pinpoint star glint right at the real steel sword tip
+    ctx.fillStyle = lockedOn ? '#FFFFFF' : 'rgba(240, 253, 250, 0.72)';
+    ctx.beginPath();
+    ctx.arc(pose.tipX, pose.tipY, lockedOn ? 3.8 : 2.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return pose;
+  }
+
   function triggerStrike(layout) {
     if (phase !== 'aim' || !layout) return;
     attempts += 1;
     strikeNorm = aimNorm;
-    strikeAngle = strikeNorm * layout.maxAngle;
+    const pose = sampleSwingPose(strikeNorm, layout);
+    strikeAngle = pose.angle;
 
     const absErr = Math.abs(strikeNorm);
-    const hitX = layout.pivotX + Math.tan(strikeAngle) * layout.dyToPoint;
+    const hitX = pose.hitAtStarX;
     const hitY = layout.pointY;
 
     missCun = Math.round(absErr * 14.5 * 10) / 10;
@@ -435,8 +543,8 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       audio.play('heaven_open_audio', 0.96, 1.0);
 
       beamSlash = {
-        x0: layout.pivotX,
-        y0: layout.pivotY,
+        x0: pose.hiltX,
+        y0: pose.hiltY,
         x1: layout.pointX,
         y1: -60,
         epic: true,
@@ -464,12 +572,13 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
 
       const dx = Math.sin(strikeAngle);
       const dy = -Math.cos(strikeAngle);
-      const reach = missKind === 'barrier' ? layout.dyToPoint * 1.06 : layout.h * 0.95;
+      const distToStarPlane = Math.hypot(hitX - pose.tipX, hitY - pose.tipY);
+      const reach = missKind === 'barrier' ? distToStarPlane * 1.04 : Math.max(distToStarPlane * 1.35, layout.h * 0.72);
       beamSlash = {
-        x0: layout.pivotX,
-        y0: layout.pivotY,
-        x1: layout.pivotX + dx * reach,
-        y1: layout.pivotY + dy * reach,
+        x0: pose.tipX,
+        y0: pose.tipY,
+        x1: pose.tipX + dx * reach,
+        y1: pose.tipY + dy * reach,
         epic: false,
         life: 0,
         maxLife: 0.56,
@@ -1277,7 +1386,8 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         }
 
         // Hairline precision ruler showing exact offset beside the solitary star-point
-        const hitX = clamp(layout.pivotX + Math.tan(strikeAngle) * layout.dyToPoint, 22, w - 22);
+        const missPose = sampleSwingPose(strikeNorm, layout);
+        const hitX = clamp(missPose.hitAtStarX, 22, w - 22);
         ctx.save();
         ctx.strokeStyle = 'rgba(254, 240, 138, 0.78)';
         ctx.lineWidth = 1.2;
@@ -1299,56 +1409,59 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         ctx.restore();
       }
 
-      // 5. Fast-Swinging Celadon-Jade Immortal Sword + Calligraphic Arc Trail + Sightline
+      // 5. Real CGI White-Robed Swordsman Holding & Swinging Fixed-Length Forged Steel Sword!
       if (phase === 'aim') {
-        const curAngle = aimNorm * layout.maxAngle;
-        const aimAtStarX = layout.pivotX + Math.tan(curAngle) * layout.dyToPoint;
+        const pose = sampleSwingPose(aimNorm, layout);
 
-        // Subtle curved sword-intent arc track
+        // 5A. Real feathered CGI swordsman + raised hands + flowing sleeves + rigid steel sword
+        drawRealCgiSwordsman(ctx, aimNorm, layout, lockedOn);
+
+        // 5B. Ultra-delicate ethereal sword-tip mist ribbon conveying fast sweep without sharp lines
+        if (swingTrail.length >= 3) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          for (let i = 1; i < swingTrail.length; i++) {
+            if (Math.abs(swingTrail[i].norm - swingTrail[i - 1].norm) > 0.35) continue;
+            const p0 = sampleSwingPose(swingTrail[i - 1].norm, layout);
+            const p1 = sampleSwingPose(swingTrail[i].norm, layout);
+            const tFrac = i / (swingTrail.length - 1);
+            const a = swingTrail[i].alpha * tFrac * 0.34;
+            if (a < 0.015) continue;
+            ctx.strokeStyle = lockedOn
+              ? `rgba(254, 240, 138, ${a})`
+              : `rgba(204, 251, 241, ${a})`;
+            ctx.lineWidth = lerp(0.8, 2.8, tFrac);
+            ctx.beginPath();
+            ctx.moveTo(p0.tipX, p0.tipY);
+            ctx.lineTo(p1.tipX, p1.tipY);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // 5C. Razor sword-intent sightline projecting directly from the REAL CGI sword tip!
         ctx.save();
-        ctx.strokeStyle = 'rgba(204, 251, 241, 0.16)';
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        ctx.arc(
-          layout.pivotX, layout.pivotY,
-          layout.swordLen + 16,
-          -Math.PI * 0.5 - layout.maxAngle,
-          -Math.PI * 0.5 + layout.maxAngle
-        );
-        ctx.stroke();
-
-        // Razor sword-intent sightline projecting from blade tip toward the star-point plane
-        const tipDist = layout.swordLen + 16;
-        const sx0 = layout.pivotX + Math.sin(curAngle) * tipDist;
-        const sy0 = layout.pivotY - Math.cos(curAngle) * tipDist;
-        const rayG = ctx.createLinearGradient(sx0, sy0, aimAtStarX, layout.pointY - 28);
+        const rayG = ctx.createLinearGradient(pose.tipX, pose.tipY, pose.hitAtStarX, layout.pointY - 26);
         if (lockedOn) {
           rayG.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
           rayG.addColorStop(0.65, 'rgba(254, 240, 138, 0.92)');
           rayG.addColorStop(1, 'rgba(245, 158, 11, 0)');
         } else {
-          rayG.addColorStop(0, 'rgba(153, 246, 228, 0.44)');
-          rayG.addColorStop(0.65, 'rgba(204, 251, 241, 0.22)');
+          rayG.addColorStop(0, 'rgba(153, 246, 228, 0.46)');
+          rayG.addColorStop(0.68, 'rgba(204, 251, 241, 0.20)');
           rayG.addColorStop(1, 'rgba(204, 251, 241, 0)');
         }
         ctx.strokeStyle = rayG;
-        ctx.lineWidth = lockedOn ? 2.4 : 1.25;
+        ctx.lineWidth = lockedOn ? 2.4 : 1.2;
         ctx.setLineDash(lockedOn ? [] : [5, 5]);
         ctx.beginPath();
-        ctx.moveTo(sx0, sy0);
-        ctx.lineTo(aimAtStarX + Math.sin(curAngle) * 28, layout.pointY - 28);
+        ctx.moveTo(pose.tipX, pose.tipY);
+        ctx.lineTo(pose.hitAtStarX + Math.sin(pose.angle) * 26, layout.pointY - 26);
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.restore();
-
-        // Calligraphic celadon-gold motion trail behind fast swinging blade
-        for (const af of swingTrail) {
-          if (af.alpha < 0.04) continue;
-          drawCeladonSpiritSword(ctx, layout.pivotX, layout.pivotY, af.norm * layout.maxAngle, layout.swordLen, af.alpha * 0.36, 0);
-        }
-
-        // Main Celadon-Jade Immortal Sword
-        drawCeladonSpiritSword(ctx, layout.pivotX, layout.pivotY, curAngle, layout.swordLen, 1.0, lockedOn ? 0.95 : 0.2);
 
         // Minimalist bottom tap hint resting cleanly over the dark mirror-sea
         if (attempts === 0) {
@@ -1364,10 +1477,8 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
           ctx.restore();
         }
       } else if (phase === 'miss') {
-        const thrust = Math.sin(Math.min(1, phaseT / 0.18) * Math.PI) * 32;
-        const tx = Math.sin(strikeAngle) * thrust;
-        const ty = -Math.cos(strikeAngle) * thrust;
-        drawCeladonSpiritSword(ctx, layout.pivotX + tx, layout.pivotY + ty, strikeAngle, layout.swordLen, 0.88, 0.38);
+        // Freeze the real CGI swordsman at the exact strike angle he released!
+        drawRealCgiSwordsman(ctx, strikeNorm, layout, false);
       }
     }
 
@@ -1482,7 +1593,9 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         feedVideoTime: feedVideo ? Number(feedVideo.currentTime.toFixed(2)) : -1,
         imagesReady: isFeed
           ? (imgs.feedPoster.complete && imgs.feedPoster.naturalWidth > 0)
-          : (imgs.skyIdle.complete && imgs.skyIdle.naturalWidth > 0 && imgs.skyFinale.complete && imgs.skyFinale.naturalWidth > 0),
+          : (imgs.skyIdle.complete && imgs.skyIdle.naturalWidth > 0
+            && imgs.skyFinale.complete && imgs.skyFinale.naturalWidth > 0
+            && imgs.swingSheet.complete && imgs.swingSheet.naturalWidth > 0),
       }),
       _testSetAim: (norm) => {
         const c = clamp(norm, -0.999, 0.999);
