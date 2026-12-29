@@ -1,13 +1,13 @@
 export const ONETAP_CATALOG = [
   {
-    id: 'onetap-15-fruit-knife',
-    tag: 'NEW · 正中红心炸瓜',
-    title: '爆汁一刀切西瓜：正中即爆炸',
-    short: '一刀炸西瓜',
-    icon: '🍉',
-    hashtag: '#一刀炸西瓜 #正中红心爆汁 #你能连爆几颗',
-    desc: '单颗冰镇大西瓜 × 中心红心靶点 × 左右摇摆厨师刀！抓准刀锋扫过红心的一瞬单指落刀：正中中心直接整瓜炸裂爆汁，稍偏一毫米就只能崩出几道裂纹！',
-    path: 'games/onetap-15-fruit-knife/index.html',
+    id: 'onetap-16-heaven-gate',
+    tag: 'NEW · 唯有一点破苍穹',
+    title: '一剑开天门：唯一阵眼一击破苍穹',
+    short: '一剑开天门',
+    icon: '⚔️',
+    hashtag: '#一剑开天门 #你几剑开的天门 #剑来 #中式仙侠',
+    desc: '乌云压顶的万丈青铜天门之上，唯有门缝正中一点阵眼！青冥神剑高速左右摇摆、极难一击命中——抓准剑锋扫过唯一阵眼的刹那出剑，一剑断云海、万剑朝宗、天门轰然洞开现出万道金光九霄仙境！',
+    path: 'games/onetap-16-heaven-gate/index.html',
   },
   {
     id: 'laser-corridor-pose',
