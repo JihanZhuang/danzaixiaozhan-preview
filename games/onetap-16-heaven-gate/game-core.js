@@ -1,18 +1,20 @@
 import { drawPillButton, roundRectPath, hitRect } from '../../shared/canvas-ui.js';
 
-const STORAGE_KEY = 'onetap_heaven_gate_v1';
+const STORAGE_KEY = 'onetap_heaven_gate_v2';
 
-// Normalized doorway inner aperture on gate_frame.webp (864x1152 -> 648x864)
-const GATE_ASPECT = 648 / 864; // 0.75
-const INNER_X = 183 / 864;     // 0.2118
-const INNER_Y = 233 / 1152;    // 0.2023
-const INNER_W = 498 / 864;     // 0.5764
-const INNER_H = 867 / 1152;    // 0.7526
+// Exact 9:16 video reference dimensions & measured landmark coordinates from sky_idle.webp (720x1280)
+const REF_W = 720;
+const REF_H = 1280;
+const STAR_NX = 0.5001;  // Dead-center solitary star-point X in sky_idle.webp & heaven_open.mp4
+const STAR_NY = 0.2892;  // Exact star-point Y in swirling dark cloud vortex
+const SWORD_PIVOT_NY = 0.616; // Hovers crisply above the white-robed swordsman's head (御剑凌空)
 
-// Fast sword oscillation & strict single-point threshold ("只有一个点，剑晃动比较快，比较难一击命中")
-const BASE_SWING_OMEGA = 4.05;  // rad/s -> blisteringly crisp sweep (~0.77s side-to-side)
-const HIT_THRESHOLD = 0.064;    // razor single-point bullseye window (~31.6ms crossing center!)
-const CLOSE_MISS_LIMIT = 0.34;  // hits the colossal bronze door (sparks & scar); beyond cuts storm clouds
+// Fast sword oscillation & razor single-point threshold ("只有一个点，剑晃动比较快，比较难一击命中")
+const BASE_SWING_OMEGA = 4.10;  // rad/s -> blisteringly fast sweep (~0.76s side-to-side)
+const HIT_THRESHOLD = 0.064;    // ~31ms crossing center single star-point!
+const BARRIER_MISS_LIMIT = 0.44; // hits the celestial golden Bagua barrier; beyond slices dark storm clouds
+
+const OPEN_VIDEO_DURATION = 9.33; // seconds (trimmed from exact sword-eruption frame t=0.66s)
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
@@ -24,20 +26,30 @@ function easeOutCubic(t) {
   const k = 1 - clamp(t, 0, 1);
   return 1 - k * k * k;
 }
-function easeOutQuint(t) {
-  const k = 1 - clamp(t, 0, 1);
-  return 1 - k * k * k * k * k;
-}
-function easeInOutQuart(t) {
-  const x = clamp(t, 0, 1);
-  return x < 0.5 ? 8 * x * x * x * x : 1 - Math.pow(-2 * x + 2, 4) / 2;
-}
-
 function loadImage(src) {
   const img = new Image();
   img.decoding = 'async';
   img.src = src;
   return img;
+}
+
+function createHiddenVideo(src, { loop = false } = {}) {
+  if (typeof document === 'undefined') return null;
+  const v = document.createElement('video');
+  v.src = src;
+  v.muted = true;
+  v.defaultMuted = true;
+  v.loop = loop;
+  v.playsInline = true;
+  v.preload = 'auto';
+  v.setAttribute('muted', '');
+  v.setAttribute('playsinline', '');
+  v.setAttribute('webkit-playsinline', '');
+  v.setAttribute('x5-playsinline', '');
+  v.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0.001;pointer-events:none;';
+  document.body.appendChild(v);
+  try { v.load(); } catch (_) {}
+  return v;
 }
 
 function createAudioBank() {
@@ -46,14 +58,14 @@ function createAudioBank() {
     sword_slash: './assets/sword_slash.mp3',
     gate_clang: './assets/gate_clang.mp3',
     cloud_cut: './assets/cloud_cut.mp3',
-    heaven_open_epic: './assets/heaven_open_epic.mp3',
+    heaven_open_audio: './assets/heaven_open_audio.mp3',
   };
   let ctx = null;
   let unlocked = false;
   const buffers = new Map();
   const loading = new Map();
   const htmlFallback = new Map();
-  let activeEpicSrc = null;
+  let activeOpenSrc = null;
 
   function ensureCtx() {
     if (!ctx) {
@@ -97,12 +109,12 @@ function createAudioBank() {
     preload();
   }
 
-  function stopEpic() {
-    if (activeEpicSrc) {
-      try { activeEpicSrc.stop(); } catch (_) {}
-      activeEpicSrc = null;
+  function stopOpenAudio() {
+    if (activeOpenSrc) {
+      try { activeOpenSrc.stop(); } catch (_) {}
+      activeOpenSrc = null;
     }
-    const el = htmlFallback.get('heaven_open_epic');
+    const el = htmlFallback.get('heaven_open_audio');
     if (el) {
       try { el.pause(); el.currentTime = 0; } catch (_) {}
     }
@@ -114,7 +126,7 @@ function createAudioBank() {
     const buf = buffers.get(key);
     if (ac && buf) {
       try {
-        if (key === 'heaven_open_epic') stopEpic();
+        if (key === 'heaven_open_audio') stopOpenAudio();
         const src = ac.createBufferSource();
         src.buffer = buf;
         src.playbackRate.value = rate;
@@ -123,16 +135,15 @@ function createAudioBank() {
         src.connect(g);
         g.connect(ac.destination);
         src.start(0);
-        if (key === 'heaven_open_epic') {
-          activeEpicSrc = src;
+        if (key === 'heaven_open_audio') {
+          activeOpenSrc = src;
           src.onended = () => {
-            if (activeEpicSrc === src) activeEpicSrc = null;
+            if (activeOpenSrc === src) activeOpenSrc = null;
           };
         }
         return;
       } catch (_) {}
     }
-    // Lightweight HTMLAudio fallback while WebAudio buffer decodes
     try {
       let el = htmlFallback.get(key);
       if (!el) {
@@ -147,7 +158,7 @@ function createAudioBank() {
     } catch (_) {}
   }
 
-  return { preload, unlock, play, stopEpic };
+  return { preload, unlock, play, stopOpenAudio };
 }
 
 function loadStats() {
@@ -173,114 +184,138 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
   const audio = createAudioBank();
   const stats = loadStats();
 
-  // Bespoke painterly Xianxia artwork assets
+  // Museum-grade stills + seamless cinema videos ("无门之门 · 苍穹即天门")
   const imgs = {
-    stormSky: loadImage('./assets/heaven_storm_sky.webp'),
-    celestialRealm: loadImage('./assets/heaven_celestial_realm.webp'),
-    gateFrame: loadImage('./assets/gate_frame.webp'),
-    doorLeft: loadImage('./assets/gate_door_left.webp'),
-    doorRight: loadImage('./assets/gate_door_right.webp'),
+    skyIdle: loadImage('./assets/sky_idle.webp'),
+    skyFinale: loadImage('./assets/sky_open_finale.webp'),
+    feedPoster: loadImage('./assets/feed_poster.webp'),
   };
 
-  // Ambient deterministic drifting cloud puffs (wrap around gate pedestal base & cloud sea)
-  const cloudBands = Array.from({ length: 14 }, (_, i) => ({
-    xFrac: (i / 14) + ((i * 37) % 10) * 0.012,
-    yOff: ((i % 3) - 1) * 18 + Math.sin(i * 1.9) * 10,
-    rx: 64 + (i % 5) * 26,
-    ry: 24 + (i % 4) * 10,
-    speed: (i % 2 === 0 ? 1 : -1) * (0.012 + (i % 4) * 0.005),
-    alpha: 0.34 + (i % 3) * 0.14,
+  const openVideo = isFeed ? null : createHiddenVideo('./assets/heaven_open.mp4', { loop: false });
+  const feedVideo = isFeed ? createHiddenVideo('./assets/feed_hook.mp4', { loop: true }) : null;
+
+  if (feedVideo) {
+    feedVideo.play().catch(() => {});
+  }
+
+  // Ambient rain streaks & golden celestial stardust motes
+  const rainDrops = Array.from({ length: 42 }, (_, i) => ({
+    x: ((i * 73) % 1000) / 1000,
+    y: ((i * 191) % 1000) / 1000,
+    len: 14 + (i % 5) * 7,
+    spd: 0.42 + (i % 4) * 0.14,
+    alpha: 0.08 + (i % 4) * 0.035,
   }));
 
-  // Floating ambient sky dust & post-open golden heavenly motes
-  const motes = Array.from({ length: 92 }, (_, i) => ({
+  const motes = Array.from({ length: 76 }, (_, i) => ({
     x: ((i * 97) % 1000) / 1000,
     y: ((i * 211) % 1000) / 1000,
-    r: 1.0 + (i % 5) * 0.65,
-    vy: 0.018 + (i % 7) * 0.008,
-    vx: Math.sin(i * 2.1) * 0.012,
+    r: 1.0 + (i % 5) * 0.55,
+    vy: 0.016 + (i % 7) * 0.007,
+    vx: Math.sin(i * 2.1) * 0.010,
     phase: i * 0.77,
-  }));
-
-  // Soaring Spirit Cranes (仙鹤) visible once the Heavenly Gate opens
-  const cranes = Array.from({ length: 9 }, (_, i) => ({
-    x: 0.15 + ((i * 0.11) % 0.72),
-    y: 0.16 + ((i * 0.067) % 0.36),
-    vx: (i % 2 === 0 ? 1 : -1) * (0.022 + (i % 3) * 0.009),
-    vy: -0.004 - (i % 3) * 0.002,
-    scale: 0.65 + (i % 4) * 0.26,
-    flapOffset: i * 1.4,
   }));
 
   // Core state
   let phase = 'aim'; // 'aim' | 'miss' | 'open'
   let time = 0;
   let phaseT = 0;
-  let hitstopT = 0;
+  let impactFrameT = 0; // 0.14s Song-ink black & white impact frame!
 
-  let attempts = 0;          // Swords thrown in current attempt to open the gate
-  let openStreak = 0;        // Consecutive Heavenly Gates opened
+  let attempts = 0;
+  let openStreak = 0;
   let swingPhase = Math.random() * Math.PI * 2;
-  let aimNorm = Math.sin(swingPhase); // [-1, 1]
-  let swordAfterimages = [];
+  let aimNorm = Math.sin(swingPhase);
+  let swingTrail = []; // Smooth calligraphic ink-and-jade swing arc history
 
-  // Strike result state
+  // Strike & miss VFX state
   let strikeNorm = 0;
   let strikeAngle = 0;
-  let missKind = 'door';     // 'door' (close miss -> bronze sparks & scar) | 'cloud' (wide miss -> tears cloud)
-  let missCun = 0;           // Distance off-center in poetic "寸" (0.0 - 15.0)
-  let missSide = 0;          // -1 left, +1 right
-  let swordScar = null;      // Persistent glowing scar on closed door during miss
-  let cleanView = false;     // "净屏赏景" hides all bottom HUD so player admires pure opened Heavenly Gate
+  let missKind = 'barrier'; // 'barrier' (golden Bagua star-ring deflect) | 'cloud' (cuts dark storm cloud)
+  let missCun = 0;
+  let missSide = 0;
+  let barrierRipple = null;
+  let cloudGash = null;
+  let cleanView = false;
+  let openVideoEnded = false;
+  let openVideoStarted = false;
+  let openShatterShook = false;
 
-  // Visual FX state
+  // Screen & particle FX
   let shakeAmp = 0;
   let flashAlpha = 0;
   let flashColor = '#FFFDF5';
-  let lightningTimer = 2.4;
+  let lightningTimer = 1.9;
   let lightningFlash = 0;
-  let lightningSeed = 1;
+  let lightningBolts = [];
   let particles = [];
-  let spiritSwords = [];
-  let shockwaves = [];
   let beamSlash = null;
 
-  // Interactive button rects updated in draw()
+  // Interactive UI rects
   let retryBtnRect = null;
   let cleanBtnRect = null;
 
-  // Feed auto-demo loop choreography
-  let feedDemoStep = 0;      // 0 = miss demo, 1 = epic open demo
-  let feedDemoTimer = 1.15;
+  if (openVideo) {
+    openVideo.addEventListener('ended', () => {
+      openVideoEnded = true;
+    });
+  }
 
   function getSwingOmega() {
-    // Fast right out of the gate; even faster on consecutive gate openings
     return BASE_SWING_OMEGA + Math.min(1.15, openStreak * 0.28);
+  }
+
+  function generateLightningBolts(w, h, starX, starY) {
+    const bolts = [];
+    const count = 2 + (Math.random() < 0.45 ? 1 : 0);
+    for (let b = 0; b < count; b++) {
+      const side = b % 2 === 0 ? -1 : 1;
+      const pts = [];
+      let cx = starX + side * (22 + Math.random() * 44);
+      let cy = starY + (Math.random() - 0.5) * 34;
+      pts.push({ x: cx, y: cy });
+      const segs = 7;
+      for (let s = 0; s < segs; s++) {
+        cx += side * (16 + Math.random() * 28);
+        cy += (Math.random() - 0.45) * 38;
+        pts.push({ x: cx, y: cy });
+      }
+      bolts.push(pts);
+    }
+    return bolts;
   }
 
   function resetToAim({ resetAttempts = false, playDraw = true } = {}) {
     phase = 'aim';
     phaseT = 0;
-    hitstopT = 0;
+    impactFrameT = 0;
     cleanView = false;
-    swordScar = null;
+    barrierRipple = null;
+    cloudGash = null;
     beamSlash = null;
-    spiritSwords = [];
-    shockwaves = [];
     particles = [];
-    swordAfterimages = [];
+    swingTrail = [];
     shakeAmp = 0;
     flashAlpha = 0;
-    if (resetAttempts) {
-      attempts = 0;
+    openVideoEnded = false;
+    openVideoStarted = false;
+    openShatterShook = false;
+
+    if (openVideo) {
+      try {
+        openVideo.pause();
+        openVideo.currentTime = 0;
+      } catch (_) {}
     }
-    // Start swinging from an off-center angle so the player can't trivially mash frame-0
+    audio.stopOpenAudio();
+
+    if (resetAttempts) attempts = 0;
     const side = Math.random() < 0.5 ? -1 : 1;
     swingPhase = side * (0.85 + Math.random() * 0.55);
     aimNorm = Math.sin(swingPhase);
-    audio.stopEpic();
+
     if (playDraw) {
-      audio.play('sword_draw', 0.55, 1.0 + Math.random() * 0.06);
+      audio.play('sword_draw', 0.55, 1.0 + Math.random() * 0.05);
     }
   }
 
@@ -294,35 +329,31 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     const botSafe = safe?.bottom ?? (h - 14);
     const ctaTop = opts.ctaTop || null;
 
-    const availH = (ctaTop ? ctaTop - 16 : botSafe - 16) - topSafe;
-    const gateH = clamp(Math.min(availH * 0.62, (w * 0.84) / GATE_ASPECT), 235, 445);
-    const gateW = gateH * GATE_ASPECT;
-    const gateX = (w - gateW) * 0.5;
-    const gateY = topSafe + Math.max(18, availH * (isFeed ? 0.045 : 0.065));
+    // Exact shared cover rect so sky_idle.webp, heaven_open.mp4, and sky_open_finale.webp align to 0.0px!
+    const scale = Math.max(w / REF_W, h / REF_H);
+    const dw = REF_W * scale;
+    const dh = REF_H * scale;
+    const dx = (w - dw) * 0.5;
+    const dy = (h - dh) * 0.5;
 
-    const innerX = gateX + gateW * INNER_X;
-    const innerY = gateY + gateH * INNER_Y;
-    const innerW = gateW * INNER_W;
-    const innerH = gateH * INNER_H;
+    const pointX = dx + STAR_NX * dw;
+    const pointY = dy + STAR_NY * dh;
 
-    // The ONE SINGLE HIT POINT — dead center between the two carved dragon knockers on the vertical seam
-    const pointX = gateX + gateW * 0.5;
-    const pointY = innerY + innerH * 0.50;
+    // Sword pivot hovers cleanly right above the white-robed swordsman's shoulders
+    const pivotX = dx + 0.500 * dw;
+    const rawPivotY = dy + SWORD_PIVOT_NY * dh;
+    const pivotY = ctaTop ? Math.min(rawPivotY, ctaTop - 28) : rawPivotY;
 
-    // Bottom sword altar & pivot (generous breathing room above bottom tap hint)
-    const pivotX = w * 0.5;
-    const pivotY = ctaTop ? ctaTop - 26 : botSafe - 58;
-    const swordLen = clamp(Math.min(h * 0.172, (pivotY - pointY) * 0.43), 90, 134);
+    const dyToPoint = Math.max(150, pivotY - pointY);
+    const swordLen = clamp(dyToPoint * 0.39, 86, 126);
 
-    // Exact swing angle span so the sword-intent ray sweeps briskly across the entire gate + storm clouds
-    const dyToPoint = Math.max(140, pivotY - pointY);
-    const maxSweepPx = Math.min(w * 0.465, gateW * 0.68);
-    const maxAngle = clamp(Math.atan(maxSweepPx / dyToPoint), 0.36, 0.56);
+    // Wide dramatic sweep spanning the entire swirling cloud vortex left-to-right
+    const maxSweepPx = Math.min(w * 0.455, dw * 0.42);
+    const maxAngle = clamp(Math.atan(maxSweepPx / dyToPoint), 0.38, 0.58);
 
     return {
       w, h, safe, topSafe, botSafe, ctaTop,
-      gateX, gateY, gateW, gateH,
-      innerX, innerY, innerW, innerH,
+      dx, dy, dw, dh,
       pointX, pointY,
       pivotX, pivotY, swordLen, dyToPoint, maxAngle, maxSweepPx,
     };
@@ -337,10 +368,10 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         y: y + (Math.random() - 0.5) * (cfg.jitter ?? 6),
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd,
-        r: lerp(cfg.minR ?? 1.5, cfg.maxR ?? 4.2, Math.random()),
+        r: lerp(cfg.minR ?? 1.4, cfg.maxR ?? 3.8, Math.random()),
         life: 0,
-        maxLife: lerp(cfg.minLife ?? 0.35, cfg.maxLife ?? 0.95, Math.random()),
-        gravity: cfg.gravity ?? 280,
+        maxLife: lerp(cfg.minLife ?? 0.38, cfg.maxLife ?? 1.05, Math.random()),
+        gravity: cfg.gravity ?? 260,
         drag: cfg.drag ?? 0.965,
         color: cfg.colors[i % cfg.colors.length],
         glow: !!cfg.glow,
@@ -356,30 +387,30 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     strikeAngle = strikeNorm * layout.maxAngle;
 
     const absErr = Math.abs(strikeNorm);
-    const hitPointX = layout.pivotX + Math.tan(strikeAngle) * layout.dyToPoint;
-    const hitPointY = layout.pointY;
+    const hitX = layout.pivotX + Math.tan(strikeAngle) * layout.dyToPoint;
+    const hitY = layout.pointY;
 
-    // Convert normalized error to poetic martial arts distance "寸" (0.0 - 12.0寸)
     missCun = Math.round(absErr * 14.5 * 10) / 10;
     missSide = strikeNorm < 0 ? -1 : 1;
 
-    // Always play crisp flying-sword cry on release
-    audio.play('sword_slash', 0.78, 0.98 + Math.random() * 0.06);
+    audio.play('sword_slash', 0.72, 0.99 + Math.random() * 0.04);
 
     if (absErr <= HIT_THRESHOLD) {
-      // =====================================================
-      // BULLSEYE ON THE SINGLE POINT -> 一剑开天门 (EPIC!!)
-      // =====================================================
+      // ================================================================
+      // BULLSEYE ON THE SOLITARY STAR-POINT -> 一剑开天门 (SEAMLESS VIDEO!)
+      // ================================================================
       phase = 'open';
       phaseT = 0;
-      hitstopT = 0.16;
+      impactFrameT = 0.14; // 140ms Song-ink black/white impact frame hides decoder startup cleanly!
       openStreak += 1;
       cleanView = false;
-      shakeAmp = 22;
-      flashAlpha = 0.96;
-      flashColor = '#FFFDF2';
+      openVideoEnded = false;
+      openVideoStarted = false;
+      openShatterShook = false;
+      shakeAmp = 18;
+      flashAlpha = 0.95;
+      flashColor = '#FFFDF5';
 
-      // Save personal records
       stats.totalOpens += 1;
       if (stats.bestAttempts === null || attempts < stats.bestAttempts) {
         stats.bestAttempts = attempts;
@@ -389,66 +420,51 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       }
       saveStats(stats);
 
-      audio.play('heaven_open_epic', 0.96, 1.0);
+      // Start muted inline video synchronously inside user gesture + synced WebAudio stereo soundtrack!
+      if (openVideo) {
+        try {
+          openVideo.currentTime = 0;
+          const pr = openVideo.play();
+          if (pr && typeof pr.then === 'function') {
+            pr.then(() => { openVideoStarted = true; }).catch(() => {});
+          } else {
+            openVideoStarted = true;
+          }
+        } catch (_) {}
+      }
+      audio.play('heaven_open_audio', 0.96, 1.0);
 
-      // Blinding vertical sword-beam piercing from bottom altar straight into infinite heaven
       beamSlash = {
         x0: layout.pivotX,
         y0: layout.pivotY,
         x1: layout.pointX,
-        y1: -80,
+        y1: -60,
         epic: true,
         life: 0,
-        maxLife: 1.45,
+        maxLife: 0.62,
       };
 
-      // Concentric golden Bagua / celestial shockwaves bursting from the single point
-      shockwaves.push(
-        { x: layout.pointX, y: layout.pointY, r: 8, maxR: Math.max(layout.w, layout.h) * 0.92, life: 0, maxLife: 0.95, color: '#FEF08A', width: 6 },
-        { x: layout.pointX, y: layout.pointY, r: 4, maxR: Math.max(layout.w, layout.h) * 0.72, life: -0.14, maxLife: 1.05, color: '#67E8F9', width: 4 },
-        { x: layout.pointX, y: layout.pointY, r: 10, maxR: Math.max(layout.w, layout.h) * 1.15, life: -0.28, maxLife: 1.25, color: '#F59E0B', width: 3.5 }
-      );
-
-      // 26 Spirit Flying Swords (万剑朝宗) roaring skyward flanking both sides of the heavenly rift!
-      spiritSwords = [];
-      for (let i = 0; i < 26; i++) {
-        const side = i % 2 === 0 ? -1 : 1;
-        const lane = 26 + Math.floor(i / 2) * 15 + Math.random() * 14;
-        spiritSwords.push({
-          x: layout.pointX + side * lane,
-          y: layout.h + 40 + (i * 28) + Math.random() * 80,
-          vx: side * (16 + Math.random() * 38),
-          vy: -(680 + Math.random() * 440),
-          len: 34 + Math.random() * 28,
-          delay: 0.14 + (i % 9) * 0.055,
-          life: 0,
-          hue: i % 3 === 0 ? '#67E8F9' : '#FDE68A',
-        });
-      }
-
-      // Massive burst of shattered seal gold shards + celestial sparks
-      spawnParticles(layout.pointX, layout.pointY, 72, {
-        minSpd: 90, maxSpd: 520, minR: 1.8, maxR: 5.2,
-        minLife: 0.55, maxLife: 1.75, gravity: 65, drag: 0.96,
-        colors: ['#FFFFFF', '#FEF08A', '#F59E0B', '#67E8F9', '#FDE68A'],
-        glow: true, streak: true, jitter: 8,
+      spawnParticles(layout.pointX, layout.pointY, 48, {
+        minSpd: 90, maxSpd: 480, minR: 1.5, maxR: 4.5,
+        minLife: 0.45, maxLife: 1.35, gravity: 45, drag: 0.955,
+        colors: ['#FFFFFF', '#FEF08A', '#99F6E4', '#F59E0B'],
+        glow: true, streak: true, jitter: 6,
       });
     } else {
-      // =====================================================
-      // MISS -> 天门未开 (Close door scar vs Wide cloud cleave)
-      // =====================================================
+      // ================================================================
+      // MISS -> 天穹结界反震 / 剑气斩云 (Matches Feed Hook Video Aesthetic!)
+      // ================================================================
       phase = 'miss';
       phaseT = 0;
-      hitstopT = 0.055;
-      missKind = absErr <= CLOSE_MISS_LIMIT ? 'door' : 'cloud';
-      shakeAmp = missKind === 'door' ? 11.5 : 6.0;
-      flashAlpha = missKind === 'door' ? 0.34 : 0.22;
-      flashColor = missKind === 'door' ? '#FDE68A' : '#BAE6FD';
+      impactFrameT = 0.04;
+      missKind = absErr <= BARRIER_MISS_LIMIT ? 'barrier' : 'cloud';
+      shakeAmp = missKind === 'barrier' ? 11.0 : 5.5;
+      flashAlpha = missKind === 'barrier' ? 0.28 : 0.16;
+      flashColor = missKind === 'barrier' ? '#FEF08A' : '#CCFBF1';
 
-      // Project slash line all the way through the target plane
       const dx = Math.sin(strikeAngle);
       const dy = -Math.cos(strikeAngle);
-      const reach = missKind === 'door' ? layout.dyToPoint * 1.16 : layout.h * 1.15;
+      const reach = missKind === 'barrier' ? layout.dyToPoint * 1.06 : layout.h * 0.95;
       beamSlash = {
         x0: layout.pivotX,
         y0: layout.pivotY,
@@ -456,39 +472,45 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         y1: layout.pivotY + dy * reach,
         epic: false,
         life: 0,
-        maxLife: 0.58,
+        maxLife: 0.56,
       };
 
-      if (missKind === 'door') {
-        audio.play('gate_clang', 0.86, 0.97 + Math.random() * 0.06);
-        // Glowing scorched sword scar etched onto the closed bronze door
-        swordScar = {
-          x: hitPointX,
-          y: hitPointY,
-          angle: strikeAngle,
-          len: 54 + Math.random() * 24,
+      if (missKind === 'barrier') {
+        audio.play('gate_clang', 0.86, 0.98 + Math.random() * 0.05);
+        // Elliptical horizontal golden Bagua celestial star-barrier ripple (exact echo of feed_hook.mp4!)
+        barrierRipple = {
+          x: hitX,
+          y: hitY,
+          life: 0,
+          maxLife: 1.25,
+          rxMax: clamp(layout.w * 0.44, 130, 185),
+          ryMax: clamp(layout.w * 0.16, 46, 68),
         };
-        shockwaves.push({
-          x: hitPointX, y: hitPointY, r: 4, maxR: 72,
-          life: 0, maxLife: 0.42, color: '#FBBF24', width: 2.5,
-        });
-        spawnParticles(hitPointX, hitPointY, 34, {
-          baseAng: Math.PI * 0.5 - strikeAngle * 0.5,
-          spread: Math.PI * 1.5,
-          minSpd: 90, maxSpd: 340, minR: 1.4, maxR: 3.4,
-          minLife: 0.35, maxLife: 0.95, gravity: 460, drag: 0.97,
-          colors: ['#FFFFFF', '#FDE047', '#FB923C', '#F59E0B'],
-          glow: true, streak: true, jitter: 5,
+        spawnParticles(hitX, hitY, 44, {
+          baseAng: Math.PI * 0.5,
+          spread: Math.PI * 1.65,
+          minSpd: 70, maxSpd: 310, minR: 1.3, maxR: 3.4,
+          minLife: 0.45, maxLife: 1.25, gravity: 320, drag: 0.968,
+          colors: ['#FFFFFF', '#FEF08A', '#FBBF24', '#F59E0B', '#99F6E4'],
+          glow: true, streak: true, jitter: 10,
         });
       } else {
-        audio.play('cloud_cut', 0.82, 0.95 + Math.random() * 0.08);
-        spawnParticles(hitPointX, hitPointY, 24, {
+        audio.play('cloud_cut', 0.82, 0.96 + Math.random() * 0.07);
+        cloudGash = {
+          x: clamp(hitX, 24, layout.w - 24),
+          y: hitY,
+          angle: strikeAngle,
+          len: 95,
+          life: 0,
+          maxLife: 0.95,
+        };
+        spawnParticles(clamp(hitX, 24, layout.w - 24), hitY, 26, {
           baseAng: -Math.PI * 0.5 + strikeAngle,
-          spread: 1.4,
-          minSpd: 60, maxSpd: 240, minR: 2.0, maxR: 5.5,
-          minLife: 0.45, maxLife: 1.0, gravity: 40, drag: 0.94,
-          colors: ['#E0F2FE', '#7DD3FC', '#CBD5E1', '#FDE68A'],
-          glow: true, streak: false, jitter: 16,
+          spread: 1.5,
+          minSpd: 55, maxSpd: 220, minR: 2.0, maxR: 5.0,
+          minLife: 0.42, maxLife: 0.95, gravity: 30, drag: 0.94,
+          colors: ['#CCFBF1', '#99F6E4', '#CBD5E1', '#FEF08A'],
+          glow: true, streak: false, jitter: 18,
         });
       }
     }
@@ -508,7 +530,6 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         resetToAim({ resetAttempts: false, playDraw: true });
         return;
       }
-      // Snappy zero-friction tap anywhere after 0.34s to immediately draw the next sword!
       if (phaseT >= 0.34) {
         resetToAim({ resetAttempts: false, playDraw: true });
       }
@@ -534,26 +555,36 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     const step = Math.min(dt, 0.05);
     time += step;
 
-    // Ambient distant storm lightning when gate is still closed
+    if (isFeed) {
+      if (feedVideo && feedVideo.paused) {
+        feedVideo.play().catch(() => {});
+      }
+      return;
+    }
+
+    // Ambient golden lightning & slanting storm rain while sky is closed
     if (phase !== 'open') {
       lightningTimer -= step;
-      if (lightningTimer <= 0) {
-        lightningFlash = 0.72 + Math.random() * 0.28;
-        lightningSeed = Math.floor(Math.random() * 10000);
-        lightningTimer = 2.6 + Math.random() * 3.8;
+      if (lightningTimer <= 0 && layout) {
+        lightningFlash = 0.85;
+        lightningBolts = generateLightningBolts(layout.w, layout.h, layout.pointX, layout.pointY);
+        lightningTimer = 2.4 + Math.random() * 3.4;
       }
       if (lightningFlash > 0) {
-        lightningFlash = Math.max(0, lightningFlash - step * 3.6);
+        lightningFlash = Math.max(0, lightningFlash - step * 3.8);
+      }
+      for (const r of rainDrops) {
+        r.y += r.spd * step;
+        r.x -= r.spd * 0.14 * step;
+        if (r.y > 1.05) { r.y = -0.05; r.x = (r.x + 0.37) % 1; }
+        if (r.x < -0.05) r.x += 1.1;
       }
     } else {
       lightningFlash = 0;
     }
 
-    // Drift cloud bands & floating dust/gold motes
-    for (const c of cloudBands) {
-      c.xFrac = (c.xFrac + c.speed * step + 1.4) % 1.4;
-    }
-    const moteBoost = phase === 'open' ? 2.4 : 0.75;
+    // Floating stardust / golden motes
+    const moteBoost = phase === 'open' ? 1.85 : 0.65;
     for (const m of motes) {
       m.y -= m.vy * moteBoost * step;
       m.x += Math.sin(time * 0.7 + m.phase) * m.vx * step;
@@ -562,95 +593,47 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         m.x = (m.x + 0.37) % 1;
       }
     }
-    if (phase === 'open') {
-      for (const cr of cranes) {
-        cr.x += cr.vx * step;
-        cr.y += cr.vy * step;
-        if (cr.x < -0.08) cr.x = 1.08;
-        if (cr.x > 1.08) cr.x = -0.08;
-        if (cr.y < 0.06) cr.y = 0.46;
-      }
-    }
 
-    // Hitstop freeze for impact weight
-    if (hitstopT > 0) {
-      hitstopT = Math.max(0, hitstopT - step);
-      return;
+    if (impactFrameT > 0) {
+      impactFrameT = Math.max(0, impactFrameT - step);
     }
 
     phaseT += step;
-    if (shakeAmp > 0) shakeAmp = Math.max(0, shakeAmp - step * (phase === 'open' ? 14 : 26));
-    if (flashAlpha > 0) flashAlpha = Math.max(0, flashAlpha - step * (phase === 'open' ? 1.55 : 2.6));
 
-    // Fast swinging sword physics in aim phase
+    // Trigger subtle resonant screen rumble right when the sky shatters into golden cracks (~0.62s into heaven_open.mp4!)
+    if (phase === 'open' && !openShatterShook && phaseT >= 0.56) {
+      openShatterShook = true;
+      shakeAmp = Math.max(shakeAmp, 14);
+    }
+
+    if (shakeAmp > 0) shakeAmp = Math.max(0, shakeAmp - step * (phase === 'open' ? 16 : 24));
+    if (flashAlpha > 0) flashAlpha = Math.max(0, flashAlpha - step * (phase === 'open' ? 2.4 : 2.6));
+
+    // Fast swinging sword physics
     if (phase === 'aim') {
       const omega = getSwingOmega();
       swingPhase += omega * step;
       aimNorm = Math.sin(swingPhase);
-
-      // Keep crisp blade motion-trail afterimages to communicate blistering speed!
-      swordAfterimages.push({ norm: aimNorm, alpha: 0.42 });
-      if (swordAfterimages.length > 7) swordAfterimages.shift();
-      for (const a of swordAfterimages) {
-        a.alpha *= Math.pow(0.08, step);
-      }
-
-      // Feed auto-demo loop: dramatic close-miss -> then EPIC ONE SWORD OPENS HEAVENLY GATE!
-      if (isFeed && layout) {
-        feedDemoTimer -= step;
-        if (feedDemoTimer <= 0) {
-          if (feedDemoStep === 0) {
-            // Wait until sword swings near a dramatic close miss (-0.18)
-            if (Math.abs(aimNorm - (-0.18)) < 0.07) {
-              aimNorm = -0.18;
-              triggerStrike(layout);
-              feedDemoStep = 1;
-              feedDemoTimer = 1.55;
-            }
-          } else {
-            // Wait until sword whips dead-center across the single point!
-            if (Math.abs(aimNorm) < 0.055) {
-              aimNorm = 0.008;
-              triggerStrike(layout);
-              feedDemoStep = 0;
-              feedDemoTimer = 4.6;
-            }
-          }
-        }
-      }
-    } else if (isFeed && layout) {
-      feedDemoTimer -= step;
-      if (feedDemoTimer <= 0) {
-        resetToAim({ resetAttempts: phase === 'open', playDraw: false });
-        feedDemoTimer = 0.72;
+      swingTrail.push({ norm: aimNorm, alpha: 0.58 });
+      if (swingTrail.length > 10) swingTrail.shift();
+      for (const s of swingTrail) {
+        s.alpha *= Math.pow(0.05, step);
       }
     }
 
-    // Update beam slash
     if (beamSlash) {
       beamSlash.life += step;
       if (beamSlash.life >= beamSlash.maxLife) beamSlash = null;
     }
-
-    // Update shockwaves
-    for (let i = shockwaves.length - 1; i >= 0; i--) {
-      const sw = shockwaves[i];
-      sw.life += step;
-      if (sw.life >= sw.maxLife) shockwaves.splice(i, 1);
+    if (barrierRipple) {
+      barrierRipple.life += step;
+      if (barrierRipple.life >= barrierRipple.maxLife) barrierRipple = null;
+    }
+    if (cloudGash) {
+      cloudGash.life += step;
+      if (cloudGash.life >= cloudGash.maxLife) cloudGash = null;
     }
 
-    // Update Spirit Flying Swords (万剑朝宗)
-    for (let i = spiritSwords.length - 1; i >= 0; i--) {
-      const s = spiritSwords[i];
-      s.life += step;
-      if (s.life > s.delay) {
-        s.x += s.vx * step;
-        s.y += s.vy * step;
-        if (s.y < -120) spiritSwords.splice(i, 1);
-      }
-    }
-
-    // Update particles
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.life += step;
@@ -667,393 +650,345 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
   }
 
   // -------------------------------------------------------
-  // Drawing Helpers
+  // Visual Renderers
   // -------------------------------------------------------
-  function drawCoverImage(ctx, img, x, y, w, h, zoom = 1.0, offsetY = 0) {
-    if (!img || !img.complete || img.naturalWidth === 0) return false;
-    const iw = img.naturalWidth;
-    const ih = img.naturalHeight;
-    const scale = Math.max(w / iw, h / ih) * zoom;
-    const dw = iw * scale;
-    const dh = ih * scale;
-    ctx.drawImage(img, x + (w - dw) * 0.5, y + (h - dh) * 0.5 + offsetY, dw, dh);
+  function drawMediaCover(ctx, media, layout) {
+    if (!media) return false;
+    const isVid = media.tagName === 'VIDEO';
+    if (isVid) {
+      if (media.readyState < 2 || !media.videoWidth) return false;
+    } else {
+      if (!media.complete || !media.naturalWidth) return false;
+    }
+    ctx.drawImage(media, layout.dx, layout.dy, layout.dw, layout.dh);
     return true;
   }
 
-  function drawVolumetricGodRays(ctx, originX, originY, w, h, intensity) {
-    if (intensity <= 0.01) return;
-    // Blazing peak during opening surge (0.3s..1.2s), then settles into filmic translucent sunbeams
-    // so the floating golden palaces & heavenly stairway remain vivid and never blow out to white!
-    const surge = Math.exp(-Math.max(0, phaseT - 0.35) * 1.95);
-    const rayStrength = intensity * (0.42 + 0.58 * surge);
-
+  function drawSingleStarPoint(ctx, px, py, lockedOn) {
+    // STRICTLY ONE SINGLE POINT ("天门的命中点一定要只有一个点") layered cleanly onto sky_idle's star!
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    const rayCount = 11;
-    for (let i = 0; i < rayCount; i++) {
-      const baseAngle = Math.PI * 0.5 + ((i - (rayCount - 1) * 0.5) / (rayCount * 0.5)) * 1.02;
-      const sway = Math.sin(time * (0.42 + (i % 4) * 0.13) + i * 1.7) * 0.04;
-      const ang = baseAngle + sway;
-      const halfSpread = (0.036 + (i % 3) * 0.018) * (0.78 + 0.28 * rayStrength);
-      const len = Math.max(w, h) * 1.45;
-      const pulse = 0.68 + 0.32 * Math.sin(time * 1.15 + i * 2.1);
-      const a = rayStrength * pulse * (i % 2 === 0 ? 0.145 : 0.085);
+    const pulse = 0.88 + 0.12 * Math.sin(time * 6.8);
+    const haloR = lockedOn ? 34 : 18 * pulse;
 
-      const x1 = originX + Math.cos(ang - halfSpread) * len;
-      const y1 = originY + Math.sin(ang - halfSpread) * len;
-      const x2 = originX + Math.cos(ang + halfSpread) * len;
-      const y2 = originY + Math.sin(ang + halfSpread) * len;
-
-      const grad = ctx.createRadialGradient(originX, originY, 16, originX, originY, len * 0.80);
-      grad.addColorStop(0, `rgba(255, 250, 224, ${a * 1.15})`);
-      grad.addColorStop(0.36, `rgba(253, 224, 120, ${a * 0.72})`);
-      grad.addColorStop(0.74, `rgba(245, 158, 11, ${a * 0.22})`);
-      grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
-
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.moveTo(originX, originY);
-      ctx.lineTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // Subtle warm golden crown halo at top of opened portal (strong on burst, delicate after settling)
-    const coreR = Math.max(w, h) * (0.20 + 0.16 * surge);
-    const coreAlpha = intensity * (0.22 + 0.56 * surge);
-    const coreG = ctx.createRadialGradient(originX, originY, 4, originX, originY, coreR);
-    coreG.addColorStop(0, `rgba(255, 254, 240, ${coreAlpha})`);
-    coreG.addColorStop(0.34, `rgba(254, 240, 138, ${coreAlpha * 0.55})`);
-    coreG.addColorStop(0.70, `rgba(251, 191, 36, ${coreAlpha * 0.16})`);
-    coreG.addColorStop(1, 'rgba(251, 191, 36, 0)');
-    ctx.fillStyle = coreG;
-    ctx.beginPath();
-    ctx.arc(originX, originY, coreR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  function drawCloudSea(ctx, w, baseY, goldenMix) {
-    ctx.save();
-    for (const c of cloudBands) {
-      const cx = (c.xFrac - 0.2) * w;
-      const cy = baseY + c.yOff;
-      const r0 = Math.round(lerp(24, 255, goldenMix));
-      const g0 = Math.round(lerp(33, 246, goldenMix));
-      const b0 = Math.round(lerp(56, 224, goldenMix));
-      const r1 = Math.round(lerp(13, 245, goldenMix));
-      const g1 = Math.round(lerp(20, 200, goldenMix));
-      const b1 = Math.round(lerp(38, 128, goldenMix));
-
-      const grad = ctx.createRadialGradient(cx, cy - c.ry * 0.25, c.ry * 0.15, cx, cy, c.rx);
-      grad.addColorStop(0, `rgba(${r0}, ${g0}, ${b0}, ${c.alpha * (0.95 - goldenMix * 0.22)})`);
-      grad.addColorStop(0.58, `rgba(${r1}, ${g1}, ${b1}, ${c.alpha * 0.55})`);
-      grad.addColorStop(1, `rgba(${r1}, ${g1}, ${b1}, 0)`);
-
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, c.rx, c.ry, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-
-  function drawSpiritCranes(ctx, w, h, alpha) {
-    if (alpha <= 0.02) return;
-    ctx.save();
-    ctx.strokeStyle = `rgba(255, 253, 240, ${0.86 * alpha})`;
-    ctx.shadowColor = 'rgba(254, 240, 138, 0.9)';
-    ctx.shadowBlur = 8;
-    ctx.lineCap = 'round';
-    for (const cr of cranes) {
-      const cx = cr.x * w;
-      const cy = cr.y * h;
-      const s = 9.5 * cr.scale;
-      const flap = Math.sin(time * 4.2 + cr.flapOffset) * s * 0.52;
-      const dir = cr.vx >= 0 ? 1 : -1;
-      ctx.lineWidth = 1.8 * cr.scale;
-      ctx.beginPath();
-      // Left & right graceful crane wings
-      ctx.moveTo(cx - s * 1.15, cy - flap * 0.9);
-      ctx.quadraticCurveTo(cx - s * 0.45, cy - s * 0.48 - flap * 0.35, cx, cy);
-      ctx.quadraticCurveTo(cx + s * 0.45, cy - s * 0.48 - flap * 0.35, cx + s * 1.15, cy - flap * 0.9);
-      ctx.stroke();
-      // Slender crane neck/tail glint
-      ctx.lineWidth = 1.2 * cr.scale;
-      ctx.beginPath();
-      ctx.moveTo(cx - dir * s * 0.45, cy + s * 0.14);
-      ctx.lineTo(cx + dir * s * 0.65, cy - s * 0.06);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  function drawSingleCelestialPoint(ctx, px, py, lockedOn) {
-    // STRICTLY ONE SINGLE POINT ("天门的命中点一定要只有一个点") — no extra rings or clutter!
-    ctx.save();
-    const pulse = 0.86 + 0.14 * Math.sin(time * 7.2);
-    const haloR = lockedOn ? 24 : 15 * pulse;
-
-    ctx.globalCompositeOperation = 'lighter';
     const halo = ctx.createRadialGradient(px, py, 0.5, px, py, haloR);
     if (lockedOn) {
       halo.addColorStop(0, 'rgba(255, 255, 255, 1)');
-      halo.addColorStop(0.28, 'rgba(254, 240, 138, 0.95)');
-      halo.addColorStop(0.65, 'rgba(245, 158, 11, 0.42)');
+      halo.addColorStop(0.28, 'rgba(254, 240, 138, 0.96)');
+      halo.addColorStop(0.62, 'rgba(94, 234, 212, 0.42)');
       halo.addColorStop(1, 'rgba(245, 158, 11, 0)');
     } else {
-      halo.addColorStop(0, 'rgba(255, 252, 232, 0.96)');
-      halo.addColorStop(0.32, 'rgba(251, 191, 36, 0.58)');
-      halo.addColorStop(0.70, 'rgba(56, 189, 248, 0.18)');
-      halo.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      halo.addColorStop(0, 'rgba(255, 253, 240, 0.92)');
+      halo.addColorStop(0.35, 'rgba(254, 240, 138, 0.45)');
+      halo.addColorStop(1, 'rgba(245, 158, 11, 0)');
     }
     ctx.fillStyle = halo;
     ctx.beginPath();
     ctx.arc(px, py, haloR, 0, Math.PI * 2);
     ctx.fill();
 
-    // Razor-crisp 4-point star glint strictly centered on the single point
-    const arm = lockedOn ? 16 : 9.5 * pulse;
-    const armV = lockedOn ? 22 : 12.5 * pulse;
-    ctx.strokeStyle = lockedOn ? '#FFFFFF' : 'rgba(254, 243, 199, 0.92)';
-    ctx.lineWidth = lockedOn ? 2.1 : 1.35;
+    // Razor cross-glint strictly centered on the single point
+    const armH = lockedOn ? 24 : 12 * pulse;
+    const armV = lockedOn ? 34 : 16 * pulse;
+    ctx.strokeStyle = lockedOn ? '#FFFFFF' : 'rgba(254, 249, 195, 0.88)';
+    ctx.lineWidth = lockedOn ? 2.2 : 1.25;
     ctx.beginPath();
-    ctx.moveTo(px - arm, py);
-    ctx.lineTo(px + arm, py);
+    ctx.moveTo(px - armH, py);
+    ctx.lineTo(px + armH, py);
     ctx.moveTo(px, py - armV);
     ctx.lineTo(px, py + armV);
     ctx.stroke();
 
-    // The ONE crisp tiny pinpoint core itself (3.8px radius)
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.arc(px, py, lockedOn ? 4.8 : 3.6, 0, Math.PI * 2);
+    ctx.arc(px, py, lockedOn ? 5.2 : 3.4, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
 
-  function drawImmortalSword(ctx, pivotX, pivotY, angle, len, alpha = 1.0, glowBoost = 0) {
+  function drawCelestialBarrierRipple(ctx, br) {
+    // Perspective horizontal Golden Bagua Celestial Star-Barrier (matches feed_hook.mp4!)
+    const p = clamp(br.life / br.maxLife, 0, 1);
+    const grow = easeOutCubic(Math.min(1, p / 0.35));
+    const fade = p < 0.25 ? p / 0.25 : Math.pow(1 - (p - 0.25) / 0.75, 1.35);
+    if (fade <= 0.01) return;
+
+    const rx = lerp(16, br.rxMax, grow);
+    const ry = lerp(6, br.ryMax, grow);
+
+    ctx.save();
+    ctx.translate(br.x, br.y);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = fade;
+
+    // Warm glowing radial shield disc
+    const disc = ctx.createRadialGradient(0, 0, 4, 0, 0, rx);
+    disc.addColorStop(0, 'rgba(255, 253, 232, 0.65)');
+    disc.addColorStop(0.42, 'rgba(254, 240, 138, 0.28)');
+    disc.addColorStop(0.78, 'rgba(245, 158, 11, 0.14)');
+    disc.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    ctx.fillStyle = disc;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Concentric golden arcane rings (Bagua / star-astrolabe aesthetic!)
+    const rings = [1.0, 0.76, 0.48];
+    for (let k = 0; k < rings.length; k++) {
+      ctx.strokeStyle = k === 0 ? 'rgba(254, 240, 138, 0.92)' : 'rgba(251, 191, 36, 0.65)';
+      ctx.lineWidth = k === 0 ? 2.1 : 1.2;
+      ctx.shadowColor = '#F59E0B';
+      ctx.shadowBlur = k === 0 ? 14 : 6;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx * rings[k], ry * rings[k], 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 16 rotating celestial rune ticks between outer & mid ring
+    const rot = time * 1.4;
+    ctx.strokeStyle = 'rgba(254, 243, 199, 0.78)';
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < 16; i++) {
+      const a = rot + (i / 16) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      ctx.beginPath();
+      ctx.moveTo(ca * rx * 0.78, sa * ry * 0.78);
+      ctx.lineTo(ca * rx * 0.98, sa * ry * 0.98);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawCeladonSpiritSword(ctx, pivotX, pivotY, angle, len, alpha = 1.0, glowBoost = 0) {
+    // Exquisite Song-dynasty celadon-jade & liquid-silver spirit sword matching heaven_open.mp4!
     ctx.save();
     ctx.translate(pivotX, pivotY);
     ctx.rotate(angle);
     ctx.globalAlpha = alpha;
 
-    // Blade runs upward from y = -18 to y = -(len + 18)
-    const guardY = -20;
+    const guardY = -12;
     const tipY = guardY - len;
     const hiltBotY = 18;
 
-    // Luminous teal-gold sword-qi aura surrounding the blade
+    // Swirling translucent celadon-gold aura veil
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    const aura = ctx.createLinearGradient(0, guardY, 0, tipY - 18);
-    aura.addColorStop(0, `rgba(56, 189, 248, ${0.28 + glowBoost * 0.45})`);
-    aura.addColorStop(0.55, `rgba(186, 230, 253, ${0.38 + glowBoost * 0.5})`);
-    aura.addColorStop(1, `rgba(254, 240, 138, ${0.46 + glowBoost * 0.5})`);
+    const aura = ctx.createLinearGradient(0, guardY, 0, tipY - 22);
+    aura.addColorStop(0, `rgba(94, 234, 212, ${0.26 + glowBoost * 0.45})`);
+    aura.addColorStop(0.55, `rgba(204, 251, 241, ${0.42 + glowBoost * 0.45})`);
+    aura.addColorStop(1, `rgba(254, 240, 138, ${0.52 + glowBoost * 0.48})`);
     ctx.fillStyle = aura;
     ctx.beginPath();
-    ctx.moveTo(0, tipY - 14);
-    ctx.quadraticCurveTo(10 + glowBoost * 5, guardY - len * 0.45, 7, guardY);
-    ctx.lineTo(-7, guardY);
-    ctx.quadraticCurveTo(-(10 + glowBoost * 5), guardY - len * 0.45, 0, tipY - 14);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-
-    // Steel blade right facet (bright silver-cyan gleam)
-    const bladeRight = ctx.createLinearGradient(0, tipY, 5, guardY);
-    bladeRight.addColorStop(0, '#FFFFFF');
-    bladeRight.addColorStop(0.35, '#E0F2FE');
-    bladeRight.addColorStop(1, '#7DD3FC');
-    ctx.fillStyle = bladeRight;
-    ctx.beginPath();
-    ctx.moveTo(0, tipY);
-    ctx.lineTo(5.6, tipY + 20);
-    ctx.lineTo(4.8, guardY);
-    ctx.lineTo(0, guardY);
+    ctx.moveTo(0, tipY - 18);
+    ctx.quadraticCurveTo(10 + glowBoost * 6, guardY - len * 0.48, 6.5, guardY);
+    ctx.lineTo(-6.5, guardY);
+    ctx.quadraticCurveTo(-(10 + glowBoost * 6), guardY - len * 0.48, 0, tipY - 18);
     ctx.closePath();
     ctx.fill();
 
-    // Steel blade left facet (cool forged steel shadow)
-    const bladeLeft = ctx.createLinearGradient(-5, tipY, 0, guardY);
-    bladeLeft.addColorStop(0, '#F8FAFC');
-    bladeLeft.addColorStop(0.45, '#94A3B8');
-    bladeLeft.addColorStop(1, '#334155');
-    ctx.fillStyle = bladeLeft;
-    ctx.beginPath();
-    ctx.moveTo(0, tipY);
-    ctx.lineTo(-5.6, tipY + 20);
-    ctx.lineTo(-4.8, guardY);
-    ctx.lineTo(0, guardY);
-    ctx.closePath();
-    ctx.fill();
-
-    // Central golden ridge & mystic rune glow along the spine
-    ctx.strokeStyle = glowBoost > 0.3 ? '#FEF08A' : 'rgba(253, 224, 71, 0.85)';
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    ctx.moveTo(0, tipY + 10);
-    ctx.lineTo(0, guardY);
-    ctx.stroke();
-
-    // Ornate Chinese winged bronze-gold crossguard (剑格)
-    const guardG = ctx.createLinearGradient(-16, guardY - 4, 16, guardY + 5);
-    guardG.addColorStop(0, '#92400E');
-    guardG.addColorStop(0.5, '#FDE047');
-    guardG.addColorStop(1, '#92400E');
-    ctx.fillStyle = guardG;
-    ctx.beginPath();
-    ctx.moveTo(0, guardY - 8);
-    ctx.lineTo(17, guardY - 2);
-    ctx.lineTo(12, guardY + 5);
-    ctx.lineTo(0, guardY + 3);
-    ctx.lineTo(-12, guardY + 5);
-    ctx.lineTo(-17, guardY - 2);
-    ctx.closePath();
-    ctx.fill();
-
-    // Center jade jewel inlaid in guard
-    ctx.fillStyle = glowBoost > 0.3 ? '#FFFFFF' : '#38BDF8';
-    ctx.beginPath();
-    ctx.arc(0, guardY - 1, 2.7, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Wrapped dark-jade hilt (剑柄)
-    ctx.fillStyle = '#1E293B';
-    ctx.fillRect(-3.1, guardY + 3, 6.2, hiltBotY - (guardY + 3));
-    ctx.strokeStyle = '#D97706';
-    ctx.lineWidth = 1.1;
-    for (let y = guardY + 7; y < hiltBotY - 2; y += 5.5) {
+    // Delicate ethereal white-ink silk aura ribbon spiraling around the blade (echoes video 0.875s!)
+    if (alpha > 0.7) {
+      ctx.strokeStyle = `rgba(240, 253, 250, ${0.42 + glowBoost * 0.35})`;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.moveTo(-3.1, y);
-      ctx.lineTo(3.1, y + 2.2);
+      const ph = time * 8.5;
+      for (let i = 0; i <= 14; i++) {
+        const f = i / 14;
+        const yy = lerp(guardY - 6, tipY + 14, f);
+        const xx = Math.sin(f * Math.PI * 2.2 - ph) * (8.5 * (1 - f * 0.65));
+        if (i === 0) ctx.moveTo(xx, yy);
+        else ctx.lineTo(xx, yy);
+      }
       ctx.stroke();
     }
+    ctx.restore();
 
-    // Golden pommel & flowing crimson-gold sword tassel (剑穗)
-    ctx.fillStyle = '#FBBF24';
+    // Slender translucent jade-silver blade right facet
+    const br = ctx.createLinearGradient(0, tipY, 5, guardY);
+    br.addColorStop(0, '#FFFFFF');
+    br.addColorStop(0.32, '#CCFBF1');
+    br.addColorStop(1, '#5EEAD4');
+    ctx.fillStyle = br;
     ctx.beginPath();
-    ctx.arc(0, hiltBotY + 2, 4.4, 0, Math.PI * 2);
+    ctx.moveTo(0, tipY);
+    ctx.lineTo(4.6, tipY + 18);
+    ctx.lineTo(4.0, guardY);
+    ctx.lineTo(0, guardY);
+    ctx.closePath();
     ctx.fill();
 
-    const tasselSway = -angle * 16 + Math.sin(time * 9.5) * 4;
-    ctx.strokeStyle = '#F59E0B';
-    ctx.lineWidth = 2.0;
+    // Blade left facet (cool forged celadon shadow)
+    const bl = ctx.createLinearGradient(-4.5, tipY, 0, guardY);
+    bl.addColorStop(0, '#F0FDFA');
+    bl.addColorStop(0.45, '#5EEAD4');
+    bl.addColorStop(1, '#115E59');
+    ctx.fillStyle = bl;
     ctx.beginPath();
-    ctx.moveTo(0, hiltBotY + 6);
-    ctx.quadraticCurveTo(tasselSway * 0.5, hiltBotY + 15, tasselSway, hiltBotY + 24);
+    ctx.moveTo(0, tipY);
+    ctx.lineTo(-4.6, tipY + 18);
+    ctx.lineTo(-4.0, guardY);
+    ctx.lineTo(0, guardY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Molten gold central spine ridge
+    ctx.strokeStyle = glowBoost > 0.3 ? '#FFFFFF' : 'rgba(254, 240, 138, 0.9)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(0, tipY + 8);
+    ctx.lineTo(0, guardY);
     ctx.stroke();
+
+    // Ornate filigree gold crossguard (云纹金格)
+    const gg = ctx.createLinearGradient(-15, guardY - 4, 15, guardY + 5);
+    gg.addColorStop(0, '#B45309');
+    gg.addColorStop(0.5, '#FEF08A');
+    gg.addColorStop(1, '#B45309');
+    ctx.fillStyle = gg;
+    ctx.beginPath();
+    ctx.moveTo(0, guardY - 7);
+    ctx.lineTo(15, guardY - 2);
+    ctx.lineTo(10, guardY + 4);
+    ctx.lineTo(0, guardY + 2);
+    ctx.lineTo(-10, guardY + 4);
+    ctx.lineTo(-15, guardY - 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Center celadon gem
+    ctx.fillStyle = glowBoost > 0.3 ? '#FFFFFF' : '#99F6E4';
+    ctx.beginPath();
+    ctx.arc(0, guardY - 1, 2.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Slender gold-wrapped jade hilt & glowing pommel
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(-2.4, guardY + 2, 4.8, hiltBotY - (guardY + 2));
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 1.0;
+    for (let y = guardY + 6; y < hiltBotY - 1; y += 4.8) {
+      ctx.beginPath();
+      ctx.moveTo(-2.4, y);
+      ctx.lineTo(2.4, y + 2);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#FDE047';
+    ctx.beginPath();
+    ctx.arc(0, hiltBotY + 1, 3.4, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.restore();
   }
 
-  function drawSwordAltarBase(ctx, pivotX, pivotY, goldenMix) {
+  function drawInkImpactFrame(ctx, layout) {
+    // 0.14s Song-Dynasty High-Contrast Black & White Ink Impact Frame (黑白水墨冲击帧!)
+    const p = clamp(1 - impactFrameT / 0.14, 0, 1);
     ctx.save();
-    // Subtle glowing ancient sword-formation ring beneath the pivoting hilt
-    const r = 34;
-    ctx.globalCompositeOperation = 'lighter';
-    const g = ctx.createRadialGradient(pivotX, pivotY + 4, 2, pivotX, pivotY + 4, r * 1.45);
-    if (goldenMix > 0.3) {
-      g.addColorStop(0, `rgba(254, 240, 138, ${0.42 * (1 - goldenMix * 0.5)})`);
-      g.addColorStop(1, 'rgba(245, 158, 11, 0)');
-    } else {
-      g.addColorStop(0, 'rgba(56, 189, 248, 0.34)');
-      g.addColorStop(0.55, 'rgba(14, 165, 233, 0.14)');
-      g.addColorStop(1, 'rgba(14, 165, 233, 0)');
-    }
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.ellipse(pivotX, pivotY + 4, r * 1.45, r * 0.55, 0, 0, Math.PI * 2);
-    ctx.fill();
+    if (p < 0.52) {
+      // Phase A: Stark sumi-e ink black void with blinding white-gold sky-cleaving calligraphy slash!
+      ctx.fillStyle = '#04060C';
+      ctx.fillRect(-20, -20, layout.w + 40, layout.h + 40);
 
-    ctx.strokeStyle = goldenMix > 0.3
-      ? `rgba(253, 224, 71, ${0.35 * (1 - goldenMix * 0.6)})`
-      : 'rgba(125, 211, 252, 0.38)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.ellipse(pivotX, pivotY + 4, r, r * 0.32, 0, 0, Math.PI * 2);
-    ctx.stroke();
+      // Blinding pure-white vertical cleft tearing straight through the star-point
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.shadowColor = '#FEF08A';
+      ctx.shadowBlur = 32;
+      ctx.lineWidth = lerp(22, 64, p / 0.52);
+      ctx.beginPath();
+      ctx.moveTo(layout.pivotX, layout.h + 20);
+      ctx.lineTo(layout.pointX, -40);
+      ctx.stroke();
+
+      // Stark jagged white-gold glass fracture rays exploding from the solitary star-point
+      ctx.lineWidth = 3.2;
+      const dirs = [-2.6, -2.0, -1.2, -0.5, 0.35, 0.95, 1.85, 2.55];
+      for (const ang of dirs) {
+        ctx.beginPath();
+        ctx.moveTo(layout.pointX, layout.pointY);
+        const mx = layout.pointX + Math.cos(ang) * 95 + Math.sin(ang * 3) * 18;
+        const my = layout.pointY + Math.sin(ang) * 95;
+        ctx.lineTo(mx, my);
+        ctx.lineTo(layout.pointX + Math.cos(ang) * 280, layout.pointY + Math.sin(ang) * 280);
+        ctx.stroke();
+      }
+    } else {
+      // Phase B: Brief pure-white blinding peak dissolving smoothly into Frame 0 of heaven_open.mp4!
+      const fade = 1 - (p - 0.52) / 0.48;
+      ctx.fillStyle = `rgba(255, 253, 244, ${fade * 0.92})`;
+      ctx.fillRect(-20, -20, layout.w + 40, layout.h + 40);
+    }
     ctx.restore();
   }
 
   function drawCalligraphyBanner(ctx, w, y, progress) {
-    // Grand translucent Xianxia title shimmer during opening peak (0.55s .. 2.4s)
     if (progress <= 0 || progress >= 1) return;
-    const fadeIn = easeOutCubic(Math.min(1, progress / 0.25));
+    const fadeIn = easeOutCubic(Math.min(1, progress / 0.24));
     const fadeOut = progress > 0.72 ? 1 - easeOutCubic((progress - 0.72) / 0.28) : 1;
     const alpha = fadeIn * fadeOut;
     if (alpha <= 0.01) return;
 
     ctx.save();
     ctx.globalAlpha = alpha;
-    const scale = lerp(1.22, 1.0, fadeIn);
+    const sc = lerp(1.18, 1.0, fadeIn);
     ctx.translate(w * 0.5, y);
-    ctx.scale(scale, scale);
-
-    // Warm golden aura strip behind text
-    const bg = ctx.createRadialGradient(0, 0, 12, 0, 0, 160);
-    bg.addColorStop(0, 'rgba(120, 53, 15, 0.52)');
-    bg.addColorStop(0.65, 'rgba(120, 53, 15, 0.18)');
-    bg.addColorStop(1, 'rgba(120, 53, 15, 0)');
-    ctx.fillStyle = bg;
-    ctx.fillRect(-170, -34, 340, 68);
+    ctx.scale(sc, sc);
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '900 34px "Songti SC", "STSong", "Noto Serif SC", "PingFang SC", serif';
-    ctx.shadowColor = 'rgba(245, 158, 11, 0.95)';
+    ctx.font = '900 32px "Songti SC", "STSong", "Noto Serif SC", "PingFang SC", serif';
+    ctx.shadowColor = 'rgba(180, 83, 9, 0.92)';
     ctx.shadowBlur = 22;
 
-    const tg = ctx.createLinearGradient(0, -18, 0, 18);
+    const tg = ctx.createLinearGradient(0, -16, 0, 16);
     tg.addColorStop(0, '#FFFFFF');
-    tg.addColorStop(0.45, '#FEF08A');
+    tg.addColorStop(0.5, '#FEF08A');
     tg.addColorStop(1, '#F59E0B');
     ctx.fillStyle = tg;
     ctx.fillText('一 剑 开 天 门', 0, 0);
 
-    // Delicate flanking gold hairlines
     ctx.shadowBlur = 8;
-    ctx.strokeStyle = 'rgba(254, 240, 138, 0.75)';
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(254, 240, 138, 0.72)';
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
-    ctx.moveTo(-132, 0);
-    ctx.lineTo(-108, 0);
-    ctx.moveTo(108, 0);
-    ctx.lineTo(132, 0);
+    ctx.moveTo(-128, 0);
+    ctx.lineTo(-104, 0);
+    ctx.moveTo(104, 0);
+    ctx.lineTo(128, 0);
     ctx.stroke();
-
     ctx.restore();
   }
 
   function drawTopHud(ctx, layout) {
     if (cleanView) return;
     const { w, topSafe } = layout;
-    // Keep the sky ultra-clean & unobstructed — just ONE tiny sleek status pill at top
     const pillH = 28;
     const y = topSafe + 4;
     ctx.save();
     ctx.font = '800 12.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+
     let label = '';
-    if (phase === 'open') {
+    if (isFeed) {
+      label = '苍穹唯有一点 · 你几剑能开天门？';
+    } else if (phase === 'open') {
       label = openStreak > 1
         ? `⚡ 连开 ${openStreak} 重天门 · 第 ${attempts} 剑成道`
         : `⚡ 第 ${attempts} 剑开天门`;
     } else if (attempts === 0) {
       label = stats.bestAttempts !== null
-        ? `唯一阵眼 · 最佳 ${stats.bestAttempts} 剑开天门`
-        : '锁定唯一阵眼 · 一剑开天门';
+        ? `天心唯有一点 · 最佳 ${stats.bestAttempts} 剑`
+        : '锁定天心一点 · 一剑开天门';
     } else {
-      label = `第 ${attempts + (phase === 'aim' ? 1 : 0)} 剑` + (stats.bestAttempts !== null ? ` · 最佳 ${stats.bestAttempts} 剑` : ' · 天门未开');
+      label = `第 ${attempts + (phase === 'aim' ? 1 : 0)} 剑` + (stats.bestAttempts !== null ? ` · 最佳 ${stats.bestAttempts} 剑` : ' · 苍穹未开');
     }
 
     const tw = ctx.measureText(label).width;
     const pw = tw + 26;
     const px = (w - pw) * 0.5;
     roundRectPath(ctx, px, y, pw, pillH, 999);
-    ctx.fillStyle = phase === 'open' ? 'rgba(69, 26, 3, 0.56)' : 'rgba(10, 15, 30, 0.62)';
+    ctx.fillStyle = phase === 'open' ? 'rgba(69, 26, 3, 0.52)' : 'rgba(8, 13, 28, 0.56)';
     ctx.fill();
-    ctx.strokeStyle = phase === 'open' ? 'rgba(253, 224, 71, 0.68)' : 'rgba(148, 163, 184, 0.34)';
+    ctx.strokeStyle = phase === 'open' ? 'rgba(253, 224, 71, 0.65)' : 'rgba(148, 163, 184, 0.34)';
     ctx.lineWidth = 1;
     ctx.stroke();
 
@@ -1066,47 +1001,47 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
 
   function drawMissBottomBar(ctx, layout) {
     if (isFeed) return;
-    const fade = easeOutCubic(clamp((phaseT - 0.16) / 0.24, 0, 1));
+    const fade = easeOutCubic(clamp((phaseT - 0.14) / 0.24, 0, 1));
     if (fade <= 0.01) return;
 
     const { w, botSafe } = layout;
-    const cardW = Math.min(w - 28, 338);
-    const cardH = 112;
+    const cardW = Math.min(w - 28, 336);
+    const cardH = 108;
     const cardX = (w - cardW) * 0.5;
     const cardY = botSafe - cardH - 6 + (1 - fade) * 18;
 
     ctx.save();
     ctx.globalAlpha = fade;
     roundRectPath(ctx, cardX, cardY, cardW, cardH, 18);
-    ctx.fillStyle = 'rgba(11, 17, 32, 0.86)';
+    ctx.fillStyle = 'rgba(8, 13, 26, 0.84)';
     ctx.fill();
-    ctx.strokeStyle = missKind === 'door' ? 'rgba(251, 191, 36, 0.55)' : 'rgba(125, 211, 252, 0.42)';
-    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = missKind === 'barrier' ? 'rgba(251, 191, 36, 0.58)' : 'rgba(153, 246, 228, 0.42)';
+    ctx.lineWidth = 1.25;
     ctx.stroke();
 
     const sideTxt = missSide < 0 ? '偏左' : '偏右';
-    const title = missKind === 'door'
-      ? (missCun <= 1.6 ? '⚡ 仅差毫厘 · 剑痕震天门!' : '⚔️ 斩中青铜门 · 天门未开')
-      : '🌩️ 剑气斩偏 · 劈开雷云';
-    const sub = `第 ${attempts} 剑 · ${sideTxt} ${missCun.toFixed(1)} 寸 · 唯有正中红心点可开天门`;
+    const title = missKind === 'barrier'
+      ? (missCun <= 1.8 ? '✨ 仅差毫厘 · 天穹结界反震!' : '⚡ 触动星纹结界 · 苍穹未开')
+      : '🌩️ 剑气斩偏 · 划破墨云';
+    const sub = `第 ${attempts} 剑 · ${sideTxt} ${missCun.toFixed(1)} 寸 · 唯破天心一点方可开天门`;
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '900 16px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillStyle = missKind === 'door' ? '#FDE68A' : '#E0F2FE';
-    ctx.fillText(title, w * 0.5, cardY + 25);
+    ctx.font = '900 15.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillStyle = missKind === 'barrier' ? '#FEF08A' : '#CCFBF1';
+    ctx.fillText(title, w * 0.5, cardY + 24);
 
     ctx.font = '600 11.5px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.fillStyle = '#94A3B8';
-    ctx.fillText(sub, w * 0.5, cardY + 47);
+    ctx.fillText(sub, w * 0.5, cardY + 45);
 
-    const bw = Math.min(cardW - 34, 224);
-    retryBtnRect = { x: (w - bw) * 0.5, y: cardY + 62, w: bw, h: 40 };
+    const bw = Math.min(cardW - 34, 220);
+    retryBtnRect = { x: (w - bw) * 0.5, y: cardY + 60, w: bw, h: 38 };
     drawPillButton(ctx, retryBtnRect, '⚔️ 再出一剑', {
       bg: '#D97706',
       bgBottom: '#92400E',
       text: '#FFFBEB',
-      border: 'rgba(254, 240, 138, 0.85)',
+      border: 'rgba(254, 240, 138, 0.88)',
       fontSize: 15,
       shimmer: time,
     });
@@ -1119,8 +1054,9 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       cleanBtnRect = null;
       return;
     }
-    // Wait until the glorious Heavenly Gate has swung wide open so player drinks in the full spectacle first!
-    const fade = easeOutCubic(clamp((phaseT - 1.85) / 0.55, 0, 1));
+    // Let the player drink in the full breathtaking sky-splitting & golden dragon emergence first!
+    const revealAt = 6.2;
+    const fade = easeOutCubic(clamp((phaseT - revealAt) / 0.65, 0, 1));
     if (fade <= 0.01) {
       retryBtnRect = null;
       cleanBtnRect = null;
@@ -1129,26 +1065,24 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
 
     const { w, botSafe } = layout;
     const cardW = Math.min(w - 24, 348);
-    const cardH = 122;
+    const cardH = 118;
     const cardX = (w - cardW) * 0.5;
-    const cardY = botSafe - cardH - 6 + (1 - fade) * 22;
+    const cardY = botSafe - cardH - 6 + (1 - fade) * 20;
 
     ctx.save();
     ctx.globalAlpha = fade;
-
-    // Translucent imperial obsidian-gold glass plaque (leaves 76%+ of screen completely open!)
     roundRectPath(ctx, cardX, cardY, cardW, cardH, 18);
     const bg = ctx.createLinearGradient(cardX, cardY, cardX, cardY + cardH);
-    bg.addColorStop(0, 'rgba(30, 18, 6, 0.78)');
-    bg.addColorStop(1, 'rgba(15, 10, 4, 0.86)');
+    bg.addColorStop(0, 'rgba(30, 18, 6, 0.72)');
+    bg.addColorStop(1, 'rgba(15, 10, 4, 0.84)');
     ctx.fillStyle = bg;
     ctx.fill();
     ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.35;
     ctx.stroke();
 
     const rankTitle = attempts === 1
-      ? '👑 一剑封神 · 天门洞开!'
+      ? '👑 一剑封神 · 苍穹洞开!'
       : attempts <= 3
         ? '⚡ 剑仙降世 · 一剑开天门!'
         : attempts <= 8
@@ -1157,23 +1091,21 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '900 17px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = '900 16.5px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.fillStyle = '#FEF08A';
-    ctx.fillText(rankTitle, w * 0.5, cardY + 25);
+    ctx.fillText(rankTitle, w * 0.5, cardY + 24);
 
     const bestTxt = stats.bestAttempts !== null ? `最快 ${stats.bestAttempts} 剑` : `第 ${attempts} 剑`;
-    const statLine = `第 ${attempts} 剑成道  ·  偏离 ${missCun.toFixed(1)} 寸  ·  ${bestTxt}`;
     ctx.font = '700 12px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.fillStyle = '#FDE68A';
-    ctx.fillText(statLine, w * 0.5, cardY + 50);
+    ctx.fillText(`第 ${attempts} 剑成道  ·  偏离 ${missCun.toFixed(1)} 寸  ·  ${bestTxt}`, w * 0.5, cardY + 47);
 
-    // Compact twin buttons: 净屏赏景 (admire unobstructed vista) + 再斩天门
     const gap = 10;
     const totalW = cardW - 28;
     const cleanW = Math.round(totalW * 0.42);
     const retryW = totalW - cleanW - gap;
-    const btnY = cardY + 69;
-    const btnH = 40;
+    const btnY = cardY + 66;
+    const btnH = 39;
 
     cleanBtnRect = { x: cardX + 14, y: btnY, w: cleanW, h: btnH };
     retryBtnRect = { x: cardX + 14 + cleanW + gap, y: btnY, w: retryW, h: btnH };
@@ -1201,393 +1133,264 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     retryBtnRect = null;
     cleanBtnRect = null;
 
-    // Cinematic opening progress curves (0 when closed, 0->1 when opening!)
-    const isOpen = phase === 'open';
-    const openDoorT = isOpen ? easeInOutQuart(clamp((phaseT - 0.34) / 1.48, 0, 1)) : 0;
-    const skySplitT = isOpen ? easeOutCubic(clamp((phaseT - 0.16) / 1.15, 0, 1)) : 0;
-    const realmFullAlpha = isOpen ? easeOutCubic(clamp((phaseT - 0.42) / 1.25, 0, 1)) : 0;
-    const godRayPower = isOpen ? easeOutCubic(clamp((phaseT - 0.28) / 1.10, 0, 1)) : 0;
-    const camZoom = isOpen ? lerp(1.0, 1.15, easeOutQuint(clamp((phaseT - 0.35) / 1.85, 0, 1))) : 1.0;
+    // =========================================================
+    // FEED MODE: Cinema Hook Video (feed_hook.mp4) + 0ms Poster!
+    // =========================================================
+    if (isFeed) {
+      ctx.fillStyle = '#070B14';
+      ctx.fillRect(0, 0, w, h);
+      const drewVid = drawMediaCover(ctx, feedVideo, layout);
+      if (!drewVid) {
+        drawMediaCover(ctx, imgs.feedPoster, layout);
+      }
+      // Subtle bottom dark mirror-water vignette so the Feed CTA button pops with museum contrast
+      const vig = ctx.createLinearGradient(0, h * 0.72, 0, h);
+      vig.addColorStop(0, 'rgba(6, 10, 20, 0)');
+      vig.addColorStop(1, 'rgba(6, 10, 20, 0.72)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, h * 0.72, w, h * 0.28);
 
-    // Screen shake offset
+      drawTopHud(ctx, layout);
+      return layout;
+    }
+
+    // =========================================================
+    // DETAIL MODE: Seamless Hybrid Interactive Canvas + Cinema Video
+    // =========================================================
     const sx = shakeAmp > 0.2 ? (Math.random() - 0.5) * shakeAmp * 2 : 0;
     const sy = shakeAmp > 0.2 ? (Math.random() - 0.5) * shakeAmp * 2 : 0;
 
     ctx.save();
     ctx.translate(sx, sy);
-
-    // =========================================================
-    // LAYER 1: RADIANT CELESTIAL REALM (九霄仙境) FULL SKY BASE
-    // =========================================================
     ctx.fillStyle = '#070B14';
     ctx.fillRect(-20, -20, w + 40, h + 40);
 
-    if (isOpen && realmFullAlpha > 0.01) {
-      ctx.save();
-      ctx.globalAlpha = realmFullAlpha;
-      const realmZoom = lerp(1.10, 1.02, easeOutCubic(clamp(phaseT / 3.2, 0, 1)));
-      const driftY = Math.sin(time * 0.35) * 4;
-      if (!drawCoverImage(ctx, imgs.celestialRealm, 0, 0, w, h, realmZoom, driftY)) {
-        const rg = ctx.createLinearGradient(0, 0, 0, h);
-        rg.addColorStop(0, '#FFFBEB');
-        rg.addColorStop(0.5, '#FCD34D');
-        rg.addColorStop(1, '#D97706');
-        ctx.fillStyle = rg;
-        ctx.fillRect(0, 0, w, h);
+    if (phase === 'open') {
+      // 1. Background: Seamless heaven_open.mp4 -> holds gracefully on sky_open_finale.webp when finished!
+      let drewVideo = false;
+      if (openVideo && !openVideoEnded && openVideo.readyState >= 2 && (openVideoStarted || openVideo.currentTime > 0)) {
+        drewVideo = drawMediaCover(ctx, openVideo, layout);
       }
-      ctx.restore();
-    }
-
-    // =========================================================
-    // LAYER 2: BROODING STORM SKY (Splits apart left & right on Open!)
-    // =========================================================
-    if (skySplitT < 0.995) {
-      const splitPx = skySplitT * (w * 0.62);
-      const stormAlpha = 1 - easeOutCubic(clamp((skySplitT - 0.18) / 0.82, 0, 1));
-      const skyDriftY = Math.sin(time * 0.25) * 3;
-
-      if (stormAlpha > 0.01) {
-        // Left storm half sliding left
-        ctx.save();
-        ctx.globalAlpha = stormAlpha;
-        ctx.beginPath();
-        ctx.rect(-24, -24, w * 0.5 - splitPx + 26, h + 48);
-        ctx.clip();
-        ctx.translate(-splitPx * 0.72, 0);
-        if (!drawCoverImage(ctx, imgs.stormSky, 0, 0, w, h, 1.04, skyDriftY)) {
-          const sg = ctx.createLinearGradient(0, 0, 0, h);
-          sg.addColorStop(0, '#090E1C');
-          sg.addColorStop(1, '#1E293B');
-          ctx.fillStyle = sg;
-          ctx.fillRect(0, 0, w, h);
-        }
-        ctx.restore();
-
-        // Right storm half sliding right
-        ctx.save();
-        ctx.globalAlpha = stormAlpha;
-        ctx.beginPath();
-        ctx.rect(w * 0.5 + splitPx - 2, -24, w * 0.5 - splitPx + 26, h + 48);
-        ctx.clip();
-        ctx.translate(splitPx * 0.72, 0);
-        drawCoverImage(ctx, imgs.stormSky, 0, 0, w, h, 1.04, skyDriftY);
-        ctx.restore();
-
-        // Golden rim-glow along the tearing storm-cloud edges while splitting!
-        if (isOpen && skySplitT > 0.01 && skySplitT < 0.88) {
-          ctx.save();
-          ctx.globalCompositeOperation = 'lighter';
-          const edgeA = (1 - skySplitT) * 0.75;
-          for (const side of [-1, 1]) {
-            const ex = w * 0.5 + side * splitPx;
-            const eg = ctx.createLinearGradient(ex - 26, 0, ex + 26, 0);
-            eg.addColorStop(0, 'rgba(254, 240, 138, 0)');
-            eg.addColorStop(0.5, `rgba(255, 250, 210, ${edgeA})`);
-            eg.addColorStop(1, 'rgba(254, 240, 138, 0)');
-            ctx.fillStyle = eg;
-            ctx.fillRect(ex - 26, 0, 52, h);
-          }
-          ctx.restore();
-        }
+      if (!drewVideo) {
+        drawMediaCover(ctx, openVideoEnded || phaseT > 1.2 ? imgs.skyFinale : imgs.skyIdle, layout);
       }
 
-      // Ambient brooding lightning flash behind closed storm clouds
-      if (!isOpen && lightningFlash > 0.02) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        const lx = w * (0.2 + ((lightningSeed % 60) / 100));
-        const ly = h * 0.16;
-        const lg = ctx.createRadialGradient(lx, ly, 4, lx, ly, w * 0.55);
-        lg.addColorStop(0, `rgba(254, 240, 138, ${0.28 * lightningFlash})`);
-        lg.addColorStop(0.5, `rgba(147, 197, 253, ${0.14 * lightningFlash})`);
-        lg.addColorStop(1, 'rgba(147, 197, 253, 0)');
-        ctx.fillStyle = lg;
-        ctx.fillRect(0, 0, w, h * 0.65);
-        ctx.restore();
-      }
-    }
-
-    // =========================================================
-    // LAYER 3: COLOSSAL HEAVENLY GATE (Archway + Parting Dragon Doors)
-    // =========================================================
-    // Apply monumental gentle push-in zoom anchored around the Heavenly Gate center when opening!
-    ctx.save();
-    const zoomCx = layout.pointX;
-    const zoomCy = layout.innerY + layout.innerH * 0.42;
-    ctx.translate(zoomCx, zoomCy);
-    ctx.scale(camZoom, camZoom);
-    ctx.translate(-zoomCx, -zoomCy);
-
-    // Subtle heavy shudder when player hits the closed bronze door off-center
-    const doorShudderX = (phase === 'miss' && missKind === 'door' && phaseT < 0.45)
-      ? Math.sin(phaseT * 70) * (1 - phaseT / 0.45) * 4.5
-      : 0;
-    ctx.translate(doorShudderX, 0);
-
-    // 3A. Inside the Heavenly Gate aperture: radiant Celestial Realm shines vividly as doors swing open!
-    if (isOpen) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(layout.innerX, layout.innerY, layout.innerW, layout.innerH + 10);
-      ctx.clip();
-      const portalZoom = lerp(1.14, 1.02, openDoorT);
-      drawCoverImage(ctx, imgs.celestialRealm, 0, 0, w, h, portalZoom, 14 * openDoorT);
-      // Blazing crack glow as doors first burst open, fading cleanly so palaces stay razor-vivid!
-      const crackA = Math.max(0, 1 - openDoorT * 1.12);
-      if (crackA > 0.01) {
-        const crackGlow = ctx.createRadialGradient(
-          layout.pointX, layout.innerY + layout.innerH * 0.36, 6,
-          layout.pointX, layout.innerY + layout.innerH * 0.45, layout.innerW * 0.78
-        );
-        crackGlow.addColorStop(0, `rgba(255, 255, 240, ${0.78 * crackA})`);
-        crackGlow.addColorStop(0.5, `rgba(254, 240, 138, ${0.36 * crackA})`);
-        crackGlow.addColorStop(1, 'rgba(245, 158, 11, 0)');
-        ctx.fillStyle = crackGlow;
-        ctx.fillRect(layout.innerX, layout.innerY, layout.innerW, layout.innerH + 10);
-      }
-      ctx.restore();
-    } else {
-      // Dark interior backing behind closed doors
-      ctx.fillStyle = '#070A12';
-      ctx.fillRect(layout.innerX, layout.innerY, layout.innerW, layout.innerH);
-    }
-
-    // 3B. Left & Right Bronze Dragon Doors (Swing wide open yet stay proudly visible framing the Celestial Realm!)
-    const halfDoorW = layout.innerW * 0.5;
-    const doorScaleX = lerp(1.0, 0.24, openDoorT);
-    const doorWCur = halfDoorW * doorScaleX;
-    const skewY = openDoorT * 0.068; // crisp 3D perspective swing depth!
-
-    // Left door (hinged at layout.innerX)
-    if (imgs.doorLeft.complete && imgs.doorLeft.naturalWidth > 0) {
-      ctx.save();
-      ctx.translate(layout.innerX, layout.innerY);
-      ctx.transform(1, skewY, 0, 1, 0, 0);
-      ctx.drawImage(imgs.doorLeft, 0, 0, doorWCur + 1, layout.innerH);
-      // Warm imperial golden rimlight along the inner carved bronze door thickness!
-      if (openDoorT > 0.02) {
-        const edgeW = Math.max(2.5, 5.5 * openDoorT);
-        const eg = ctx.createLinearGradient(doorWCur - edgeW, 0, doorWCur + 1, 0);
-        eg.addColorStop(0, 'rgba(254, 240, 138, 0)');
-        eg.addColorStop(0.62, `rgba(254, 240, 138, ${0.72 * openDoorT})`);
-        eg.addColorStop(1, `rgba(255, 255, 240, ${0.88 * openDoorT})`);
-        ctx.fillStyle = eg;
-        ctx.fillRect(doorWCur - edgeW, 0, edgeW + 1, layout.innerH);
-      }
-      ctx.restore();
-    }
-
-    // Right door (hinged at layout.innerX + layout.innerW)
-    if (imgs.doorRight.complete && imgs.doorRight.naturalWidth > 0) {
-      ctx.save();
-      ctx.translate(layout.innerX + layout.innerW, layout.innerY);
-      ctx.transform(1, -skewY, 0, 1, 0, 0);
-      ctx.drawImage(imgs.doorRight, -(doorWCur + 1), 0, doorWCur + 1, layout.innerH);
-      if (openDoorT > 0.02) {
-        const edgeW = Math.max(2.5, 5.5 * openDoorT);
-        const eg = ctx.createLinearGradient(-(doorWCur + 1), 0, -doorWCur + edgeW, 0);
-        eg.addColorStop(0, `rgba(255, 255, 240, ${0.88 * openDoorT})`);
-        eg.addColorStop(0.38, `rgba(254, 240, 138, ${0.72 * openDoorT})`);
-        eg.addColorStop(1, 'rgba(254, 240, 138, 0)');
-        ctx.fillStyle = eg;
-        ctx.fillRect(-(doorWCur + 1), 0, edgeW + 1, layout.innerH);
-      }
-      ctx.restore();
-    }
-
-    // Center hairline golden pulse on close miss (gate trembles & leaks a sliver of gold, then slams shut!)
-    if (phase === 'miss' && missKind === 'door' && phaseT < 0.55) {
-      const leakA = Math.sin((phaseT / 0.55) * Math.PI) * 0.72;
+      // Subtle living sunlit golden motes floating upward over the opened paradise
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = `rgba(254, 240, 138, ${leakA})`;
-      ctx.lineWidth = 2.4;
-      ctx.shadowColor = '#F59E0B';
-      ctx.shadowBlur = 14;
-      ctx.beginPath();
-      ctx.moveTo(layout.pointX, layout.innerY + 8);
-      ctx.lineTo(layout.pointX, layout.innerY + layout.innerH - 8);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // 3C. Scorched blazing sword-scar on closed door (Close miss visual proof!)
-    if (swordScar && phase === 'miss') {
-      const heat = clamp(1 - phaseT * 0.42, 0.25, 1);
-      ctx.save();
-      ctx.translate(swordScar.x, swordScar.y);
-      ctx.rotate(swordScar.angle);
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = `rgba(251, 146, 60, ${0.85 * heat})`;
-      ctx.shadowColor = '#F59E0B';
-      ctx.shadowBlur = 16;
-      ctx.lineWidth = 4.5;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(0, -swordScar.len * 0.52);
-      ctx.lineTo(0, swordScar.len * 0.52);
-      ctx.stroke();
-      ctx.strokeStyle = `rgba(255, 255, 240, ${0.95 * heat})`;
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(0, -swordScar.len * 0.44);
-      ctx.lineTo(0, swordScar.len * 0.44);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // 3D. Monumental Carved Stone Archway Frame on top of doors
-    if (imgs.gateFrame.complete && imgs.gateFrame.naturalWidth > 0) {
-      ctx.save();
-      if (isOpen) {
-        // Warm golden halo glow around the outer archway once heaven opens!
-        ctx.shadowColor = `rgba(253, 224, 71, ${0.55 * godRayPower})`;
-        ctx.shadowBlur = 22 * godRayPower;
-      }
-      ctx.drawImage(imgs.gateFrame, layout.gateX, layout.gateY, layout.gateW, layout.gateH);
-      ctx.restore();
-    }
-
-    // 3E. THE ONE SINGLE CELESTIAL HIT POINT (Only visible while gate is closed!)
-    if (!isOpen) {
-      const lockedOn = phase === 'aim' && Math.abs(aimNorm) <= HIT_THRESHOLD;
-      drawSingleCelestialPoint(ctx, layout.pointX, layout.pointY, lockedOn);
-
-      // Subtle hairline offset caliper on miss so player sees exact miss distance beside the single point!
-      if (phase === 'miss') {
-        const hitX = layout.pivotX + Math.tan(strikeAngle) * layout.dyToPoint;
-        const clampedHitX = clamp(hitX, 24, w - 24);
-        ctx.save();
-        ctx.strokeStyle = 'rgba(254, 240, 138, 0.78)';
-        ctx.lineWidth = 1.25;
-        ctx.setLineDash([4, 3]);
+      const moteA = easeOutCubic(clamp((phaseT - 1.5) / 1.5, 0, 1));
+      for (const m of motes) {
+        const mx = m.x * w;
+        const my = m.y * h;
+        const tw = 0.45 + 0.55 * Math.sin(time * 2.8 + m.phase);
+        ctx.fillStyle = `rgba(254, 249, 195, ${0.55 * tw * moteA})`;
         ctx.beginPath();
-        ctx.moveTo(layout.pointX, layout.pointY);
-        ctx.lineTo(clampedHitX, layout.pointY);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        // Tiny glowing X mark where the sword crossed the target plane
-        ctx.strokeStyle = missKind === 'door' ? '#FBBF24' : '#7DD3FC';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(clampedHitX - 5, layout.pointY - 5);
-        ctx.lineTo(clampedHitX + 5, layout.pointY + 5);
-        ctx.moveTo(clampedHitX + 5, layout.pointY - 5);
-        ctx.lineTo(clampedHitX - 5, layout.pointY + 5);
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
-
-    ctx.restore(); // End Heavenly Gate camera-zoom transform
-
-    // =========================================================
-    // LAYER 4: BILLOWING SEA OF CLOUDS (Seamlessly grounds zoomed gate pedestals!)
-    // =========================================================
-    const zoomedGateBot = zoomCy + (layout.gateY + layout.gateH - zoomCy) * camZoom;
-    const cloudBaseY = zoomedGateBot - 6;
-    drawCloudSea(ctx, w, cloudBaseY, realmFullAlpha);
-    // Extra flanking auspicious mist puffs right around left & right pillar feet so pedestals blend seamlessly!
-    if (realmFullAlpha > 0.05) {
-      ctx.save();
-      const leftFootX = zoomCx - (layout.gateW * 0.42) * camZoom;
-      const rightFootX = zoomCx + (layout.gateW * 0.42) * camZoom;
-      for (const fx of [leftFootX, rightFootX]) {
-        const fg = ctx.createRadialGradient(fx, zoomedGateBot - 4, 8, fx, zoomedGateBot + 4, 92);
-        fg.addColorStop(0, `rgba(255, 248, 232, ${0.86 * realmFullAlpha})`);
-        fg.addColorStop(0.55, `rgba(253, 230, 178, ${0.46 * realmFullAlpha})`);
-        fg.addColorStop(1, 'rgba(253, 230, 178, 0)');
-        ctx.fillStyle = fg;
-        ctx.beginPath();
-        ctx.ellipse(fx, zoomedGateBot + 2, 92, 34, 0, 0, Math.PI * 2);
+        ctx.arc(mx, my, m.r * 1.15, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
-    }
 
-    // =========================================================
-    // LAYER 5: EPIC VOLUMETRIC GOLDEN GOD-RAYS + SPIRIT CRANES + MOTES
-    // =========================================================
-    if (isOpen) {
-      drawVolumetricGodRays(ctx, layout.pointX, layout.innerY + layout.innerH * 0.22, w, h, godRayPower);
-      drawSpiritCranes(ctx, w, h, easeOutCubic(clamp((phaseT - 0.85) / 1.1, 0, 1)));
-    }
+      // Song-ink Black & White Impact Frame (first 0.14s hides decoder startup & multiplies strike awe!)
+      if (impactFrameT > 0) {
+        drawInkImpactFrame(ctx, layout);
+      }
+    } else {
+      // 1. Exact Frame 0 Still (sky_idle.webp) — 100% pixel-identical to heaven_open.mp4!
+      drawMediaCover(ctx, imgs.skyIdle, layout);
 
-    // Floating atmospheric mist / sunlit golden stardust motes
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (const m of motes) {
-      const mx = m.x * w;
-      const my = m.y * h;
-      const tw = 0.45 + 0.55 * Math.sin(time * 3.1 + m.phase);
-      ctx.fillStyle = isOpen
-        ? `rgba(254, 243, 199, ${0.72 * tw * Math.max(0.25, godRayPower)})`
-        : `rgba(186, 230, 253, ${0.24 * tw})`;
-      ctx.beginPath();
-      ctx.arc(mx, my, m.r * (isOpen ? 1.25 : 0.85), 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
+      // 2. Living Storm Atmosphere: subtle golden lightning bolts + delicate slanting rain streaks
+      if (lightningFlash > 0.02 && lightningBolts.length > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        // Soft radial lightning illumination in upper storm vortex
+        const lg = ctx.createRadialGradient(layout.pointX, layout.pointY, 10, layout.pointX, layout.pointY, w * 0.62);
+        lg.addColorStop(0, `rgba(254, 240, 138, ${0.22 * lightningFlash})`);
+        lg.addColorStop(0.6, `rgba(147, 197, 253, ${0.09 * lightningFlash})`);
+        lg.addColorStop(1, 'rgba(147, 197, 253, 0)');
+        ctx.fillStyle = lg;
+        ctx.fillRect(0, 0, w, h * 0.6);
 
-    // =========================================================
-    // LAYER 6: SPIRIT FLYING SWORDS (万剑朝宗) + SWORD BEAM + SHOCKWAVES
-    // =========================================================
-    if (spiritSwords.length > 0) {
+        ctx.strokeStyle = `rgba(254, 243, 199, ${0.72 * lightningFlash})`;
+        ctx.shadowColor = '#F59E0B';
+        ctx.shadowBlur = 12;
+        ctx.lineWidth = 1.6;
+        for (const bolt of lightningBolts) {
+          ctx.beginPath();
+          bolt.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Delicate slanting storm mist rain & floating embers
+      ctx.save();
+      ctx.strokeStyle = 'rgba(203, 213, 225, 0.14)';
+      ctx.lineWidth = 0.9;
+      for (const r of rainDrops) {
+        const rx = r.x * w;
+        const ry = r.y * h;
+        ctx.globalAlpha = r.alpha;
+        ctx.beginPath();
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - r.len * 0.18, ry + r.len);
+        ctx.stroke();
+      }
+      ctx.restore();
+
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      for (const s of spiritSwords) {
-        if (s.life < s.delay) continue;
-        const ang = Math.atan2(s.vy, s.vx) + Math.PI * 0.5;
+      for (const m of motes) {
+        if (m.y < 0.42) continue; // keep rising mist embers around mountain peak & sword!
+        const mx = m.x * w;
+        const my = m.y * h;
+        const tw = 0.4 + 0.6 * Math.sin(time * 3.0 + m.phase);
+        ctx.fillStyle = `rgba(153, 246, 228, ${0.24 * tw})`;
+        ctx.beginPath();
+        ctx.arc(mx, my, m.r * 0.85, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // 3. THE ONE SINGLE CELESTIAL STAR-POINT (天心一点)
+      const lockedOn = phase === 'aim' && Math.abs(aimNorm) <= HIT_THRESHOLD;
+      drawSingleStarPoint(ctx, layout.pointX, layout.pointY, lockedOn);
+
+      // 4. Miss Effects: Golden Bagua Celestial Barrier Ripple OR Cloud Gash + Offset Caliper
+      if (phase === 'miss') {
+        if (barrierRipple) drawCelestialBarrierRipple(ctx, barrierRipple);
+        if (cloudGash) {
+          const gp = clamp(cloudGash.life / cloudGash.maxLife, 0, 1);
+          const ga = Math.pow(1 - gp, 1.5);
+          ctx.save();
+          ctx.translate(cloudGash.x, cloudGash.y);
+          ctx.rotate(cloudGash.angle);
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.strokeStyle = `rgba(153, 246, 228, ${0.85 * ga})`;
+          ctx.shadowColor = '#2DD4BF';
+          ctx.shadowBlur = 18;
+          ctx.lineWidth = lerp(5, 1.2, gp);
+          ctx.beginPath();
+          ctx.moveTo(0, -cloudGash.len * 0.5);
+          ctx.lineTo(0, cloudGash.len * 0.5);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Hairline precision ruler showing exact offset beside the solitary star-point
+        const hitX = clamp(layout.pivotX + Math.tan(strikeAngle) * layout.dyToPoint, 22, w - 22);
         ctx.save();
-        ctx.translate(s.x, s.y);
-        ctx.rotate(ang);
-        const tg = ctx.createLinearGradient(0, -s.len * 0.5, 0, s.len * 2.2);
-        tg.addColorStop(0, '#FFFFFF');
-        tg.addColorStop(0.28, s.hue);
-        tg.addColorStop(1, 'rgba(254, 240, 138, 0)');
-        ctx.strokeStyle = tg;
-        ctx.lineWidth = 2.6;
-        ctx.lineCap = 'round';
+        ctx.strokeStyle = 'rgba(254, 240, 138, 0.78)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 3]);
         ctx.beginPath();
-        ctx.moveTo(0, -s.len * 0.5);
-        ctx.lineTo(0, s.len * 2.1);
+        ctx.moveTo(layout.pointX, layout.pointY);
+        ctx.lineTo(hitX, layout.pointY);
         ctx.stroke();
-        // Tiny crossguard glint
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 1.6;
+        ctx.setLineDash([]);
+
+        ctx.strokeStyle = missKind === 'barrier' ? '#FEF08A' : '#99F6E4';
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(-4.5, s.len * 0.15);
-        ctx.lineTo(4.5, s.len * 0.15);
+        ctx.moveTo(hitX - 5, layout.pointY - 5);
+        ctx.lineTo(hitX + 5, layout.pointY + 5);
+        ctx.moveTo(hitX + 5, layout.pointY - 5);
+        ctx.lineTo(hitX - 5, layout.pointY + 5);
         ctx.stroke();
         ctx.restore();
       }
-      ctx.restore();
+
+      // 5. Fast-Swinging Celadon-Jade Immortal Sword + Calligraphic Arc Trail + Sightline
+      if (phase === 'aim') {
+        const curAngle = aimNorm * layout.maxAngle;
+        const aimAtStarX = layout.pivotX + Math.tan(curAngle) * layout.dyToPoint;
+
+        // Subtle curved sword-intent arc track
+        ctx.save();
+        ctx.strokeStyle = 'rgba(204, 251, 241, 0.16)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(
+          layout.pivotX, layout.pivotY,
+          layout.swordLen + 16,
+          -Math.PI * 0.5 - layout.maxAngle,
+          -Math.PI * 0.5 + layout.maxAngle
+        );
+        ctx.stroke();
+
+        // Razor sword-intent sightline projecting from blade tip toward the star-point plane
+        const tipDist = layout.swordLen + 16;
+        const sx0 = layout.pivotX + Math.sin(curAngle) * tipDist;
+        const sy0 = layout.pivotY - Math.cos(curAngle) * tipDist;
+        const rayG = ctx.createLinearGradient(sx0, sy0, aimAtStarX, layout.pointY - 28);
+        if (lockedOn) {
+          rayG.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+          rayG.addColorStop(0.65, 'rgba(254, 240, 138, 0.92)');
+          rayG.addColorStop(1, 'rgba(245, 158, 11, 0)');
+        } else {
+          rayG.addColorStop(0, 'rgba(153, 246, 228, 0.44)');
+          rayG.addColorStop(0.65, 'rgba(204, 251, 241, 0.22)');
+          rayG.addColorStop(1, 'rgba(204, 251, 241, 0)');
+        }
+        ctx.strokeStyle = rayG;
+        ctx.lineWidth = lockedOn ? 2.4 : 1.25;
+        ctx.setLineDash(lockedOn ? [] : [5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(sx0, sy0);
+        ctx.lineTo(aimAtStarX + Math.sin(curAngle) * 28, layout.pointY - 28);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        // Calligraphic celadon-gold motion trail behind fast swinging blade
+        for (const af of swingTrail) {
+          if (af.alpha < 0.04) continue;
+          drawCeladonSpiritSword(ctx, layout.pivotX, layout.pivotY, af.norm * layout.maxAngle, layout.swordLen, af.alpha * 0.36, 0);
+        }
+
+        // Main Celadon-Jade Immortal Sword
+        drawCeladonSpiritSword(ctx, layout.pivotX, layout.pivotY, curAngle, layout.swordLen, 1.0, lockedOn ? 0.95 : 0.2);
+
+        // Minimalist bottom tap hint resting cleanly over the dark mirror-sea
+        if (attempts === 0) {
+          const hintA = 0.56 + 0.34 * Math.sin(time * 4.5);
+          ctx.save();
+          ctx.globalAlpha = hintA;
+          ctx.font = '700 12.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+          ctx.fillStyle = '#E2E8F0';
+          ctx.textAlign = 'center';
+          ctx.shadowColor = 'rgba(0,0,0,0.85)';
+          ctx.shadowBlur = 8;
+          ctx.fillText('剑锋掠过天心一点时 · 轻点屏幕出剑', w * 0.5, layout.botSafe - 12);
+          ctx.restore();
+        }
+      } else if (phase === 'miss') {
+        const thrust = Math.sin(Math.min(1, phaseT / 0.18) * Math.PI) * 32;
+        const tx = Math.sin(strikeAngle) * thrust;
+        const ty = -Math.cos(strikeAngle) * thrust;
+        drawCeladonSpiritSword(ctx, layout.pivotX + tx, layout.pivotY + ty, strikeAngle, layout.swordLen, 0.88, 0.38);
+      }
     }
 
-    // Sword-Intent Pillar / Crescent Slash Beam
-    if (beamSlash) {
+    // Shared Sword-Beam Slash & Burst Particles
+    if (beamSlash && impactFrameT <= 0) {
       const p = clamp(beamSlash.life / beamSlash.maxLife, 0, 1);
-      const a = beamSlash.epic ? Math.pow(1 - p, 1.35) : Math.pow(1 - p, 1.8);
-      const bw = beamSlash.epic ? lerp(58, 12, easeOutCubic(p)) : lerp(18, 2, p);
+      const a = Math.pow(1 - p, 1.7);
+      const bw = beamSlash.epic ? lerp(46, 8, easeOutCubic(p)) : lerp(16, 2, p);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.lineCap = 'round';
-
-      // Outer luminous aura
       ctx.strokeStyle = beamSlash.epic
-        ? `rgba(254, 240, 138, ${0.78 * a})`
-        : (missKind === 'door' ? `rgba(251, 191, 36, ${0.62 * a})` : `rgba(125, 211, 252, ${0.62 * a})`);
+        ? `rgba(254, 240, 138, ${0.72 * a})`
+        : (missKind === 'barrier' ? `rgba(254, 240, 138, ${0.64 * a})` : `rgba(153, 246, 228, ${0.64 * a})`);
       ctx.lineWidth = bw;
-      ctx.shadowColor = beamSlash.epic ? '#F59E0B' : '#38BDF8';
-      ctx.shadowBlur = beamSlash.epic ? 36 : 18;
+      ctx.shadowColor = beamSlash.epic ? '#F59E0B' : '#2DD4BF';
+      ctx.shadowBlur = beamSlash.epic ? 30 : 16;
       ctx.beginPath();
       ctx.moveTo(beamSlash.x0, beamSlash.y0);
       ctx.lineTo(beamSlash.x1, beamSlash.y1);
       ctx.stroke();
 
-      // Blinding incandescent white core
-      ctx.strokeStyle = `rgba(255, 255, 255, ${0.96 * a})`;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.95 * a})`;
       ctx.lineWidth = Math.max(2, bw * 0.34);
       ctx.beginPath();
       ctx.moveTo(beamSlash.x0, beamSlash.y0);
@@ -1596,25 +1399,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       ctx.restore();
     }
 
-    // Expanding Celestial Shockwave Rings
-    for (const sw of shockwaves) {
-      if (sw.life < 0) continue;
-      const p = clamp(sw.life / sw.maxLife, 0, 1);
-      const r = lerp(sw.r, sw.maxR, easeOutCubic(p));
-      const a = Math.pow(1 - p, 1.4);
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = sw.color;
-      ctx.globalAlpha = a * 0.85;
-      ctx.lineWidth = Math.max(1, sw.width * (1 - p * 0.65));
-      ctx.beginPath();
-      ctx.arc(sw.x, sw.y, r, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Particles (sparks, shattered gold seal shards, storm mist)
-    if (particles.length > 0) {
+    if (particles.length > 0 && impactFrameT <= 0) {
       ctx.save();
       for (const p of particles) {
         const a = clamp(1 - p.life / p.maxLife, 0, 1);
@@ -1638,92 +1423,8 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       ctx.restore();
     }
 
-    // =========================================================
-    // LAYER 7: FAST-SWINGING IMMORTAL FLYING SWORD & RAZOR SIGHTLINE
-    // =========================================================
-    const swordFadeOut = isOpen ? clamp(1 - (phaseT - 0.12) / 0.55, 0, 1) : 1;
-    if (swordFadeOut > 0.01) {
-      drawSwordAltarBase(ctx, layout.pivotX, layout.pivotY, realmFullAlpha);
-
-      if (phase === 'aim') {
-        const curAngle = aimNorm * layout.maxAngle;
-        const lockedOn = Math.abs(aimNorm) <= HIT_THRESHOLD;
-        const aimAtGateX = layout.pivotX + Math.tan(curAngle) * layout.dyToPoint;
-
-        // Subtle curved sword-swing arc track near the blade tip
-        ctx.save();
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.arc(
-          layout.pivotX, layout.pivotY,
-          layout.swordLen + 24,
-          -Math.PI * 0.5 - layout.maxAngle,
-          -Math.PI * 0.5 + layout.maxAngle
-        );
-        ctx.stroke();
-
-        // Crisp translucent sword-intent sightline projecting from blade tip toward the gate line
-        const tipStartDist = layout.swordLen + 22;
-        const sx0 = layout.pivotX + Math.sin(curAngle) * tipStartDist;
-        const sy0 = layout.pivotY - Math.cos(curAngle) * tipStartDist;
-        const rayG = ctx.createLinearGradient(sx0, sy0, aimAtGateX, layout.pointY - 36);
-        if (lockedOn) {
-          rayG.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
-          rayG.addColorStop(0.65, 'rgba(254, 240, 138, 0.88)');
-          rayG.addColorStop(1, 'rgba(245, 158, 11, 0)');
-        } else {
-          rayG.addColorStop(0, 'rgba(125, 211, 252, 0.45)');
-          rayG.addColorStop(0.65, 'rgba(186, 230, 253, 0.24)');
-          rayG.addColorStop(1, 'rgba(186, 230, 253, 0)');
-        }
-        ctx.strokeStyle = rayG;
-        ctx.lineWidth = lockedOn ? 2.4 : 1.3;
-        ctx.setLineDash(lockedOn ? [] : [5, 5]);
-        ctx.beginPath();
-        ctx.moveTo(sx0, sy0);
-        ctx.lineTo(aimAtGateX + Math.sin(curAngle) * 32, layout.pointY - 32);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
-
-        // Fast-swing motion afterimages (communicates exhilarating speed!)
-        for (const af of swordAfterimages) {
-          if (af.alpha < 0.03) continue;
-          drawImmortalSword(ctx, layout.pivotX, layout.pivotY, af.norm * layout.maxAngle, layout.swordLen, af.alpha * 0.42, 0);
-        }
-
-        // Main sharp Immortal Flying Sword
-        drawImmortalSword(ctx, layout.pivotX, layout.pivotY, curAngle, layout.swordLen, 1.0, lockedOn ? 0.95 : 0.15);
-
-        // Minimalist bottom tap cue (only before first strike in detail mode)
-        if (!isFeed && attempts === 0) {
-          const hintA = 0.55 + 0.35 * Math.sin(time * 4.5);
-          ctx.save();
-          ctx.globalAlpha = hintA;
-          ctx.font = '700 12.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-          ctx.fillStyle = '#E2E8F0';
-          ctx.textAlign = 'center';
-          ctx.fillText('剑锋掠过中心一点时 · 轻点屏幕出剑', w * 0.5, layout.botSafe - 8);
-          ctx.restore();
-        }
-      } else if (phase === 'miss') {
-        // Recoiled sword lingering briefly along the strike angle
-        const thrust = Math.sin(Math.min(1, phaseT / 0.18) * Math.PI) * 34;
-        const dx = Math.sin(strikeAngle) * thrust;
-        const dy = -Math.cos(strikeAngle) * thrust;
-        drawImmortalSword(ctx, layout.pivotX + dx, layout.pivotY + dy, strikeAngle, layout.swordLen, 0.88, 0.35);
-      } else if (phase === 'open') {
-        // Sword shoots skyward straight into the opened Heavenly Gate!
-        const ascendY = easeOutCubic(clamp(phaseT / 0.55, 0, 1)) * (layout.pivotY - layout.pointY + 40);
-        drawImmortalSword(ctx, layout.pivotX, layout.pivotY - ascendY, 0, layout.swordLen * 1.12, swordFadeOut, 1.0);
-      }
-    }
-
-    // =========================================================
-    // LAYER 8: IMPACT FLASH + EPIC CALLIGRAPHY + MINIMAL HUD
-    // =========================================================
-    if (flashAlpha > 0.01) {
+    // Impact Flash
+    if (flashAlpha > 0.01 && impactFrameT <= 0) {
       ctx.save();
       ctx.fillStyle = flashColor;
       ctx.globalAlpha = flashAlpha;
@@ -1733,10 +1434,10 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
 
     ctx.restore(); // End screen shake
 
-    // Grand "一 剑 开 天 门" calligraphy glow during opening crescendo (0.58s .. 2.35s)
-    if (isOpen) {
-      const bannerP = (phaseT - 0.55) / 1.85;
-      drawCalligraphyBanner(ctx, w, layout.topSafe + 78, bannerP);
+    // Grand golden calligraphy crest floating gracefully as the clouds part & star-ring glows (1.6s..4.3s)
+    if (phase === 'open') {
+      const bannerP = (phaseT - 1.65) / 2.65;
+      drawCalligraphyBanner(ctx, w, layout.topSafe + 68, bannerP);
     }
 
     drawTopHud(ctx, layout);
@@ -1750,10 +1451,20 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     return layout;
   }
 
-  // Deterministic QA test hooks for Playwright visual & state verification
+  function destroy() {
+    audio.stopOpenAudio();
+    for (const v of [openVideo, feedVideo]) {
+      if (v) {
+        try { v.pause(); v.removeAttribute('src'); v.load(); v.remove(); } catch (_) {}
+      }
+    }
+  }
+
+  // Deterministic QA test hooks for Playwright verification
   if (typeof window !== 'undefined') {
     window.__heavenGate = {
       getState: () => ({
+        isFeed,
         phase,
         phaseT: Number(phaseT.toFixed(3)),
         attempts,
@@ -1765,16 +1476,38 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         cleanView,
         swingOmega: getSwingOmega(),
         hitThreshold: HIT_THRESHOLD,
-        imagesReady: Object.values(imgs).every((im) => im.complete && im.naturalWidth > 0),
+        openVideoReady: openVideo ? openVideo.readyState : -1,
+        openVideoTime: openVideo ? Number(openVideo.currentTime.toFixed(2)) : -1,
+        openVideoEnded,
+        feedVideoReady: feedVideo ? feedVideo.readyState : -1,
+        feedVideoTime: feedVideo ? Number(feedVideo.currentTime.toFixed(2)) : -1,
+        imagesReady: isFeed
+          ? (imgs.feedPoster.complete && imgs.feedPoster.naturalWidth > 0)
+          : (imgs.skyIdle.complete && imgs.skyIdle.naturalWidth > 0 && imgs.skyFinale.complete && imgs.skyFinale.naturalWidth > 0),
       }),
       _testSetAim: (norm) => {
-        const clamped = clamp(norm, -0.999, 0.999);
-        swingPhase = Math.asin(clamped);
-        aimNorm = clamped;
+        const c = clamp(norm, -0.999, 0.999);
+        swingPhase = Math.asin(c);
+        aimNorm = c;
       },
-      _testStrike: (layoutOverride) => {
-        const l = layoutOverride || computeLayout(window.innerWidth, window.innerHeight, { top: 44, bottom: window.innerHeight - 12 });
+      _testStrike: () => {
+        const l = computeLayout(window.innerWidth, window.innerHeight, { top: 44, bottom: window.innerHeight - 12 });
         triggerStrike(l);
+      },
+      _testSeekOpen: (sec) => {
+        if (openVideo) {
+          openVideo.currentTime = clamp(sec, 0, OPEN_VIDEO_DURATION - 0.05);
+          openVideoStarted = true;
+          openVideoEnded = sec >= OPEN_VIDEO_DURATION - 0.08;
+        }
+        phaseT = sec;
+        impactFrameT = 0;
+        flashAlpha = 0;
+      },
+      _testSeekFeed: (sec) => {
+        if (feedVideo) {
+          feedVideo.currentTime = clamp(sec, 0, 9.8);
+        }
       },
       _testReset: (resetAttempts = true) => resetToAim({ resetAttempts, playDraw: false }),
       _testToggleCleanView: (val) => { cleanView = typeof val === 'boolean' ? val : !cleanView; },
@@ -1787,5 +1520,6 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     draw,
     onPointerDown,
     restartAll,
+    destroy,
   };
 }

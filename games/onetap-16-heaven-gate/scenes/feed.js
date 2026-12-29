@@ -4,7 +4,7 @@ import { createHeavenGateCore } from '../game-core.js';
 export function createFeed(progress, bridge) {
   const core = createHeavenGateCore({ isFeed: true });
   let t = 0;
-  let ctaRect = { x: 0, y: 0, w: 244, h: 50 };
+  let ctaRect = { x: 0, y: 0, w: 248, h: 50 };
   let lastLayout = null;
   setTimeout(() => core.audio.preload(), 150);
 
@@ -13,7 +13,7 @@ export function createFeed(progress, bridge) {
     layout(w, h) {
       const safe = bridge.getSafeRect();
       const ctaY = safe.bottom - 52;
-      const bw = Math.min(246, bridge.getSymSafeWidth(ctaY + 25, 20));
+      const bw = Math.min(252, bridge.getSymSafeWidth(ctaY + 25, 20));
       ctaRect = { x: (w - bw) * 0.5, y: ctaY, w: bw, h: 50 };
     },
     update(dt) {
@@ -34,15 +34,17 @@ export function createFeed(progress, bridge) {
       const safe = bridge.getSafeRect();
       lastLayout = core.draw(ctx, w, h, safe, { ctaTop: ctaRect.y });
 
-      drawPillButton(ctx, ctaRect, '拔剑 · 一剑开天门 ⚔️', {
-        bg: '#D97706',
-        bgBottom: '#92400E',
-        text: '#FFFBEB',
+      drawPillButton(ctx, ctaRect, '⚔️ 接剑 · 一剑开天门', {
+        bg: '#B45309',
+        bgBottom: '#78350F',
+        text: '#FEF9C3',
         border: 'rgba(254, 240, 138, 0.92)',
         fontSize: 16,
         shimmer: t,
       });
     },
-    cancel() {},
+    cancel() {
+      core.destroy();
+    },
   };
 }

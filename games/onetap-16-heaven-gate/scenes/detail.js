@@ -3,7 +3,6 @@ import { createHeavenGateCore } from '../game-core.js';
 export function createDetail(progress, bridge) {
   const core = createHeavenGateCore({ isFeed: false });
   let lastLayout = null;
-  let lastSafe = null;
   core.audio.preload();
 
   const onMessage = (ev) => {
@@ -15,9 +14,7 @@ export function createDetail(progress, bridge) {
 
   return {
     playable() { return true; },
-    layout(w, h) {
-      lastSafe = bridge.getSafeRect();
-    },
+    layout() {},
     update(dt) {
       core.update(dt, lastLayout);
     },
@@ -27,11 +24,11 @@ export function createDetail(progress, bridge) {
     },
     draw(ctx, w, h) {
       const safe = bridge.getSafeRect();
-      lastSafe = safe;
       lastLayout = core.draw(ctx, w, h, safe, {});
     },
     cancel() {
       window.removeEventListener('message', onMessage);
+      core.destroy();
     },
   };
 }
