@@ -34,7 +34,7 @@ export function createFeed(progress, bridge) {
       const safe = bridge.getSafeRect();
       lastLayout = core.draw(ctx, w, h, safe, { ctaTop: ctaRect.y });
 
-      drawPillButton(ctx, ctaRect, '爆汁见缝插刀 · 🍉', {
+      drawPillButton(ctx, ctaRect, '一刀炸西瓜 · 🎯', {
         bg: '#E11D48',
         bgBottom: '#BE123C',
         text: '#FFFFFF',

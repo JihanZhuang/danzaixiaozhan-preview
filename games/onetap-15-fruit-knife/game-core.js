@@ -1,358 +1,49 @@
 import { drawCachedBg, roundRectPath, fillFittedText } from '../../shared/canvas-ui.js';
 import { createOneTapAudio } from '../../shared/onetap-audio.js';
 
-const STORAGE_KEY = 'fruit_knife_stats_v1';
-const GLOBAL_AVG_KNIVES = 24;
-const HIT_ARC = 0.165; // ~9.45 deg — matches drawn blade/handle angular width honestly!
-const KNIFE_LEN = 76;
-const EMBED_DEPTH = 20;
+const STORAGE_KEY = 'watermelon_bullseye_stats_v1';
+const GLOBAL_AVG_PRECISION = 76.5;
+const KNIFE_LEN = 78;
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const lerp = (a, b, t) => a + (b - a) * t;
+const easeOutCubic = (x) => 1 - Math.pow(1 - clamp(x, 0, 1), 3);
 const easeOutBack = (x) => {
   const c1 = 1.70158;
   const c3 = c1 + 1;
   const t = clamp(x, 0, 1) - 1;
   return 1 + c3 * t * t * t + c1 * t * t;
 };
-const easeOutCubic = (x) => 1 - Math.pow(1 - clamp(x, 0, 1), 3);
 
-function normAngle(a) {
-  let r = a % (Math.PI * 2);
-  if (r < 0) r += Math.PI * 2;
-  return r;
+function loadStats() {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw);
+    if (p && typeof p.bestStreak === 'number') return p;
+  } catch (_) {}
+  return null;
 }
 
-function angDist(a, b) {
-  let d = (a - b) % (Math.PI * 2);
-  if (d > Math.PI) d -= Math.PI * 2;
-  if (d < -Math.PI) d += Math.PI * 2;
-  return Math.abs(d);
+function saveStats(st) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      bestStreak: st.bestStreak,
+      bestPrecision: st.bestPrecision,
+      totalExploded: st.totalExploded,
+    }));
+  } catch (_) {}
 }
 
-// 10 Lush Juicy Fruit / Dessert Wheels (Boss every 5th stage!)
-const FRUITS = [
-  {
-    id: 'watermelon', name: '冰镇西瓜', icon: '🍉', boss: false,
-    juiceColor: '#EF4444', splashLight: '#FCA5A5', seedColor: '#1F2937',
-    accent: '#E11D48',
-  },
-  {
-    id: 'orange', name: '鲜切甜橙', icon: '🍊', boss: false,
-    juiceColor: '#F97316', splashLight: '#FDBA74', seedColor: '#FFFBEB',
-    accent: '#EA580C',
-  },
-  {
-    id: 'kiwi', name: '翡翠猕猴桃', icon: '🥝', boss: false,
-    juiceColor: '#65A30D', splashLight: '#BEF264', seedColor: '#1F2937',
-    accent: '#4D7C0F',
-  },
-  {
-    id: 'donut', name: '草莓甜甜圈', icon: '🍩', boss: false,
-    juiceColor: '#F472B6', splashLight: '#FBCFE8', seedColor: '#FACC15',
-    accent: '#DB2777',
-  },
-  {
-    id: 'pineapple', name: '金菠萝王', icon: '🍍', boss: true,
-    juiceColor: '#EAB308', splashLight: '#FEF08A', seedColor: '#92400E',
-    accent: '#CA8A04',
-  },
-  {
-    id: 'lime', name: '青柠切片', icon: '🍋', boss: false,
-    juiceColor: '#84CC16', splashLight: '#D9F99D', seedColor: '#ECFCCB',
-    accent: '#65A30D',
-  },
-  {
-    id: 'dragonfruit', name: '红心火龙果', icon: '🐉', boss: false,
-    juiceColor: '#DB2777', splashLight: '#F9A8D4', seedColor: '#111827',
-    accent: '#BE185D',
-  },
-  {
-    id: 'cheese', name: '车轮芝士', icon: '🧀', boss: false,
-    juiceColor: '#F59E0B', splashLight: '#FDE68A', seedColor: '#B45309',
-    accent: '#D97706',
-  },
-  {
-    id: 'matcha', name: '抹茶生巧派', icon: '🍰', boss: false,
-    juiceColor: '#4D7C0F', splashLight: '#A3E635', seedColor: '#FEFCE8',
-    accent: '#3F6212',
-  },
-  {
-    id: 'cake', name: '草莓鲜奶王', icon: '🎂', boss: true,
-    juiceColor: '#FB7185', splashLight: '#FFF1F2', seedColor: '#E11D48',
-    accent: '#E11D48',
-  },
-];
-
-// Cache each fruit wheel to a crisp 280x280 offscreen canvas for 60fps spin + true-texture pie-wedge shatter!
-const _fruitCanvasCache = new Map();
-
-function getFruitCanvas(fruit) {
-  let c = _fruitCanvasCache.get(fruit.id);
-  if (c) return c;
-  if (typeof document === 'undefined') return null;
-
-  const S = 280;
-  const cx = S / 2;
-  const cy = S / 2;
-  const R = 124;
-  c = document.createElement('canvas');
-  c.width = S;
-  c.height = S;
-  const ctx = c.getContext('2d');
-  if (!ctx) return null;
-
-  ctx.save();
-  ctx.translate(cx, cy);
-
-  if (fruit.id === 'watermelon') {
-    // Dark striped green rind -> crisp white pith -> juicy ruby flesh -> 12 teardrop seeds
-    ctx.fillStyle = '#15803D';
-    ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill();
-    // Tiger stripes around rim
-    ctx.strokeStyle = '#14532D'; ctx.lineWidth = 7;
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      ctx.beginPath(); ctx.arc(0, 0, R - 3, a, a + 0.18); ctx.stroke();
-    }
-    ctx.fillStyle = '#ECFCCB';
-    ctx.beginPath(); ctx.arc(0, 0, R - 11, 0, Math.PI * 2); ctx.fill();
-    const fg = ctx.createRadialGradient(-18, -22, 8, 0, 0, R - 18);
-    fg.addColorStop(0, '#FB7185');
-    fg.addColorStop(0.55, '#EF4444');
-    fg.addColorStop(1, '#DC2626');
-    ctx.fillStyle = fg;
-    ctx.beginPath(); ctx.arc(0, 0, R - 18, 0, Math.PI * 2); ctx.fill();
-    // Subtle juicy swirl veins
-    ctx.strokeStyle = 'rgba(255, 228, 230, 0.25)'; ctx.lineWidth = 2.5;
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * (R - 26), Math.sin(a) * (R - 26)); ctx.stroke();
-    }
-    // 12 glossy black seeds arranged symmetrically
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2 + 0.15;
-      const dist = i % 2 === 0 ? R * 0.56 : R * 0.36;
-      ctx.save();
-      ctx.rotate(a);
-      ctx.translate(dist, 0);
-      ctx.fillStyle = '#1F2937';
-      ctx.beginPath(); ctx.ellipse(0, 0, 7.5, 4.2, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.45)';
-      ctx.beginPath(); ctx.ellipse(-2, -1.2, 2.2, 1.0, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-    }
-  } else if (fruit.id === 'orange' || fruit.id === 'lime') {
-    const isLime = fruit.id === 'lime';
-    ctx.fillStyle = isLime ? '#4D7C0F' : '#EA580C';
-    ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = isLime ? '#ECFCCB' : '#FFF7ED';
-    ctx.beginPath(); ctx.arc(0, 0, R - 9, 0, Math.PI * 2); ctx.fill();
-    // 8 juicy translucent citrus wedges
-    for (let i = 0; i < 8; i++) {
-      const a0 = (i / 8) * Math.PI * 2 + 0.055;
-      const a1 = ((i + 1) / 8) * Math.PI * 2 - 0.055;
-      ctx.fillStyle = isLime ? (i % 2 === 0 ? '#84CC16' : '#A3E635') : (i % 2 === 0 ? '#F97316' : '#FB923C');
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.arc(0, 0, R - 16, a0, a1);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.fillStyle = isLime ? '#F7FEE7' : '#FFFBEB';
-    ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2); ctx.fill();
-  } else if (fruit.id === 'kiwi') {
-    ctx.fillStyle = '#78350F';
-    ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill();
-    const kg = ctx.createRadialGradient(0, 0, 22, 0, 0, R - 8);
-    kg.addColorStop(0, '#BEF264');
-    kg.addColorStop(0.5, '#84CC16');
-    kg.addColorStop(1, '#4D7C0F');
-    ctx.fillStyle = kg;
-    ctx.beginPath(); ctx.arc(0, 0, R - 8, 0, Math.PI * 2); ctx.fill();
-    // Starburst pale cream center
-    ctx.fillStyle = '#FEFCE8';
-    ctx.beginPath();
-    for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * Math.PI * 2;
-      const rr = i % 2 === 0 ? 46 : 26;
-      if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
-      else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-    }
-    ctx.closePath(); ctx.fill();
-    // Ring of tiny black kiwi seeds
-    ctx.fillStyle = '#111827';
-    for (let i = 0; i < 20; i++) {
-      const a = (i / 20) * Math.PI * 2;
-      const rr = 54 + (i % 2) * 8;
-      ctx.save(); ctx.rotate(a); ctx.translate(rr, 0);
-      ctx.beginPath(); ctx.ellipse(0, 0, 4.5, 2.3, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-    }
-  } else if (fruit.id === 'donut') {
-    // Fluffy golden brioche base
-    const dg = ctx.createRadialGradient(-16, -20, 18, 0, 0, R);
-    dg.addColorStop(0, '#FDE68A'); dg.addColorStop(0.75, '#D97706'); dg.addColorStop(1, '#B45309');
-    ctx.fillStyle = dg;
-    ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill();
-    // Scalloped glossy strawberry frosting glaze
-    ctx.fillStyle = '#F472B6';
-    ctx.beginPath();
-    for (let i = 0; i <= 48; i++) {
-      const a = (i / 48) * Math.PI * 2;
-      const rr = R - 14 + Math.sin(a * 10) * 7;
-      if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
-      else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-    }
-    ctx.closePath(); ctx.fill();
-    // Colorful rainbow sprinkles
-    const sprColors = ['#FEF08A', '#38BDF8', '#FFFFFF', '#A3E635', '#FB923C'];
-    for (let i = 0; i < 22; i++) {
-      const a = (i / 22) * Math.PI * 2 + 0.1;
-      const rr = 58 + (i % 3) * 16;
-      ctx.save();
-      ctx.translate(Math.cos(a) * rr, Math.sin(a) * rr);
-      ctx.rotate(a + i * 0.7);
-      ctx.fillStyle = sprColors[i % sprColors.length];
-      roundRectPath(ctx, -7, -2.6, 14, 5.2, 2.6);
-      ctx.fill();
-      ctx.restore();
-    }
-    // Warm recessed center ring hole (filled warm oak-shadow so it looks 3D!)
-    ctx.fillStyle = '#D97706';
-    ctx.beginPath(); ctx.arc(0, 0, 34, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#E8D8C0';
-    ctx.beginPath(); ctx.arc(0, 0, 26, 0, Math.PI * 2); ctx.fill();
-  } else if (fruit.id === 'pineapple') {
-    // BOSS #5: Scalloped golden pineapple slice with rich tropical rings!
-    ctx.fillStyle = '#B45309';
-    ctx.beginPath();
-    for (let i = 0; i <= 48; i++) {
-      const a = (i / 48) * Math.PI * 2;
-      const rr = R - 2 + Math.cos(a * 16) * 5;
-      if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
-      else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-    }
-    ctx.closePath(); ctx.fill();
-    const pg = ctx.createRadialGradient(-10, -14, 14, 0, 0, R - 10);
-    pg.addColorStop(0, '#FEF9C3'); pg.addColorStop(0.55, '#FACC15'); pg.addColorStop(1, '#CA8A04');
-    ctx.fillStyle = pg;
-    ctx.beginPath(); ctx.arc(0, 0, R - 10, 0, Math.PI * 2); ctx.fill();
-    // Radial juicy pineapple fibers
-    ctx.strokeStyle = 'rgba(180, 83, 9, 0.22)'; ctx.lineWidth = 2.4;
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      ctx.beginPath(); ctx.moveTo(Math.cos(a) * 28, Math.sin(a) * 28); ctx.lineTo(Math.cos(a) * (R - 14), Math.sin(a) * (R - 14)); ctx.stroke();
-    }
-    ctx.fillStyle = '#FEF08A';
-    ctx.beginPath(); ctx.arc(0, 0, 28, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#CA8A04'; ctx.lineWidth = 3; ctx.stroke();
-  } else if (fruit.id === 'dragonfruit') {
-    // Vibrant magenta rim + green tip scales + electric crimson flesh + crisp black seeds
-    ctx.fillStyle = '#BE185D';
-    ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill();
-    // Lime green scale accents around outer rim
-    ctx.strokeStyle = '#84CC16'; ctx.lineWidth = 6;
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2;
-      ctx.beginPath(); ctx.arc(0, 0, R - 3, a, a + 0.16); ctx.stroke();
-    }
-    const dg = ctx.createRadialGradient(-16, -16, 10, 0, 0, R - 11);
-    dg.addColorStop(0, '#F472B6'); dg.addColorStop(0.6, '#DB2777'); dg.addColorStop(1, '#9D174D');
-    ctx.fillStyle = dg;
-    ctx.beginPath(); ctx.arc(0, 0, R - 11, 0, Math.PI * 2); ctx.fill();
-    // Speckled black seeds across whole wheel
-    ctx.fillStyle = '#111827';
-    for (let i = 0; i < 48; i++) {
-      const a = i * 2.39996; // golden angle!
-      const rr = Math.sqrt((i + 1) / 50) * (R - 22);
-      ctx.beginPath(); ctx.arc(Math.cos(a) * rr, Math.sin(a) * rr, 2.7, 0, Math.PI * 2); ctx.fill();
-    }
-  } else if (fruit.id === 'cheese') {
-    // Red waxed Gouda/Swiss cheese wheel with sculpted round holes
-    ctx.fillStyle = '#DC2626';
-    ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill();
-    const cg = ctx.createRadialGradient(-18, -18, 10, 0, 0, R - 9);
-    cg.addColorStop(0, '#FEF08A'); cg.addColorStop(0.65, '#FACC15'); cg.addColorStop(1, '#D97706');
-    ctx.fillStyle = cg;
-    ctx.beginPath(); ctx.arc(0, 0, R - 9, 0, Math.PI * 2); ctx.fill();
-    const holes = [[-44, -26, 18], [46, -24, 15], [8, 46, 20], [-50, 38, 12], [52, 34, 14], [-8, -62, 11], [14, -6, 13]];
-    for (const [hx, hy, hr] of holes) {
-      ctx.fillStyle = 'rgba(180, 83, 9, 0.34)';
-      ctx.beginPath(); ctx.arc(hx, hy, hr, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = 'rgba(254, 249, 195, 0.45)';
-      ctx.beginPath(); ctx.arc(hx + 2, hy + 2.5, hr * 0.72, 0, Math.PI * 2); ctx.fill();
-    }
-  } else if (fruit.id === 'matcha') {
-    // Golden tart shell + velvety Kyoto matcha ganache + 8 ivory whipped-cream rosettes
-    ctx.fillStyle = '#B45309';
-    ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#FDE68A';
-    ctx.beginPath(); ctx.arc(0, 0, R - 7, 0, Math.PI * 2); ctx.fill();
-    const mg = ctx.createRadialGradient(-14, -14, 8, 0, 0, R - 14);
-    mg.addColorStop(0, '#A3E635'); mg.addColorStop(0.6, '#65A30D'); mg.addColorStop(1, '#3F6212');
-    ctx.fillStyle = mg;
-    ctx.beginPath(); ctx.arc(0, 0, R - 14, 0, Math.PI * 2); ctx.fill();
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const rx = Math.cos(a) * (R - 36), ry = Math.sin(a) * (R - 36);
-      ctx.fillStyle = '#FFFBEB';
-      ctx.beginPath(); ctx.arc(rx, ry, 13, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#E11D48';
-      ctx.beginPath(); ctx.arc(rx, ry, 4.5, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.fillStyle = '#FFFBEB';
-    ctx.beginPath(); ctx.arc(0, 0, 18, 0, Math.PI * 2); ctx.fill();
-  } else {
-    // BOSS #10: Luxury Strawberry Shortcake wheel!
-    ctx.fillStyle = '#FDE68A';
-    ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill();
-    const wg = ctx.createRadialGradient(-16, -20, 8, 0, 0, R - 7);
-    wg.addColorStop(0, '#FFFFFF'); wg.addColorStop(0.8, '#FFF7ED'); wg.addColorStop(1, '#FED7AA');
-    ctx.fillStyle = wg;
-    ctx.beginPath(); ctx.arc(0, 0, R - 7, 0, Math.PI * 2); ctx.fill();
-    // Delicate piped cream border pearls
-    ctx.fillStyle = '#FFFFFF';
-    for (let i = 0; i < 20; i++) {
-      const a = (i / 20) * Math.PI * 2;
-      ctx.beginPath(); ctx.arc(Math.cos(a) * (R - 14), Math.sin(a) * (R - 14), 8, 0, Math.PI * 2); ctx.fill();
-    }
-    // 8 glossy whole red strawberries around the cake crown!
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      ctx.save(); ctx.rotate(a); ctx.translate(R - 42, 0);
-      ctx.fillStyle = '#E11D48';
-      ctx.beginPath(); ctx.ellipse(0, 0, 15, 12, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#16A34A';
-      ctx.beginPath(); ctx.arc(-11, 0, 5.5, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.5)';
-      ctx.beginPath(); ctx.ellipse(3, -4, 4, 2, 0.3, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-    }
-    // Center ruby glaze rosette
-    ctx.fillStyle = '#FB7185';
-    ctx.beginPath(); ctx.arc(0, 0, 22, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath(); ctx.arc(-6, -6, 6, 0, Math.PI * 2); ctx.fill();
-  }
-
-  // Crisp glossy moisture highlight arc & outer definition ring
-  const gloss = ctx.createRadialGradient(-R * 0.28, -R * 0.32, 6, -R * 0.22, -R * 0.24, R * 0.72);
-  gloss.addColorStop(0, 'rgba(255,255,255,0.34)');
-  gloss.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = gloss;
-  ctx.beginPath(); ctx.arc(0, 0, R - 2, 0, Math.PI * 2); ctx.fill();
-
-  ctx.strokeStyle = 'rgba(62, 47, 32, 0.24)';
-  ctx.lineWidth = 2.6;
-  ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.stroke();
-
-  ctx.restore();
-  _fruitCanvasCache.set(fruit.id, c);
-  return c;
+function percentileFromPrecision(prec) {
+  const z = (prec - GLOBAL_AVG_PRECISION) / 11.2;
+  const p = 100 / (1 + Math.exp(-z * 1.65));
+  return clamp(Math.round(p * 10) / 10, 1.5, 99.9);
 }
 
-// Crisp Brushed-Steel Chef Knife (tip at (0, 0), blade +y 0..44, bolster 44..50, walnut handle 50..76)
+// Crisp Brushed-Steel Chef Knife (tip at (0, 0), blade +y 0..46, brass bolster 46..52, walnut handle 52..78)
 function drawChefKnife(ctx, x, y, rot = 0, scale = 1, alpha = 1) {
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -360,39 +51,38 @@ function drawChefKnife(ctx, x, y, rot = 0, scale = 1, alpha = 1) {
   ctx.rotate(rot);
   ctx.scale(scale, scale);
 
-  // Subtle shadow
-  ctx.shadowColor = 'rgba(30, 41, 59, 0.22)';
-  ctx.shadowBlur = 6;
-  ctx.shadowOffsetY = 2;
+  ctx.shadowColor = 'rgba(30, 41, 59, 0.24)';
+  ctx.shadowBlur = 8;
+  ctx.shadowOffsetY = 3;
 
   // Tapered brushed-steel double-bevel blade
-  const bg = ctx.createLinearGradient(-7, 0, 7, 0);
+  const bg = ctx.createLinearGradient(-7.5, 0, 7.5, 0);
   bg.addColorStop(0, '#CBD5E1');
-  bg.addColorStop(0.45, '#FFFFFF');
-  bg.addColorStop(0.55, '#F1F5F9');
+  bg.addColorStop(0.42, '#FFFFFF');
+  bg.addColorStop(0.58, '#F1F5F9');
   bg.addColorStop(1, '#64748B');
   ctx.fillStyle = bg;
   ctx.beginPath();
   ctx.moveTo(0, 0);
-  ctx.lineTo(-6.2, 16);
-  ctx.lineTo(-6.8, 44);
-  ctx.lineTo(6.8, 44);
-  ctx.lineTo(6.2, 16);
+  ctx.lineTo(-6.8, 17);
+  ctx.lineTo(-7.2, 46);
+  ctx.lineTo(7.2, 46);
+  ctx.lineTo(6.8, 17);
   ctx.closePath();
   ctx.fill();
 
   ctx.shadowBlur = 0;
-  ctx.strokeStyle = 'rgba(51, 65, 85, 0.55)';
-  ctx.lineWidth = 1.1;
+  ctx.strokeStyle = 'rgba(51, 65, 85, 0.56)';
+  ctx.lineWidth = 1.15;
   ctx.stroke();
 
-  // Center blade ridge gleam
-  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath(); ctx.moveTo(0, 3); ctx.lineTo(0, 42); ctx.stroke();
+  // Specular spine gleam
+  ctx.strokeStyle = 'rgba(255,255,255,0.88)';
+  ctx.lineWidth = 1.25;
+  ctx.beginPath(); ctx.moveTo(0, 3); ctx.lineTo(0, 44); ctx.stroke();
 
   // Brass bolster guard
-  roundRectPath(ctx, -9.2, 43, 18.4, 5.5, 2.5);
+  roundRectPath(ctx, -9.8, 45, 19.6, 5.8, 2.6);
   ctx.fillStyle = '#F59E0B';
   ctx.fill();
   ctx.strokeStyle = '#92400E';
@@ -400,8 +90,8 @@ function drawChefKnife(ctx, x, y, rot = 0, scale = 1, alpha = 1) {
   ctx.stroke();
 
   // Warm walnut ergonomic handle + 2 brass rivets
-  roundRectPath(ctx, -5.6, 48.5, 11.2, 27.5, 5);
-  const hg = ctx.createLinearGradient(-5.6, 48, 5.6, 48);
+  roundRectPath(ctx, -5.8, 50.8, 11.6, 27.2, 5.2);
+  const hg = ctx.createLinearGradient(-5.8, 50, 5.8, 50);
   hg.addColorStop(0, '#92400E');
   hg.addColorStop(0.45, '#78350F');
   hg.addColorStop(1, '#451A03');
@@ -412,396 +102,501 @@ function drawChefKnife(ctx, x, y, rot = 0, scale = 1, alpha = 1) {
   ctx.stroke();
 
   ctx.fillStyle = '#FDE68A';
-  ctx.beginPath(); ctx.arc(0, 56, 1.8, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(0, 67, 1.8, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 58, 1.9, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 69, 1.9, 0, Math.PI * 2); ctx.fill();
 
   ctx.restore();
 }
 
-function drawMiniKnifeIcon(ctx, x, y, active, highlightLast) {
+// Draw one lush 3D whole chilled watermelon centered at (0, 0) with radii (rx, ry)
+function drawWholeWatermelon(ctx, rx, ry) {
+  // Cute curly green stem sprouting off upper-right top
   ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(-0.45);
-  ctx.globalAlpha = active ? 1 : 0.22;
-  // Miniature blade + handle
-  ctx.fillStyle = highlightLast ? '#F59E0B' : (active ? '#334155' : '#94A3B8');
+  ctx.strokeStyle = '#15803D';
+  ctx.lineWidth = 5.5;
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(0, -11);
-  ctx.lineTo(-2.8, -3);
-  ctx.lineTo(-3, 4);
-  ctx.lineTo(3, 4);
-  ctx.lineTo(2.8, -3);
+  ctx.moveTo(rx * 0.14, -ry * 0.90);
+  ctx.bezierCurveTo(rx * 0.24, -ry * 1.18, rx * 0.44, -ry * 1.14, rx * 0.36, -ry * 0.98);
+  ctx.stroke();
+  ctx.strokeStyle = '#4ADE80';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(rx * 0.15, -ry * 0.92);
+  ctx.quadraticCurveTo(rx * 0.24, -ry * 1.10, rx * 0.34, -ry * 1.04);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+  ctx.clip();
+
+  // Deep sunlit lush emerald sphere base
+  const baseG = ctx.createRadialGradient(-rx * 0.28, -ry * 0.32, rx * 0.12, 0, 0, rx * 1.15);
+  baseG.addColorStop(0, '#4ADE80');
+  baseG.addColorStop(0.45, '#22C55E');
+  baseG.addColorStop(0.82, '#15803D');
+  baseG.addColorStop(1, '#14532D');
+  ctx.fillStyle = baseG;
+  ctx.fillRect(-rx - 4, -ry - 4, rx * 2 + 8, ry * 2 + 8);
+
+  // Curved organic 3D dark-forest tiger stripes wrapping meridian-style around the watermelon!
+  const stripePositions = [-0.78, -0.52, -0.26, 0.0, 0.26, 0.52, 0.78];
+  for (let i = 0; i < stripePositions.length; i++) {
+    const f = stripePositions[i];
+    const xTop = f * rx * 0.52;
+    const xMid = f * rx * 1.05;
+    const xBot = f * rx * 0.52;
+    ctx.strokeStyle = 'rgba(6, 78, 59, 0.72)';
+    ctx.lineWidth = i === 3 ? 13 : 11;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(xTop, -ry - 6);
+    ctx.bezierCurveTo(
+      xMid - 7, -ry * 0.38,
+      xMid + 7, ry * 0.38,
+      xBot, ry + 6,
+    );
+    ctx.stroke();
+
+    // Subtle organic jagged inner highlight edge
+    ctx.strokeStyle = 'rgba(20, 83, 45, 0.45)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(xTop + 3, -ry - 4);
+    ctx.bezierCurveTo(xMid + 5, -ry * 0.28, xMid - 5, ry * 0.28, xBot + 2, ry + 4);
+    ctx.stroke();
+  }
+
+  // Soft 3D lower belly ambient shading
+  const botShade = ctx.createLinearGradient(0, ry * 0.15, 0, ry);
+  botShade.addColorStop(0, 'rgba(5, 46, 22, 0)');
+  botShade.addColorStop(1, 'rgba(5, 46, 22, 0.42)');
+  ctx.fillStyle = botShade;
+  ctx.fillRect(-rx, 0, rx * 2, ry + 4);
+
+  // Crisp chilled top-left specular sunlight gloss
+  const gloss = ctx.createRadialGradient(-rx * 0.34, -ry * 0.38, 4, -rx * 0.30, -ry * 0.34, rx * 0.58);
+  gloss.addColorStop(0, 'rgba(255, 255, 255, 0.52)');
+  gloss.addColorStop(0.5, 'rgba(255, 255, 255, 0.14)');
+  gloss.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = gloss;
+  ctx.fillRect(-rx, -ry, rx * 2, ry * 2);
+
+  // Chilled condensation dew drops glistening on the watermelon skin
+  const dews = [
+    [-0.48, -0.18, 3.2], [-0.32, 0.24, 2.5], [0.42, -0.32, 2.8],
+    [0.56, 0.14, 3.0], [-0.16, -0.52, 2.2], [0.22, 0.44, 2.4],
+  ];
+  for (const [dx, dy, dr] of dews) {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+    ctx.beginPath(); ctx.arc(dx * rx, dy * ry, dr, 0, Math.PI * 2); ctx.fill();
+  }
+
+  ctx.restore();
+
+  // Crisp outer rim definition
+  ctx.strokeStyle = 'rgba(20, 83, 45, 0.42)';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
+}
+
+// Draw ONE juicy exploded watermelon chunk (curved emerald rind + white pith + ruby red flesh + glossy black seeds!)
+function drawWatermelonChunk(ctx, ch) {
+  ctx.save();
+  ctx.globalAlpha = ch.alpha;
+  ctx.translate(ch.x, ch.y);
+  ctx.rotate(ch.rot);
+
+  const R = ch.r;
+  const span = ch.span;
+  const a0 = -span * 0.5;
+  const a1 = span * 0.5;
+
+  // Outer emerald green rind arc
+  ctx.fillStyle = '#15803D';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.arc(0, 0, R, a0, a1);
   ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = highlightLast ? '#D97706' : '#78350F';
-  roundRectPath(ctx, -2.2, 4, 4.4, 7.5, 2);
+
+  // White pith inner ring
+  ctx.fillStyle = '#ECFCCB';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.arc(0, 0, R * 0.88, a0 + 0.03, a1 - 0.03);
+  ctx.closePath();
   ctx.fill();
+
+  // Vivid dripping ruby red flesh!
+  const fg = ctx.createRadialGradient(0, 0, R * 0.08, 0, 0, R * 0.82);
+  fg.addColorStop(0, '#FB7185');
+  fg.addColorStop(0.55, '#EF4444');
+  fg.addColorStop(1, '#DC2626');
+  ctx.fillStyle = fg;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.arc(0, 0, R * 0.81, a0 + 0.05, a1 - 0.05);
+  ctx.closePath();
+  ctx.fill();
+
+  // 2–3 glossy black seeds embedded in the wedge flesh
+  ctx.fillStyle = '#1F2937';
+  for (const [sa, sr] of [[-0.22, 0.54], [0.18, 0.46], [0.02, 0.64]]) {
+    const ang = sa * span;
+    ctx.save();
+    ctx.rotate(ang);
+    ctx.translate(R * sr, 0);
+    ctx.beginPath(); ctx.ellipse(0, 0, 4.6, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
   ctx.restore();
 }
 
-function drawCherryBerry(ctx, x, y, angle) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle);
-  // Crisp cute stem + glossy red cherry sitting right on outer fruit rim!
-  ctx.strokeStyle = '#15803D';
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(0, 4); ctx.quadraticCurveTo(4, -5, 1, -11); ctx.stroke();
-  ctx.fillStyle = '#E11D48';
-  ctx.beginPath(); ctx.arc(0, 4, 8.5, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#9F1239'; ctx.lineWidth = 1.2; ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,0.65)';
-  ctx.beginPath(); ctx.arc(-3, 1.5, 2.6, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-}
+// Generate procedural branching jagged cracks radiating from the off-center blade entry point!
+function buildCrackTree(ox, oy, severity) {
+  // severity: 'deep' (close miss!) | 'shallow' (wide miss!)
+  const branches = [];
+  const mainCount = severity === 'deep' ? 6 : 3;
+  const maxLen = severity === 'deep' ? 74 : 36;
+  const baseAngles = severity === 'deep'
+    ? [-2.55, -1.85, -1.15, -0.45, 0.42, 2.75]
+    : [-2.15, -1.35, -0.55];
 
-function loadStats() {
-  try {
-    if (typeof localStorage === 'undefined') return null;
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const p = JSON.parse(raw);
-    if (p && typeof p.bestKnives === 'number') return p;
-  } catch (_) {}
-  return null;
-}
+  for (let i = 0; i < mainCount; i++) {
+    const ang0 = baseAngles[i] + (Math.random() - 0.5) * 0.35;
+    const pts = [{ x: ox, y: oy }];
+    let cx = ox;
+    let cy = oy;
+    let ang = ang0;
+    const segs = severity === 'deep' ? 5 : 3;
+    const stepL = (maxLen * (0.72 + Math.random() * 0.45)) / segs;
 
-function saveStats(st) {
-  try {
-    if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      bestKnives: st.bestKnives,
-      bestStage: st.bestStage,
-      totalBerries: st.totalBerries,
-    }));
-  } catch (_) {}
-}
+    for (let s = 0; s < segs; s++) {
+      ang += (Math.random() - 0.5) * 0.72;
+      cx += Math.cos(ang) * stepL;
+      cy += Math.sin(ang) * stepL;
+      pts.push({ x: cx, y: cy });
 
-function percentileFromKnives(k) {
-  const z = (k - GLOBAL_AVG_KNIVES) / 11.5;
-  const p = 100 / (1 + Math.exp(-z * 1.55));
-  return clamp(Math.round(p * 10) / 10, 1.5, 99.9);
-}
-
-// Escalating Rotation Profiles — Fair, Smooth, Readable, and Addictively Tense!
-function evalWheelAngularVel(stageIdx, stTime) {
-  const pattern = stageIdx % 10;
-  const loopBoost = 1 + Math.floor(stageIdx / 10) * 0.16;
-  if (pattern === 0) {
-    // Stage 1: Smooth inviting clockwise spin
-    return 1.62 * loopBoost;
+      // Sub-twig fork on deep cracks!
+      if (severity === 'deep' && s === 1 && i % 2 === 0) {
+        const subAng = ang + (i % 4 === 0 ? 0.65 : -0.65);
+        const subPts = [{ x: cx, y: cy }];
+        let sx = cx, sy = cy;
+        for (let k = 0; k < 2; k++) {
+          sx += Math.cos(subAng + (Math.random() - 0.5) * 0.4) * (stepL * 0.78);
+          sy += Math.sin(subAng + (Math.random() - 0.5) * 0.4) * (stepL * 0.78);
+          subPts.push({ x: sx, y: sy });
+        }
+        branches.push({ pts: subPts, width: 2.2, isMain: false });
+      }
+    }
+    branches.push({ pts, width: severity === 'deep' ? 3.8 : 2.5, isMain: true });
   }
-  if (pattern === 1) {
-    // Stage 2: Brisk steady CCW spin
-    return -2.02 * loopBoost;
-  }
-  if (pattern === 2) {
-    // Stage 3: Breathing speed wave (speeds up & slows down cleanly!)
-    return (1.75 + 1.15 * Math.sin(stTime * 1.85)) * loopBoost;
-  }
-  if (pattern === 3) {
-    // Stage 4: Rhythmic Pause-and-Reverse
-    return 2.50 * Math.sin(stTime * 1.12) * loopBoost;
-  }
-  if (pattern === 4) {
-    // Stage 5 (BOSS 🍍): Surge + Sudden Reverse!
-    return (2.65 * Math.sin(stTime * 1.32) + 0.85 * Math.cos(stTime * 2.65)) * loopBoost;
-  }
-  if (pattern === 5) {
-    // Stage 6: Fast CCW with quick brake pauses
-    const s = Math.sin(stTime * 1.6);
-    return -(2.25 * Math.pow(Math.abs(s), 0.55) + 0.35) * loopBoost;
-  }
-  if (pattern === 6) {
-    // Stage 7: Asymmetric whip-reversal
-    return (2.80 * Math.sin(stTime * 1.48) - 0.70 * Math.sin(stTime * 2.96)) * loopBoost;
-  }
-  if (pattern === 7) {
-    // Stage 8: High-speed smooth glide with sudden slow-mo windows
-    return (2.35 + 1.45 * Math.cos(stTime * 2.1)) * loopBoost;
-  }
-  if (pattern === 8) {
-    // Stage 9: Double-beat reversal dance
-    return (2.90 * Math.sin(stTime * 1.65) + 0.95 * Math.cos(stTime * 3.3)) * loopBoost;
-  }
-  // Stage 10 (BOSS 🎂): Dramatic fast reverse-surge finale!
-  return (3.15 * Math.sin(stTime * 1.55) + 1.05 * Math.sin(stTime * 3.1 + 0.9)) * loopBoost;
-}
-
-function stageConfig(idx) {
-  const fruit = FRUITS[idx % FRUITS.length];
-  const loop = Math.floor(idx / FRUITS.length);
-  const baseKnives = fruit.boss ? 10 : Math.min(10, 6 + Math.floor((idx % 10) * 0.45) + Math.min(2, loop));
-  const obstacleCount = idx === 0 ? 0 : (idx === 1 ? 1 : (fruit.boss ? 2 : Math.min(4, 1 + Math.floor(idx / 3))));
-  const berryCount = idx === 0 ? 0 : (fruit.boss ? 3 : Math.min(2, 1 + (idx % 2)));
-  return { fruit, totalKnives: baseKnives, obstacleCount, berryCount };
+  return branches;
 }
 
 export function createFruitKnifeCore(opts = {}) {
   const isFeed = Boolean(opts.isFeed);
   const audio = createOneTapAudio(
-    ['knife_throw', 'knife_stick', 'fruit_burst', 'knife_clang', 'berry_pop', 'pop_stage'],
+    ['knife_throw', 'fruit_burst', 'melon_crack', 'knife_clang', 'pop_stage'],
     './assets/',
   );
 
   const saved = (!isFeed && loadStats()) || null;
-  let bestKnives = saved ? (saved.bestKnives || 0) : 0;
-  let bestStage = saved ? (saved.bestStage || 0) : 0;
-  let totalBerries = saved ? (saved.totalBerries || 0) : 0;
+  let bestStreak = saved ? (saved.bestStreak || 0) : 0;
+  let bestPrecision = saved ? (saved.bestPrecision || 0) : 0;
+  let totalExploded = saved ? (saved.totalExploded || 0) : 0;
 
   let t = 0;
-  let stageIdx = 0;
-  let stageT = 0;
-  let phase = 'play'; // 'play' | 'shatter' | 'fail'
+  let phase = 'aim'; // 'aim' | 'fly' | 'explode' | 'crack'
   let phaseT = 0;
   let enterT = 1;
 
-  // Wheel state
-  let wheelAngle = 0;
-  let wheelVel = 1.6;
-  let recoilY = 0;
-  let recoilVel = 0;
-  let squash = 0;
-  let activeCfg = stageConfig(0);
+  // Streak & per-round difficulty
+  let streak = 0;
+  let lastRunStreak = 0;
+  let isNewBestStreak = false;
 
-  // Knives & berries on wheel
-  let knivesLeft = 6;
-  let landedInStage = 0;
-  let totalLanded = 0;
-  let stagesCleared = 0;
-  let sessionBerries = 0;
-  let runStartBest = bestKnives;
-  let isNewBest = false;
+  // Swinging knife pendulum state
+  let swingPhase = -0.9;
+  let swingSpeed = 1.98;
+  let aimNorm = 0; // [-1.05, +1.05] relative to melon horizontal radius rx!
+  let knifeAngle = 0; // slight pendulum tilt angle in radians!
 
-  const stuckKnives = []; // { ang: localAngle, isObstacle: bool }
-  const rimBerries = [];  // { ang: localAngle, alive: bool }
-  let flyingKnife = null; // { y: number }
-  let queuedTap = false;
-  let throwCooldown = 0;
+  // Locked strike state
+  let flyProgress = 0; // 0 -> 1
+  let strikeNorm = 0;  // locked aimNorm on tap
+  let strikeAngle = 0;
+  let precisionPct = 0;
+  let missDir = 0; // -1 left, +1 right, 0 bullseye
+  let missMm = 0;
+  let crackSeverity = 'none'; // 'none' | 'deep' | 'shallow' | 'graze'
+  let cracks = [];
 
-  // VFX arrays
-  const splatMarks = [];   // tabletop mist marks behind fruit
-  const particles = [];    // juice drops, seeds, steel sparks
-  const wedgeChunks = [];  // 6 textured fruit pie-wedges on shatter!
-  const flungKnives = [];  // tumbling knives on shatter or steel-clang ricochet
-  const floatTexts = [];   // compact `+3`, `🍉` pops
-
+  // Melon physical bounce/wobble + explosion VFX
+  let melonWobble = 0;
+  let melonRecoilY = 0;
+  let melonRecoilVel = 0;
   let hitStop = 0;
   let flashAlpha = 0;
   let shakeMag = 0;
-  let feedFireTimer = 0.55;
+  let shockwaveR = 0;
+  let shockwaveA = 0;
 
-  function setupStage(idx, playPop = true) {
-    stageIdx = idx;
-    stageT = 0;
-    phase = 'play';
+  const chunks = [];
+  const particles = [];
+  const tableSplats = [];
+  const oozeDrops = []; // slow weeping juice drops from off-center cracks!
+  let deflectedKnife = null;
+
+  // Feed auto-demo timer (alternates showing a crack miss and a bullseye explosion!)
+  let feedTimer = 0.9;
+  let feedCycle = 0;
+
+  function getBullseyeThreshold() {
+    // Generous-feeling yet skillful sweet spot on streak 0 (±0.115 of melon radius -> ~27px diameter target!)
+    // Tightens smoothly slightly on streaks so consecutive explosions feel legendary!
+    return clamp(0.115 - streak * 0.007, 0.072, 0.115);
+  }
+
+  function computeSwing(ph) {
+    // Smooth natural pendulum oscillation with clean readable crossing through center
+    const s = Math.sin(ph);
+    const triBlend = s * 0.76 + Math.asin(s) * (2 / Math.PI) * 0.24;
+    const norm = triBlend * 1.02; // sweeps across whole watermelon (-1.02..+1.02)!
+    const ang = norm * 0.42;      // smooth pendulum tilt angle!
+    return { norm, ang };
+  }
+
+  function spawnFreshMelon(playPop = true) {
+    phase = 'aim';
     phaseT = 0;
     enterT = 0;
-    wheelAngle = 0;
-    recoilY = 0;
-    recoilVel = 0;
-    squash = 0;
-    activeCfg = stageConfig(idx);
-    knivesLeft = activeCfg.totalKnives;
-    landedInStage = 0;
-    flyingKnife = null;
-    queuedTap = false;
-    throwCooldown = 0;
-    stuckKnives.length = 0;
-    rimBerries.length = 0;
-    splatMarks.length = 0;
-    wedgeChunks.length = 0;
-    flungKnives.length = 0;
+    flyProgress = 0;
+    melonWobble = 0;
+    melonRecoilY = 0;
+    melonRecoilVel = 0;
+    crackSeverity = 'none';
+    cracks = [];
+    chunks.length = 0;
+    particles.length = 0;
+    tableSplats.length = 0;
+    oozeDrops.length = 0;
+    deflectedKnife = null;
+    shockwaveA = 0;
 
-    // Place obstacle knives cleanly spaced (>= 0.65 rad apart, never on top of each other!)
-    const obsAngles = [];
-    for (let i = 0; i < activeCfg.obstacleCount; i++) {
-      let ang = normAngle((i / Math.max(1, activeCfg.obstacleCount)) * Math.PI * 2 + 0.55 + (idx % 3) * 0.42);
-      obsAngles.push(ang);
-      stuckKnives.push({ ang, isObstacle: true });
-    }
-    // Place bonus juicy cherries strictly in safe gaps between obstacle knives!
-    for (let b = 0; b < activeCfg.berryCount; b++) {
-      let cand = normAngle(1.15 + b * ((Math.PI * 2) / Math.max(1, activeCfg.berryCount)) + idx * 0.37);
-      let tries = 0;
-      while (tries < 12 && obsAngles.some((oa) => angDist(oa, cand) < 0.42)) {
-        cand = normAngle(cand + 0.38);
-        tries++;
-      }
-      rimBerries.push({ ang: cand, alive: true });
-    }
+    // Speed ramps smoothly with consecutive bullseye explosion streak!
+    swingSpeed = clamp(1.96 + streak * 0.21, 1.96, 3.45);
+    swingPhase = (streak % 2 === 0 ? -1.15 : 1.15);
+    const sw = computeSwing(swingPhase);
+    aimNorm = sw.norm;
+    knifeAngle = sw.ang;
 
     if (playPop && !isFeed) {
-      audio.play('pop_stage', 0.68, activeCfg.fruit.boss ? 0.88 : 1.0);
+      audio.play('pop_stage', 0.68, 0.98 + Math.min(0.24, streak * 0.04));
     }
   }
 
-  function startRun() {
-    runStartBest = bestKnives;
-    totalLanded = 0;
-    stagesCleared = 0;
-    sessionBerries = 0;
-    isNewBest = false;
+  function reset() {
+    streak = 0;
+    lastRunStreak = 0;
+    isNewBestStreak = false;
+    spawnFreshMelon(false);
+  }
+
+  function spawnExplodeVfx(cx, cy, rx, ry) {
+    chunks.length = 0;
     particles.length = 0;
-    floatTexts.length = 0;
-    hitStop = 0;
-    flashAlpha = 0;
-    shakeMag = 0;
-    setupStage(0, false);
-  }
+    tableSplats.length = 0;
 
-  function spawnJuiceBurst(cx, y, fruit, count = 16, speedScale = 1.0) {
-    for (let i = 0; i < count; i++) {
-      const a = Math.PI * 0.15 + Math.random() * Math.PI * 0.70 + (speedScale > 1.2 ? (Math.random() - 0.5) * Math.PI * 2 : 0);
-      const spd = (110 + Math.random() * 220) * speedScale;
-      const isSeed = i % 5 === 0;
-      particles.push({
-        x: cx + (Math.random() - 0.5) * 14,
-        y: y + (Math.random() - 0.5) * 10,
-        vx: Math.cos(a) * spd * (Math.random() < 0.5 ? -1 : 1),
-        vy: (speedScale > 1.2 ? Math.sin(a) * spd - 90 : (45 + Math.random() * 165)),
-        r: isSeed ? 3.2 : (2.6 + Math.random() * 4.4),
-        color: isSeed ? fruit.seedColor : (i % 2 === 0 ? fruit.juiceColor : fruit.splashLight),
-        life: 0.52 + Math.random() * 0.38,
-        maxLife: 0.9,
-        kind: isSeed ? 'seed' : 'drop',
-      });
-    }
-  }
-
-  function spawnMetalSparks(x, y) {
-    for (let i = 0; i < 22; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const spd = 160 + Math.random() * 280;
-      particles.push({
-        x, y,
+    // 8 big juicy watermelon pie-wedge chunks blasting in all directions!
+    const nChunks = 8;
+    const span = (Math.PI * 2) / nChunks;
+    for (let i = 0; i < nChunks; i++) {
+      const a = i * span + (Math.random() - 0.5) * 0.18;
+      const spd = 210 + Math.random() * 190;
+      chunks.push({
+        x: cx + Math.cos(a) * rx * 0.22,
+        y: cy + Math.sin(a) * ry * 0.22,
         vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd - 60,
-        r: 2.0 + Math.random() * 2.4,
-        color: i % 2 === 0 ? '#FEF08A' : '#FFFFFF',
-        life: 0.38 + Math.random() * 0.25,
-        maxLife: 0.63,
-        kind: 'spark',
+        vy: Math.sin(a) * spd - 165,
+        rot: a,
+        vrot: (Math.random() - 0.5) * 12,
+        r: rx * (0.58 + Math.random() * 0.24),
+        span: span * (0.85 + Math.random() * 0.35),
+        alpha: 1,
+      });
+    }
+
+    // 52 vivid ruby droplets + glossy black watermelon seeds + green rind chips!
+    for (let i = 0; i < 52; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 130 + Math.random() * 380;
+      const kind = i % 5 === 0 ? 'seed' : (i % 7 === 0 ? 'rind' : 'juice');
+      particles.push({
+        x: cx + (Math.random() - 0.5) * 26,
+        y: cy + (Math.random() - 0.5) * 22,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 120,
+        r: kind === 'seed' ? 3.8 : (kind === 'rind' ? 4.5 : (3.0 + Math.random() * 5.8)),
+        color: kind === 'seed' ? '#1F2937' : (kind === 'rind' ? '#16A34A' : (i % 2 === 0 ? '#EF4444' : '#FB7185')),
+        life: 0.65 + Math.random() * 0.55,
+        maxLife: 1.2,
+        kind,
+      });
+    }
+
+    // Lush translucent crimson juice splatters across the sunlit oak tabletop!
+    for (let i = 0; i < 16; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const dist = 14 + Math.random() * rx * 1.15;
+      tableSplats.push({
+        x: cx + Math.cos(a) * dist,
+        y: cy + Math.sin(a) * dist * 0.9,
+        r: 9 + Math.random() * 26,
+        alpha: 0.14 + Math.random() * 0.14,
       });
     }
   }
 
-  function launchKnife(layout) {
-    if (phase !== 'play' || knivesLeft <= 0) return false;
-    if (flyingKnife || throwCooldown > 0) {
-      queuedTap = true;
-      return true;
+  function spawnCrackVfx(ix, iy, severity) {
+    particles.length = 0;
+    oozeDrops.length = 0;
+    const count = severity === 'deep' ? 14 : (severity === 'shallow' ? 6 : 8);
+    for (let i = 0; i < count; i++) {
+      const a = Math.PI * 0.12 + Math.random() * Math.PI * 0.76;
+      const spd = (severity === 'deep' ? 95 : 65) + Math.random() * 120;
+      const isRind = severity === 'graze' || i % 3 === 0;
+      particles.push({
+        x: ix + (Math.random() - 0.5) * 8,
+        y: iy + (Math.random() - 0.5) * 8,
+        vx: Math.cos(a) * spd * (Math.random() < 0.5 ? -1 : 1),
+        vy: 30 + Math.random() * 110,
+        r: isRind ? 3.2 : (2.2 + Math.random() * 3.0),
+        color: isRind ? '#22C55E' : '#EF4444',
+        life: 0.45 + Math.random() * 0.35,
+        maxLife: 0.8,
+        kind: isRind ? 'rind' : 'juice',
+      });
     }
-    const readyY = layout ? layout.readyY : 680;
-    flyingKnife = { y: readyY };
-    queuedTap = false;
-    if (!isFeed) audio.play('knife_throw', 0.55, 0.96 + Math.random() * 0.12);
+    // Slow weeping crimson beads dribbling down from the cracked rind
+    const oozeN = severity === 'deep' ? 4 : (severity === 'shallow' ? 2 : 0);
+    for (let i = 0; i < oozeN; i++) {
+      oozeDrops.push({
+        x: ix + (Math.random() - 0.5) * 26,
+        y: iy + Math.random() * 14,
+        vy: 16 + Math.random() * 20,
+        r: 2.6 + Math.random() * 1.8,
+        alpha: 0.88,
+      });
+    }
+  }
+
+  function resolveStrike(layout) {
+    const cx = layout ? layout.cx : 195;
+    const cy = layout ? layout.melonCy : 272;
+    const rx = layout ? layout.rx : 118;
+    const ry = layout ? layout.ry : 104;
+
+    const thresh = getBullseyeThreshold();
+    const absErr = Math.abs(strikeNorm);
+    precisionPct = clamp(Math.round((100 - Math.pow(absErr, 0.94) * 92) * 10) / 10, 0, 100);
+    missDir = strikeNorm < -0.005 ? -1 : (strikeNorm > 0.005 ? 1 : 0);
+    missMm = Math.round(absErr * 125 * 10) / 10; // intuitive real-world watermelon radius ~125mm!
+
+    if (absErr <= thresh) {
+      // 🎯 BULLSEYE CENTER HIT -> TOTAL WATERMELON EXPLOSION!!
+      phase = 'explode';
+      phaseT = 0;
+      streak++;
+      lastRunStreak = streak;
+      totalExploded++;
+      isNewBestStreak = !isFeed && streak > bestStreak;
+      if (!isFeed) {
+        if (streak > bestStreak) bestStreak = streak;
+        if (precisionPct > bestPrecision) bestPrecision = precisionPct;
+        saveStats({ bestStreak, bestPrecision, totalExploded });
+        audio.play('fruit_burst', 0.94, 0.98 + Math.min(0.16, streak * 0.03));
+      }
+
+      hitStop = 0.062;
+      flashAlpha = 0.62;
+      shakeMag = 13;
+      shockwaveR = 16;
+      shockwaveA = 0.95;
+      spawnExplodeVfx(cx, cy, rx, ry);
+    } else {
+      // 💔 MISSED CENTER -> ONLY CRACKS / SHALLOW SPLIT (WATERMELON STAYS INTACT!)
+      phase = 'crack';
+      phaseT = 0;
+      lastRunStreak = streak;
+      streak = 0;
+      isNewBestStreak = false;
+      tableSplats.length = 0;
+
+      if (!isFeed) {
+        if (precisionPct > bestPrecision) bestPrecision = precisionPct;
+        saveStats({ bestStreak, bestPrecision, totalExploded });
+      }
+
+      const clampedNorm = clamp(strikeNorm, -0.96, 0.96);
+      const ix = cx + clampedNorm * rx;
+      const iy = cy + Math.sqrt(Math.max(0.05, 1 - clampedNorm * clampedNorm)) * ry * 0.42;
+
+      if (absErr > 0.94) {
+        crackSeverity = 'graze';
+        cracks = buildCrackTree(clampedNorm * rx, (iy - cy), 'shallow');
+        deflectedKnife = {
+          x: ix, y: iy,
+          vx: (strikeNorm >= 0 ? 1 : -1) * 175,
+          vy: 120,
+          rot: strikeAngle,
+          vrot: (strikeNorm >= 0 ? 1 : -1) * 14,
+          alpha: 1,
+        };
+        if (!isFeed) audio.play('knife_clang', 0.80, 1.06);
+      } else {
+        crackSeverity = absErr <= 0.36 ? 'deep' : 'shallow';
+        cracks = buildCrackTree(clampedNorm * rx, iy - cy, crackSeverity);
+        if (!isFeed) audio.play('melon_crack', 0.90, crackSeverity === 'deep' ? 0.95 : 1.08);
+      }
+
+      melonWobble = (strikeNorm >= 0 ? 1 : -1) * (crackSeverity === 'deep' ? 0.16 : 0.11);
+      melonRecoilY = crackSeverity === 'deep' ? -14 : -8;
+      melonRecoilVel = -65;
+      hitStop = 0.035;
+      shakeMag = crackSeverity === 'deep' ? 6.5 : 4.0;
+      spawnCrackVfx(ix, iy, crackSeverity);
+    }
+  }
+
+  function launchKnife(overrideNorm = null) {
+    if (phase !== 'aim') return false;
+    strikeNorm = typeof overrideNorm === 'number' ? clamp(overrideNorm, -1.04, 1.04) : aimNorm;
+    strikeAngle = strikeNorm * 0.46;
+    aimNorm = strikeNorm;
+    knifeAngle = strikeAngle;
+    phase = 'fly';
+    phaseT = 0;
+    flyProgress = 0;
+    if (!isFeed) audio.play('knife_throw', 0.65, 1.02);
     return true;
   }
 
   function triggerTap(pt, layout) {
     audio.unlock();
-    if (phase === 'play') {
-      return launchKnife(layout);
+    if (phase === 'aim') {
+      return launchKnife(null);
     }
-    if (phase === 'fail' && phaseT >= 0.38) {
-      if (!isFeed) audio.play('pop_stage', 0.65, 1.05);
-      startRun();
+    if ((phase === 'explode' && phaseT >= 0.46) || (phase === 'crack' && phaseT >= 0.36)) {
+      spawnFreshMelon(true);
       return true;
     }
     return false;
-  }
-
-  function triggerFruitShatter(layout) {
-    const cx = layout ? layout.cx : 195;
-    const cy = layout ? layout.wheelCy : 275;
-    const R = layout ? layout.wheelR : 88;
-    const fruit = activeCfg.fruit;
-
-    phase = 'shatter';
-    phaseT = 0;
-    stagesCleared++;
-    hitStop = 0.055;
-    flashAlpha = 0.45;
-    shakeMag = 10;
-
-    if (!isFeed) {
-      if (stagesCleared > bestStage) bestStage = stagesCleared;
-      saveStats({ bestKnives, bestStage, totalBerries });
-      audio.play('fruit_burst', 0.92, fruit.boss ? 0.94 : 1.02);
-    }
-
-    // Split the exact rotating fruit into 6 juicy flying pie-wedges!
-    wedgeChunks.length = 0;
-    const slices = 6;
-    const sliceArc = (Math.PI * 2) / slices;
-    for (let i = 0; i < slices; i++) {
-      const a0 = i * sliceArc;
-      const midWorld = wheelAngle + a0 + sliceArc * 0.5;
-      const spd = 190 + Math.random() * 140;
-      wedgeChunks.push({
-        fruitId: fruit.id,
-        a0,
-        a1: a0 + sliceArc,
-        x: cx + Math.cos(midWorld) * 8,
-        y: cy + Math.sin(midWorld) * 8,
-        vx: Math.cos(midWorld) * spd,
-        vy: Math.sin(midWorld) * spd - 140,
-        rot: wheelAngle,
-        vrot: (Math.random() - 0.5) * 9,
-        R,
-        alpha: 1,
-      });
-    }
-
-    // Fling every embedded knife tumbling outward!
-    flungKnives.length = 0;
-    for (const sk of stuckKnives) {
-      const wAng = wheelAngle + sk.ang;
-      const spd = 220 + Math.random() * 180;
-      flungKnives.push({
-        x: cx + Math.cos(wAng) * (R - EMBED_DEPTH),
-        y: cy + Math.sin(wAng) * (R - EMBED_DEPTH),
-        vx: Math.cos(wAng) * spd,
-        vy: Math.sin(wAng) * spd - 110,
-        rot: wAng - Math.PI / 2,
-        vrot: (Math.random() < 0.5 ? -1 : 1) * (8 + Math.random() * 7),
-        alpha: 1,
-      });
-    }
-    stuckKnives.length = 0;
-    rimBerries.length = 0;
-
-    spawnJuiceBurst(cx, cy, fruit, 36, 1.55);
-  }
-
-  function triggerSteelFail(hitX, hitY) {
-    phase = 'fail';
-    phaseT = 0;
-    flyingKnife = null;
-    queuedTap = false;
-    hitStop = 0.045;
-    shakeMag = 9;
-    flashAlpha = 0.25;
-
-    if (!isFeed) {
-      if (stagesCleared > bestStage) bestStage = stagesCleared;
-      if (totalLanded > bestKnives) bestKnives = totalLanded;
-      isNewBest = totalLanded > 0 && totalLanded > runStartBest;
-      saveStats({ bestKnives, bestStage, totalBerries });
-      audio.play('knife_clang', 0.90, 0.98 + Math.random() * 0.08);
-    }
-
-    spawnMetalSparks(hitX, hitY);
-    flungKnives.push({
-      x: hitX,
-      y: hitY,
-      vx: (Math.random() < 0.5 ? -1 : 1) * (150 + Math.random() * 90),
-      vy: 140,
-      rot: 0,
-      vrot: (Math.random() < 0.5 ? -1 : 1) * 16,
-      alpha: 1,
-    });
   }
 
   function update(dt, layout) {
@@ -816,172 +611,101 @@ export function createFruitKnifeCore(opts = {}) {
     if (enterT < 1) enterT = Math.min(1, enterT + step * 3.8);
     if (flashAlpha > 0) flashAlpha = Math.max(0, flashAlpha - step * 3.4);
     if (shakeMag > 0) shakeMag = Math.max(0, shakeMag - step * 34);
-    if (throwCooldown > 0) throwCooldown = Math.max(0, throwCooldown - step);
+    if (shockwaveA > 0) {
+      shockwaveR += step * 520;
+      shockwaveA = Math.max(0, shockwaveA - step * 2.5);
+    }
 
-    // Damped spring physics for fruit impact recoil & juicy squash-stretch!
-    const springF = -recoilY * 260 - recoilVel * 19;
-    recoilVel += springF * step;
-    recoilY += recoilVel * step;
-    squash *= Math.max(0, 1 - step * 14);
+    // Damped spring recoil on melon when cracked
+    const spF = -melonRecoilY * 220 - melonRecoilVel * 16;
+    melonRecoilVel += spF * step;
+    melonRecoilY += melonRecoilVel * step;
+    melonWobble *= Math.max(0, 1 - step * 4.5);
 
-    const cx = layout ? layout.cx : 195;
-    const wheelCy = layout ? layout.wheelCy : 275;
-    const wheelR = layout ? layout.wheelR : 88;
-
-    if (phase === 'play') {
-      stageT += step;
-      wheelVel = evalWheelAngularVel(stageIdx, stageT);
-      wheelAngle = normAngle(wheelAngle + wheelVel * step);
-
-      // Feed live auto-demo: throws knives cleanly into open gaps & explodes fruit!
-      if (isFeed && !flyingKnife && enterT > 0.85) {
-        feedFireTimer -= step;
-        if (feedFireTimer <= 0) {
-          const hitAng = normAngle(Math.PI / 2 - wheelAngle);
-          const safeGap = stuckKnives.every((sk) => angDist(sk.ang, hitAng) > HIT_ARC * 1.45);
-          if (safeGap) {
-            launchKnife(layout);
-            feedFireTimer = 0.34;
-          }
-        }
-      }
-
-      if (queuedTap && !flyingKnife && throwCooldown <= 0 && knivesLeft > 0) {
-        launchKnife(layout);
-      }
-
-      if (flyingKnife) {
-        const prevY = flyingKnife.y;
-        flyingKnife.y -= 2850 * step;
-
-        const handleZoneY = wheelCy + wheelR + 42;
-        const stickY = wheelCy + wheelR - EMBED_DEPTH;
-        const impactLocalAng = normAngle(Math.PI / 2 - wheelAngle);
-
-        // 1. Steel-on-steel collision check right as blade reaches protruding handles!
-        if (flyingKnife.y <= handleZoneY) {
-          const collided = stuckKnives.some((sk) => angDist(sk.ang, impactLocalAng) < HIT_ARC);
-          if (collided) {
-            triggerSteelFail(cx, Math.min(prevY, handleZoneY - 8));
-            return;
-          }
-        }
-
-        // 2. Check bonus rim cherry slice right at outer rim!
-        if (flyingKnife.y <= wheelCy + wheelR + 18) {
-          for (const br of rimBerries) {
-            if (br.alive && angDist(br.ang, impactLocalAng) < 0.22) {
-              br.alive = false;
-              sessionBerries++;
-              if (!isFeed) {
-                totalBerries++;
-                audio.play('berry_pop', 0.80, 1.02 + Math.min(0.25, sessionBerries * 0.04));
-              }
-              spawnJuiceBurst(cx, wheelCy + wheelR + 8, { juiceColor: '#E11D48', splashLight: '#FDA4AF', seedColor: '#15803D' }, 10, 0.9);
-              floatTexts.push({ x: cx + 26, y: wheelCy + wheelR - 4, text: '🍒 +1', color: '#E11D48', life: 0.85, maxLife: 0.85 });
-            }
-          }
-        }
-
-        // 3. Clean juicy stick into fruit flesh!
-        if (flyingKnife.y <= stickY) {
-          flyingKnife = null;
-          throwCooldown = 0.032;
-          knivesLeft--;
-          landedInStage++;
-          totalLanded++;
-          if (!isFeed && totalLanded > bestKnives) {
-            bestKnives = totalLanded;
-            isNewBest = true;
-          }
-
-          stuckKnives.push({ ang: impactLocalAng, isObstacle: false });
-
-          // Leave soft watercolor juice mist mark behind fruit on tabletop
-          splatMarks.push({
-            x: cx + (Math.random() - 0.5) * wheelR * 1.4,
-            y: wheelCy + wheelR * 0.4 + Math.random() * 44,
-            r: 12 + Math.random() * 18,
-            color: activeCfg.fruit.juiceColor,
-            alpha: 0.14 + Math.random() * 0.08,
-          });
-          if (splatMarks.length > 14) splatMarks.shift();
-
-          if (knivesLeft <= 0) {
-            triggerFruitShatter(layout);
-          } else {
-            recoilY = -12;
-            recoilVel = -55;
-            squash = 0.085;
-            hitStop = 0.020;
-            shakeMag = 3.2;
-            spawnJuiceBurst(cx, wheelCy + wheelR - 6, activeCfg.fruit, 14, 0.92);
-            if (!isFeed) {
-              // Rising pentatonic-like pitch escalates tension with every knife landed!
-              audio.play('knife_stick', 0.82, 0.90 + Math.min(0.45, landedInStage * 0.048));
-            }
-          }
-        }
-      }
-    } else if (phase === 'shatter') {
+    if (phase === 'aim') {
       phaseT += step;
-      if (phaseT >= 0.78) {
-        setupStage(stageIdx + 1, true);
+      swingPhase += step * swingSpeed;
+      const sw = computeSwing(swingPhase);
+      aimNorm = sw.norm;
+      knifeAngle = sw.ang;
+
+      // Feed live auto-demo: alternates bullseye EXPLOSION and off-center CRACK so contrast is 100% instant!
+      if (isFeed && enterT > 0.85) {
+        feedTimer -= step;
+        if (feedTimer <= 0) {
+          const wantBullseye = (feedCycle % 2 === 0);
+          if (wantBullseye && Math.abs(aimNorm) < 0.06) {
+            launchKnife(0.01);
+            feedCycle++;
+            feedTimer = 1.4;
+          } else if (!wantBullseye && Math.abs(aimNorm - 0.28) < 0.06) {
+            launchKnife(0.28);
+            feedCycle++;
+            feedTimer = 1.4;
+          }
+        }
       }
-    } else if (phase === 'fail') {
+    } else if (phase === 'fly') {
       phaseT += step;
-      if (isFeed && phaseT >= 0.9) {
-        startRun();
+      flyProgress = Math.min(1, flyProgress + step * 17.5); // ~0.057s rocket thrust!
+      if (flyProgress >= 1) {
+        resolveStrike(layout);
+      }
+    } else if (phase === 'explode' || phase === 'crack') {
+      phaseT += step;
+      if (isFeed && phaseT >= 1.45) {
+        spawnFreshMelon(false);
+        feedTimer = 0.65;
       }
     }
 
-    // Update flying pie-wedge chunks
-    for (let i = wedgeChunks.length - 1; i >= 0; i--) {
-      const ch = wedgeChunks[i];
-      ch.vy += 860 * step;
+    // Exploded watermelon wedge chunks physics
+    for (const ch of chunks) {
+      ch.vy += 880 * step;
       ch.x += ch.vx * step;
       ch.y += ch.vy * step;
       ch.rot += ch.vrot * step;
-      ch.alpha = clamp(1 - Math.max(0, phaseT - 0.38) * 2.4, 0, 1);
+      ch.alpha = clamp(1 - Math.max(0, phaseT - 0.55) * 1.4, 0, 1);
     }
 
-    // Update flung/ricochet knives
-    for (let i = flungKnives.length - 1; i >= 0; i--) {
-      const fk = flungKnives[i];
-      fk.vy += 980 * step;
-      fk.x += fk.vx * step;
-      fk.y += fk.vy * step;
-      fk.rot += fk.vrot * step;
-      fk.alpha = clamp(fk.alpha - step * 0.85, 0, 1);
-      if (fk.alpha <= 0) flungKnives.splice(i, 1);
-    }
-
-    // Update juicy droplets & steel sparks
+    // Juice droplets, seeds & rind chips
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.life -= step;
       if (p.life <= 0) { particles.splice(i, 1); continue; }
-      p.vy += (p.kind === 'spark' ? 420 : 620) * step;
+      p.vy += 640 * step;
       p.x += p.vx * step;
       p.y += p.vy * step;
     }
 
-    for (let i = floatTexts.length - 1; i >= 0; i--) {
-      const ft = floatTexts[i];
-      ft.life -= step;
-      ft.y -= step * 44;
-      if (ft.life <= 0) floatTexts.splice(i, 1);
+    // Slow weeping juice beads from cracked watermelon
+    for (const od of oozeDrops) {
+      od.y += od.vy * step;
+      od.alpha = Math.max(0, od.alpha - step * 0.26);
+    }
+
+    if (deflectedKnife) {
+      deflectedKnife.vy += 960 * step;
+      deflectedKnife.x += deflectedKnife.vx * step;
+      deflectedKnife.y += deflectedKnife.vy * step;
+      deflectedKnife.rot += deflectedKnife.vrot * step;
+      deflectedKnife.alpha = Math.max(0, deflectedKnife.alpha - step * 1.1);
     }
   }
 
   function draw(ctx, w, h, safe = { left: 10, top: 44, right: w - 10, bottom: h - 12 }, drawOpts = {}) {
     const cx = w * 0.5;
-    const fruit = activeCfg.fruit;
+    const availH = safe.bottom - safe.top;
+    const rx = clamp(Math.min(w * 0.31, availH * 0.175), 98, 124);
+    const ry = rx * 0.87;
+    const melonCy = safe.top + clamp(availH * 0.34, ry + 86, 266);
+    const readyBaseY = (isFeed && drawOpts.ctaTop)
+      ? Math.min(drawOpts.ctaTop - 98, safe.bottom - 148)
+      : (safe.bottom - 126);
 
-    // 1. BRIGHT SUNLIT SCANDINAVIAN OAK TABLETOP BACKGROUND (Clean & Zero Clutter!)
-    drawCachedBg(ctx, w, h, '#FDF9F2', '#E9DAC4', '#F4EAD9');
+    // 1. SUNLIT MINIMALIST OAK TABLETOP BACKGROUND
+    drawCachedBg(ctx, w, h, '#FDF9F2', '#E8D9C2', '#F4EAD9');
 
-    // Subtle vertical oak tabletop planks + warm morning sunlight wash
     ctx.save();
     ctx.strokeStyle = 'rgba(139, 98, 53, 0.06)';
     ctx.lineWidth = 1.5;
@@ -990,412 +714,461 @@ export function createFruitKnifeCore(opts = {}) {
       ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
     }
     const sunG = ctx.createLinearGradient(0, 0, w * 0.85, h * 0.55);
-    sunG.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
+    sunG.addColorStop(0, 'rgba(255, 255, 255, 0.58)');
     sunG.addColorStop(0.55, 'rgba(255, 251, 235, 0.14)');
     sunG.addColorStop(1, 'rgba(255, 255, 255, 0)');
     ctx.fillStyle = sunG;
     ctx.fillRect(0, 0, w, h);
     ctx.restore();
 
-    // Responsive vertical geometry (looks great both full-screen 390x844 & inside onetap.html phone shell!)
-    const availH = safe.bottom - safe.top;
-    const wheelR = clamp(Math.min(w * 0.24, availH * 0.135), 76, 98);
-    const wheelCy = safe.top + clamp(availH * 0.34, wheelR + 96, 278);
-    const readyY = (isFeed && drawOpts.ctaTop)
-      ? Math.min(drawOpts.ctaTop - 94, safe.bottom - 146)
-      : (safe.bottom - 104);
-
-    // Subtle camera shake on hit/burst
+    // Camera impact punch shake
     const sx = shakeMag > 0.1 ? (Math.random() - 0.5) * shakeMag : 0;
     const sy = shakeMag > 0.1 ? (Math.random() - 0.5) * shakeMag : 0;
 
     ctx.save();
     ctx.translate(sx, sy);
 
-    // Soft accumulated watercolor juice mist behind fruit on wood tabletop
-    for (const sp of splatMarks) {
+    // Explosion crimson juice puddles on oak tabletop
+    for (const sp of tableSplats) {
       ctx.save();
       ctx.globalAlpha = sp.alpha;
-      ctx.fillStyle = sp.color;
+      ctx.fillStyle = '#EF4444';
       ctx.beginPath(); ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
 
-    // 2. SPINNING FRUIT WHEEL + STUCK KNIVES + BONUS CHERRIES!
-    const drawCy = wheelCy + recoilY;
-    const enterScale = easeOutBack(enterT);
+    // Expanding explosion shockwave ring
+    if (shockwaveA > 0.01) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 255, 255, ${shockwaveA.toFixed(2)})`;
+      ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.arc(cx, melonCy, shockwaveR, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = `rgba(239, 68, 68, ${(shockwaveA * 0.65).toFixed(2)})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(cx, melonCy, shockwaveR * 0.82, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
 
-    if (phase === 'play' || phase === 'fail') {
-      const sX = enterScale * (1 + squash);
-      const sY = enterScale * (1 - squash * 0.75);
+    // 2. THE HERO CHILLED WATERMELON (Intact in aim / fly / crack; completely GONE & blown into wedges in explode!)
+    const drawCy = melonCy + melonRecoilY;
+    const enterSc = easeOutBack(enterT);
+    const thresh = getBullseyeThreshold();
+    const isLockedCenter = phase === 'aim' && Math.abs(aimNorm) <= thresh;
 
-      // Subtle curved directional spin indicator arc right outside wheel (teaches reversals visually!)
-      if (phase === 'play' && Math.abs(wheelVel) > 0.25) {
-        const dir = wheelVel > 0 ? 1 : -1;
-        const arcA = clamp(Math.abs(wheelVel) / 3.2, 0.15, 0.42);
-        ctx.save();
-        ctx.strokeStyle = fruit.boss ? `rgba(217, 119, 6, ${arcA.toFixed(2)})` : `rgba(120, 80, 40, ${(arcA * 0.55).toFixed(2)})`;
-        ctx.lineWidth = 2.2;
-        ctx.setLineDash([7, 7]);
-        ctx.beginPath();
-        ctx.arc(cx, drawCy, wheelR + 22, wheelAngle, wheelAngle + dir * 1.15, dir < 0);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
-      }
-
-      // Stuck knives drawn BEHIND the fruit surface so blade tips embed cleanly inside!
-      for (const sk of stuckKnives) {
-        const wAng = wheelAngle + sk.ang;
-        const tipDist = (wheelR - EMBED_DEPTH) * enterScale;
-        const kx = cx + Math.cos(wAng) * tipDist;
-        const ky = drawCy + Math.sin(wAng) * tipDist;
-        drawChefKnife(ctx, kx, ky, wAng - Math.PI / 2, enterScale);
-      }
-
-      // Bonus cherries perched cleanly on the outer fruit rim
-      for (const br of rimBerries) {
-        if (!br.alive) continue;
-        const wAng = wheelAngle + br.ang;
-        const dist = (wheelR + 7) * enterScale;
-        drawCherryBerry(ctx, cx + Math.cos(wAng) * dist, drawCy + Math.sin(wAng) * dist, wAng + Math.PI / 2);
-      }
-
-      // Soft tabletop drop shadow under fruit
+    if (phase !== 'explode') {
+      // Soft ambient drop shadow on tabletop
       ctx.save();
       ctx.fillStyle = 'rgba(92, 64, 34, 0.22)';
       ctx.beginPath();
-      ctx.ellipse(cx, drawCy + 10, wheelR * sX * 0.96, wheelR * sY * 0.96, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, melonCy + ry * 0.90, rx * enterSc * 0.86, 17 * enterSc, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
-      // The lush rotating pre-rendered fruit wheel!
-      const fc = getFruitCanvas(fruit);
+      // Whole watermelon with damped wobble when cracked
+      const wobAng = Math.sin(phaseT * 28) * melonWobble;
       ctx.save();
       ctx.translate(cx, drawCy);
-      ctx.scale(sX, sY);
-      ctx.rotate(wheelAngle);
-      if (fc) {
-        ctx.drawImage(fc, -wheelR, -wheelR, wheelR * 2, wheelR * 2);
-      } else {
-        ctx.fillStyle = fruit.juiceColor;
-        ctx.beginPath(); ctx.arc(0, 0, wheelR, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.restore();
+      ctx.scale(enterSc, enterSc);
+      ctx.rotate(wobAng);
 
-      // Subtle warm golden Boss aura ring behind wheel (zero overlap with rotating knives!)
-      if (fruit.boss && phase === 'play') {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(245, 158, 11, 0.36)';
-        ctx.lineWidth = 5;
-        ctx.beginPath();
-        ctx.arc(cx, drawCy, wheelR * sX + 6, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
+      drawWholeWatermelon(ctx, rx, ry);
 
-    // 3. SHATTERED TEXTURED PIE-WEDGE CHUNKS (Stage Clear Explosion!)
-    for (const ch of wedgeChunks) {
-      const fc = getFruitCanvas(FRUITS.find((f) => f.id === ch.fruitId) || fruit);
+      // Center Sweet-Spot Target Reticle (`◎` right on watermelon heart!)
+      const bullR = Math.max(10, thresh * rx);
+      const pulse = 0.5 + 0.5 * Math.sin(t * 7.5);
       ctx.save();
-      ctx.globalAlpha = ch.alpha;
-      ctx.translate(ch.x, ch.y);
-      ctx.rotate(ch.rot);
+      if (isLockedCenter) {
+        // Flashes bright warm gold the split-second the knife aim sweeps across dead-center!
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.44)';
+        ctx.beginPath(); ctx.arc(0, 0, bullR + 5, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = isLockedCenter ? 'rgba(254, 240, 138, 0.36)' : 'rgba(255, 255, 255, 0.22)';
+      ctx.beginPath(); ctx.arc(0, 0, bullR, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = isLockedCenter ? '#FEF08A' : 'rgba(255, 255, 255, 0.92)';
+      ctx.lineWidth = isLockedCenter ? 2.8 : 2.0;
+      ctx.beginPath(); ctx.arc(0, 0, bullR + (phase === 'aim' ? pulse * 1.5 : 0), 0, Math.PI * 2); ctx.stroke();
+
+      // Tiny crisp center ruby-gold heart dot + 4 hairlines
+      ctx.fillStyle = isLockedCenter ? '#FACC15' : '#EF4444';
+      ctx.beginPath(); ctx.arc(0, 0, 4.8, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      ctx.strokeStyle = isLockedCenter ? '#FEF08A' : 'rgba(255,255,255,0.78)';
+      ctx.lineWidth = 1.6;
+      const tIn = bullR + 3, tOut = bullR + 9;
       ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.arc(0, 0, ch.R + 2, ch.a0, ch.a1);
-      ctx.closePath();
-      ctx.clip();
-      if (fc) ctx.drawImage(fc, -ch.R, -ch.R, ch.R * 2, ch.R * 2);
+      ctx.moveTo(-tOut, 0); ctx.lineTo(-tIn, 0);
+      ctx.moveTo(tIn, 0); ctx.lineTo(tOut, 0);
+      ctx.moveTo(0, -tOut); ctx.lineTo(0, -tIn);
+      ctx.moveTo(0, tIn); ctx.lineTo(0, tOut);
+      ctx.stroke();
       ctx.restore();
-    }
 
-    // 4. FLUNG / RICOCHET KNIVES
-    for (const fk of flungKnives) {
-      drawChefKnife(ctx, fk.x, fk.y, fk.rot, 1.0, fk.alpha);
-    }
-
-    // 5. FLYING KNIFE OR READY KNIFE AT BOTTOM-CENTER
-    if (phase === 'play') {
-      if (flyingKnife) {
-        // Motion blur streak tail behind rocket-fast knife
+      // JAGGED BRANCHING CRACKS ON OFF-CENTER HIT! (Clipped cleanly inside watermelon silhouette!)
+      if (phase === 'crack' && cracks.length > 0) {
+        const crackProg = clamp(phaseT / 0.16, 0, 1);
         ctx.save();
-        const tg = ctx.createLinearGradient(cx, flyingKnife.y + 30, cx, flyingKnife.y + 115);
-        tg.addColorStop(0, 'rgba(255,255,255,0.65)');
-        tg.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.fillStyle = tg;
-        ctx.fillRect(cx - 5, flyingKnife.y + 30, 10, 85);
-        ctx.restore();
-        drawChefKnife(ctx, cx, flyingKnife.y, 0, 1.0);
-      } else if (knivesLeft > 0) {
-        // Gentle inviting hover & subtle tap ripple on very first knife (0-text onboarding!)
-        const bob = Math.sin(t * 5.2) * 3;
-        if (!isFeed && totalLanded === 0) {
-          const wave = (t * 1.35) % 1;
-          ctx.save();
-          ctx.strokeStyle = `rgba(225, 29, 72, ${((1 - wave) * 0.42).toFixed(2)})`;
-          ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx - 1, ry - 1, 0, 0, Math.PI * 2);
+        ctx.clip();
+
+        for (const br of cracks) {
+          const pts = br.pts;
+          if (pts.length < 2) continue;
+          const totalSegs = pts.length - 1;
+          const drawSegs = totalSegs * crackProg;
+
+          // Outer dark shadow crack fissure
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.strokeStyle = crackSeverity === 'deep' ? '#450A0A' : '#14532D';
+          ctx.lineWidth = br.width + 1.8;
           ctx.beginPath();
-          ctx.arc(cx, readyY + 38, 22 + wave * 34, 0, Math.PI * 2);
+          ctx.moveTo(pts[0].x, pts[0].y);
+          for (let s = 0; s < totalSegs; s++) {
+            const frac = clamp(drawSegs - s, 0, 1);
+            if (frac <= 0) break;
+            ctx.lineTo(lerp(pts[s].x, pts[s + 1].x, frac), lerp(pts[s].y, pts[s + 1].y, frac));
+          }
           ctx.stroke();
-          ctx.restore();
+
+          // Inner ruby red flesh peeking through deep cracks (or pale green pith on shallow cracks!)
+          ctx.strokeStyle = crackSeverity === 'deep' ? '#EF4444' : '#D9F99D';
+          ctx.lineWidth = Math.max(1.2, br.width * 0.56);
+          ctx.stroke();
         }
-        drawChefKnife(ctx, cx, readyY + bob, 0, 1.04);
+        ctx.restore();
+      }
+
+      ctx.restore(); // end watermelon transform
+    }
+
+    // 3. EXPLODED WATERMELON CHUNKS
+    for (const ch of chunks) {
+      drawWatermelonChunk(ctx, ch);
+    }
+
+    // 4. TRUE BOTTOM-CENTER PIVOTING SWINGING KNIFE (visibly rocks left & right like a sharp pendulum!)
+    const pivotX = cx;
+    const pivotY = readyBaseY + 78;
+    const aimTargetX = cx + aimNorm * rx;
+    const aimAngle = Math.atan2(aimTargetX - pivotX, -(drawCy - pivotY));
+    const tipDistFromPivot = 88;
+    const swingTipX = pivotX + Math.sin(aimAngle) * tipDistFromPivot;
+    const swingTipY = pivotY - Math.cos(aimAngle) * tipDistFromPivot;
+
+    if (phase === 'aim') {
+      // Crisp subtle curved swing arc showing full left-right knife swing path!
+      const maxSwingAng = Math.atan2(rx * 1.04, pivotY - drawCy);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(139, 98, 53, 0.22)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(pivotX, pivotY, tipDistFromPivot + 6, -Math.PI * 0.5 - maxSwingAng, -Math.PI * 0.5 + maxSwingAng);
+      ctx.stroke();
+
+      // Subtle center pivot pin at bottom handle hub
+      ctx.fillStyle = 'rgba(120, 53, 15, 0.25)';
+      ctx.beginPath(); ctx.arc(pivotX, pivotY, 8, 0, Math.PI * 2); ctx.fill();
+
+      // Diagonal aim sightline from pivoting blade tip straight onto the watermelon!
+      ctx.strokeStyle = isLockedCenter ? 'rgba(234, 179, 8, 0.85)' : 'rgba(62, 47, 32, 0.26)';
+      ctx.lineWidth = isLockedCenter ? 2.4 : 1.5;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(swingTipX, swingTipY);
+      ctx.lineTo(aimTargetX, drawCy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Crisp aim bead gliding across the watermelon equator!
+      ctx.fillStyle = isLockedCenter ? '#FACC15' : 'rgba(255, 255, 255, 0.94)';
+      ctx.beginPath(); ctx.arc(aimTargetX, drawCy, isLockedCenter ? 5.8 : 4.2, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = isLockedCenter ? '#B45309' : 'rgba(62, 47, 32, 0.55)';
+      ctx.lineWidth = 1.6; ctx.stroke();
+      ctx.restore();
+
+      // Draw pivoting swinging chef knife rocking dramatically left & right!
+      drawChefKnife(ctx, swingTipX, swingTipY, aimAngle, 1.10);
+    } else if (phase === 'fly') {
+      const endX = cx + strikeNorm * rx;
+      const cN = clamp(strikeNorm, -0.96, 0.96);
+      const endY = drawCy + (Math.abs(strikeNorm) <= 0.98
+        ? Math.sqrt(Math.max(0.05, 1 - cN * cN)) * ry * (Math.abs(strikeNorm) <= thresh ? 0.08 : 0.42)
+        : 0);
+      const fAng = Math.atan2(endX - pivotX, -(drawCy - pivotY));
+      const startX = pivotX + Math.sin(fAng) * tipDistFromPivot;
+      const startY = pivotY - Math.cos(fAng) * tipDistFromPivot;
+      const p = easeOutCubic(flyProgress);
+      const kx = lerp(startX, endX, p);
+      const ky = lerp(startY, endY, p);
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(kx, ky);
+      ctx.lineTo(lerp(startX, endX, Math.max(0, p - 0.35)), lerp(startY, endY, Math.max(0, p - 0.35)));
+      ctx.stroke();
+      ctx.restore();
+      drawChefKnife(ctx, kx, ky, fAng, 1.10);
+    } else if (phase === 'crack') {
+      if (deflectedKnife) {
+        drawChefKnife(ctx, deflectedKnife.x, deflectedKnife.y, deflectedKnife.rot, 1.05, deflectedKnife.alpha);
+      } else {
+        // Stuck at the EXACT diagonal swing angle off-center in the cracked watermelon!
+        const cN = clamp(strikeNorm, -0.96, 0.96);
+        const ix = cx + cN * rx;
+        const iy = drawCy + Math.sqrt(Math.max(0.05, 1 - cN * cN)) * ry * 0.42;
+        const stuckRot = Math.atan2(ix - pivotX, -(drawCy - pivotY));
+        const wob = Math.sin(phaseT * 28) * melonWobble;
+        drawChefKnife(ctx, ix, iy, stuckRot + wob, 1.08);
+
+        // Crisp subtle miss-offset bracket showing how close to center you were!
+        const bracketY = drawCy - ry - 18;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(225, 29, 72, 0.75)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx, bracketY); ctx.lineTo(ix, bracketY);
+        ctx.moveTo(cx, bracketY - 5); ctx.lineTo(cx, bracketY + 5);
+        ctx.moveTo(ix, bracketY - 5); ctx.lineTo(ix, bracketY + 5);
+        ctx.stroke();
+        const dirTxt = missDir < 0 ? `偏左 ${missMm.toFixed(1)}mm` : `偏右 ${missMm.toFixed(1)}mm`;
+        fillFittedText(ctx, dirTxt, (cx + ix) * 0.5, bracketY - 12, 110, 12, {
+          weight: 900, color: '#BE123C', strokeColor: 'rgba(255,255,255,0.92)', strokeWidth: 3.2,
+        });
+        ctx.restore();
       }
     }
 
-    // 6. JUICE DROPLETS, SEEDS & STEEL SPARKS
+    // Slow weeping crimson beads from cracked rind
+    for (const od of oozeDrops) {
+      ctx.save();
+      ctx.globalAlpha = od.alpha;
+      ctx.fillStyle = '#EF4444';
+      ctx.beginPath(); ctx.ellipse(od.x, od.y, od.r * 0.75, od.r * 1.35, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    // Juice droplets, seeds & green rind chips
     for (const p of particles) {
       ctx.save();
       ctx.globalAlpha = clamp((p.life / p.maxLife) * 1.45, 0, 1);
       ctx.fillStyle = p.color;
       if (p.kind === 'seed') {
-        ctx.beginPath(); ctx.ellipse(p.x, p.y, p.r * 0.7, p.r * 1.25, 0.3, 0, Math.PI * 2); ctx.fill();
-      } else if (p.kind === 'spark') {
-        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(p.x, p.y, p.r * 0.65, p.r * 1.25, 0.35, 0, Math.PI * 2); ctx.fill();
       } else {
         ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
       }
       ctx.restore();
     }
 
-    // Floating compact numeric callouts (`🍒 +1`)
-    for (const ft of floatTexts) {
-      ctx.save();
-      ctx.globalAlpha = clamp((ft.life / ft.maxLife) * 1.5, 0, 1);
-      fillFittedText(ctx, ft.text, ft.x, ft.y, 84, 17, {
-        weight: 900, color: ft.color, strokeColor: 'rgba(255,255,255,0.94)', strokeWidth: 3.6,
-      });
-      ctx.restore();
-    }
-
     ctx.restore(); // end shake
 
-    // Screen impact flash
+    // Screen explosion flash
     if (flashAlpha > 0) {
       ctx.fillStyle = `rgba(255, 255, 255, ${flashAlpha.toFixed(3)})`;
       ctx.fillRect(0, 0, w, h);
     }
 
-    // 7. CLEAN MINIMAL HUD (ZERO VERBOSE TEXT!)
+    // 5. TOP CLEAN MINIMAL HUD (ZERO CLUTTER!)
     if (!isFeed) {
       const topY = safe.top + 6;
-      // Left compact stage pill (`🍉 1` or `👑 🍍 5` on Boss stages!)
-      const stW = fruit.boss ? 92 : 74;
-      roundRectPath(ctx, safe.left + 6, topY, stW, 34, 17);
-      ctx.fillStyle = fruit.boss ? '#FEF3C7' : 'rgba(255, 255, 255, 0.90)'; ctx.fill();
-      ctx.strokeStyle = fruit.boss ? '#F59E0B' : 'rgba(180, 150, 110, 0.36)'; ctx.lineWidth = 1.4; ctx.stroke();
-      const stLbl = fruit.boss ? `👑${fruit.icon}${stageIdx + 1}` : `${fruit.icon} ${stageIdx + 1}`;
-      fillFittedText(ctx, stLbl, safe.left + 6 + stW * 0.5, topY + 17.5, stW - 10, 14, {
-        weight: 900, color: fruit.boss ? '#92400E' : '#3E2F20',
-      });
-
-      // Center score capsule (`🔪 14` · `🏆 38`)
-      const capW = 148;
+      const capW = 186;
       roundRectPath(ctx, cx - capW * 0.5, topY, capW, 34, 17);
       ctx.fillStyle = 'rgba(255, 255, 255, 0.92)'; ctx.fill();
-      ctx.strokeStyle = 'rgba(180, 150, 110, 0.36)'; ctx.lineWidth = 1.4; ctx.stroke();
-      const scoreStr = bestKnives > 0 ? `🔪 ${totalLanded}  ·  🏆 ${bestKnives}` : `🔪 ${totalLanded}`;
-      fillFittedText(ctx, scoreStr, cx, topY + 17.5, capW - 14, 14, {
-        weight: 900, color: '#3E2F20',
-      });
+      ctx.strokeStyle = streak > 0 ? 'rgba(239, 68, 68, 0.55)' : 'rgba(180, 150, 110, 0.36)';
+      ctx.lineWidth = 1.5; ctx.stroke();
 
-      // Left-bottom miniature knife-queue indicator (instant remaining-count clarity!)
-      if (phase === 'play' || phase === 'shatter') {
-        const total = activeCfg.totalKnives;
-        const stepY = Math.min(20, 190 / Math.max(1, total));
-        const baseY = safe.bottom - 26;
-        const qx = safe.left + 20;
-        for (let i = 0; i < total; i++) {
-          const isRem = i < knivesLeft;
-          const isLast = knivesLeft === 1 && i === 0;
-          drawMiniKnifeIcon(ctx, qx, baseY - i * stepY, isRem, isLast);
-        }
-      }
+      const hudTxt = bestStreak > 0
+        ? `🔥 ${streak}连爆  ·  🏆 ${bestStreak}`
+        : (streak > 0 ? `🍉 连爆 ${streak} 颗` : '🍉 一刀正中引爆');
+      fillFittedText(ctx, hudTxt, cx, topY + 17.5, capW - 16, 13.5, {
+        weight: 900, color: streak > 0 ? '#E11D48' : '#3E2F20',
+      });
     } else {
-      // Feed top fruit pill
-      const pw = 148;
+      const pw = 166;
       roundRectPath(ctx, cx - pw * 0.5, safe.top + 8, pw, 34, 17);
       ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.fill();
       ctx.strokeStyle = 'rgba(180,150,110,0.4)'; ctx.lineWidth = 1.4; ctx.stroke();
-      fillFittedText(ctx, `${fruit.icon} ${fruit.name}`, cx, safe.top + 25.5, pw - 14, 14.5, {
-        weight: 900, color: '#3E2F20',
+      const ft = phase === 'explode' ? '💥 正中红心 · 炸裂!' : (phase === 'crack' ? '💔 偏了 · 只是裂开' : '🎯 瞄准红心一刀炸瓜');
+      fillFittedText(ctx, ft, cx, safe.top + 25.5, pw - 14, 13.5, {
+        weight: 900, color: phase === 'explode' ? '#E11D48' : '#3E2F20',
       });
     }
 
-    // 8. CLEAN INSTANT SCORE COMPARISON FAIL CARD (Apple/Muji frosted white card!)
-    if (!isFeed && phase === 'fail') {
-      const pop = easeOutCubic(Math.min(1, phaseT / 0.26));
-      const cardW = Math.min(320, w - 32);
-      const cardH = 224;
+    // 6. BOTTOM RESULT FEEDBACK CARD (Explode Celebration OR Off-Center Crack Comparison!)
+    if (!isFeed && (phase === 'explode' || phase === 'crack')) {
+      const isBoom = phase === 'explode';
+      const pop = easeOutCubic(Math.min(1, phaseT / 0.24));
+      const cardW = Math.min(324, w - 28);
+      const cardH = 196;
       const cardX = cx - cardW * 0.5;
-      const cardY = clamp(h * 0.52 - cardH * 0.5, safe.top + 66, safe.bottom - cardH - 72) + (1 - pop) * 24;
+      const cardY = clamp(safe.bottom - cardH - 68, melonCy + ry + 32, safe.bottom - cardH - 60) + (1 - pop) * 20;
 
       ctx.save();
       ctx.globalAlpha = pop;
-      // Subtle translucent cream backdrop dim
-      ctx.fillStyle = 'rgba(253, 249, 242, 0.55)';
-      ctx.fillRect(0, 0, w, h);
-
-      // Card surface
-      ctx.save();
-      ctx.shadowColor = 'rgba(92, 68, 40, 0.18)';
-      ctx.shadowBlur = 24;
-      ctx.shadowOffsetY = 10;
-      roundRectPath(ctx, cardX, cardY, cardW, cardH, 24);
+      ctx.shadowColor = 'rgba(92, 68, 40, 0.16)';
+      ctx.shadowBlur = 22;
+      ctx.shadowOffsetY = 8;
+      roundRectPath(ctx, cardX, cardY, cardW, cardH, 22);
       ctx.fillStyle = '#FFFFFF';
       ctx.fill();
       ctx.restore();
-      roundRectPath(ctx, cardX, cardY, cardW, cardH, 24);
-      ctx.strokeStyle = 'rgba(214, 198, 174, 0.85)';
-      ctx.lineWidth = 1.5;
+
+      ctx.save();
+      ctx.globalAlpha = pop;
+      roundRectPath(ctx, cardX, cardY, cardW, cardH, 22);
+      ctx.strokeStyle = isBoom ? '#34D399' : 'rgba(214, 198, 174, 0.88)';
+      ctx.lineWidth = isBoom ? 2.0 : 1.4;
       ctx.stroke();
 
-      // Big Knives Landed Score + New Record / Stage badge
-      fillFittedText(ctx, `${totalLanded}`, cardX + 24, cardY + 46, 136, 46, {
-        weight: 900, color: '#E11D48', align: 'left',
-      });
-      fillFittedText(ctx, '刀', cardX + 106, cardY + 55, 28, 16, {
-        weight: 800, color: '#78624C', align: 'left',
-      });
-      fillFittedText(ctx, `🍉 炸碎 ${stagesCleared} 颗  ·  🍒 ${sessionBerries}`, cardX + 24, cardY + 84, cardW - 48, 13, {
-        weight: 800, color: '#78624C', align: 'left',
+      // Header row: Outcome title + Streak/Best pill
+      const title = isBoom
+        ? '💥 正中红心 · 爆汁!'
+        : (crackSeverity === 'deep' ? '🍉 只裂开了大口子!' : (crackSeverity === 'graze' ? '💨 擦边滑开了!' : '🍉 瓜皮只裂了小缝'));
+      fillFittedText(ctx, title, cardX + 20, cardY + 34, cardW - 126, 20, {
+        weight: 900, color: isBoom ? '#059669' : '#E11D48', align: 'left',
       });
 
-      const badgeW = 106, badgeH = 28;
-      const badgeX = cardX + cardW - badgeW - 18;
-      const badgeY = cardY + 26;
-      roundRectPath(ctx, badgeX, badgeY, badgeW, badgeH, 14);
-      ctx.fillStyle = isNewBest && totalLanded > 0 ? '#FEF3C7' : '#FFF1F2'; ctx.fill();
-      ctx.strokeStyle = isNewBest && totalLanded > 0 ? '#F59E0B' : '#FDA4AF'; ctx.lineWidth = 1.4; ctx.stroke();
-      fillFittedText(ctx, isNewBest && totalLanded > 0 ? '🎉 新纪录!' : `最高 ${bestKnives} 刀`, badgeX + badgeW * 0.5, badgeY + 14.5, badgeW - 10, 12.5, {
-        weight: 900, color: isNewBest && totalLanded > 0 ? '#B45309' : '#BE123C',
+      const pillW = 94, pillH = 26;
+      const pillX = cardX + cardW - pillW - 16;
+      const pillY = cardY + 21;
+      roundRectPath(ctx, pillX, pillY, pillW, pillH, 13);
+      ctx.fillStyle = isBoom ? '#D1FAE5' : '#FFF1F2'; ctx.fill();
+      ctx.strokeStyle = isBoom ? '#34D399' : '#FDA4AF'; ctx.lineWidth = 1.3; ctx.stroke();
+      const pillTxt = isBoom ? `🔥 ${streak}连爆` : (lastRunStreak > 0 ? `终结 ${lastRunStreak}连` : '未引爆');
+      fillFittedText(ctx, pillTxt, pillX + pillW * 0.5, pillY + 13.5, pillW - 10, 12, {
+        weight: 900, color: isBoom ? '#047857' : '#BE123C',
+      });
+
+      // Subline: Precision % & center offset
+      const subStr = isBoom
+        ? `精准度 ${precisionPct.toFixed(1)}%  ·  误差仅 ${missMm.toFixed(1)}mm`
+        : `精准度 ${precisionPct.toFixed(1)}%  ·  ${missDir < 0 ? '偏左' : '偏右'} ${missMm.toFixed(1)}mm`;
+      fillFittedText(ctx, subStr, cardX + 20, cardY + 64, cardW - 40, 13, {
+        weight: 800, color: '#78624C', align: 'left',
       });
 
       // Divider
       ctx.strokeStyle = 'rgba(226, 215, 198, 0.72)'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(cardX + 18, cardY + 106); ctx.lineTo(cardX + cardW - 18, cardY + 106); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cardX + 18, cardY + 84); ctx.lineTo(cardX + cardW - 18, cardY + 84); ctx.stroke();
 
-      // Horizontal Comparison Ruler (本次 vs 个人最高 vs 全网均值 24刀)
-      const barX = cardX + 22;
-      const barW = cardW - 44;
-      const barY = cardY + 146;
+      // Precision Comparison Bar (0..100% with Bullseye Boom threshold line & Best marker!)
+      const barX = cardX + 20;
+      const barW = cardW - 40;
+      const barY = cardY + 124;
       const barH = 10;
-      const scaleMax = Math.max(45, bestKnives + 6, totalLanded + 6);
+      const boomPct = Math.round((100 - Math.pow(thresh, 0.94) * 92) * 10) / 10;
 
       roundRectPath(ctx, barX, barY, barW, barH, 5);
       ctx.fillStyle = '#F3EDE2'; ctx.fill();
-      const curFrac = clamp(totalLanded / scaleMax, 0.03, 1);
+      // Highlight green bullseye detonation zone on far right of bar!
+      const boomX = barX + barW * clamp(boomPct / 100, 0.75, 0.96);
+      roundRectPath(ctx, boomX, barY, barX + barW - boomX, barH, 5);
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.25)'; ctx.fill();
+
+      const curFrac = clamp(precisionPct / 100, 0.03, 1);
       roundRectPath(ctx, barX, barY, barW * curFrac, barH, 5);
-      ctx.fillStyle = '#E11D48'; ctx.fill();
+      ctx.fillStyle = isBoom ? '#059669' : '#E11D48'; ctx.fill();
 
-      const avgX = barX + barW * clamp(GLOBAL_AVG_KNIVES / scaleMax, 0.05, 0.95);
-      const bestX = barX + barW * clamp(bestKnives / scaleMax, 0.05, 0.98);
-      ctx.strokeStyle = '#64748B'; ctx.lineWidth = 1.8;
+      // Bullseye threshold pin
+      ctx.strokeStyle = '#059669'; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.moveTo(boomX, barY - 4); ctx.lineTo(boomX, barY + barH + 4); ctx.stroke();
+      fillFittedText(ctx, `引爆线${Math.round(boomPct)}%`, clamp(boomX, barX + 36, barX + barW - 34), barY - 14, 72, 10.5, {
+        weight: 900, color: '#059669',
+      });
+
+      // Global average pin
+      const avgX = barX + barW * (GLOBAL_AVG_PRECISION / 100);
+      ctx.strokeStyle = '#64748B'; ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.moveTo(avgX, barY - 4); ctx.lineTo(avgX, barY + barH + 4); ctx.stroke();
+      fillFittedText(ctx, `均值${Math.round(GLOBAL_AVG_PRECISION)}%`, Math.min(avgX, boomX - 66), barY - 14, 58, 10.5, {
+        weight: 800, color: '#64748B',
+      });
 
-      ctx.fillStyle = '#F59E0B';
-      ctx.beginPath();
-      ctx.moveTo(bestX, barY - 2); ctx.lineTo(bestX - 4.5, barY - 8); ctx.lineTo(bestX + 4.5, barY - 8); ctx.closePath(); ctx.fill();
-
-      let bestLblX = clamp(bestX, barX + 30, barX + barW - 28);
-      let avgLblX = clamp(avgX, barX + 28, barX + barW - 28);
-      if (Math.abs(bestLblX - avgLblX) < 64) {
-        if (bestX >= avgX) avgLblX = clamp(bestLblX - 66, barX + 28, barX + barW - 94);
-        else bestLblX = clamp(avgLblX - 66, barX + 28, barX + barW - 94);
-      }
-      fillFittedText(ctx, `均值${GLOBAL_AVG_KNIVES}刀`, avgLblX, barY - 14, 62, 10.5, { weight: 800, color: '#64748B' });
-      fillFittedText(ctx, `最高${bestKnives}刀`, bestLblX, barY - 14, 62, 10.5, { weight: 900, color: '#D97706' });
-
-      // Current marker dot
+      // Current precision dot
       const curX = barX + barW * curFrac;
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath(); ctx.arc(curX, barY + barH * 0.5, 7, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#E11D48'; ctx.lineWidth = 3; ctx.stroke();
+      ctx.strokeStyle = isBoom ? '#059669' : '#E11D48'; ctx.lineWidth = 3; ctx.stroke();
 
-      const pct = percentileFromKnives(totalLanded);
-      fillFittedText(ctx, `超越 ${pct.toFixed(1)}% 玩家`, barX, barY + 32, barW * 0.56, 13.5, {
+      const pct = percentileFromPrecision(precisionPct);
+      fillFittedText(ctx, `超越 ${pct.toFixed(1)}% 玩家`, barX, barY + 32, barW * 0.52, 13, {
         weight: 900, color: '#3E2F20', align: 'left',
       });
-      fillFittedText(ctx, `历史最高第 ${Math.max(1, bestStage + 1)} 关`, barX + barW, barY + 32, barW * 0.44, 12, {
+      fillFittedText(ctx, `最高连爆 ${bestStreak} 颗 · 最高 ${bestPrecision.toFixed(1)}%`, barX + barW, barY + 32, barW * 0.50, 11.5, {
         weight: 800, color: '#78624C', align: 'right',
       });
 
       ctx.restore();
 
-      // Instant 1-tap Restart Pill right below card
-      if (phaseT >= 0.34) {
-        const btnW = Math.min(232, w - 56);
-        const btnH = 48;
-        const btnY = Math.min(safe.bottom - btnH - 8, cardY + cardH + 18);
+      // Instant 1-tap Next / Retry Pill directly below card!
+      const canNext = (isBoom && phaseT >= 0.44) || (!isBoom && phaseT >= 0.34);
+      if (canNext) {
+        const btnW = Math.min(238, w - 52);
+        const btnH = 46;
+        const btnY = Math.min(safe.bottom - btnH - 6, cardY + cardH + 14);
         const pScale = 1 + Math.sin(t * 5.2) * 0.015;
         ctx.save();
         ctx.translate(cx, btnY + btnH * 0.5);
         ctx.scale(pScale, pScale);
-        ctx.shadowColor = 'rgba(225, 29, 72, 0.30)';
-        ctx.shadowBlur = 16;
-        ctx.shadowOffsetY = 5;
-        roundRectPath(ctx, -btnW * 0.5, -btnH * 0.5, btnW, btnH, 24);
-        ctx.fillStyle = '#E11D48';
+        ctx.shadowColor = isBoom ? 'rgba(5, 150, 105, 0.32)' : 'rgba(225, 29, 72, 0.30)';
+        ctx.shadowBlur = 15;
+        ctx.shadowOffsetY = 4;
+        roundRectPath(ctx, -btnW * 0.5, -btnH * 0.5, btnW, btnH, 23);
+        ctx.fillStyle = isBoom ? '#059669' : '#E11D48';
         ctx.fill();
         ctx.restore();
-        fillFittedText(ctx, '🔪 再插一把', cx, btnY + btnH * 0.5 + 0.5, btnW - 24, 16.5, {
+        fillFittedText(ctx, isBoom ? '🍉 再炸下一颗' : '🔪 再切一刀', cx, btnY + btnH * 0.5 + 0.5, btnW - 24, 16, {
           weight: 900, color: '#FFFFFF',
         });
       }
     }
 
-    return { cx, wheelCy, wheelR, readyY };
+    return { cx, melonCy, rx, ry, readyBaseY };
   }
 
-  startRun();
+  reset();
 
   return {
     audio,
     update,
     draw,
     triggerTap,
-    reset: startRun,
+    reset,
     getState() {
       return {
-        phase, stageIdx, fruitId: activeCfg.fruit.id, fruitName: activeCfg.fruit.name,
-        isBoss: activeCfg.fruit.boss,
-        knivesLeft, totalKnives: activeCfg.totalKnives,
-        stuckCount: stuckKnives.length, totalLanded, stagesCleared,
-        bestKnives, bestStage, sessionBerries, wheelAngle, wheelVel,
+        phase, streak, bestStreak, bestPrecision, totalExploded,
+        aimNorm, strikeNorm, precisionPct, missMm, crackSeverity,
+        bullseyeThreshold: getBullseyeThreshold(),
+        swingSpeed,
       };
     },
     // Deterministic verification hooks for Playwright mobile testing
-    _testStage(idx, preLand = 0) {
-      setupStage(idx, false);
+    _testSetAim(norm) {
+      phase = 'aim';
+      phaseT = 0.2;
       enterT = 1;
-      for (let i = 0; i < preLand && knivesLeft > 1; i++) {
-        let ang = normAngle(0.35 + i * 0.62);
-        while (stuckKnives.some((sk) => angDist(sk.ang, ang) < HIT_ARC * 1.4)) {
-          ang = normAngle(ang + 0.31);
-        }
-        stuckKnives.push({ ang, isObstacle: false });
-        knivesLeft--;
-        landedInStage++;
-        totalLanded++;
-      }
+      const c = clamp(norm, -1.0, 1.0);
+      swingPhase = Math.asin(c);
+      const sw = computeSwing(swingPhase);
+      aimNorm = sw.norm;
+      knifeAngle = sw.ang;
     },
-    _testBurst() {
-      triggerFruitShatter({ cx: 195, wheelCy: 275, wheelR: 88 });
-      for (let i = 0; i < 6; i++) update(0.032, { cx: 195, wheelCy: 275, wheelR: 88, readyY: 680 });
-    },
-    _testFail(knivesScore = 34, cleared = 5, berries = 7) {
-      totalLanded = knivesScore;
-      stagesCleared = cleared;
-      sessionBerries = berries;
-      bestKnives = Math.max(bestKnives, 38);
-      runStartBest = bestKnives;
-      triggerSteelFail(195, 390);
-      phaseT = 0.55;
+    _testStrike(norm, settleSteps = 10) {
+      phase = 'aim';
+      enterT = 1;
+      launchKnife(norm);
+      const fakeLayout = { cx: 195, melonCy: 272, rx: 118, ry: 104, readyBaseY: 660 };
+      flyProgress = 1;
+      resolveStrike(fakeLayout);
       hitStop = 0;
-      flashAlpha = 0;
-      shakeMag = 0;
+      for (let i = 0; i < settleSteps; i++) update(0.048, fakeLayout);
     },
   };
 }
