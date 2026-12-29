@@ -12,7 +12,9 @@ const SWORD_PIVOT_NY = 0.616; // Hovers crisply above the white-robed swordsman'
 // Fast sword oscillation & razor single-point threshold ("只有一个点，剑晃动比较快，比较难一击命中")
 const BASE_SWING_OMEGA = 4.10;  // rad/s -> blisteringly fast sweep (~0.76s side-to-side)
 const HIT_THRESHOLD = 0.064;    // ~31ms crossing center single star-point!
-const BARRIER_MISS_LIMIT = 0.44; // hits the celestial golden Bagua barrier; beyond slices dark storm clouds
+const ZONE_BARRIER_MAX = 0.20;  // Zone 1: Golden Bagua celestial shield + hairline sky crack
+const ZONE_THUNDER_MAX = 0.46;  // Zone 2: Violet-gold thunderstorm vortex burst
+const ZONE_CRESCENT_MAX = 0.76; // Zone 3: Song-ink celadon crescent sword-wave (beyond = Zone 4 mist wave)
 
 const OPEN_VIDEO_DURATION = 9.33; // seconds (trimmed from exact sword-eruption frame t=0.66s)
 
@@ -255,16 +257,21 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
   let openStreak = 0;
   let swingPhase = Math.random() * Math.PI * 2;
   let aimNorm = Math.sin(swingPhase);
-  let swingTrail = []; // Smooth calligraphic ink-and-jade swing arc history
+  let wasLockedOn = false;
+  let lockFlash = 0;
+  let resonanceRings = [];
+  let testFreezeAim = false;
 
-  // Strike & miss VFX state
+  // Strike & 4-zone spatial miss VFX state
   let strikeNorm = 0;
   let strikeAngle = 0;
-  let missKind = 'barrier'; // 'barrier' (golden Bagua star-ring deflect) | 'cloud' (cuts dark storm cloud)
+  let missKind = 'barrier'; // 'barrier' | 'thunder' | 'crescent' | 'mist'
   let missCun = 0;
   let missSide = 0;
   let barrierRipple = null;
-  let cloudGash = null;
+  let thunderBurst = null;
+  let inkCrescent = null;
+  let mistWave = null;
   let cleanView = false;
   let openVideoEnded = false;
   let openVideoStarted = false;
@@ -320,10 +327,14 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     impactFrameT = 0;
     cleanView = false;
     barrierRipple = null;
-    cloudGash = null;
+    thunderBurst = null;
+    inkCrescent = null;
+    mistWave = null;
     beamSlash = null;
     particles = [];
-    swingTrail = [];
+    resonanceRings = [];
+    wasLockedOn = false;
+    lockFlash = 0;
     shakeAmp = 0;
     flashAlpha = 0;
     openVideoEnded = false;
@@ -454,37 +465,73 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       // Brief fallback before 98KB sprite sheet decodes
       drawCeladonSpiritSword(ctx, layout.pivotX, layout.pivotY, pose.angle, layout.swordLen, 0.9, lockedOn ? 0.9 : 0.15);
     }
-
-    // Subtle forged-steel edge gleam hugging the REAL CGI sword blade (flares bright gold right at center!)
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.lineCap = 'round';
-    const sheen = ctx.createLinearGradient(pose.hiltX, pose.hiltY, pose.tipX, pose.tipY);
-    if (lockedOn) {
-      sheen.addColorStop(0, 'rgba(254, 240, 138, 0.55)');
-      sheen.addColorStop(0.55, 'rgba(255, 255, 255, 0.88)');
-      sheen.addColorStop(1, 'rgba(254, 240, 138, 0.95)');
-    } else {
-      sheen.addColorStop(0, 'rgba(153, 246, 228, 0.08)');
-      sheen.addColorStop(0.6, 'rgba(204, 251, 241, 0.24)');
-      sheen.addColorStop(1, 'rgba(255, 255, 255, 0.42)');
-    }
-    ctx.strokeStyle = sheen;
-    ctx.lineWidth = lockedOn ? 4.2 : 1.8;
-    ctx.shadowColor = lockedOn ? '#FEF08A' : '#5EEAD4';
-    ctx.shadowBlur = lockedOn ? 18 : 6;
-    ctx.beginPath();
-    ctx.moveTo(pose.hiltX, pose.hiltY);
-    ctx.lineTo(pose.tipX, pose.tipY);
-    ctx.stroke();
-
-    // Pinpoint star glint right at the real steel sword tip
-    ctx.fillStyle = lockedOn ? '#FFFFFF' : 'rgba(240, 253, 250, 0.72)';
-    ctx.beginPath();
-    ctx.arc(pose.tipX, pose.tipY, lockedOn ? 3.8 : 2.0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
     return pose;
+  }
+
+  function buildCrackPolyline() {
+    const main = [];
+    let cx = 0;
+    let cy = -82;
+    main.push({ x: cx, y: cy });
+    for (let i = 1; i <= 14; i++) {
+      cx += (Math.random() - 0.5) * 14;
+      cy += 11.8;
+      main.push({ x: cx, y: cy });
+    }
+    // 2 jagged splinter forks echoing the sky-shatter cracks in heaven_open.mp4
+    const forks = [];
+    for (const idx of [4, 9]) {
+      const origin = main[idx];
+      const side = idx === 4 ? -1 : 1;
+      const fPts = [{ x: origin.x, y: origin.y }];
+      let fx = origin.x;
+      let fy = origin.y;
+      for (let k = 1; k <= 5; k++) {
+        fx += side * (8 + Math.random() * 8);
+        fy += (idx === 4 ? -1 : 1) * (4 + Math.random() * 6);
+        fPts.push({ x: fx, y: fy });
+      }
+      forks.push(fPts);
+    }
+    return { main, forks };
+  }
+
+  function buildThunderBolts(count = 6) {
+    const bolts = [];
+    for (let b = 0; b < count; b++) {
+      const baseA = (b / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.36;
+      const len = 84 + Math.random() * 64;
+      const main = [{ x: 0, y: 0 }];
+      const segs = 14;
+      let drift = 0;
+      const perp = baseA + Math.PI * 0.5;
+      for (let s = 1; s <= segs; s++) {
+        const frac = s / segs;
+        const env = Math.sin(frac * Math.PI);
+        drift = drift * 0.52 + (Math.random() - 0.5) * (24 * env + 6);
+        main.push({
+          x: Math.cos(baseA) * len * frac + Math.cos(perp) * drift,
+          y: Math.sin(baseA) * len * frac + Math.sin(perp) * drift,
+        });
+      }
+      // Secondary fork branching out halfway
+      const origin = main[6];
+      const forkA = baseA + (b % 2 === 0 ? 0.55 : -0.55);
+      const forkLen = len * 0.48;
+      const fork = [{ x: origin.x, y: origin.y }];
+      const fPerp = forkA + Math.PI * 0.5;
+      let fDrift = 0;
+      for (let k = 1; k <= 7; k++) {
+        const frac = k / 7;
+        fDrift = fDrift * 0.5 + (Math.random() - 0.5) * 14;
+        fork.push({
+          x: origin.x + Math.cos(forkA) * forkLen * frac + Math.cos(fPerp) * fDrift,
+          y: origin.y + Math.sin(forkA) * forkLen * frac + Math.sin(fPerp) * fDrift,
+        });
+      }
+      bolts.push({ main, fork });
+    }
+    return bolts;
   }
 
   function triggerStrike(layout) {
@@ -560,20 +607,32 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       });
     } else {
       // ================================================================
-      // MISS -> 天穹结界反震 / 剑气斩云 (Matches Feed Hook Video Aesthetic!)
+      // 4-ZONE SPATIAL MISS VFX (Distinct feedback by impact distance!)
       // ================================================================
       phase = 'miss';
       phaseT = 0;
-      impactFrameT = 0.04;
-      missKind = absErr <= BARRIER_MISS_LIMIT ? 'barrier' : 'cloud';
-      shakeAmp = missKind === 'barrier' ? 11.0 : 5.5;
-      flashAlpha = missKind === 'barrier' ? 0.28 : 0.16;
-      flashColor = missKind === 'barrier' ? '#FEF08A' : '#CCFBF1';
+      impactFrameT = absErr <= ZONE_BARRIER_MAX ? 0.05 : 0.03;
 
+      if (absErr <= ZONE_BARRIER_MAX) {
+        missKind = 'barrier';
+      } else if (absErr <= ZONE_THUNDER_MAX) {
+        missKind = 'thunder';
+      } else if (absErr <= ZONE_CRESCENT_MAX) {
+        missKind = 'crescent';
+      } else {
+        missKind = 'mist';
+      }
+
+      const clampedHitX = clamp(hitX, 26, layout.w - 26);
       const dx = Math.sin(strikeAngle);
       const dy = -Math.cos(strikeAngle);
       const distToStarPlane = Math.hypot(hitX - pose.tipX, hitY - pose.tipY);
-      const reach = missKind === 'barrier' ? distToStarPlane * 1.04 : Math.max(distToStarPlane * 1.35, layout.h * 0.72);
+      const reach = missKind === 'barrier'
+        ? distToStarPlane * 1.03
+        : missKind === 'thunder'
+          ? distToStarPlane * 1.15
+          : Math.max(distToStarPlane * 1.32, layout.h * 0.68);
+
       beamSlash = {
         x0: pose.tipX,
         y0: pose.tipY,
@@ -581,45 +640,107 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         y1: pose.tipY + dy * reach,
         epic: false,
         life: 0,
-        maxLife: 0.56,
+        maxLife: 0.50,
       };
 
       if (missKind === 'barrier') {
-        audio.play('gate_clang', 0.86, 0.98 + Math.random() * 0.05);
-        // Elliptical horizontal golden Bagua celestial star-barrier ripple (exact echo of feed_hook.mp4!)
+        // Zone 1: Golden Bagua Celestial Shield + Jagged Molten-Gold Sky Fracture!
+        shakeAmp = 12.0;
+        flashAlpha = 0.30;
+        flashColor = '#FEF08A';
+        audio.play('gate_clang', 0.88, 1.02 + Math.random() * 0.05);
         barrierRipple = {
-          x: hitX,
+          x: clampedHitX,
           y: hitY,
           life: 0,
-          maxLife: 1.25,
-          rxMax: clamp(layout.w * 0.44, 130, 185),
-          ryMax: clamp(layout.w * 0.16, 46, 68),
+          maxLife: 1.32,
+          rxMax: clamp(layout.w * 0.44, 132, 188),
+          ryMax: clamp(layout.w * 0.16, 48, 70),
+          crack: buildCrackPolyline(),
         };
-        spawnParticles(hitX, hitY, 44, {
+        spawnParticles(clampedHitX, hitY, 48, {
           baseAng: Math.PI * 0.5,
-          spread: Math.PI * 1.65,
-          minSpd: 70, maxSpd: 310, minR: 1.3, maxR: 3.4,
-          minLife: 0.45, maxLife: 1.25, gravity: 320, drag: 0.968,
+          spread: Math.PI * 1.7,
+          minSpd: 75, maxSpd: 325, minR: 1.3, maxR: 3.5,
+          minLife: 0.48, maxLife: 1.28, gravity: 310, drag: 0.968,
           colors: ['#FFFFFF', '#FEF08A', '#FBBF24', '#F59E0B', '#99F6E4'],
           glow: true, streak: true, jitter: 10,
         });
-      } else {
-        audio.play('cloud_cut', 0.82, 0.96 + Math.random() * 0.07);
-        cloudGash = {
-          x: clamp(hitX, 24, layout.w - 24),
-          y: hitY,
-          angle: strikeAngle,
-          len: 95,
+      } else if (missKind === 'thunder') {
+        // Zone 2: Volumetric Violet-Gold Thunderstorm Vortex Lightning Burst!
+        shakeAmp = 9.5;
+        flashAlpha = 0.24;
+        flashColor = '#DDD6FE';
+        audio.play('cloud_cut', 0.82, 1.06 + Math.random() * 0.06);
+        audio.play('gate_clang', 0.34, 1.34 + Math.random() * 0.06);
+        thunderBurst = {
+          x: clampedHitX,
+          y: hitY + 12,
           life: 0,
-          maxLife: 0.95,
+          maxLife: 1.22,
+          maxR: clamp(layout.w * 0.34, 102, 146),
+          bolts: buildThunderBolts(6),
         };
-        spawnParticles(clamp(hitX, 24, layout.w - 24), hitY, 26, {
+        spawnParticles(clampedHitX, hitY + 12, 42, {
+          baseAng: -Math.PI * 0.5,
+          spread: Math.PI * 2,
+          minSpd: 90, maxSpd: 360, minR: 1.2, maxR: 3.0,
+          minLife: 0.38, maxLife: 1.05, gravity: 110, drag: 0.955,
+          colors: ['#FFFFFF', '#DDD6FE', '#A78BFA', '#FEF08A', '#7C3AED'],
+          glow: true, streak: true, jitter: 12,
+        });
+      } else if (missKind === 'crescent') {
+        // Zone 3: Calligraphic Song-Ink Celadon Crescent Sword-Wave (framed cleanly inside mobile viewport!)
+        shakeAmp = 6.2;
+        flashAlpha = 0.16;
+        flashColor = '#CCFBF1';
+        audio.play('cloud_cut', 0.78, 0.94 + Math.random() * 0.06);
+        const cX = clamp(lerp(pose.tipX, hitX, 0.56), 96, layout.w - 96);
+        const cY = lerp(pose.tipY, hitY, 0.62);
+        inkCrescent = {
+          x: cX,
+          y: cY,
+          angle: strikeAngle,
+          life: 0,
+          maxLife: 1.12,
+        };
+        spawnParticles(cX, cY, 34, {
           baseAng: -Math.PI * 0.5 + strikeAngle,
-          spread: 1.5,
-          minSpd: 55, maxSpd: 220, minR: 2.0, maxR: 5.0,
-          minLife: 0.42, maxLife: 0.95, gravity: 30, drag: 0.94,
-          colors: ['#CCFBF1', '#99F6E4', '#CBD5E1', '#FEF08A'],
-          glow: true, streak: false, jitter: 18,
+          spread: 1.3,
+          minSpd: 75, maxSpd: 265, minR: 1.3, maxR: 2.8,
+          minLife: 0.45, maxLife: 1.05, gravity: 24, drag: 0.945,
+          colors: ['#F0FDFA', '#5EEAD4', '#2DD4BF', '#FEF08A'],
+          glow: true, streak: true, jitter: 18,
+        });
+      } else {
+        // Zone 4: Wide Horizon Billowing Mountain-Sea Cloud Mist & Wind Gusts!
+        shakeAmp = 4.2;
+        flashAlpha = 0.11;
+        flashColor = '#BAE6FD';
+        audio.play('cloud_cut', 0.72, 0.76 + Math.random() * 0.05);
+        const mX = clamp(lerp(pose.tipX, hitX, 0.64), 88, layout.w - 88);
+        const mY = lerp(pose.tipY, hitY, 0.64);
+        mistWave = {
+          x: mX,
+          y: mY,
+          life: 0,
+          maxLife: 1.22,
+          maxRx: clamp(layout.w * 0.34, 108, 146),
+          puffs: [
+            { dx: 0, dy: 0, r0: 24, r1: 86, a: 1.0 },
+            { dx: -52, dy: -12, r0: 18, r1: 68, a: 0.82 },
+            { dx: 56, dy: 10, r0: 18, r1: 72, a: 0.80 },
+            { dx: -28, dy: 18, r0: 14, r1: 58, a: 0.68 },
+            { dx: 34, dy: -18, r0: 14, r1: 56, a: 0.66 },
+          ],
+        };
+        spawnParticles(mX, mY, 26, {
+          baseAng: strikeAngle < 0 ? Math.PI : 0,
+          spread: 1.1,
+          minSpd: 60, maxSpd: 210, minR: 1.0, maxR: 2.2,
+          minLife: 0.45, maxLife: 1.05, gravity: -12, drag: 0.945,
+          colors: ['#E0F2FE', '#93C5FD', '#CBD5E1', '#5EEAD4'],
+          glow: true, streak: true, jitter: 24,
         });
       }
     }
@@ -692,8 +813,8 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       lightningFlash = 0;
     }
 
-    // Floating stardust / golden motes
-    const moteBoost = phase === 'open' ? 1.85 : 0.65;
+    // Floating stardust / golden motes (accelerate gently during 天人感应!)
+    const moteBoost = phase === 'open' ? 1.85 : (0.65 + lockFlash * 1.1);
     for (const m of motes) {
       m.y -= m.vy * moteBoost * step;
       m.x += Math.sin(time * 0.7 + m.phase) * m.vx * step;
@@ -717,16 +838,40 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
 
     if (shakeAmp > 0) shakeAmp = Math.max(0, shakeAmp - step * (phase === 'open' ? 16 : 24));
     if (flashAlpha > 0) flashAlpha = Math.max(0, flashAlpha - step * (phase === 'open' ? 2.4 : 2.6));
+    if (lockFlash > 0 && !testFreezeAim) {
+      lockFlash = Math.max(0, lockFlash - step * 4.4);
+    }
 
-    // Fast swinging sword physics
+    // Fast swinging sword physics + 天人感应 center-crossing resonance trigger
     if (phase === 'aim') {
-      const omega = getSwingOmega();
-      swingPhase += omega * step;
-      aimNorm = Math.sin(swingPhase);
-      swingTrail.push({ norm: aimNorm, alpha: 0.58 });
-      if (swingTrail.length > 10) swingTrail.shift();
-      for (const s of swingTrail) {
-        s.alpha *= Math.pow(0.05, step);
+      if (!testFreezeAim) {
+        const omega = getSwingOmega();
+        swingPhase += omega * step;
+        aimNorm = Math.sin(swingPhase);
+      }
+      const nowLocked = Math.abs(aimNorm) <= HIT_THRESHOLD;
+      if (nowLocked && !wasLockedOn) {
+        lockFlash = 1.0;
+        if (layout) {
+          resonanceRings.push({
+            x: layout.pointX,
+            y: layout.pointY,
+            life: 0,
+            maxLife: 0.44,
+            maxR: 98,
+          });
+        }
+        audio.play('sword_draw', 0.14, 1.78);
+      }
+      wasLockedOn = nowLocked;
+    } else {
+      wasLockedOn = false;
+    }
+
+    for (let i = resonanceRings.length - 1; i >= 0; i--) {
+      resonanceRings[i].life += step;
+      if (resonanceRings[i].life >= resonanceRings[i].maxLife) {
+        resonanceRings.splice(i, 1);
       }
     }
 
@@ -738,9 +883,17 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       barrierRipple.life += step;
       if (barrierRipple.life >= barrierRipple.maxLife) barrierRipple = null;
     }
-    if (cloudGash) {
-      cloudGash.life += step;
-      if (cloudGash.life >= cloudGash.maxLife) cloudGash = null;
+    if (thunderBurst) {
+      thunderBurst.life += step;
+      if (thunderBurst.life >= thunderBurst.maxLife) thunderBurst = null;
+    }
+    if (inkCrescent) {
+      inkCrescent.life += step;
+      if (inkCrescent.life >= inkCrescent.maxLife) inkCrescent = null;
+    }
+    if (mistWave) {
+      mistWave.life += step;
+      if (mistWave.life >= mistWave.maxLife) mistWave = null;
     }
 
     for (let i = particles.length - 1; i >= 0; i--) {
@@ -773,18 +926,242 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     return true;
   }
 
-  function drawSingleStarPoint(ctx, px, py, lockedOn) {
-    // STRICTLY ONE SINGLE POINT ("天门的命中点一定要只有一个点") layered cleanly onto sky_idle's star!
+  function drawResonanceAtmosphere(ctx, layout, resBoost, lockedOn) {
+    // Pure atmospheric Heaven-Earth spirit luminescence (ZERO lines touching sword or swordsman!)
+    const rPow = resBoost * resBoost;
+    const alpha = clamp(rPow * (lockedOn ? 0.56 : 0.38), 0, 0.58);
+    if (alpha <= 0.01) return;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    // 1. Soft golden cloud-crown glow blooming wide behind the swirling storm vortex
+    const skyR = clamp(layout.w * 0.52, 160, 240) * (0.82 + 0.25 * resBoost);
+    const skyGlow = ctx.createRadialGradient(layout.pointX, layout.pointY, 6, layout.pointX, layout.pointY, skyR);
+    skyGlow.addColorStop(0, `rgba(254, 240, 138, ${alpha * 0.75})`);
+    skyGlow.addColorStop(0.38, `rgba(245, 158, 11, ${alpha * 0.34})`);
+    skyGlow.addColorStop(0.72, `rgba(94, 234, 212, ${alpha * 0.14})`);
+    skyGlow.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    ctx.fillStyle = skyGlow;
+    ctx.beginPath();
+    ctx.arc(layout.pointX, layout.pointY, skyR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Subtle warm golden cliff-mist breath rising softly behind the mountain peak base
+    const baseX = layout.dx + 0.50 * layout.dw;
+    const baseY = layout.dy + 0.78 * layout.dh;
+    const baseRx = layout.w * 0.42;
+    const baseRy = layout.h * 0.13;
+    const mistG = ctx.createRadialGradient(baseX, baseY, 8, baseX, baseY, baseRx);
+    mistG.addColorStop(0, `rgba(254, 240, 138, ${alpha * 0.34})`);
+    mistG.addColorStop(0.55, `rgba(94, 234, 212, ${alpha * 0.16})`);
+    mistG.addColorStop(1, 'rgba(94, 234, 212, 0)');
+    ctx.save();
+    ctx.translate(baseX, baseY);
+    ctx.scale(1, baseRy / Math.max(1, baseRx));
+    ctx.fillStyle = mistG;
+    ctx.beginPath();
+    ctx.arc(0, 0, baseRx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  function drawResonanceRing(ctx, rr) {
+    const p = clamp(rr.life / rr.maxLife, 0, 1);
+    const fade = Math.pow(1 - p, 1.55);
+    if (fade <= 0.01) return;
+    const r = lerp(14, rr.maxR, easeOutCubic(p));
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = fade;
+    ctx.strokeStyle = 'rgba(254, 240, 138, 0.88)';
+    ctx.shadowColor = '#F59E0B';
+    ctx.shadowBlur = 16;
+    ctx.lineWidth = lerp(2.8, 0.7, p);
+    ctx.beginPath();
+    ctx.arc(rr.x, rr.y, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Subtle celadon echo ring slightly trailing behind
+    ctx.strokeStyle = 'rgba(94, 234, 212, 0.52)';
+    ctx.lineWidth = lerp(1.5, 0.5, p);
+    ctx.beginPath();
+    ctx.arc(rr.x, rr.y, r * 0.84, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawTaperedBolt(ctx, pts, maxPts, widthBase, outerColor, shadowColor, alpha) {
+    if (!pts || pts.length < 2 || maxPts < 2 || alpha <= 0.01) return;
+    const count = Math.min(pts.length, maxPts);
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.globalAlpha = alpha;
+    ctx.shadowColor = shadowColor;
+    ctx.shadowBlur = 14;
+    for (let i = 1; i < count; i++) {
+      const frac = i / (pts.length - 1);
+      const w = Math.max(0.55, widthBase * (1 - frac * 0.78));
+      ctx.strokeStyle = outerColor;
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(pts[i - 1].x, pts[i - 1].y);
+      ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.lineWidth = Math.max(0.35, w * 0.36);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function buildProceduralBolt(dirA, totalLen, seed, segs = 12) {
+    const pts = [{ x: 0, y: 0 }];
+    const perp = dirA + Math.PI * 0.5;
+    let drift = 0;
+    for (let s = 1; s <= segs; s++) {
+      const frac = s / segs;
+      const env = Math.sin(frac * Math.PI); // pin both root & tip slightly, wilder in middle
+      const h = Math.sin(seed * 12.9898 + s * 78.233) * 43758.5453;
+      const rnd = (h - Math.floor(h)) * 2 - 1;
+      drift = drift * 0.55 + rnd * (15 * env + 4);
+      pts.push({
+        x: Math.cos(dirA) * totalLen * frac + Math.cos(perp) * drift,
+        y: Math.sin(dirA) * totalLen * frac + Math.sin(perp) * drift,
+      });
+    }
+    return pts;
+  }
+
+  function drawSingleStarPoint(ctx, px, py, resBoost, lockedOn) {
+    // STRICTLY ONE SINGLE POINT ("天门的命中点一定要只有一个点") + 天人感应 · 剑心共鸣 FX!
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     const pulse = 0.88 + 0.12 * Math.sin(time * 6.8);
-    const haloR = lockedOn ? 34 : 18 * pulse;
+    const resEase = easeOutCubic(resBoost);
+    const haloR = lerp(18 * pulse, lockedOn ? 52 : 42, resEase);
 
+    // 1. 天人感应 · Rotating Ancient Celestial Star-Astrolabe Ghost (fades in smoothly when blade approaches center!)
+    if (resBoost > 0.06) {
+      const ringAlpha = clamp(Math.pow(resBoost, 1.15) * (lockedOn ? 0.94 : 0.74), 0, 0.96);
+      const rOuter = lerp(22, lockedOn ? 62 : 52, resEase);
+      const rInner = rOuter * 0.64;
+      const rotOuter = time * 1.65;
+      const rotInner = -time * 2.35;
+
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.globalAlpha = ringAlpha;
+
+      // Outer filigree golden circle (hairline starlight etched feel)
+      ctx.strokeStyle = lockedOn ? 'rgba(254, 240, 138, 0.92)' : 'rgba(251, 191, 36, 0.72)';
+      ctx.lineWidth = lockedOn ? 1.55 : 1.15;
+      ctx.shadowColor = '#F59E0B';
+      ctx.shadowBlur = lockedOn ? 18 : 10;
+      ctx.beginPath();
+      ctx.arc(0, 0, rOuter, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Delicate dashed celestial outer halo
+      ctx.strokeStyle = 'rgba(94, 234, 212, 0.58)';
+      ctx.lineWidth = 0.95;
+      ctx.setLineDash([4, 7]);
+      ctx.beginPath();
+      ctx.arc(0, 0, rOuter + 7, rotOuter, rotOuter + Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Inner counter-rotating celestial ring
+      ctx.strokeStyle = 'rgba(254, 249, 195, 0.72)';
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.arc(0, 0, rInner, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Rotating 8-point ancient star octagram (two offset squares)
+      ctx.save();
+      ctx.rotate(rotInner);
+      ctx.strokeStyle = lockedOn ? 'rgba(255, 251, 235, 0.68)' : 'rgba(254, 240, 138, 0.42)';
+      ctx.lineWidth = 0.9;
+      for (let sq = 0; sq < 2; sq++) {
+        ctx.beginPath();
+        for (let c = 0; c < 4; c++) {
+          const a = sq * (Math.PI * 0.25) + c * (Math.PI * 0.5);
+          const vx = Math.cos(a) * rInner;
+          const vy = Math.sin(a) * rInner;
+          if (c === 0) ctx.moveTo(vx, vy);
+          else ctx.lineTo(vx, vy);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 12 constellation meridian needle ticks + 4 cardinal star pearls
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.82)';
+      ctx.lineWidth = 1.1;
+      for (let i = 0; i < 12; i++) {
+        const a = rotOuter + (i / 12) * Math.PI * 2;
+        const isCard = i % 3 === 0;
+        const r0 = isCard ? rInner * 0.94 : rOuter * 0.85;
+        const r1 = isCard ? rOuter * 1.15 : rOuter * 1.02;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+        ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
+        ctx.stroke();
+        if (isCard) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(Math.cos(a) * rOuter, Math.sin(a) * rOuter, lockedOn ? 2.4 : 1.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 2. Organic Multi-Segment Fractal Golden Sky-Lightning Arcs snapping into the storm vortex!
+      if (resBoost > 0.36 || lockedOn) {
+        const boltAlpha = clamp((resBoost - 0.30) / 0.70, 0.38, 1.0) * ringAlpha;
+        const tick = Math.floor(time * 20);
+        const boltCount = lockedOn ? 5 : 2;
+        const baseAngles = [-0.26, Math.PI + 0.24, -2.55, 0.58, -1.05];
+        for (let b = 0; b < boltCount; b++) {
+          const seed = tick * 19 + b * 41;
+          const dirA = baseAngles[b] + Math.sin(seed * 1.17) * 0.22;
+          const totalLen = lerp(48, lockedOn ? 116 : 82, resEase) * (b < 2 ? 1.0 : 0.76);
+          const pts = buildProceduralBolt(dirA, totalLen, seed, 12);
+          const isJade = b === 4;
+          drawTaperedBolt(
+            ctx,
+            pts,
+            pts.length,
+            b < 2 ? 2.6 : 1.8,
+            isJade ? 'rgba(153, 246, 228, 0.92)' : 'rgba(254, 240, 138, 0.94)',
+            isJade ? '#2DD4BF' : '#F59E0B',
+            boltAlpha
+          );
+          // Delicate forked side-branch halfway along the main arc
+          if (pts.length > 6 && b < 3) {
+            const origin = pts[5];
+            const forkA = dirA + (b % 2 === 0 ? 0.52 : -0.52);
+            const forkPts = buildProceduralBolt(forkA, totalLen * 0.42, seed + 99, 6)
+              .map((pt) => ({ x: pt.x + origin.x, y: pt.y + origin.y }));
+            drawTaperedBolt(ctx, forkPts, forkPts.length, 1.35, 'rgba(254, 240, 138, 0.85)', '#F59E0B', boltAlpha * 0.78);
+          }
+        }
+      }
+
+      ctx.restore();
+    }
+
+    // 3. Central solitary star-point radial luminescence
     const halo = ctx.createRadialGradient(px, py, 0.5, px, py, haloR);
-    if (lockedOn) {
+    if (resBoost > 0.45 || lockedOn) {
       halo.addColorStop(0, 'rgba(255, 255, 255, 1)');
-      halo.addColorStop(0.28, 'rgba(254, 240, 138, 0.96)');
-      halo.addColorStop(0.62, 'rgba(94, 234, 212, 0.42)');
+      halo.addColorStop(0.26, 'rgba(254, 240, 138, 0.96)');
+      halo.addColorStop(0.58, 'rgba(94, 234, 212, 0.45)');
       halo.addColorStop(1, 'rgba(245, 158, 11, 0)');
     } else {
       halo.addColorStop(0, 'rgba(255, 253, 240, 0.92)');
@@ -796,11 +1173,11 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     ctx.arc(px, py, haloR, 0, Math.PI * 2);
     ctx.fill();
 
-    // Razor cross-glint strictly centered on the single point
-    const armH = lockedOn ? 24 : 12 * pulse;
-    const armV = lockedOn ? 34 : 16 * pulse;
+    // Razor cross-glint strictly centered on the solitary star-point
+    const armH = lerp(12 * pulse, lockedOn ? 34 : 24, resEase);
+    const armV = lerp(16 * pulse, lockedOn ? 46 : 32, resEase);
     ctx.strokeStyle = lockedOn ? '#FFFFFF' : 'rgba(254, 249, 195, 0.88)';
-    ctx.lineWidth = lockedOn ? 2.2 : 1.25;
+    ctx.lineWidth = lockedOn ? 2.4 : lerp(1.25, 2.0, resEase);
     ctx.beginPath();
     ctx.moveTo(px - armH, py);
     ctx.lineTo(px + armH, py);
@@ -810,20 +1187,20 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
 
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.arc(px, py, lockedOn ? 5.2 : 3.4, 0, Math.PI * 2);
+    ctx.arc(px, py, lerp(3.4, lockedOn ? 6.0 : 4.8, resEase), 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
 
   function drawCelestialBarrierRipple(ctx, br) {
-    // Perspective horizontal Golden Bagua Celestial Star-Barrier (matches feed_hook.mp4!)
+    // Zone 1 (absErr <= 0.20): 3D Golden Bagua Celestial Star-Shield + Jagged Molten-Gold Sky Fracture!
     const p = clamp(br.life / br.maxLife, 0, 1);
-    const grow = easeOutCubic(Math.min(1, p / 0.35));
-    const fade = p < 0.25 ? p / 0.25 : Math.pow(1 - (p - 0.25) / 0.75, 1.35);
+    const grow = easeOutCubic(Math.min(1, p / 0.32));
+    const fade = p < 0.22 ? p / 0.22 : Math.pow(1 - (p - 0.22) / 0.78, 1.35);
     if (fade <= 0.01) return;
 
-    const rx = lerp(16, br.rxMax, grow);
-    const ry = lerp(6, br.ryMax, grow);
+    const rx = lerp(18, br.rxMax, grow);
+    const ry = lerp(7, br.ryMax, grow);
 
     ctx.save();
     ctx.translate(br.x, br.y);
@@ -832,9 +1209,9 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
 
     // Warm glowing radial shield disc
     const disc = ctx.createRadialGradient(0, 0, 4, 0, 0, rx);
-    disc.addColorStop(0, 'rgba(255, 253, 232, 0.65)');
-    disc.addColorStop(0.42, 'rgba(254, 240, 138, 0.28)');
-    disc.addColorStop(0.78, 'rgba(245, 158, 11, 0.14)');
+    disc.addColorStop(0, 'rgba(255, 253, 232, 0.72)');
+    disc.addColorStop(0.42, 'rgba(254, 240, 138, 0.34)');
+    disc.addColorStop(0.78, 'rgba(245, 158, 11, 0.16)');
     disc.addColorStop(1, 'rgba(245, 158, 11, 0)');
     ctx.fillStyle = disc;
     ctx.beginPath();
@@ -844,18 +1221,18 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     // Concentric golden arcane rings (Bagua / star-astrolabe aesthetic!)
     const rings = [1.0, 0.76, 0.48];
     for (let k = 0; k < rings.length; k++) {
-      ctx.strokeStyle = k === 0 ? 'rgba(254, 240, 138, 0.92)' : 'rgba(251, 191, 36, 0.65)';
-      ctx.lineWidth = k === 0 ? 2.1 : 1.2;
+      ctx.strokeStyle = k === 0 ? 'rgba(254, 240, 138, 0.94)' : 'rgba(251, 191, 36, 0.65)';
+      ctx.lineWidth = k === 0 ? 2.1 : 1.15;
       ctx.shadowColor = '#F59E0B';
-      ctx.shadowBlur = k === 0 ? 14 : 6;
+      ctx.shadowBlur = k === 0 ? 18 : 8;
       ctx.beginPath();
       ctx.ellipse(0, 0, rx * rings[k], ry * rings[k], 0, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    // 16 rotating celestial rune ticks between outer & mid ring
-    const rot = time * 1.4;
-    ctx.strokeStyle = 'rgba(254, 243, 199, 0.78)';
+    // 16 rotating celestial rune ticks
+    const rot = time * 1.45;
+    ctx.strokeStyle = 'rgba(254, 243, 199, 0.85)';
     ctx.lineWidth = 1.4;
     for (let i = 0; i < 16; i++) {
       const a = rot + (i / 16) * Math.PI * 2;
@@ -863,9 +1240,207 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       const sa = Math.sin(a);
       ctx.beginPath();
       ctx.moveTo(ca * rx * 0.78, sa * ry * 0.78);
-      ctx.lineTo(ca * rx * 0.98, sa * ry * 0.98);
+      ctx.lineTo(ca * rx * 0.99, sa * ry * 0.99);
       ctx.stroke();
     }
+
+    // Jagged molten-gold sky-fracture crack + branching splinters (echoes heaven_open.mp4!)
+    if (br.crack && br.crack.main && br.crack.main.length > 1) {
+      const crackA = p < 0.14 ? p / 0.14 : Math.pow(Math.max(0, 1 - (p - 0.14) / 0.65), 1.4);
+      if (crackA > 0.02) {
+        drawTaperedBolt(ctx, br.crack.main, br.crack.main.length, lerp(4.0, 1.0, p), 'rgba(254, 240, 138, 0.96)', '#F59E0B', crackA);
+        for (const fk of br.crack.forks) {
+          drawTaperedBolt(ctx, fk, fk.length, lerp(2.2, 0.6, p), 'rgba(254, 240, 138, 0.9)', '#F59E0B', crackA * 0.85);
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawThunderBurstVfx(ctx, tb) {
+    // Zone 2 (0.20 < absErr <= 0.46): Volumetric Violet-Indigo Storm Flash + Fractal Forked Lightning!
+    const p = clamp(tb.life / tb.maxLife, 0, 1);
+    const fade = p < 0.12 ? p / 0.12 : Math.pow(1 - (p - 0.12) / 0.88, 1.42);
+    if (fade <= 0.01) return;
+
+    ctx.save();
+    ctx.translate(tb.x, tb.y);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = fade;
+
+    // 1. Multi-lobe volumetric storm-cloud flash (lights up dark clouds organically — NO flat vector circles!)
+    const lobes = [
+      { ox: 0, oy: 0, r: lerp(34, 136, easeOutCubic(Math.min(1, p * 1.6))), a: 0.95 },
+      { ox: -44, oy: -20, r: lerp(24, 92, easeOutCubic(p)), a: 0.52 },
+      { ox: 48, oy: 18, r: lerp(22, 86, easeOutCubic(p)), a: 0.48 },
+    ];
+    for (const lb of lobes) {
+      const g = ctx.createRadialGradient(lb.ox, lb.oy, 2, lb.ox, lb.oy, lb.r);
+      g.addColorStop(0, `rgba(255, 255, 255, ${0.88 * lb.a})`);
+      g.addColorStop(0.24, `rgba(221, 214, 254, ${0.68 * lb.a})`);
+      g.addColorStop(0.56, `rgba(139, 92, 246, ${0.38 * lb.a})`);
+      g.addColorStop(1, 'rgba(76, 29, 149, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(lb.ox, lb.oy, lb.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 2. High-detail 14-segment fractal branching violet-white & gold lightning whips + sub-forks!
+    const grow = easeOutCubic(Math.min(1, p / 0.22));
+    for (let b = 0; b < tb.bolts.length; b++) {
+      const bolt = tb.bolts[b];
+      const maxIdx = Math.max(2, Math.ceil(bolt.main.length * grow));
+      const isGold = b % 3 === 1;
+      const col = isGold ? 'rgba(254, 240, 138, 0.95)' : 'rgba(196, 181, 253, 0.96)';
+      const sh = isGold ? '#F59E0B' : '#A78BFA';
+      drawTaperedBolt(ctx, bolt.main, maxIdx, lerp(3.4, 1.0, p), col, sh, fade);
+      if (grow > 0.52 && bolt.fork && bolt.fork.length > 1) {
+        const fMax = Math.max(2, Math.ceil(bolt.fork.length * clamp((grow - 0.45) / 0.55, 0, 1)));
+        drawTaperedBolt(ctx, bolt.fork, fMax, lerp(1.9, 0.55, p), col, sh, fade * 0.82);
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawInkCrescentVfx(ctx, ic) {
+    // Zone 3 (0.46 < absErr <= 0.76): Calligraphic Song-Ink Celadon Crescent Sword-Wave!
+    const p = clamp(ic.life / ic.maxLife, 0, 1);
+    const travel = easeOutCubic(p);
+    const fade = p < 0.14 ? p / 0.14 : Math.pow(1 - (p - 0.14) / 0.86, 1.35);
+    if (fade <= 0.01) return;
+
+    const dist = travel * 64;
+    const cx = ic.x + Math.sin(ic.angle) * dist;
+    const cy = ic.y - Math.cos(ic.angle) * dist;
+    const span = lerp(52, 102, travel);
+    const thickness = lerp(26, 10, p);
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(ic.angle);
+
+    // 1. Soft atmospheric teal-jade bloom behind the crescent
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const glowG = ctx.createRadialGradient(0, -6, 6, 0, -6, span * 0.95);
+    glowG.addColorStop(0, `rgba(94, 234, 212, ${0.34 * fade})`);
+    glowG.addColorStop(0.55, `rgba(20, 184, 166, ${0.14 * fade})`);
+    glowG.addColorStop(1, 'rgba(20, 184, 166, 0)');
+    ctx.scale(1, 0.55);
+    ctx.fillStyle = glowG;
+    ctx.beginPath();
+    ctx.arc(0, 0, span * 0.95, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Dark Song-ink wash cloud wake trailing behind the crescent
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = fade * 0.55;
+    ctx.fillStyle = '#042F2E';
+    ctx.beginPath();
+    ctx.moveTo(-span, 26);
+    ctx.quadraticCurveTo(0, -16, span, 26);
+    ctx.quadraticCurveTo(0, 14 + thickness * 1.15, -span, 26);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // 3. Luminous celadon-jade crescent sword-wave arc
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = fade;
+    const grad = ctx.createLinearGradient(-span, 0, span, 0);
+    grad.addColorStop(0, 'rgba(94, 234, 212, 0)');
+    grad.addColorStop(0.20, 'rgba(45, 212, 191, 0.88)');
+    grad.addColorStop(0.5, 'rgba(240, 253, 250, 1)');
+    grad.addColorStop(0.80, 'rgba(45, 212, 191, 0.88)');
+    grad.addColorStop(1, 'rgba(94, 234, 212, 0)');
+
+    ctx.fillStyle = grad;
+    ctx.shadowColor = '#2DD4BF';
+    ctx.shadowBlur = 24;
+    ctx.beginPath();
+    ctx.moveTo(-span, 18);
+    ctx.quadraticCurveTo(0, -30, span, 18);
+    ctx.quadraticCurveTo(0, -30 + thickness, -span, 18);
+    ctx.closePath();
+    ctx.fill();
+
+    // 4. Razor silver-white crescent crest + secondary trailing silk aura
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+    ctx.lineWidth = lerp(2.8, 0.9, p);
+    ctx.beginPath();
+    ctx.moveTo(-span * 0.88, 12);
+    ctx.quadraticCurveTo(0, -28, span * 0.88, 12);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(254, 240, 138, 0.62)';
+    ctx.lineWidth = 1.15;
+    ctx.beginPath();
+    ctx.moveTo(-span * 0.72, 20);
+    ctx.quadraticCurveTo(0, -10, span * 0.72, 20);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawMountainMistVfx(ctx, mw) {
+    // Zone 4 (absErr > 0.76): Billowing Mountain-Sea Cloud Swirls + Sweeping Wind-Gust Ribbons!
+    const p = clamp(mw.life / mw.maxLife, 0, 1);
+    const spread = easeOutCubic(p);
+    const fade = p < 0.14 ? p / 0.14 : Math.pow(1 - (p - 0.14) / 0.86, 1.25);
+    if (fade <= 0.01) return;
+
+    ctx.save();
+    ctx.translate(mw.x, mw.y);
+    ctx.globalCompositeOperation = 'lighter';
+
+    // 1. 5 billowing soft cold-azure & silver cloud-mist puffs parting horizontally!
+    for (const pf of mw.puffs) {
+      const px = pf.dx * spread;
+      const py = pf.dy * spread;
+      const r = lerp(pf.r0, pf.r1, spread);
+      const g = ctx.createRadialGradient(px, py, 2, px, py, r);
+      g.addColorStop(0, `rgba(224, 242, 254, ${0.42 * pf.a * fade})`);
+      g.addColorStop(0.48, `rgba(147, 197, 253, ${0.22 * pf.a * fade})`);
+      g.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.scale(1.45, 0.62);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 2. Twin tapered calligraphic wind-gust ribbons curling across the horizon clouds
+    const span = lerp(32, mw.maxRx, spread);
+    for (let k = 0; k < 2; k++) {
+      const sign = k === 0 ? -1 : 1;
+      const yOff = k === 0 ? -10 : 12;
+      const grad = ctx.createLinearGradient(-span, 0, span, 0);
+      grad.addColorStop(0, 'rgba(186, 230, 253, 0)');
+      grad.addColorStop(0.32, `rgba(186, 230, 253, ${0.72 * fade})`);
+      grad.addColorStop(0.55, `rgba(240, 249, 255, ${0.88 * fade})`);
+      grad.addColorStop(1, 'rgba(147, 197, 253, 0)');
+
+      ctx.strokeStyle = grad;
+      ctx.shadowColor = '#38BDF8';
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = lerp(2.8, 0.8, p);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-span, yOff + sign * 8);
+      ctx.bezierCurveTo(
+        -span * 0.35, yOff - sign * 24,
+        span * 0.35, yOff + sign * 22,
+        span, yOff - sign * 10
+      );
+      ctx.stroke();
+    }
+
     ctx.restore();
   }
 
@@ -1119,26 +1694,31 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     const cardX = (w - cardW) * 0.5;
     const cardY = botSafe - cardH - 6 + (1 - fade) * 18;
 
+    const zoneTheme = missKind === 'barrier'
+      ? { border: 'rgba(251, 191, 36, 0.68)', titleColor: '#FEF08A', title: '✨ 仅差毫厘 · 九霄金盾反震!' }
+      : missKind === 'thunder'
+        ? { border: 'rgba(196, 181, 253, 0.62)', titleColor: '#DDD6FE', title: '⚡ 剑劈雷海 · 紫金天雷暴裂!' }
+        : missKind === 'crescent'
+          ? { border: 'rgba(94, 234, 212, 0.55)', titleColor: '#99F6E4', title: '🌙 墨云斩月 · 青锋划破夜空' }
+          : { border: 'rgba(147, 197, 253, 0.48)', titleColor: '#BFDBFE', title: '🌊 剑落山海 · 惊起寒山云涛' };
+
     ctx.save();
     ctx.globalAlpha = fade;
     roundRectPath(ctx, cardX, cardY, cardW, cardH, 18);
     ctx.fillStyle = 'rgba(8, 13, 26, 0.84)';
     ctx.fill();
-    ctx.strokeStyle = missKind === 'barrier' ? 'rgba(251, 191, 36, 0.58)' : 'rgba(153, 246, 228, 0.42)';
+    ctx.strokeStyle = zoneTheme.border;
     ctx.lineWidth = 1.25;
     ctx.stroke();
 
     const sideTxt = missSide < 0 ? '偏左' : '偏右';
-    const title = missKind === 'barrier'
-      ? (missCun <= 1.8 ? '✨ 仅差毫厘 · 天穹结界反震!' : '⚡ 触动星纹结界 · 苍穹未开')
-      : '🌩️ 剑气斩偏 · 划破墨云';
     const sub = `第 ${attempts} 剑 · ${sideTxt} ${missCun.toFixed(1)} 寸 · 唯破天心一点方可开天门`;
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = '900 15.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillStyle = missKind === 'barrier' ? '#FEF08A' : '#CCFBF1';
-    ctx.fillText(title, w * 0.5, cardY + 24);
+    ctx.fillStyle = zoneTheme.titleColor;
+    ctx.fillText(zoneTheme.title, w * 0.5, cardY + 24);
 
     ctx.font = '600 11.5px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.fillStyle = '#94A3B8';
@@ -1347,121 +1927,51 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       ctx.restore();
 
       ctx.save();
+      const lockedOn = phase === 'aim' && Math.abs(aimNorm) <= HIT_THRESHOLD;
+      const resonance = phase === 'aim' ? clamp(1 - Math.abs(aimNorm) / 0.16, 0, 1) : 0;
+      const resBoost = Math.max(resonance, lockFlash * 0.85);
+
       ctx.globalCompositeOperation = 'lighter';
       for (const m of motes) {
-        if (m.y < 0.42) continue; // keep rising mist embers around mountain peak & sword!
+        if (m.y < 0.36) continue; // keep rising mist embers around mountain peak & cliff!
         const mx = m.x * w;
         const my = m.y * h;
         const tw = 0.4 + 0.6 * Math.sin(time * 3.0 + m.phase);
-        ctx.fillStyle = `rgba(153, 246, 228, ${0.24 * tw})`;
+        if (resBoost > 0.15) {
+          ctx.fillStyle = `rgba(254, 240, 138, ${(0.24 + resBoost * 0.42) * tw})`;
+        } else {
+          ctx.fillStyle = `rgba(153, 246, 228, ${0.24 * tw})`;
+        }
         ctx.beginPath();
-        ctx.arc(mx, my, m.r * 0.85, 0, Math.PI * 2);
+        ctx.arc(mx, my, m.r * (0.85 + resBoost * 0.45), 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
 
-      // 3. THE ONE SINGLE CELESTIAL STAR-POINT (天心一点)
-      const lockedOn = phase === 'aim' && Math.abs(aimNorm) <= HIT_THRESHOLD;
-      drawSingleStarPoint(ctx, layout.pointX, layout.pointY, lockedOn);
-
-      // 4. Miss Effects: Golden Bagua Celestial Barrier Ripple OR Cloud Gash + Offset Caliper
-      if (phase === 'miss') {
-        if (barrierRipple) drawCelestialBarrierRipple(ctx, barrierRipple);
-        if (cloudGash) {
-          const gp = clamp(cloudGash.life / cloudGash.maxLife, 0, 1);
-          const ga = Math.pow(1 - gp, 1.5);
-          ctx.save();
-          ctx.translate(cloudGash.x, cloudGash.y);
-          ctx.rotate(cloudGash.angle);
-          ctx.globalCompositeOperation = 'lighter';
-          ctx.strokeStyle = `rgba(153, 246, 228, ${0.85 * ga})`;
-          ctx.shadowColor = '#2DD4BF';
-          ctx.shadowBlur = 18;
-          ctx.lineWidth = lerp(5, 1.2, gp);
-          ctx.beginPath();
-          ctx.moveTo(0, -cloudGash.len * 0.5);
-          ctx.lineTo(0, cloudGash.len * 0.5);
-          ctx.stroke();
-          ctx.restore();
-        }
-
-        // Hairline precision ruler showing exact offset beside the solitary star-point
-        const missPose = sampleSwingPose(strikeNorm, layout);
-        const hitX = clamp(missPose.hitAtStarX, 22, w - 22);
-        ctx.save();
-        ctx.strokeStyle = 'rgba(254, 240, 138, 0.78)';
-        ctx.lineWidth = 1.2;
-        ctx.setLineDash([4, 3]);
-        ctx.beginPath();
-        ctx.moveTo(layout.pointX, layout.pointY);
-        ctx.lineTo(hitX, layout.pointY);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        ctx.strokeStyle = missKind === 'barrier' ? '#FEF08A' : '#99F6E4';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(hitX - 5, layout.pointY - 5);
-        ctx.lineTo(hitX + 5, layout.pointY + 5);
-        ctx.moveTo(hitX + 5, layout.pointY - 5);
-        ctx.lineTo(hitX - 5, layout.pointY + 5);
-        ctx.stroke();
-        ctx.restore();
+      // 2B. Atmospheric Cliff-Peak Spirit Aura during 天人感应 (no lines on person/sword!)
+      if (resBoost > 0.04) {
+        drawResonanceAtmosphere(ctx, layout, resBoost, lockedOn);
       }
 
-      // 5. Real CGI White-Robed Swordsman Holding & Swinging Fixed-Length Forged Steel Sword!
+      // 3. THE ONE SINGLE CELESTIAL STAR-POINT + 天人感应 · 剑心共鸣 (Astrolabe Ring + Sky Lightning)
+      drawSingleStarPoint(ctx, layout.pointX, layout.pointY, resBoost, lockedOn);
+
+      // 3B. Expanding Golden Resonance Ripple Rings triggered when blade crosses dead-center
+      for (const rr of resonanceRings) {
+        drawResonanceRing(ctx, rr);
+      }
+
+      // 4. 4-Zone Spatial Miss Impact VFX (zero dashed helper lines!)
+      if (phase === 'miss') {
+        if (barrierRipple) drawCelestialBarrierRipple(ctx, barrierRipple);
+        if (thunderBurst) drawThunderBurstVfx(ctx, thunderBurst);
+        if (inkCrescent) drawInkCrescentVfx(ctx, inkCrescent);
+        if (mistWave) drawMountainMistVfx(ctx, mistWave);
+      }
+
+      // 5. Real CGI White-Robed Swordsman Holding & Swinging Fixed-Length Forged Steel Sword (100% pure, ZERO helper lines!)
       if (phase === 'aim') {
-        const pose = sampleSwingPose(aimNorm, layout);
-
-        // 5A. Real feathered CGI swordsman + raised hands + flowing sleeves + rigid steel sword
         drawRealCgiSwordsman(ctx, aimNorm, layout, lockedOn);
-
-        // 5B. Ultra-delicate ethereal sword-tip mist ribbon conveying fast sweep without sharp lines
-        if (swingTrail.length >= 3) {
-          ctx.save();
-          ctx.globalCompositeOperation = 'lighter';
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
-          for (let i = 1; i < swingTrail.length; i++) {
-            if (Math.abs(swingTrail[i].norm - swingTrail[i - 1].norm) > 0.35) continue;
-            const p0 = sampleSwingPose(swingTrail[i - 1].norm, layout);
-            const p1 = sampleSwingPose(swingTrail[i].norm, layout);
-            const tFrac = i / (swingTrail.length - 1);
-            const a = swingTrail[i].alpha * tFrac * 0.34;
-            if (a < 0.015) continue;
-            ctx.strokeStyle = lockedOn
-              ? `rgba(254, 240, 138, ${a})`
-              : `rgba(204, 251, 241, ${a})`;
-            ctx.lineWidth = lerp(0.8, 2.8, tFrac);
-            ctx.beginPath();
-            ctx.moveTo(p0.tipX, p0.tipY);
-            ctx.lineTo(p1.tipX, p1.tipY);
-            ctx.stroke();
-          }
-          ctx.restore();
-        }
-
-        // 5C. Razor sword-intent sightline projecting directly from the REAL CGI sword tip!
-        ctx.save();
-        const rayG = ctx.createLinearGradient(pose.tipX, pose.tipY, pose.hitAtStarX, layout.pointY - 26);
-        if (lockedOn) {
-          rayG.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
-          rayG.addColorStop(0.65, 'rgba(254, 240, 138, 0.92)');
-          rayG.addColorStop(1, 'rgba(245, 158, 11, 0)');
-        } else {
-          rayG.addColorStop(0, 'rgba(153, 246, 228, 0.46)');
-          rayG.addColorStop(0.68, 'rgba(204, 251, 241, 0.20)');
-          rayG.addColorStop(1, 'rgba(204, 251, 241, 0)');
-        }
-        ctx.strokeStyle = rayG;
-        ctx.lineWidth = lockedOn ? 2.4 : 1.2;
-        ctx.setLineDash(lockedOn ? [] : [5, 5]);
-        ctx.beginPath();
-        ctx.moveTo(pose.tipX, pose.tipY);
-        ctx.lineTo(pose.hitAtStarX + Math.sin(pose.angle) * 26, layout.pointY - 26);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
 
         // Minimalist bottom tap hint resting cleanly over the dark mirror-sea
         if (attempts === 0) {
@@ -1473,7 +1983,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
           ctx.textAlign = 'center';
           ctx.shadowColor = 'rgba(0,0,0,0.85)';
           ctx.shadowBlur = 8;
-          ctx.fillText('剑锋掠过天心一点时 · 轻点屏幕出剑', w * 0.5, layout.botSafe - 12);
+          ctx.fillText('剑锋感应天心一点时 · 轻点屏幕出剑', w * 0.5, layout.botSafe - 12);
           ctx.restore();
         }
       } else if (phase === 'miss') {
@@ -1482,20 +1992,28 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       }
     }
 
-    // Shared Sword-Beam Slash & Burst Particles
+    // Shared Sword-Beam Slash & Burst Particles (only during active strike, never while aiming!)
     if (beamSlash && impactFrameT <= 0) {
       const p = clamp(beamSlash.life / beamSlash.maxLife, 0, 1);
-      const a = Math.pow(1 - p, 1.7);
-      const bw = beamSlash.epic ? lerp(46, 8, easeOutCubic(p)) : lerp(16, 2, p);
+      const a = Math.pow(1 - p, 1.75);
+      const bw = beamSlash.epic ? lerp(46, 8, easeOutCubic(p)) : lerp(15, 2, p);
+      const beamPalette = beamSlash.epic
+        ? { outer: `rgba(254, 240, 138, ${0.72 * a})`, shadow: '#F59E0B' }
+        : missKind === 'barrier'
+          ? { outer: `rgba(254, 240, 138, ${0.68 * a})`, shadow: '#F59E0B' }
+          : missKind === 'thunder'
+            ? { outer: `rgba(196, 181, 253, ${0.72 * a})`, shadow: '#8B5CF6' }
+            : missKind === 'crescent'
+              ? { outer: `rgba(94, 234, 212, ${0.68 * a})`, shadow: '#14B8A6' }
+              : { outer: `rgba(147, 197, 253, ${0.58 * a})`, shadow: '#38BDF8' };
+
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.lineCap = 'round';
-      ctx.strokeStyle = beamSlash.epic
-        ? `rgba(254, 240, 138, ${0.72 * a})`
-        : (missKind === 'barrier' ? `rgba(254, 240, 138, ${0.64 * a})` : `rgba(153, 246, 228, ${0.64 * a})`);
+      ctx.strokeStyle = beamPalette.outer;
       ctx.lineWidth = bw;
-      ctx.shadowColor = beamSlash.epic ? '#F59E0B' : '#2DD4BF';
-      ctx.shadowBlur = beamSlash.epic ? 30 : 16;
+      ctx.shadowColor = beamPalette.shadow;
+      ctx.shadowBlur = beamSlash.epic ? 30 : 18;
       ctx.beginPath();
       ctx.moveTo(beamSlash.x0, beamSlash.y0);
       ctx.lineTo(beamSlash.x1, beamSlash.y1);
@@ -1602,6 +2120,17 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         swingPhase = Math.asin(c);
         aimNorm = c;
       },
+      _testFreezeAim: (freeze, norm) => {
+        testFreezeAim = !!freeze;
+        if (typeof norm === 'number') {
+          const c = clamp(norm, -0.999, 0.999);
+          swingPhase = Math.asin(c);
+          aimNorm = c;
+          if (Math.abs(c) <= HIT_THRESHOLD) {
+            lockFlash = 1.0;
+          }
+        }
+      },
       _testStrike: () => {
         const l = computeLayout(window.innerWidth, window.innerHeight, { top: 44, bottom: window.innerHeight - 12 });
         triggerStrike(l);
@@ -1621,7 +2150,10 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
           feedVideo.currentTime = clamp(sec, 0, 9.8);
         }
       },
-      _testReset: (resetAttempts = true) => resetToAim({ resetAttempts, playDraw: false }),
+      _testReset: (resetAttempts = true) => {
+        testFreezeAim = false;
+        resetToAim({ resetAttempts, playDraw: false });
+      },
       _testToggleCleanView: (val) => { cleanView = typeof val === 'boolean' ? val : !cleanView; },
     };
   }
