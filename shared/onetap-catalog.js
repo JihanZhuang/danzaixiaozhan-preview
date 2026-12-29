@@ -1,7 +1,17 @@
 export const ONETAP_CATALOG = [
   {
+    id: 'onetap-15-fruit-knife',
+    tag: 'NEW · 单指爆汁上头',
+    title: '爆汁见缝插刀：10种水果轮盘',
+    short: '爆汁插刀',
+    icon: '🍉',
+    hashtag: '#爆汁见缝插刀 #强迫症解压 #你能插进多少刀',
+    desc: '极简原木台面 × 10 款多汁水果与甜品轮盘（西瓜/甜橙/猕猴桃/甜甜圈/金菠萝王/红心火龙果/草莓蛋糕王）！单指轻点射刀，递增音阶反馈，最后一刀咔嚓炸裂爆汁，后期变速急刹反转越来越上头！',
+    path: 'games/onetap-15-fruit-knife/index.html',
+  },
+  {
     id: 'laser-corridor-pose',
-    tag: 'NEW · 无字极简20关',
+    tag: 'HOT · 无字极简20关',
     title: '绝境激光廊：随机摆姿躲红线',
     short: '绝境激光廊',
     icon: '🔴',
