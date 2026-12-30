@@ -328,7 +328,58 @@ function createAudioBank() {
     } catch (_) {}
   }
 
-  return { preload, prefetchSfxRaw, preloadOpenAudio, unlock, play, stopOpenAudio };
+  function playWallCarve() {
+    if (!unlocked) return;
+    play('sword_slash', 0.62, 1.06);
+    play('gate_clang', 0.42, 0.82);
+    const ac = ensureCtx();
+    if (!ac) return;
+    try {
+      const now = ac.currentTime;
+      // 1. Massive low-end granite impact boom ("一剑劈石震岳")
+      const subOsc = ac.createOscillator();
+      const subGain = ac.createGain();
+      subOsc.type = 'triangle';
+      subOsc.frequency.setValueAtTime(118, now);
+      subOsc.frequency.exponentialRampToValueAtTime(34, now + 0.34);
+      subGain.gain.setValueAtTime(0.001, now);
+      subGain.gain.linearRampToValueAtTime(0.42, now + 0.014);
+      subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+      subOsc.connect(subGain);
+      subGain.connect(ac.destination);
+      subOsc.start(now);
+      subOsc.stop(now + 0.45);
+
+      // 2. Bandpass-filtered rocky shatter crunch + tumbling stone gravel scatter
+      const dur = 0.56;
+      const sampleCount = Math.floor(ac.sampleRate * dur);
+      const nBuf = ac.createBuffer(1, sampleCount, ac.sampleRate);
+      const ch = nBuf.getChannelData(0);
+      for (let i = 0; i < sampleCount; i++) {
+        const t = i / sampleCount;
+        // Main cleave burst + staggered falling gravel clicks
+        const burst = t < 0.24 ? Math.pow(1 - t / 0.24, 1.6) : 0;
+        const grit = t > 0.16 && Math.random() < 0.045 ? (0.45 * (1 - t)) : 0;
+        ch[i] = (Math.random() * 2 - 1) * (burst * 0.92 + grit);
+      }
+      const nSrc = ac.createBufferSource();
+      nSrc.buffer = nBuf;
+      const bp = ac.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(760, now);
+      bp.frequency.exponentialRampToValueAtTime(240, now + dur);
+      bp.Q.value = 1.15;
+      const nGain = ac.createGain();
+      nGain.gain.setValueAtTime(0.36, now);
+      nGain.gain.exponentialRampToValueAtTime(0.01, now + dur);
+      nSrc.connect(bp);
+      bp.connect(nGain);
+      nGain.connect(ac.destination);
+      nSrc.start(now);
+    } catch (_) {}
+  }
+
+  return { preload, prefetchSfxRaw, preloadOpenAudio, unlock, play, playWallCarve, stopOpenAudio };
 }
 
 function loadStats() {
@@ -421,7 +472,11 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     };
     // Stagger 4 RGBA VFX ImageBitmap decodes cleanly so weak phones never hit a multi-image CPU burst!
     imgs.vfxResonance = loadDecodedImage('./assets/vfx_resonance.webp', onOneDone, true);
-    imgs.skyFinale = loadDecodedImage('./assets/sky_word_throne.webp', onOneDone, false);
+    imgs.skyFinale = loadDecodedImage('./assets/sword_wall_monolith.webp', () => {
+      skyWordCacheKey = '';
+      canvasWasNonEmpty = true;
+      onOneDone();
+    }, false);
     setTimeout(() => {
       if (!destroyed) imgs.vfxBarrier = loadDecodedImage('./assets/vfx_barrier.webp', onOneDone, true);
     }, 90);
@@ -633,9 +688,9 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
   let outcomeRects = null;
   let galleryRects = null;
 
-  // Finale Sky-Word Calligraphy Inscription ("天门敕字 · 剑刻苍穹") state & cached Retina sprite
+  // Finale Sword-Qi Great Wall Carving ("剑气长壁 · 城头刻字") state & cached 3D recessed stone sprite
   let skyWord = '';
-  let skyWordStyleId = 'gold';
+  let skyWordStyleId = 'ember';
   let skyWordFontId = 'xingkai';
   let skyWordSprite = null;
   let skyWordCacheKey = '';
@@ -651,9 +706,10 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       skyWordCacheKey = '';
       return null;
     }
-    const key = `${skyWord}|${skyWordStyleId}|${skyWordFontId}|${isCalligraphyFontReady(skyWordFontId) ? 1 : 0}`;
+    const wallReady = imgs.skyFinale && imgs.skyFinale.complete && (imgs.skyFinale.naturalWidth || imgs.skyFinale.width) ? 1 : 0;
+    const key = `${skyWord}|${skyWordStyleId}|${skyWordFontId}|${isCalligraphyFontReady(skyWordFontId) ? 1 : 0}|${wallReady}`;
     if (skyWordSprite && skyWordCacheKey === key) return skyWordSprite;
-    skyWordSprite = bakeSkyWordSprite(skyWord, skyWordStyleId, skyWordFontId);
+    skyWordSprite = bakeSkyWordSprite(skyWord, skyWordStyleId, skyWordFontId, imgs.skyFinale);
     skyWordCacheKey = key;
     return skyWordSprite;
   }
@@ -664,11 +720,11 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     const cardTop = outcomeRects && outcomeRects.cardRect ? outcomeRects.cardRect.y : null;
     const sc = getSkySanctuaryRect(l.w, l.h, l.topSafe, cleanView ? null : cardTop);
     const st = getSkyStyleMeta(skyWordStyleId);
-    spawnParticles(sc.cx, sc.cy, 28, {
-      minSpd: 90, maxSpd: 360, minR: 1.5, maxR: 3.6,
-      minLife: 0.45, maxLife: 1.08, gravity: 24, drag: 0.942,
+    spawnParticles(sc.cx, sc.cy, 32, {
+      minSpd: 105, maxSpd: 400, minR: 1.4, maxR: 3.4,
+      minLife: 0.42, maxLife: 1.05, gravity: 185, drag: 0.945,
       colors: st.sparkColors,
-      streak: true, jitter: 22,
+      streak: true, jitter: 32,
     });
   }
 
@@ -684,10 +740,9 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       ensureSkyWordSprite();
       if (withFx) {
         skyWordEngraveT = 0;
-        shakeAmp = Math.max(shakeAmp, 5.5);
+        shakeAmp = Math.max(shakeAmp, 9.5);
         spawnSkyWordSparks(layout);
-        audio.play('sword_slash', 0.54, 1.14);
-        audio.play('gate_clang', 0.36, 1.38);
+        audio.playWallCarve();
       } else {
         skyWordEngraveT = 1.0;
       }
@@ -717,6 +772,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       onRandom: (cur) => pickRandomSkyWord(cur),
       onClear: () => setSkyWord('', { withFx: false }),
       onClose: () => { canvasWasNonEmpty = true; },
+      getWallImage: () => imgs.skyFinale,
     });
 
   const onVidEnded = () => {
@@ -724,7 +780,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     const curSrc = vidEl ? (vidEl.getAttribute('src') || '') : '';
     if (!isFeed && phase === 'open' && curSrc.includes('heaven_open.mp4')) {
       openVideoEnded = true;
-      setDomBg('./assets/sky_word_throne.webp');
+      setDomBg('./assets/sword_wall_monolith.webp');
       setDomVidOpacity(0);
     }
   };
@@ -1282,10 +1338,10 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       }
     } else {
       lightningFlash = 0;
-      // Swap hidden underlying bg image cleanly to the 10,000-Swords Sanctuary once video starts!
+      // Swap hidden underlying bg image cleanly to the Sword Qi Great Wall monolith once video starts!
       if (!openBgSwapped && phaseT > 1.4) {
         openBgSwapped = true;
-        setDomBg('./assets/sky_word_throne.webp');
+        setDomBg('./assets/sword_wall_monolith.webp');
       }
     }
 
@@ -1294,7 +1350,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
 
     if (phase === 'open') {
       // Keep phaseT synced with real video clock during active playback so slow-network buffering
-      // never reveals the sanctuary & calligraphy before the golden eclipse climax arrives!
+      // never reveals the wall & calligraphy before the golden eclipse climax arrives!
       if (!openVideoEnded && vidEl && openVideoStarted && !vidEl.paused && vidEl.readyState >= 2) {
         const curSrc = vidEl.getAttribute('src') || '';
         if (curSrc.includes('heaven_open.mp4') && vidEl.currentTime > 0.25 && phaseT > vidEl.currentTime + 0.35) {
@@ -1313,9 +1369,9 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         openEclipseShook = true;
         shakeAmp = Math.max(shakeAmp, 6);
       }
-      // Seamless celestial golden-veil crossfade from eclipse video into 4K Ten-Thousand-Swords Sanctuary!
+      // Seamless golden-veil crossfade from eclipse climax onto the 100-story Sword Qi Great Wall!
       if (phaseT >= 17.92) {
-        setDomBg('./assets/sky_word_throne.webp');
+        setDomBg('./assets/sword_wall_monolith.webp');
         if (!openThroneFlashed) {
           openThroneFlashed = true;
           flashAlpha = Math.max(flashAlpha, 0.56);
@@ -1334,10 +1390,10 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
           }
           ensureCalligraphyFont(skyWordFontId);
           ensureSkyWordSprite();
-          shakeAmp = Math.max(shakeAmp, 5.5);
+          shakeAmp = Math.max(shakeAmp, 9.5);
           if (skyWord) spawnSkyWordSparks(layout);
-          audio.play('sword_slash', 0.46, 1.12);
-        } else if (skyWordEngraveT < 1.2) {
+          audio.playWallCarve();
+        } else if (skyWordEngraveT < 1.35) {
           skyWordEngraveT += step;
         }
       }
@@ -2252,7 +2308,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
           vidEl.currentTime = clamp(sec, 0, OPEN_VIDEO_DURATION - 0.05);
           openVideoStarted = true;
           openVideoEnded = sec >= OPEN_VIDEO_DURATION - 0.08;
-          setDomBg(sec > 1.2 ? './assets/sky_word_throne.webp' : './assets/sky_idle.webp');
+          setDomBg(sec > 1.2 ? './assets/sword_wall_monolith.webp' : './assets/sky_idle.webp');
           setDomVidOpacity(sec >= 18.2 || openVideoEnded ? 0 : 1);
         }
         phaseT = sec;
@@ -2306,10 +2362,10 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         setSkyWord(ch, { withFx, styleId, fontId });
       },
       _testSetSkyStyle: (styleId, withFx = true) => {
-        setSkyWord(skyWord || '赢', { withFx, styleId });
+        setSkyWord(skyWord || '猛', { withFx, styleId });
       },
       _testSetSkyFont: (fontId, withFx = true) => {
-        setSkyWord(skyWord || '赢', { withFx, fontId });
+        setSkyWord(skyWord || '猛', { withFx, fontId });
       },
       _testRandomSkyWord: () => {
         setSkyWord(pickRandomSkyWord(skyWord), { withFx: true });
