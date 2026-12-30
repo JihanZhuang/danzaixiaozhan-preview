@@ -552,8 +552,8 @@ export function drawBlessingOutcome(ctx, layout, state) {
   ctx.font = '600 10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
   ctx.fillStyle = 'rgba(203, 213, 225, 0.78)';
   const footerLine = posterMode
-    ? `✨ 个人战绩：${bestTxt} · 已集天门签 ${unlockedCount}/${totalCount} · 截图晒出天门留字`
-    : `🏷️ ${blessing.tag}  ·  ${bestTxt}  ·  轻点星穹可净屏赏字`;
+    ? `✨ 个人战绩：${bestTxt} · 已集天门签 ${unlockedCount}/${totalCount} · 截图晒出画卷留字`
+    : `🏷️ ${blessing.tag}  ·  ${bestTxt}  ·  轻点画卷可收起签卡`;
   ctx.fillText(footerLine, textLeft, divY + 38);
 
   // 6. Bottom Action Row OR Clean Screenshot Footer
@@ -561,7 +561,7 @@ export function drawBlessingOutcome(ctx, layout, state) {
     const tipY = cardY + cardH + 17;
     ctx.textAlign = 'center';
     ctx.font = '700 11.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillStyle = 'rgba(254, 240, 138, 0.85)';
+    ctx.fillStyle = 'rgba(20, 24, 30, 0.78)';
     ctx.fillText('📸 已进入晒签截图态 · 手机截屏即可分享 · 轻点任意处返回', w * 0.5, tipY);
     ctx.restore();
     return { galleryBtn: null, shareBtn: null, retryBtn: null, cardRect: { x: cardX, y: cardY, w: cardW, h: cardH } };
@@ -613,6 +613,76 @@ export function drawBlessingOutcome(ctx, layout, state) {
     retryBtn,
     cardRect: { x: cardX, y: cardY, w: cardW, h: cardH },
   };
+}
+
+/**
+ * Draws a sleek single-line collapsed fortune ribbon (~34px tall) right above the compact bottom dock,
+ * keeping 85%+ of the vertical screen unobstructed for the ink-wash cloud scroll & colossal calligraphy!
+ * Tapping anywhere on the ribbon expands the full detailed blessing card & gallery.
+ */
+export function drawCollapsedFortuneRibbon(ctx, layout, state) {
+  const { w, botSafe } = layout;
+  const { blessing, isNew, unlockedCount, totalCount, fade } = state;
+  if (!blessing || fade <= 0.01) return null;
+
+  const meta = TIER_META[blessing.tier] || TIER_META.common;
+  const ribW = Math.min(w - 22, 356);
+  const ribH = 34;
+  const ribX = Math.round((w - ribW) * 0.5);
+  const ribY = Math.round(botSafe - 38 - 4 - 8 - ribH);
+
+  ctx.save();
+  ctx.globalAlpha = fade;
+
+  roundRectPath(ctx, ribX, ribY, ribW, ribH, 999);
+  ctx.fillStyle = 'rgba(15, 18, 24, 0.78)';
+  ctx.fill();
+  ctx.strokeStyle = meta.borderOuter;
+  ctx.lineWidth = 1.05;
+  ctx.stroke();
+
+  const midY = ribY + ribH * 0.5 + 0.5;
+  // Left rarity tag pill
+  const tierTxt = blessing.tier === 'hidden' ? '👑 隐藏' : (blessing.tier === 'collector' ? '✦ 珍藏' : (blessing.tier === 'epic' ? '◈ 典藏' : '◇ 吉签'));
+  ctx.font = '800 10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+  const tagW = Math.round(ctx.measureText(tierTxt).width + 14);
+  const tagX = ribX + 7;
+  roundRectPath(ctx, tagX, ribY + 6, tagW, ribH - 12, 999);
+  ctx.fillStyle = meta.badgeBg;
+  ctx.fill();
+  ctx.strokeStyle = meta.badgeBorder;
+  ctx.lineWidth = 0.85;
+  ctx.stroke();
+
+  ctx.fillStyle = meta.badgeText;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(tierTxt, tagX + tagW * 0.5, midY);
+
+  // Blessing title
+  const titleX = tagX + tagW + 8;
+  ctx.textAlign = 'left';
+  ctx.font = '800 12.5px "Songti SC", "STSong", "PingFang SC", serif';
+  ctx.fillStyle = meta.titleColor;
+  ctx.fillText(blessing.title, titleX, midY);
+
+  if (isNew) {
+    const tw = ctx.measureText(blessing.title).width;
+    const dotX = Math.min(ribX + ribW - 86, titleX + tw + 7);
+    ctx.fillStyle = '#F43F5E';
+    ctx.beginPath();
+    ctx.arc(dotX, midY - 0.5, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Right expand affordance
+  ctx.textAlign = 'right';
+  ctx.font = '700 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.fillStyle = 'rgba(232, 224, 206, 0.88)';
+  ctx.fillText(`签文 ${unlockedCount}/${totalCount} ▴`, ribX + ribW - 12, midY);
+
+  ctx.restore();
+  return { ribbonRect: { x: ribX, y: ribY, w: ribW, h: ribH } };
 }
 
 /**
