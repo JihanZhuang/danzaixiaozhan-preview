@@ -12,7 +12,7 @@ import {
   bakeSkyWordSprite,
   drawSkyWordLayer,
   createSkyWordModal,
-} from './sky-word.js';
+} from './sky-word.js?v=20261230n';
 
 const STORAGE_KEY = 'onetap_heaven_gate_v2';
 
