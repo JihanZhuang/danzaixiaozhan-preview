@@ -1,4 +1,16 @@
 import { drawPillButton, roundRectPath, hitRect } from '../../shared/canvas-ui.js';
+import {
+  BLESSINGS,
+  loadCollection,
+  saveCollection,
+  getBlessingById,
+  computeBeatPercent,
+  formatSerial,
+  drawBlessing,
+  drawBlessingOutcome,
+  drawBlessingGalleryModal,
+  hitTestGalleryModal,
+} from './blessings.js';
 
 const STORAGE_KEY = 'onetap_heaven_gate_v2';
 
@@ -558,6 +570,10 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
   let inkCrescent = null;
   let mistWave = null;
   let cleanView = false;
+  let posterMode = false;
+  let galleryOpen = false;
+  const collection = loadCollection();
+  let activeOutcome = null;
   let openVideoEnded = false;
   let openVideoStarted = false;
   let openShatterShook = false;
@@ -579,6 +595,8 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
   // Interactive UI rects
   let retryBtnRect = null;
   let cleanBtnRect = null;
+  let outcomeRects = null;
+  let galleryRects = null;
 
   const onVidEnded = () => {
     if (!isFeed && phase === 'open') {
@@ -629,6 +647,10 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     phaseT = 0;
     impactFrameT = 0;
     cleanView = false;
+    posterMode = false;
+    galleryOpen = false;
+    outcomeRects = null;
+    galleryRects = null;
     barrierRipple = null;
     thunderBurst = null;
     inkCrescent = null;
@@ -796,6 +818,8 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       impactFrameT = 0.14;
       openStreak += 1;
       cleanView = false;
+      posterMode = false;
+      galleryOpen = false;
       openVideoEnded = false;
       openVideoStarted = false;
       openShatterShook = false;
@@ -811,6 +835,14 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       if (stats.bestAttempts === null || attempts < stats.bestAttempts) stats.bestAttempts = attempts;
       if (stats.bestCun === null || missCun < stats.bestCun) stats.bestCun = missCun;
       saveStats(stats);
+
+      // Draw a tiered collectible Heaven-Gate blessing (with skill & Easter-egg hidden triggers!)
+      activeOutcome = drawBlessing({
+        attempts,
+        missCun,
+        totalOpens: stats.totalOpens,
+        collection,
+      });
 
       ensureOpenVideoAttached();
       if (vidEl) {
@@ -968,10 +1000,60 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     }
 
     if (phase === 'open') {
+      if (galleryOpen) {
+        const res = hitTestGalleryModal(pt, galleryRects);
+        if (res.action === 'select' && res.blessing) {
+          activeOutcome = {
+            blessing: res.blessing,
+            isNew: false,
+            serial: formatSerial(Math.max(1, collection.drawCount), res.blessing),
+            beatPct: computeBeatPercent(attempts, missCun),
+          };
+          galleryOpen = false;
+          canvasWasNonEmpty = true;
+          audio.play('sword_draw', 0.35, 1.35);
+          return;
+        }
+        if (res.action === 'close') {
+          galleryOpen = false;
+          canvasWasNonEmpty = true;
+          return;
+        }
+        return;
+      }
+      if (posterMode) {
+        posterMode = false;
+        canvasWasNonEmpty = true;
+        return;
+      }
       if (cleanView) {
         cleanView = false;
         canvasWasNonEmpty = true;
         return;
+      }
+      if (outcomeRects) {
+        if (outcomeRects.galleryBtn && hitRect(pt, outcomeRects.galleryBtn)) {
+          galleryOpen = true;
+          canvasWasNonEmpty = true;
+          audio.play('sword_draw', 0.32, 1.25);
+          return;
+        }
+        if (outcomeRects.shareBtn && hitRect(pt, outcomeRects.shareBtn)) {
+          posterMode = true;
+          canvasWasNonEmpty = true;
+          audio.play('sword_draw', 0.38, 1.48);
+          return;
+        }
+        if (outcomeRects.retryBtn && hitRect(pt, outcomeRects.retryBtn)) {
+          resetToAim({ resetAttempts: true, playDraw: true });
+          return;
+        }
+        // Tapping the cosmic black hole sky above the card toggles pure scenery mode!
+        if (outcomeRects.cardRect && pt.y < outcomeRects.cardRect.y - 10) {
+          cleanView = true;
+          canvasWasNonEmpty = true;
+          return;
+        }
       }
       if (cleanBtnRect && hitRect(pt, cleanBtnRect)) {
         cleanView = true;
@@ -1493,76 +1575,50 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     if (isFeed || cleanView) {
       retryBtnRect = null;
       cleanBtnRect = null;
+      outcomeRects = null;
+      galleryRects = null;
       return false;
     }
     const revealAt = 18.2;
-    const fade = easeOutCubic(clamp((phaseT - revealAt) / 0.75, 0, 1));
+    const fade = easeOutCubic(clamp((phaseT - revealAt) / 0.72, 0, 1));
     if (fade <= 0.01) {
       retryBtnRect = null;
       cleanBtnRect = null;
+      outcomeRects = null;
+      galleryRects = null;
       return false;
     }
 
-    const { w, botSafe } = layout;
-    const cardW = Math.min(w - 24, 348);
-    const cardH = 118;
-    const cardX = (w - cardW) * 0.5;
-    const cardY = botSafe - cardH - 6 + (1 - fade) * 20;
+    if (!activeOutcome) {
+      activeOutcome = drawBlessing({
+        attempts: Math.max(1, attempts),
+        missCun,
+        totalOpens: Math.max(1, stats.totalOpens),
+        collection,
+      });
+    }
 
-    ctx.save();
-    ctx.globalAlpha = fade;
-    roundRectPath(ctx, cardX, cardY, cardW, cardH, 18);
-    ctx.fillStyle = 'rgba(7, 13, 28, 0.80)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
-    ctx.lineWidth = 1.35;
-    ctx.stroke();
-
-    const rankTitle = attempts === 1
-      ? '👑 一剑封神 · 三重天门洞开!'
-      : attempts <= 3
-        ? '⚡ 剑仙降世 · 一剑开天门!'
-        : attempts <= 8
-          ? '✨ 破境开天 · 直抵太虚星穹!'
-          : '🔥 百折成剑 · 终开天门!';
-
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = '900 16.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillStyle = '#FEF08A';
-    ctx.fillText(rankTitle, w * 0.5, cardY + 24);
-
-    const bestTxt = stats.bestAttempts !== null ? `最快 ${stats.bestAttempts} 剑` : `第 ${attempts} 剑`;
-    ctx.font = '700 12px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillStyle = '#FDE68A';
-    ctx.fillText(`第 ${attempts} 剑成道  ·  偏离 ${missCun.toFixed(1)} 寸  ·  ${bestTxt}`, w * 0.5, cardY + 47);
-
-    const gap = 10;
-    const totalW = cardW - 28;
-    const cleanW = Math.round(totalW * 0.42);
-    const retryW = totalW - cleanW - gap;
-    const btnY = cardY + 66;
-    const btnH = 39;
-
-    cleanBtnRect = { x: cardX + 14, y: btnY, w: cleanW, h: btnH };
-    retryBtnRect = { x: cardX + 14 + cleanW + gap, y: btnY, w: retryW, h: btnH };
-
-    drawPillButton(ctx, cleanBtnRect, '🖼️ 净屏赏景', {
-      bg: 'rgba(255, 251, 235, 0.14)',
-      bgBottom: 'rgba(255, 251, 235, 0.08)',
-      text: '#FEF3C7',
-      border: 'rgba(253, 224, 71, 0.55)',
-      fontSize: 13.5,
+    outcomeRects = drawBlessingOutcome(ctx, layout, {
+      blessing: activeOutcome.blessing,
+      isNew: activeOutcome.isNew,
+      serial: activeOutcome.serial,
+      beatPct: activeOutcome.beatPct,
+      attempts: Math.max(1, attempts),
+      missCun,
+      bestAttempts: stats.bestAttempts,
+      unlockedCount: collection.unlocked.length,
+      totalCount: BLESSINGS.length,
+      fade,
+      time,
+      posterMode,
     });
-    drawPillButton(ctx, retryBtnRect, '⚔️ 再斩天门', {
-      bg: '#D97706',
-      bgBottom: '#92400E',
-      text: '#FFFBEB',
-      border: 'rgba(254, 240, 138, 0.92)',
-      fontSize: 14.5,
-      shimmer: time,
-    });
-    ctx.restore();
+    retryBtnRect = outcomeRects ? outcomeRects.retryBtn : null;
+
+    if (galleryOpen) {
+      galleryRects = drawBlessingGalleryModal(ctx, layout, collection, activeOutcome.blessing.id);
+    } else {
+      galleryRects = null;
+    }
     return true;
   }
 
@@ -1570,6 +1626,8 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     const layout = computeLayout(w, h, safe, opts);
     retryBtnRect = null;
     cleanBtnRect = null;
+    outcomeRects = null;
+    galleryRects = null;
 
     // =========================================================
     // FEED MODE: Hardware Native <video> behind Transparent Canvas!
@@ -1589,7 +1647,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     if (phase === 'open') {
       const bannerP = (phaseT - 1.65) / 2.65;
       const hasBanner = bannerP > 0 && bannerP < 1;
-      const hasPlaque = !cleanView && phaseT >= 18.2;
+      const hasPlaque = (!cleanView && phaseT >= 18.2) || galleryOpen;
       const hasFx = impactFrameT > 0 || !!beamSlash || particles.length > 0 || flashAlpha > 0.01;
 
       // During pure video playback (4.3s..18.2s or cleanView), skip redrawing canvas completely (0.00ms/frame!)
@@ -1829,6 +1887,12 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
           missKind,
           missCun,
           cleanView,
+          posterMode,
+          galleryOpen,
+          blessingId: activeOutcome ? activeOutcome.blessing.id : null,
+          blessingTier: activeOutcome ? activeOutcome.blessing.tier : null,
+          unlockedCount: collection.unlocked.length,
+          totalBlessings: BLESSINGS.length,
           swingOmega: getSwingOmega(),
           hitThreshold: HIT_THRESHOLD,
           openVideoReady: vidEl && !isFeed ? vidEl.readyState : -1,
@@ -1884,6 +1948,33 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       },
       _testToggleCleanView: (val) => {
         cleanView = typeof val === 'boolean' ? val : !cleanView;
+        canvasWasNonEmpty = true;
+      },
+      _testPickBlessing: (id, isNew = true, fakeAttempts = null) => {
+        const b = getBlessingById(id);
+        if (typeof fakeAttempts === 'number') attempts = fakeAttempts;
+        if (!collection.unlocked.includes(b.id)) {
+          collection.unlocked.push(b.id);
+          saveCollection(collection);
+        }
+        activeOutcome = {
+          blessing: b,
+          isNew: !!isNew,
+          serial: formatSerial(Math.max(1, collection.drawCount + 1), b),
+          beatPct: computeBeatPercent(Math.max(1, attempts), missCun),
+        };
+        canvasWasNonEmpty = true;
+      },
+      _testSetPosterMode: (val) => {
+        posterMode = !!val;
+        galleryOpen = false;
+        cleanView = false;
+        canvasWasNonEmpty = true;
+      },
+      _testSetGalleryOpen: (val) => {
+        galleryOpen = !!val;
+        posterMode = false;
+        cleanView = false;
         canvasWasNonEmpty = true;
       },
     };
