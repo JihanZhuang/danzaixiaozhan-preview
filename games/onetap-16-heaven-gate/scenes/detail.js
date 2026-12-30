@@ -1,4 +1,4 @@
-import { createHeavenGateCore } from '../game-core.js?v=20261230r';
+import { createHeavenGateCore } from '../game-core.js?v=20261230s';
 
 export function createDetail(progress, bridge) {
   const core = createHeavenGateCore({ isFeed: false });
