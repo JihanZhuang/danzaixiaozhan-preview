@@ -552,8 +552,8 @@ export function drawBlessingOutcome(ctx, layout, state) {
   ctx.font = '600 10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
   ctx.fillStyle = 'rgba(203, 213, 225, 0.78)';
   const footerLine = posterMode
-    ? `✨ 个人战绩：${bestTxt} · 已集天门签 ${unlockedCount}/${totalCount} · 截图晒出你的天门签`
-    : `🏷️ ${blessing.tag}  ·  ${bestTxt}  ·  轻点上方星穹可净屏赏景`;
+    ? `✨ 个人战绩：${bestTxt} · 已集天门签 ${unlockedCount}/${totalCount} · 截图晒出天门留字`
+    : `🏷️ ${blessing.tag}  ·  ${bestTxt}  ·  轻点星穹可净屏赏字`;
   ctx.fillText(footerLine, textLeft, divY + 38);
 
   // 6. Bottom Action Row OR Clean Screenshot Footer

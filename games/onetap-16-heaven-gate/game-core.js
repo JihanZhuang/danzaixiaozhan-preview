@@ -11,6 +11,18 @@ import {
   drawBlessingGalleryModal,
   hitTestGalleryModal,
 } from './blessings.js';
+import {
+  ensureCalligraphyFont,
+  isCalligraphyFontReady,
+  onCalligraphyFontReady,
+  extractSingleChar,
+  pickRandomSkyWord,
+  pickDefaultWordForBlessing,
+  getFinaleEclipseRect,
+  bakeSkyWordSprite,
+  drawSkyWordLayer,
+  createSkyWordModal,
+} from './sky-word.js';
 
 const STORAGE_KEY = 'onetap_heaven_gate_v2';
 
@@ -440,6 +452,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     stage2Started = true;
     ensureOpenVideoAttached();
     audio.preloadOpenAudio();
+    ensureCalligraphyFont();
   }
 
   // Configure DOM stage & kick off Stage 0 immediately!
@@ -598,6 +611,78 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
   let outcomeRects = null;
   let galleryRects = null;
 
+  // Finale Sky-Word Calligraphy Inscription ("天门留一字") state & cached Retina sprite
+  let skyWord = '';
+  let skyWordSprite = null;
+  let skyWordCacheKey = '';
+  let skyWordEngraveT = 1.0;
+  let skyWordRevealed = false;
+  let skyWordRects = null;
+  let lastDrawLayout = null;
+
+  function ensureSkyWordSprite() {
+    if (!skyWord) {
+      skyWordSprite = null;
+      skyWordCacheKey = '';
+      return null;
+    }
+    const key = `${skyWord}|${isCalligraphyFontReady() ? 1 : 0}`;
+    if (skyWordSprite && skyWordCacheKey === key) return skyWordSprite;
+    skyWordSprite = bakeSkyWordSprite(skyWord, isCalligraphyFontReady());
+    skyWordCacheKey = key;
+    return skyWordSprite;
+  }
+
+  function spawnSkyWordSparks(layoutRef) {
+    const l = layoutRef || lastDrawLayout;
+    if (!l) return;
+    const ec = getFinaleEclipseRect(l.w, l.h);
+    spawnParticles(ec.cx, ec.cy, 20, {
+      minSpd: 65, maxSpd: 250, minR: 1.4, maxR: 3.2,
+      minLife: 0.42, maxLife: 0.98, gravity: 18, drag: 0.945,
+      colors: ['#FFFFFF', '#FEF08A', '#FDE047', '#67E8F9'],
+      streak: true, jitter: 16,
+    });
+  }
+
+  function setSkyWord(rawChar, { withFx = true, layout = null } = {}) {
+    const ch = extractSingleChar(rawChar);
+    skyWord = ch;
+    skyWordCacheKey = '';
+    canvasWasNonEmpty = true;
+    if (ch) {
+      ensureCalligraphyFont();
+      ensureSkyWordSprite();
+      if (withFx) {
+        skyWordEngraveT = 0;
+        spawnSkyWordSparks(layout);
+        audio.play('gate_clang', 0.38, 1.42);
+        audio.play('sword_draw', 0.32, 1.56);
+      } else {
+        skyWordEngraveT = 1.0;
+      }
+    } else {
+      skyWordSprite = null;
+      skyWordEngraveT = 1.0;
+    }
+  }
+
+  const offCalligraphyFontReady = isFeed
+    ? () => {}
+    : onCalligraphyFontReady(() => {
+      skyWordCacheKey = '';
+      canvasWasNonEmpty = true;
+    });
+
+  const skyWordModal = isFeed
+    ? null
+    : createSkyWordModal({
+      onConfirm: (ch) => setSkyWord(ch, { withFx: true }),
+      onRandom: (cur) => pickRandomSkyWord(cur),
+      onClear: () => setSkyWord('', { withFx: false }),
+      onClose: () => { canvasWasNonEmpty = true; },
+    });
+
   const onVidEnded = () => {
     if (!isFeed && phase === 'open') {
       openVideoEnded = true;
@@ -649,6 +734,13 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     cleanView = false;
     posterMode = false;
     galleryOpen = false;
+    if (skyWordModal) skyWordModal.close();
+    skyWord = '';
+    skyWordSprite = null;
+    skyWordCacheKey = '';
+    skyWordEngraveT = 1.0;
+    skyWordRevealed = false;
+    skyWordRects = null;
     outcomeRects = null;
     galleryRects = null;
     barrierRipple = null;
@@ -843,6 +935,11 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         totalOpens: stats.totalOpens,
         collection,
       });
+      ensureCalligraphyFont();
+      skyWord = pickDefaultWordForBlessing(activeOutcome.blessing);
+      skyWordCacheKey = '';
+      skyWordRevealed = false;
+      skyWordEngraveT = 0;
 
       ensureOpenVideoAttached();
       if (vidEl) {
@@ -1002,6 +1099,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     }
 
     if (phase === 'open') {
+      if (skyWordModal && skyWordModal.isOpen()) return;
       if (galleryOpen) {
         const res = hitTestGalleryModal(pt, galleryRects);
         if (res.action === 'select' && res.blessing) {
@@ -1033,6 +1131,25 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         canvasWasNonEmpty = true;
         return;
       }
+      // Sky-Word toolbar buttons ("🎲 随机一字" | "✍️ 换一个字")
+      if (skyWordRects) {
+        if (skyWordRects.randomBtn && hitRect(pt, skyWordRects.randomBtn)) {
+          setSkyWord(pickRandomSkyWord(skyWord), { withFx: true, layout });
+          return;
+        }
+        if (skyWordRects.customBtn && hitRect(pt, skyWordRects.customBtn)) {
+          if (skyWordModal) skyWordModal.open(skyWord);
+          return;
+        }
+        // Tapping directly inside the golden black-hole eclipse center also opens custom word sheet!
+        if (skyWordRects.eclipse) {
+          const ec = skyWordRects.eclipse;
+          if (Math.hypot(pt.x - ec.cx, pt.y - ec.cy) <= ec.diameter * 0.46) {
+            if (skyWordModal) skyWordModal.open(skyWord);
+            return;
+          }
+        }
+      }
       if (outcomeRects) {
         if (outcomeRects.galleryBtn && hitRect(pt, outcomeRects.galleryBtn)) {
           galleryOpen = true;
@@ -1050,7 +1167,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
           resetToAim({ resetAttempts: true, playDraw: true });
           return;
         }
-        // Tapping the cosmic black hole sky above the card toggles pure scenery mode!
+        // Tapping the starry ocean / sky outside the eclipse & card toggles clean wallpaper mode (keeping the sky word!)
         if (outcomeRects.cardRect && pt.y < outcomeRects.cardRect.y - 10) {
           cleanView = true;
           canvasWasNonEmpty = true;
@@ -1128,6 +1245,21 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       if (!openEclipseShook && phaseT >= 17.35) {
         openEclipseShook = true;
         shakeAmp = Math.max(shakeAmp, 6);
+      }
+      if (phaseT >= 18.2) {
+        if (!skyWordRevealed) {
+          skyWordRevealed = true;
+          skyWordEngraveT = 0;
+          if (!skyWord) {
+            skyWord = pickDefaultWordForBlessing(activeOutcome ? activeOutcome.blessing : null);
+            skyWordCacheKey = '';
+          }
+          ensureCalligraphyFont();
+          ensureSkyWordSprite();
+          if (skyWord) spawnSkyWordSparks(layout);
+        } else if (skyWordEngraveT < 1.2) {
+          skyWordEngraveT += step;
+        }
       }
     }
 
@@ -1578,7 +1710,6 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       retryBtnRect = null;
       cleanBtnRect = null;
       outcomeRects = null;
-      galleryRects = null;
       return false;
     }
     const revealAt = 18.2;
@@ -1587,7 +1718,6 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       retryBtnRect = null;
       cleanBtnRect = null;
       outcomeRects = null;
-      galleryRects = null;
       return false;
     }
 
@@ -1615,21 +1745,17 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       posterMode,
     });
     retryBtnRect = outcomeRects ? outcomeRects.retryBtn : null;
-
-    if (galleryOpen) {
-      galleryRects = drawBlessingGalleryModal(ctx, layout, collection, activeOutcome.blessing.id);
-    } else {
-      galleryRects = null;
-    }
     return true;
   }
 
   function draw(ctx, w, h, safe, opts = {}) {
     const layout = computeLayout(w, h, safe, opts);
+    lastDrawLayout = layout;
     retryBtnRect = null;
     cleanBtnRect = null;
     outcomeRects = null;
     galleryRects = null;
+    skyWordRects = null;
 
     // =========================================================
     // FEED MODE: Hardware Native <video> behind Transparent Canvas!
@@ -1648,11 +1774,12 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     if (phase === 'open') {
       const bannerP = (phaseT - 1.65) / 2.65;
       const hasBanner = bannerP > 0 && bannerP < 1;
+      const hasSkyWord = phaseT >= 18.2;
       const hasPlaque = (!cleanView && phaseT >= 18.2) || galleryOpen;
       const hasFx = impactFrameT > 0 || !!beamSlash || particles.length > 0 || flashAlpha > 0.01;
 
-      // During pure video playback (4.3s..18.2s or cleanView), skip redrawing canvas completely (0.00ms/frame!)
-      if (!hasFx && !hasBanner && !hasPlaque) {
+      // During pure video playback (4.3s..18.2s), skip redrawing canvas completely (0.00ms/frame!)
+      if (!hasFx && !hasBanner && !hasPlaque && !hasSkyWord) {
         if (canvasWasNonEmpty) {
           ctx.clearRect(0, 0, w, h);
           canvasWasNonEmpty = false;
@@ -1669,7 +1796,23 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         drawBeamAndParticles(ctx, w, h);
       }
       if (hasBanner) drawCalligraphyBanner(ctx, w, layout.topSafe + 68, bannerP);
-      if (hasPlaque) drawOpenVictoryPlaque(ctx, layout);
+      if (hasPlaque && !cleanView) drawOpenVictoryPlaque(ctx, layout);
+      if (hasSkyWord) {
+        const skyFade = easeOutCubic(clamp((phaseT - 18.2) / 0.65, 0, 1));
+        skyWordRects = drawSkyWordLayer(ctx, layout, {
+          char: skyWord,
+          sprite: ensureSkyWordSprite(),
+          fade: skyFade,
+          time,
+          engraveT: skyWordEngraveT,
+          showToolbar: !cleanView && !posterMode && !galleryOpen,
+          cardTopY: outcomeRects && outcomeRects.cardRect ? outcomeRects.cardRect.y : null,
+          sprGold,
+        });
+      }
+      if (galleryOpen && activeOutcome) {
+        galleryRects = drawBlessingGalleryModal(ctx, layout, collection, activeOutcome.blessing.id);
+      }
       return layout;
     }
 
@@ -1844,6 +1987,8 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     destroyed = true;
     if (stage1Timer) clearTimeout(stage1Timer);
     if (stage2Timer) clearTimeout(stage2Timer);
+    offCalligraphyFontReady();
+    if (skyWordModal) skyWordModal.destroy();
     audio.stopOpenAudio();
     setDomShake(0, 0);
     setDomVidOpacity(0);
@@ -1890,6 +2035,9 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
           cleanView,
           posterMode,
           galleryOpen,
+          skyWord,
+          skyWordModalOpen: skyWordModal ? skyWordModal.isOpen() : false,
+          calligraphyFontReady: isCalligraphyFontReady(),
           blessingId: activeOutcome ? activeOutcome.blessing.id : null,
           blessingTier: activeOutcome ? activeOutcome.blessing.tier : null,
           unlockedCount: collection.unlocked.length,
@@ -1925,6 +2073,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       },
       _testSeekOpen: (sec) => {
         ensureOpenVideoAttached();
+        ensureCalligraphyFont();
         if (vidEl && !isFeed) {
           vidEl.currentTime = clamp(sec, 0, OPEN_VIDEO_DURATION - 0.05);
           openVideoStarted = true;
@@ -1977,6 +2126,17 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         posterMode = false;
         cleanView = false;
         canvasWasNonEmpty = true;
+      },
+      _testSetSkyWord: (ch, withFx = true) => {
+        setSkyWord(ch, { withFx });
+      },
+      _testRandomSkyWord: () => {
+        setSkyWord(pickRandomSkyWord(skyWord), { withFx: true });
+      },
+      _testOpenWordModal: (open = true) => {
+        if (!skyWordModal) return;
+        if (open) skyWordModal.open(skyWord);
+        else skyWordModal.close();
       },
     };
   }

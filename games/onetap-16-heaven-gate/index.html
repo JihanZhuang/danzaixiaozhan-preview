@@ -8,6 +8,13 @@
   <link rel="preload" as="image" href="./assets/sky_idle.webp">
   <link rel="preload" as="image" href="./assets/sword_swing_sheet.webp">
   <style>
+    @font-face {
+      font-family: 'HeavenCalligraphy';
+      src: url('./assets/fonts/MaShanZheng.woff2') format('woff2');
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
       background: #070B14; touch-action: none; user-select: none; -webkit-user-select: none;
@@ -30,6 +37,111 @@
       position: absolute; inset: 0; z-index: 2;
       display: block; width: 100%; height: 100%;
       background: transparent; touch-action: none;
+    }
+    /* Sleek Celestial Sky-Word Custom Input Modal (IME-safe) */
+    .sky-word-modal {
+      position: absolute; inset: 0; z-index: 20;
+      display: flex; align-items: center; justify-content: center;
+      padding: 16px;
+      background: rgba(3, 7, 18, 0.72);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      touch-action: auto;
+    }
+    .sky-word-modal.hidden { display: none; }
+    .sw-card {
+      width: min(332px, 92%);
+      background: linear-gradient(165deg, rgba(16, 22, 42, 0.96), rgba(8, 12, 24, 0.98));
+      border: 1.25px solid rgba(253, 224, 71, 0.52);
+      border-radius: 20px;
+      padding: 16px 16px 14px;
+      box-shadow: 0 22px 60px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(254, 240, 138, 0.22);
+      color: #F8FAFC;
+      box-sizing: border-box;
+    }
+    .sw-head {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .sw-title {
+      font-size: 14px; font-weight: 800; color: #FEF08A; letter-spacing: 0.5px;
+    }
+    .sw-close {
+      width: 28px; height: 28px; border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(30, 41, 59, 0.7); color: #CBD5E1;
+      font-size: 13px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+    }
+    .sw-preview-wrap {
+      display: flex; flex-direction: column; align-items: center; margin-bottom: 12px;
+    }
+    .sw-eclipse-ring {
+      width: 96px; height: 96px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(10, 14, 28, 0.96) 54%, rgba(253, 224, 71, 0.35) 78%, rgba(245, 158, 11, 0.08) 100%);
+      border: 1.5px solid rgba(254, 240, 138, 0.75);
+      box-shadow: 0 0 22px rgba(251, 191, 36, 0.32), inset 0 0 18px rgba(251, 191, 36, 0.16);
+      display: flex; align-items: center; justify-content: center;
+      margin-bottom: 6px;
+    }
+    .sw-preview-char {
+      font-family: 'HeavenCalligraphy', "Kaiti SC", "STKaiti", "Songti SC", serif;
+      font-size: 62px; line-height: 1;
+      background: linear-gradient(180deg, #FFFDF5 0%, #FEF08A 32%, #F59E0B 78%, #B45309 100%);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+      filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.85));
+    }
+    .sw-preview-char.is-empty {
+      font-size: 26px; opacity: 0.45;
+    }
+    .sw-preview-tip {
+      font-size: 11px; color: #94A3B8;
+    }
+    .sw-input-row {
+      display: flex; gap: 8px; margin-bottom: 10px;
+    }
+    .sw-input {
+      flex: 1; min-width: 0; height: 40px;
+      border-radius: 11px;
+      border: 1.2px solid rgba(253, 224, 71, 0.45);
+      background: rgba(15, 23, 42, 0.9);
+      color: #FFFBEB; font-size: 16px; font-weight: 700;
+      padding: 0 12px; outline: none; user-select: text; -webkit-user-select: text;
+    }
+    .sw-input:focus { border-color: #FEF08A; }
+    .sw-mini-btn {
+      height: 40px; padding: 0 12px; border-radius: 11px;
+      border: 1px solid rgba(253, 224, 71, 0.45);
+      background: rgba(30, 41, 59, 0.88); color: #FEF08A;
+      font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    .sw-chips {
+      display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px;
+      margin-bottom: 12px;
+    }
+    .sw-chip {
+      height: 34px; border-radius: 9px;
+      border: 1px solid rgba(253, 224, 71, 0.28);
+      background: rgba(15, 23, 42, 0.82);
+      color: #FEF3C7;
+      font-family: 'HeavenCalligraphy', "Kaiti SC", "STKaiti", "Songti SC", serif;
+      font-size: 20px; line-height: 1; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .sw-chip:active { background: rgba(217, 119, 6, 0.5); }
+    .sw-actions {
+      display: flex; gap: 8px;
+    }
+    .sw-btn-ghost {
+      flex: 0.9; height: 40px; border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.42);
+      background: rgba(15, 23, 42, 0.85); color: #CBD5E1;
+      font-size: 13px; font-weight: 700; cursor: pointer;
+    }
+    .sw-btn-primary {
+      flex: 1.5; height: 40px; border-radius: 999px;
+      border: 1.2px solid rgba(254, 240, 138, 0.88);
+      background: linear-gradient(180deg, #D97706, #92400E);
+      color: #FFFBEB; font-size: 14px; font-weight: 800; cursor: pointer;
     }
   </style>
 </head>
