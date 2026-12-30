@@ -259,11 +259,25 @@ export function bootCanvasGame({
     }
   }
 
+  function deactivateScene(scene) {
+    if (!scene) return;
+    if (typeof scene.deactivate === 'function') scene.deactivate();
+    else scene.cancel?.();
+  }
+
+  function pauseScene(scene) {
+    if (!scene) return;
+    if (typeof scene.pause === 'function') scene.pause();
+    else scene.cancel?.();
+  }
+
   function mount(scene) {
-    if (state.active !== scene) {
-      state.active?.cancel?.();
+    const changed = state.active !== scene;
+    if (changed) {
+      deactivateScene(state.active);
       state.active = scene;
       state.lastTime = performance.now();
+      scene?.activate?.();
     }
     resizeCanvas();
     if (state.visible && state.active) {
@@ -276,6 +290,10 @@ export function bootCanvasGame({
   function syncScene() {
     if (!state.visible) return;
     if (state.sceneName === 'feed') {
+      if (state.active && state.active !== state.feed) {
+        deactivateScene(state.active);
+        state.active = null;
+      }
       if (!state.feed) state.feed = createFeed(progress, bridge);
       mount(state.feed);
       return;
@@ -285,14 +303,22 @@ export function bootCanvasGame({
       return;
     }
     if (state.detailMod) {
+      if (state.active && state.active !== state.detail) {
+        deactivateScene(state.active);
+        state.active = null;
+      }
       state.detail = state.detailMod.createDetail(progress, bridge);
       mount(state.detail);
       return;
     }
     loadDetailModule().then((mod) => {
       if (!mod) return;
-      if (!state.detail) state.detail = mod.createDetail(progress, bridge);
       if (state.visible && state.sceneName === 'detail') {
+        if (state.active && state.active !== state.detail) {
+          deactivateScene(state.active);
+          state.active = null;
+        }
+        if (!state.detail) state.detail = mod.createDetail(progress, bridge);
         mount(state.detail);
       }
     });
@@ -389,7 +415,7 @@ export function bootCanvasGame({
   window.addEventListener('blur', () => {
     if (activePointers.size > 0) {
       activePointers.clear();
-      state.active?.cancel?.();
+      pauseScene(state.active);
     }
   });
 
@@ -431,28 +457,36 @@ export function bootCanvasGame({
     window.addEventListener('pagehide', (e) => {
       if (e && e.persisted) return;
       sub?.unsubscribe?.();
+      state.feed?.destroy?.();
+      state.detail?.destroy?.();
     });
     window.dy.onLifecycleChange((lc) => {
+      const wasVisible = state.visible;
       state.visible = !!lc.visible;
       state.sceneName = lc.scene || 'feed';
       if (!state.visible) {
-        state.active?.cancel?.();
+        pauseScene(state.active);
         stopLoop();
         return;
       }
       if (typeof window.dy.refreshSafeArea === 'function') {
         try { state.snapshot = window.dy.refreshSafeArea(); } catch (_) {}
       }
+      const prevActive = state.active;
       syncScene();
+      if (!wasVisible && state.active && state.active === prevActive) {
+        state.active.resume?.();
+      }
       startLoop();
     });
   } else {
     document.addEventListener('visibilitychange', () => {
       state.visible = !document.hidden;
       if (!state.visible) {
-        state.active?.cancel?.();
+        pauseScene(state.active);
         stopLoop();
       } else {
+        state.active?.resume?.();
         startLoop();
       }
     });

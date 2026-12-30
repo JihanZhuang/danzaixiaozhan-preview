@@ -5,16 +5,24 @@ export function createDetail(progress, bridge) {
   let lastLayout = null;
   core.audio.preload();
 
-  const onMessage = (ev) => {
-    if (ev?.data?.type === 'restart-game') {
-      core.restartAll();
-    }
-  };
-  window.addEventListener('message', onMessage);
-
   return {
     playable() { return true; },
     layout() {},
+    activate() {
+      core.activate();
+    },
+    deactivate() {
+      core.deactivate();
+    },
+    pause() {
+      core.pause();
+    },
+    resume() {
+      core.resume();
+    },
+    restart() {
+      core.restartAll();
+    },
     update(dt) {
       core.update(dt, lastLayout);
     },
@@ -27,7 +35,9 @@ export function createDetail(progress, bridge) {
       lastLayout = core.draw(ctx, w, h, safe, {});
     },
     cancel() {
-      window.removeEventListener('message', onMessage);
+      core.pause();
+    },
+    destroy() {
       core.destroy();
     },
   };

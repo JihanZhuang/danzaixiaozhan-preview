@@ -435,87 +435,105 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
   }
 
   function ensureOpenVideoAttached() {
-    if (destroyed || isFeed || openVideoAttached || !vidEl) return;
+    if (destroyed || isFeed || !isActive || !vidEl) return;
+    const curSrc = vidEl.getAttribute('src') || '';
+    if (openVideoAttached && curSrc.includes('heaven_open.mp4')) return;
     openVideoAttached = true;
     vidEl.loop = false;
     vidEl.muted = true;
     vidEl.defaultMuted = true;
     vidEl.preload = 'auto';
-    if (!vidEl.src || !vidEl.src.includes('heaven_open.mp4')) {
+    if (!curSrc.includes('heaven_open.mp4')) {
       vidEl.src = './assets/heaven_open.mp4';
       try { vidEl.load(); } catch (_) {}
     }
   }
 
   function startStage2Media() {
-    if (destroyed || isFeed || stage2Started) return;
+    if (destroyed || isFeed || !isActive || stage2Started) return;
     stage2Started = true;
     ensureOpenVideoAttached();
     audio.preloadOpenAudio();
     ensureCalligraphyFont();
   }
 
-  // Configure DOM stage & kick off Stage 0 immediately!
-  let currentBgUrl = '';
-  let currentVidOpacity = -1;
-  let lastShakeTransform = '';
+  // Always compare against ACTUAL DOM state (shared #bgLayer/#vidLayer across Feed & Detail instances!)
+  let isActive = true;
 
   function setDomBg(url) {
-    if (!useDomStage || currentBgUrl === url) return;
-    currentBgUrl = url;
+    if (!useDomStage) return;
     if (bgEl.getAttribute('src') !== url) {
       bgEl.src = url;
     }
   }
 
   function setDomVidOpacity(op) {
-    if (!useDomStage || currentVidOpacity === op) return;
-    currentVidOpacity = op;
-    vidEl.style.opacity = String(op);
+    if (!useDomStage) return;
+    const s = String(op);
+    if (vidEl.style.opacity !== s) {
+      vidEl.style.opacity = s;
+    }
   }
 
   function setDomShake(sx, sy) {
     if (!useDomStage) return;
-    // Pure compositor-thread translate3d ONLY (NO scale() change -> ZERO subtree re-rasterization jank!)
     const cx = Math.round(clamp(sx, -6, 6) * 2) * 0.5;
     const cy = Math.round(clamp(sy, -6, 6) * 2) * 0.5;
     const tr = (Math.abs(cx) >= 0.5 || Math.abs(cy) >= 0.5)
       ? `translate3d(${cx}px,${cy}px,0)`
       : 'translate3d(0,0,0)';
-    if (tr !== lastShakeTransform) {
-      lastShakeTransform = tr;
+    if (stageEl.style.transform !== tr) {
       stageEl.style.transform = tr;
+    }
+  }
+
+  function claimFeedDomStage() {
+    if (destroyed || !isFeed) return;
+    setDomShake(0, 0);
+    setDomVidOpacity(0);
+    setDomBg('./assets/feed_poster.webp');
+    if (vidEl) {
+      const curSrc = vidEl.getAttribute('src') || '';
+      vidEl.loop = true;
+      vidEl.muted = true;
+      vidEl.defaultMuted = true;
+      vidEl.preload = 'auto';
+      if (!curSrc.includes('feed_hook.mp4')) {
+        vidEl.src = './assets/feed_hook.mp4';
+        try { vidEl.load(); } catch (_) {}
+      } else {
+        try { vidEl.currentTime = 0; } catch (_) {}
+      }
+      vidEl.play().then(() => {
+        if (!destroyed && isActive && (vidEl.getAttribute('src') || '').includes('feed_hook.mp4')) {
+          setDomVidOpacity(1);
+        }
+      }).catch(() => {});
     }
   }
 
   if (isFeed) {
     imgs.feedPoster = loadDecodedImage('./assets/feed_poster.webp');
-    setDomBg('./assets/feed_poster.webp');
-    if (vidEl) {
-      vidEl.loop = true;
-      vidEl.muted = true;
-      vidEl.defaultMuted = true;
-      vidEl.preload = 'auto';
-      vidEl.src = './assets/feed_hook.mp4';
-      try { vidEl.load(); } catch (_) {}
-      vidEl.play().then(() => {
-        if (!destroyed) setDomVidOpacity(1);
-      }).catch(() => {});
-    }
+    claimFeedDomStage();
   } else {
-    setDomBg('./assets/sky_idle.webp');
+    setDomShake(0, 0);
     setDomVidOpacity(0);
+    setDomBg('./assets/sky_idle.webp');
     if (vidEl) {
       try { vidEl.pause(); } catch (_) {}
+      vidEl.loop = false;
+      if ((vidEl.getAttribute('src') || '').includes('feed_hook.mp4')) {
+        vidEl.removeAttribute('src');
+        try { vidEl.load(); } catch (_) {}
+      }
     }
     // Stage 0 critical assets (~98KB total!): reuse DOM #bgLayer directly (no duplicate sky decode!)
     let stage0Left = 2;
     const onStage0Done = () => {
       stage0Left -= 1;
-      if (stage0Left <= 0 && !destroyed && !stage1Started) {
-        // Yield 1 animation frame so the first interactive frame paints instantaneously before Stage 1 starts!
+      if (stage0Left <= 0 && !destroyed && isActive && !stage1Started) {
         requestAnimationFrame(() => {
-          if (!destroyed) startStage1Assets();
+          if (!destroyed && isActive) startStage1Assets();
         });
       }
     };
@@ -536,8 +554,9 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       imgs.skyIdle = loadDecodedImage('./assets/sky_idle.webp', onStage0Done);
     }
     imgs.swingSheet = loadDecodedImage('./assets/sword_swing_sheet.webp', onStage0Done, true);
-    // Safety fallback only if Stage 0 stalls unexpectedly on a broken connection
-    stage1Timer = setTimeout(startStage1Assets, 2500);
+    stage1Timer = setTimeout(() => {
+      if (!destroyed && isActive) startStage1Assets();
+    }, 2500);
   }
 
   // Lightweight ambient rain (16 batched strokes) & soft glow motes (14 sprites)
@@ -684,17 +703,20 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     });
 
   const onVidEnded = () => {
-    if (!isFeed && phase === 'open') {
+    if (destroyed || !isActive) return;
+    const curSrc = vidEl ? (vidEl.getAttribute('src') || '') : '';
+    if (!isFeed && phase === 'open' && curSrc.includes('heaven_open.mp4')) {
       openVideoEnded = true;
       setDomBg('./assets/sky_open_finale.webp');
       setDomVidOpacity(0);
     }
   };
   const onVidPlaying = () => {
-    if (destroyed) return;
-    if (isFeed) {
+    if (destroyed || !isActive) return;
+    const curSrc = vidEl ? (vidEl.getAttribute('src') || '') : '';
+    if (isFeed && curSrc.includes('feed_hook.mp4')) {
       setDomVidOpacity(1);
-    } else if (phase === 'open') {
+    } else if (!isFeed && phase === 'open' && curSrc.includes('heaven_open.mp4')) {
       openVideoStarted = true;
       setDomVidOpacity(1);
     }
@@ -1186,12 +1208,22 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
   }
 
   function update(dt, layout) {
+    if (!isActive || destroyed) return;
     const step = Math.min(dt, 0.05);
     time += step;
 
     if (isFeed) {
-      if (vidEl && vidEl.paused) {
-        vidEl.play().then(() => { if (!destroyed) setDomVidOpacity(1); }).catch(() => {});
+      if (vidEl) {
+        const curSrc = vidEl.getAttribute('src') || '';
+        if (!curSrc.includes('feed_hook.mp4')) {
+          claimFeedDomStage();
+        } else if (vidEl.paused) {
+          vidEl.play().then(() => {
+            if (!destroyed && isActive && (vidEl.getAttribute('src') || '').includes('feed_hook.mp4')) {
+              setDomVidOpacity(1);
+            }
+          }).catch(() => {});
+        }
       }
       return;
     }
@@ -1234,6 +1266,14 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     phaseT += step;
 
     if (phase === 'open') {
+      // Keep phaseT synced with real video clock during active playback so slow-network buffering
+      // never reveals the Black-Hole calligraphy or blessing card before the Black-Hole frame arrives!
+      if (!openVideoEnded && vidEl && openVideoStarted && !vidEl.paused && vidEl.readyState >= 2) {
+        const curSrc = vidEl.getAttribute('src') || '';
+        if (curSrc.includes('heaven_open.mp4') && vidEl.currentTime > 0.25 && phaseT > vidEl.currentTime + 0.35) {
+          phaseT = vidEl.currentTime + 0.12;
+        }
+      }
       if (!openShatterShook && phaseT >= 0.56) {
         openShatterShook = true;
         shakeAmp = Math.max(shakeAmp, 12);
@@ -1983,8 +2023,91 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     }
   }
 
+  let qaApi = null;
+
+  function deactivate() {
+    if (destroyed) return;
+    isActive = false;
+    audio.stopOpenAudio();
+    if (skyWordModal) skyWordModal.close();
+    setDomShake(0, 0);
+    setDomVidOpacity(0);
+    if (vidEl) {
+      vidEl.removeEventListener('ended', onVidEnded);
+      vidEl.removeEventListener('playing', onVidPlaying);
+      try { vidEl.pause(); } catch (_) {}
+    }
+    openVideoAttached = false;
+  }
+
+  function activate() {
+    if (destroyed) return;
+    isActive = true;
+    if (typeof window !== 'undefined' && qaApi) {
+      window.__heavenGate = qaApi;
+    }
+    if (vidEl) {
+      vidEl.removeEventListener('ended', onVidEnded);
+      vidEl.removeEventListener('playing', onVidPlaying);
+      vidEl.addEventListener('ended', onVidEnded);
+      vidEl.addEventListener('playing', onVidPlaying);
+    }
+    if (isFeed) {
+      claimFeedDomStage();
+    } else {
+      // Reclaim DOM stage cleanly from Feed: pause & hide Feed video, reset to fresh Aim stage!
+      setDomShake(0, 0);
+      setDomVidOpacity(0);
+      if (vidEl) {
+        try { vidEl.pause(); } catch (_) {}
+        vidEl.loop = false;
+        if ((vidEl.getAttribute('src') || '').includes('feed_hook.mp4')) {
+          vidEl.removeAttribute('src');
+          try { vidEl.load(); } catch (_) {}
+        }
+      }
+      openVideoAttached = false;
+      resetToAim({ resetAttempts: true, playDraw: false });
+      if (!stage1Started) startStage1Assets();
+      else if (stage2Started) ensureOpenVideoAttached();
+    }
+  }
+
+  function pause() {
+    if (destroyed) return;
+    audio.stopOpenAudio();
+    if (vidEl) {
+      try { vidEl.pause(); } catch (_) {}
+    }
+  }
+
+  function resume() {
+    if (destroyed || !isActive) return;
+    if (isFeed) {
+      if (vidEl) {
+        const curSrc = vidEl.getAttribute('src') || '';
+        if (!curSrc.includes('feed_hook.mp4')) {
+          claimFeedDomStage();
+        } else {
+          vidEl.play().then(() => {
+            if (!destroyed && isActive && (vidEl.getAttribute('src') || '').includes('feed_hook.mp4')) {
+              setDomVidOpacity(1);
+            }
+          }).catch(() => {});
+        }
+      }
+    } else if (phase === 'open' && !openVideoEnded && vidEl) {
+      const curSrc = vidEl.getAttribute('src') || '';
+      if (curSrc.includes('heaven_open.mp4')) {
+        vidEl.play().catch(() => {});
+      }
+    }
+  }
+
   function destroy() {
+    if (destroyed) return;
     destroyed = true;
+    isActive = false;
     if (stage1Timer) clearTimeout(stage1Timer);
     if (stage2Timer) clearTimeout(stage2Timer);
     offCalligraphyFontReady();
@@ -2008,7 +2131,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
 
   // Deterministic QA test hooks
   if (typeof window !== 'undefined') {
-    window.__heavenGate = {
+    qaApi = {
       getState: () => {
         const playableReady = isFeed
           ? !!(imgs.feedPoster && imgs.feedPoster.complete && imgs.feedPoster.naturalWidth > 0)
@@ -2024,6 +2147,11 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
             && !!(imgs.vfxCrescent && imgs.vfxCrescent.complete && imgs.vfxCrescent.naturalWidth > 0));
         return {
           isFeed,
+          isActive,
+          destroyed,
+          bgSrc: bgEl ? (bgEl.getAttribute('src') || '') : '',
+          vidSrc: vidEl ? (vidEl.getAttribute('src') || '') : '',
+          vidOpacity: vidEl ? vidEl.style.opacity : '',
           phase,
           phaseT: Number(phaseT.toFixed(3)),
           attempts,
@@ -2139,6 +2267,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         else skyWordModal.close();
       },
     };
+    window.__heavenGate = qaApi;
   }
 
   return {
@@ -2147,6 +2276,10 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     draw,
     onPointerDown,
     restartAll,
+    activate,
+    deactivate,
+    pause,
+    resume,
     destroy,
   };
 }

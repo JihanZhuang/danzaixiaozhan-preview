@@ -755,7 +755,27 @@ export function createFeed(progress, bridge) {
       ctx.fillText(cueText, cx, cueY);
       ctx.restore();
     },
+    activate() {
+      tapBurstT = 0;
+      core.activate();
+    },
+    deactivate() {
+      core.deactivate();
+    },
+    pause() {
+      core.pause();
+    },
+    resume() {
+      core.resume();
+    },
+    restart() {
+      tapBurstT = 0;
+      core.activate();
+    },
     cancel() {
+      core.pause();
+    },
+    destroy() {
       core.destroy();
     },
   };
