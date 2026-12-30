@@ -12,11 +12,11 @@ import {
   bakeSkyWordSprite,
   drawSkyWordLayer,
   createSkyWordModal,
-} from './sky-word.js?v=20261230p';
+} from './sky-word.js?v=20261230q';
 
 const STORAGE_KEY = 'onetap_heaven_gate_v2';
 
-// Exact 9:16 video reference dimensions & calibrated landmarks from sky_idle.webp (720x1280)
+// Exact 9:16 video reference dimensions & calibrated landmarks from sky_idle.webp (1080x1920)
 const REF_W = 720;
 const REF_H = 1280;
 const STAR_NX = 0.5001;
@@ -32,19 +32,19 @@ const ZONE_CRESCENT_MAX = 0.76;
 
 const OPEN_VIDEO_DURATION = 19.625;
 
-// Single-GPU-page (<=1024px, 4MB VRAM!) HD true-RGBA WebP VFX sprite sheets (5x4 = 20 frames each!)
+// Single-GPU-page (<=1800px) HD true-RGBA WebP VFX sprite sheets (5x4 = 20 frames each!)
 const VFX_SHEETS = {
-  resonance: { cols: 5, rows: 4, count: 20, tw: 200, th: 200 },
-  barrier: { cols: 5, rows: 4, count: 20, tw: 200, th: 234 },
-  thunder: { cols: 5, rows: 4, count: 20, tw: 200, th: 238 },
-  crescent: { cols: 5, rows: 4, count: 20, tw: 200, th: 234 },
+  resonance: { cols: 5, rows: 4, count: 20, tw: 360, th: 360 },
+  barrier: { cols: 5, rows: 4, count: 20, tw: 360, th: 420 },
+  thunder: { cols: 5, rows: 4, count: 20, tw: 360, th: 428 },
+  crescent: { cols: 5, rows: 4, count: 20, tw: 360, th: 420 },
 };
 
-// 19 unique full-HD real-CGI ONE-HANDED glowing sword frames (1280x1280, 256x320 tiles, #162 golden blade at center 0°)
+// 19 unique full-HD real-CGI ONE-HANDED glowing sword frames (2000x2000, 400x500 tiles, #162 golden blade at center 0°)
 // Each tuple: [angleRad, hiltNormX, hiltNormY, tipNormX, tipNormY] in 720x1280 video space
 const SWING_SHEET = {
   cropX: 180, cropY: 530, cropW: 420, cropH: 525,
-  tileW: 256, tileH: 320, cols: 5, rows: 4, count: 19,
+  tileW: 400, tileH: 500, cols: 5, rows: 4, count: 19,
   frames: [
     [-0.7679, 0.5625, 0.6328, 0.4429, 0.5631],
     [-0.6894, 0.5500, 0.6227, 0.4546, 0.5576],

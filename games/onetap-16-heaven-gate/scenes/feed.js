@@ -1,5 +1,5 @@
 import { hitRect } from '../../../shared/canvas-ui.js';
-import { createHeavenGateCore } from '../game-core.js?v=20261230p';
+import { createHeavenGateCore } from '../game-core.js?v=20261230q';
 
 function makeRadialSprite(size, stops, scaleY = 1) {
   const c = document.createElement('canvas');
@@ -82,7 +82,7 @@ function tracePoly(ctx, pts) {
 // Pre-bake sleek translucent obsidian glass blade-capsule (regenerated ONLY on resize -> 0 per-frame gradients!)
 function makeCapsuleSprite(w, h) {
   const pad = 8;
-  const dpr = 2;
+  const dpr = 3;
   const cw = Math.round((w + pad * 2) * dpr);
   const ch = Math.round((h + pad * 2) * dpr);
   const c = document.createElement('canvas');
@@ -351,14 +351,16 @@ export function createFeed(progress, bridge) {
       // Leave crisp room below for the whisper-clean "轻点唤剑" micro-cue above Douyin author bar
       const cy = Math.round(safe.bottom - 50);
       const symW = bridge.getSymSafeWidth(cy, 12);
-      const riftW = Math.round(Math.min(w * 0.78, Math.max(symW + 24, 260), 302));
-      const riftH = Math.round(riftW * (267 / 680));
+      const riftAspect = (imgRift && imgRift.naturalWidth > 0) ? (imgRift.naturalHeight / imgRift.naturalWidth) : (365 / 1120);
+      const txtAspect = (imgText && imgText.naturalWidth > 0) ? (imgText.naturalHeight / imgText.naturalWidth) : (380 / 840);
+      const riftW = Math.round(Math.min(w * 0.80, Math.max(symW + 24, 260), 308));
+      const riftH = Math.round(riftW * riftAspect);
       // Sleek blade-capsule sits inside the rift so jagged lightning bursts wildly out left & right,
       // and calligraphy "剑来！" breaks heroically out past the top & bottom glass edges!
       const btnW = Math.round(Math.min(208, symW * 0.84, riftW * 0.70));
       const btnH = 48;
-      const txtW = Math.round(Math.min(162, btnW * 0.80));
-      const txtH = Math.round(txtW * (232 / 480));
+      const txtW = Math.round(Math.min(160, btnW * 0.79));
+      const txtH = Math.round(txtW * txtAspect);
 
       ctaCenter = { x: w * 0.5, y: cy };
       if (!capsuleSpr || capsuleSpr.w !== btnW || capsuleSpr.h !== btnH) {

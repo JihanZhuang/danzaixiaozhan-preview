@@ -418,7 +418,8 @@ function extractGlyphEdgeAnchors(maskCanvas, rand) {
  * - Boundary-anchored flung ink splatters off actual brush tips
  */
 export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai') {
-  const size = 512;
+  const size = 960;
+  const K = size / 512;
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
@@ -433,7 +434,7 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
   const cx = size * 0.5;
   const cy = size * 0.51;
   const isAscii = /^[\x20-\x7E]$/.test(char);
-  const fontPx = Math.round((isAscii ? 308 : 344) * fontMeta.scale);
+  const fontPx = Math.round((isAscii ? 308 : 344) * K * fontMeta.scale);
   const family = ready
     ? `"${fontMeta.family}", "Kaiti SC", "STKaiti", "Songti SC", "Noto Serif CJK SC", serif`
     : '"Kaiti SC", "STKaiti", "Songti SC", "Noto Serif CJK SC", "PingFang SC", serif';
@@ -454,19 +455,19 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
 
   // 2. Xuan-Paper Wet-Ink Edge Bleed ("宣纸洇墨")
   const bleedSm = document.createElement('canvas');
-  bleedSm.width = 128;
-  bleedSm.height = 128;
+  bleedSm.width = 240;
+  bleedSm.height = 240;
   const bCtx = bleedSm.getContext('2d');
-  bCtx.drawImage(maskC, 0, 0, 128, 128);
+  bCtx.drawImage(maskC, 0, 0, 240, 240);
   bCtx.globalCompositeOperation = 'source-in';
   bCtx.fillStyle = style.bleedCol;
-  bCtx.fillRect(0, 0, 128, 128);
+  bCtx.fillRect(0, 0, 240, 240);
 
   ctx.save();
   ctx.globalAlpha = 0.24;
   const bleedOff = [[-3, -2], [3, -2], [-2, 3], [3, 4]];
   for (let i = 0; i < bleedOff.length; i++) {
-    ctx.drawImage(bleedSm, bleedOff[i][0], bleedOff[i][1], size, size);
+    ctx.drawImage(bleedSm, bleedOff[i][0] * K, bleedOff[i][1] * K, size, size);
   }
   ctx.restore();
 
@@ -475,10 +476,10 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
   for (let i = 0; i < anchors.length; i++) {
     const a = anchors[i];
     if (rand() > 0.36) {
-      const dist = 10 + rand() * 34;
-      const sx = a.x + a.nx * dist + (rand() - 0.5) * 14;
-      const sy = a.y + a.ny * dist + (rand() - 0.5) * 14;
-      const r = 1.6 + rand() * 4.4;
+      const dist = (10 + rand() * 34) * K;
+      const sx = a.x + a.nx * dist + (rand() - 0.5) * 14 * K;
+      const sy = a.y + a.ny * dist + (rand() - 0.5) * 14 * K;
+      const r = (1.6 + rand() * 4.4) * K;
       const isAccent = rand() > 0.78;
       ctx.fillStyle = isAccent ? style.splatterAccent : style.splatterCol;
       ctx.globalAlpha = isAccent ? (0.45 + rand() * 0.42) : (0.50 + rand() * 0.45);
@@ -491,12 +492,12 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
       ctx.restore();
 
       if (rand() > 0.45) {
-        const d2 = dist + 10 + rand() * 20;
-        const r2 = 0.9 + rand() * 2.0;
+        const d2 = dist + (10 + rand() * 20) * K;
+        const r2 = (0.9 + rand() * 2.0) * K;
         ctx.globalAlpha = 0.35 + rand() * 0.40;
         ctx.fillStyle = style.splatterCol;
         ctx.beginPath();
-        ctx.arc(a.x + a.nx * d2 + (rand() - 0.5) * 18, a.y + a.ny * d2 + (rand() - 0.5) * 18, r2, 0, Math.PI * 2);
+        ctx.arc(a.x + a.nx * d2 + (rand() - 0.5) * 18 * K, a.y + a.ny * d2 + (rand() - 0.5) * 18 * K, r2, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -512,7 +513,7 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
   iCtx.drawImage(maskC, 0, 0);
   iCtx.globalCompositeOperation = 'source-in';
 
-  const inkGrad = iCtx.createLinearGradient(cx - 120, cy - 190, cx + 140, cy + 195);
+  const inkGrad = iCtx.createLinearGradient(cx - 120 * K, cy - 190 * K, cx + 140 * K, cy + 195 * K);
   for (let i = 0; i < style.inkStops.length; i++) {
     inkGrad.addColorStop(style.inkStops[i][0], style.inkStops[i][1]);
   }
@@ -521,10 +522,10 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
 
   iCtx.globalCompositeOperation = 'source-atop';
   for (let k = 0; k < 14; k++) {
-    const px = 90 + rand() * 332;
-    const py = 90 + rand() * 332;
-    const pr = 28 + rand() * 68;
-    const pg = iCtx.createRadialGradient(px, py, 2, px, py, pr);
+    const px = (90 + rand() * 332) * K;
+    const py = (90 + rand() * 332) * K;
+    const pr = (28 + rand() * 68) * K;
+    const pg = iCtx.createRadialGradient(px, py, 2 * K, px, py, pr);
     const darker = k % 2 === 0;
     pg.addColorStop(0.0, darker ? 'rgba(0, 0, 0, 0.28)' : 'rgba(225, 220, 210, 0.14)');
     pg.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
@@ -544,7 +545,7 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
   rCtx.fillStyle = style.rimCol;
   rCtx.fillRect(0, 0, size, size);
   rCtx.globalCompositeOperation = 'destination-out';
-  rCtx.drawImage(maskC, -2.1, 1.9);
+  rCtx.drawImage(maskC, -2.1 * K, 1.9 * K);
   iCtx.drawImage(rimC, 0, 0);
 
   if (style.goldVeins) {
@@ -553,14 +554,14 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
     iCtx.lineCap = 'round';
     iCtx.lineJoin = 'round';
     const veinConfigs = [
-      { x0: cx - 155, y0: cy + 52, ang: -0.46, segs: 8, step: 42 },
-      { x0: cx - 95, y0: cy - 115, ang: 0.34, segs: 6, step: 36 },
-      { x0: cx - 40, y0: cy + 125, ang: -0.58, segs: 5, step: 34 },
+      { x0: cx - 155 * K, y0: cy + 52 * K, ang: -0.46, segs: 8, step: 42 * K },
+      { x0: cx - 95 * K, y0: cy - 115 * K, ang: 0.34, segs: 6, step: 36 * K },
+      { x0: cx - 40 * K, y0: cy + 125 * K, ang: -0.58, segs: 5, step: 34 * K },
     ];
     for (let v = 0; v < veinConfigs.length; v++) {
       const vc = veinConfigs[v];
-      let vx = vc.x0 + (rand() - 0.5) * 32;
-      let vy = vc.y0 + (rand() - 0.5) * 28;
+      let vx = vc.x0 + (rand() - 0.5) * 32 * K;
+      let vy = vc.y0 + (rand() - 0.5) * 28 * K;
       let ang = vc.ang + (rand() - 0.5) * 0.16;
       const pts = [{ x: vx, y: vy }];
       for (let s = 0; s < vc.segs; s++) {
@@ -571,7 +572,7 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
       }
       iCtx.strokeStyle = style.veinStops[1];
       iCtx.globalAlpha = 0.62;
-      iCtx.lineWidth = v === 0 ? 3.2 : 2.2;
+      iCtx.lineWidth = (v === 0 ? 3.2 : 2.2) * K;
       iCtx.beginPath();
       for (let k = 0; k < pts.length; k++) {
         if (k === 0) iCtx.moveTo(pts[k].x, pts[k].y);
@@ -581,7 +582,7 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
 
       iCtx.strokeStyle = style.veinStops[3];
       iCtx.globalAlpha = 0.88;
-      iCtx.lineWidth = v === 0 ? 1.15 : 0.85;
+      iCtx.lineWidth = (v === 0 ? 1.15 : 0.85) * K;
       iCtx.stroke();
     }
     iCtx.restore();
@@ -591,29 +592,29 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
   iCtx.save();
   iCtx.globalCompositeOperation = 'destination-out';
   iCtx.lineCap = 'round';
-  for (let k = 0; k < 54; k++) {
-    const bx = 58 + rand() * 396;
-    const by = 58 + rand() * 396;
-    const bLen = 22 + rand() * 88;
+  for (let k = 0; k < 56; k++) {
+    const bx = (58 + rand() * 396) * K;
+    const by = (58 + rand() * 396) * K;
+    const bLen = (22 + rand() * 88) * K;
     const bAng = -0.32 + (rand() - 0.5) * 0.56;
     const bAlpha = 0.16 + rand() * 0.36;
     iCtx.strokeStyle = `rgba(0, 0, 0, ${bAlpha.toFixed(3)})`;
-    iCtx.lineWidth = 0.75 + rand() * 1.95;
+    iCtx.lineWidth = (0.75 + rand() * 1.95) * K;
     iCtx.beginPath();
     iCtx.moveTo(bx, by);
     iCtx.quadraticCurveTo(
-      bx + Math.cos(bAng) * bLen * 0.5 + (rand() - 0.5) * 8,
-      by + Math.sin(bAng) * bLen * 0.5 + (rand() - 0.5) * 8,
+      bx + Math.cos(bAng) * bLen * 0.5 + (rand() - 0.5) * 8 * K,
+      by + Math.sin(bAng) * bLen * 0.5 + (rand() - 0.5) * 8 * K,
       bx + Math.cos(bAng) * bLen,
       by + Math.sin(bAng) * bLen,
     );
     iCtx.stroke();
   }
   for (let k = 0; k < 150; k++) {
-    const tx = 64 + rand() * 384;
-    const ty = 64 + rand() * 384;
+    const tx = (64 + rand() * 384) * K;
+    const ty = (64 + rand() * 384) * K;
     iCtx.fillStyle = `rgba(0, 0, 0, ${(0.10 + rand() * 0.22).toFixed(3)})`;
-    iCtx.fillRect(tx, ty, 1.2 + rand() * 1.8, 1.0 + rand() * 1.5);
+    iCtx.fillRect(tx, ty, (1.2 + rand() * 1.8) * K, (1.0 + rand() * 1.5) * K);
   }
   iCtx.restore();
 

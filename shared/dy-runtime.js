@@ -212,6 +212,8 @@ export function bootCanvasGame({
     ctx.shadowColor = 'rgba(0,0,0,0)';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
+    ctx.imageSmoothingEnabled = true;
+    try { ctx.imageSmoothingQuality = 'high'; } catch (_) {}
   }
 
   const bootTs = performance.now();
