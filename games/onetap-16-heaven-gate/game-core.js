@@ -38,31 +38,31 @@ const VFX_SHEETS = {
   crescent: { cols: 5, rows: 4, count: 20, tw: 200, th: 234 },
 };
 
-// 19 unique full-HD real-CGI swordsman+hand+sword frames (1360x1408, 272x352 tiles)
+// 19 unique full-HD real-CGI ONE-HANDED glowing sword frames (1280x1280, 256x320 tiles, #162 golden blade at center 0°)
 // Each tuple: [angleRad, hiltNormX, hiltNormY, tipNormX, tipNormY] in 720x1280 video space
 const SWING_SHEET = {
-  cropX: 190, cropY: 610, cropW: 340, cropH: 440,
-  tileW: 272, tileH: 352, cols: 5, rows: 4, count: 19,
+  cropX: 180, cropY: 530, cropW: 420, cropH: 525,
+  tileW: 256, tileH: 320, cols: 5, rows: 4, count: 19,
   frames: [
-    [-0.6266, 0.4953, 0.6502, 0.3828, 0.5628],
-    [-0.5529, 0.4974, 0.6502, 0.3931, 0.5551],
-    [-0.4720, 0.4990, 0.6501, 0.4062, 0.5478],
-    [-0.4304, 0.4997, 0.6501, 0.4140, 0.5450],
-    [-0.3374, 0.4990, 0.6500, 0.4301, 0.5395],
-    [-0.2907, 0.4994, 0.6500, 0.4394, 0.5372],
-    [-0.2081, 0.4996, 0.6499, 0.4553, 0.5319],
-    [-0.1302, 0.4994, 0.6498, 0.4715, 0.5298],
-    [-0.0724, 0.5001, 0.6497, 0.4844, 0.5274],
-    [ 0.0000, 0.5012, 0.6496, 0.5014, 0.5250],
-    [ 0.0672, 0.5001, 0.6497, 0.5147, 0.5281],
-    [ 0.1296, 0.5003, 0.6497, 0.5283, 0.5287],
-    [ 0.1964, 0.5000, 0.6496, 0.5425, 0.5298],
-    [ 0.2603, 0.5014, 0.6499, 0.5567, 0.5334],
-    [ 0.3411, 0.5003, 0.6498, 0.5714, 0.5372],
-    [ 0.4133, 0.5012, 0.6498, 0.5864, 0.5406],
-    [ 0.4936, 0.4999, 0.6498, 0.6008, 0.5441],
-    [ 0.5594, 0.5018, 0.6498, 0.6142, 0.5488],
-    [ 0.6361, 0.5007, 0.6497, 0.6275, 0.5530],
+    [-0.7679, 0.5625, 0.6328, 0.4429, 0.5631],
+    [-0.6894, 0.5500, 0.6227, 0.4546, 0.5576],
+    [-0.5934, 0.5653, 0.6312, 0.4705, 0.5522],
+    [-0.5149, 0.5681, 0.6320, 0.4832, 0.5477],
+    [-0.4363, 0.5681, 0.6312, 0.4953, 0.5435],
+    [-0.3403, 0.5667, 0.6273, 0.5129, 0.5419],
+    [-0.2618, 0.5722, 0.6344, 0.5269, 0.5393],
+    [-0.1745, 0.5750, 0.6344, 0.5446, 0.5374],
+    [-0.0873, 0.5736, 0.6227, 0.5603, 0.5370],
+    [ 0.0000, 0.5750, 0.6352, 0.5672, 0.5353],
+    [ 0.1484, 0.5681, 0.6352, 0.5956, 0.5316],
+    [ 0.1658, 0.5694, 0.6336, 0.5997, 0.5319],
+    [ 0.2443, 0.5736, 0.6273, 0.6146, 0.5349],
+    [ 0.3403, 0.5708, 0.6352, 0.6330, 0.5365],
+    [ 0.4363, 0.5764, 0.6312, 0.6503, 0.5420],
+    [ 0.5061, 0.5764, 0.6320, 0.6612, 0.5459],
+    [ 0.5847, 0.5833, 0.6289, 0.6738, 0.5520],
+    [ 0.6807, 0.5819, 0.6344, 0.6903, 0.5591],
+    [ 0.7679, 0.5819, 0.6352, 0.7035, 0.5643],
   ],
 };
 
@@ -762,7 +762,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     const tx = layout.dx + lerp(a[3], b[3], frac) * layout.dw;
     const ty = layout.dy + lerp(a[4], b[4], frac) * layout.dh;
     const dyToStar = Math.max(40, ty - layout.pointY);
-    const hitAtStarX = tx + Math.tan(angle) * dyToStar;
+    const hitAtStarX = layout.pointX + Math.tan(angle) * dyToStar;
 
     return {
       frameIdx: Math.round(fFloat),
@@ -890,9 +890,11 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       else missKind = 'mist';
 
       const clampedHitX = clamp(hitX, 26, layout.w - 26);
-      const dx = Math.sin(strikeAngle);
-      const dy = -Math.cos(strikeAngle);
-      const distToStarPlane = Math.hypot(hitX - pose.tipX, hitY - pose.tipY);
+      const bvx = clampedHitX - pose.tipX;
+      const bvy = hitY - pose.tipY;
+      const distToStarPlane = Math.max(40, Math.hypot(bvx, bvy));
+      const dx = bvx / distToStarPlane;
+      const dy = bvy / distToStarPlane;
       const reach = missKind === 'barrier'
         ? distToStarPlane * 1.03
         : missKind === 'thunder'
