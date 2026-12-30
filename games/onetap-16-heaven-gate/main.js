@@ -1,11 +1,13 @@
 import { bootCanvasGame } from '../../shared/dy-runtime.js';
 import { createFeed } from './scenes/feed.js';
 
-// Native DOM <img> & <video> layers render at full device Retina sharpness while the transparent FX canvas
-// caps DPR at 1.25 (~61% fewer pixels filled per frame on DPR=3 phones -> locked 60fps!).
+// Native DOM <img> & <video> render at full device HD while the FX canvas runs at crisp Retina DPR 2.0
+// (with an automatic adaptiveDpr -> 1.5 safety net only if a weak device sustains <33fps!).
 bootCanvasGame({
   createFeed,
   loadDetail: () => import('./scenes/detail.js'),
   defaultBrowserScene: 'detail',
-  maxDpr: 1.25,
+  maxDpr: 2.0,
+  adaptiveDpr: true,
+  minDpr: 1.25,
 });

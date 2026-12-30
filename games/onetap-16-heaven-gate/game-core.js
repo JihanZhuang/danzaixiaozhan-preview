@@ -18,19 +18,19 @@ const ZONE_CRESCENT_MAX = 0.76;
 
 const OPEN_VIDEO_DURATION = 19.625;
 
-// Single-GPU-page (<=1024px) real-CGI additive ('lighter') WebP VFX sprite sheets (5x4 = 20 frames each!)
+// Single-GPU-page (<=1024px, 4MB VRAM!) HD true-RGBA WebP VFX sprite sheets (5x4 = 20 frames each!)
 const VFX_SHEETS = {
-  resonance: { cols: 5, rows: 4, count: 20, tw: 160, th: 160 },
-  barrier: { cols: 5, rows: 4, count: 20, tw: 160, th: 186 },
-  thunder: { cols: 5, rows: 4, count: 20, tw: 160, th: 190 },
-  crescent: { cols: 5, rows: 4, count: 20, tw: 160, th: 186 },
+  resonance: { cols: 5, rows: 4, count: 20, tw: 200, th: 200 },
+  barrier: { cols: 5, rows: 4, count: 20, tw: 200, th: 234 },
+  thunder: { cols: 5, rows: 4, count: 20, tw: 200, th: 238 },
+  crescent: { cols: 5, rows: 4, count: 20, tw: 200, th: 234 },
 };
 
-// 19 unique real-CGI swordsman+hand+sword frames packed in a single 960x1024 GPU page (<=1024px!)
+// 19 unique full-HD real-CGI swordsman+hand+sword frames (1360x1408, 272x352 tiles)
 // Each tuple: [angleRad, hiltNormX, hiltNormY, tipNormX, tipNormY] in 720x1280 video space
 const SWING_SHEET = {
   cropX: 190, cropY: 610, cropW: 340, cropH: 440,
-  tileW: 192, tileH: 256, cols: 5, rows: 4, count: 19,
+  tileW: 272, tileH: 352, cols: 5, rows: 4, count: 19,
   frames: [
     [-0.6266, 0.4953, 0.6502, 0.3828, 0.5628],
     [-0.5529, 0.4974, 0.6502, 0.3931, 0.5551],
@@ -388,19 +388,26 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     const onOneDone = () => {
       remaining -= 1;
       if (remaining <= 0 && !destroyed && !stage2Started) {
-        // Warm the 2.9MB open video after initial swings settle (or immediately on bullseye / after 1st miss)!
-        stage2Timer = setTimeout(startStage2Media, 2600);
+        // Warm the 720p open video after initial swings settle (or immediately on bullseye)!
+        stage2Timer = setTimeout(startStage2Media, 2400);
       }
     };
+    // Stagger 4 RGBA VFX ImageBitmap decodes cleanly so weak phones never hit a multi-image CPU burst!
     imgs.vfxResonance = loadDecodedImage('./assets/vfx_resonance.webp', onOneDone, true);
-    imgs.vfxBarrier = loadDecodedImage('./assets/vfx_barrier.webp', onOneDone, true);
-    imgs.vfxThunder = loadDecodedImage('./assets/vfx_thunder.webp', onOneDone, true);
-    imgs.vfxCrescent = loadDecodedImage('./assets/vfx_crescent.webp', onOneDone, true);
     imgs.skyFinale = loadDecodedImage('./assets/sky_open_finale.webp', onOneDone, false);
-    // Warm suspended AudioContext + 4 tiny gameplay SFX (~85KB) 280ms after first paint -> fast boot + <2ms first tap!
+    setTimeout(() => {
+      if (!destroyed) imgs.vfxBarrier = loadDecodedImage('./assets/vfx_barrier.webp', onOneDone, true);
+    }, 90);
+    setTimeout(() => {
+      if (!destroyed) imgs.vfxThunder = loadDecodedImage('./assets/vfx_thunder.webp', onOneDone, true);
+    }, 180);
+    setTimeout(() => {
+      if (!destroyed) imgs.vfxCrescent = loadDecodedImage('./assets/vfx_crescent.webp', onOneDone, true);
+    }, 270);
+    // Warm suspended AudioContext + 4 tiny gameplay SFX (~85KB) 340ms after Stage 1 -> fast boot + <2ms first tap!
     setTimeout(() => {
       if (!destroyed) audio.prefetchSfxRaw();
-    }, 280);
+    }, 340);
   }
 
   function ensureOpenVideoAttached() {

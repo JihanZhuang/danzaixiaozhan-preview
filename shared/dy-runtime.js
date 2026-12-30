@@ -6,7 +6,14 @@
  */
 import { setCtxLogicalSize } from './canvas-ui.js';
 
-export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = 'detail', maxDpr = 2 }) {
+export function bootCanvasGame({
+  createFeed,
+  loadDetail,
+  defaultBrowserScene = 'detail',
+  maxDpr = 2,
+  adaptiveDpr = false,
+  minDpr = 1.5,
+}) {
   if (typeof window !== 'undefined' && !window.dy) {
     try {
       if (window.parent && window.parent !== window && typeof window.parent.__attachDouyinContainer === 'function') {
@@ -23,6 +30,8 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
 
   const BASE_W = 390;
   const BASE_H = 720;
+  let curMaxDpr = maxDpr;
+  let slowFrameStreak = 0;
 
   const state = {
     visible: true,
@@ -32,7 +41,7 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
     uiScale: 1,
     width: window.innerWidth || 390,
     height: window.innerHeight || 844,
-    dpr: Math.min(maxDpr, Math.max(1, window.devicePixelRatio || 1)),
+    dpr: Math.min(curMaxDpr, Math.max(1, window.devicePixelRatio || 1)),
     snapshot: null,
     active: null,
     feed: null,
@@ -167,7 +176,7 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
     state.uiScale = uiScale;
     state.width = rw / uiScale;
     state.height = rh / uiScale;
-    state.dpr = Math.min(maxDpr, Math.max(1, window.devicePixelRatio || 1));
+    state.dpr = Math.min(curMaxDpr, Math.max(1, window.devicePixelRatio || 1));
     canvas.width = Math.round(rw * state.dpr);
     canvas.height = Math.round(rh * state.dpr);
     refreshCanvasRect();
@@ -292,8 +301,23 @@ export function bootCanvasGame({ createFeed, loadDetail, defaultBrowserScene = '
   function loop(now) {
     state.rafId = null;
     if (!state.visible) return;
-    const dt = state.lastTime ? Math.min(0.05, Math.max(0.001, (now - state.lastTime) / 1000)) : 0.016;
+    const rawMs = state.lastTime ? (now - state.lastTime) : 16;
+    const dt = state.lastTime ? Math.min(0.05, Math.max(0.001, rawMs / 1000)) : 0.016;
     state.lastTime = now;
+
+    if (adaptiveDpr && curMaxDpr > minDpr && (now - bootTs) > 900 && rawMs < 250) {
+      if (rawMs > 30) {
+        slowFrameStreak += 1;
+        if (slowFrameStreak >= 12) {
+          curMaxDpr = Math.max(minDpr, Number((curMaxDpr - 0.5).toFixed(2)));
+          slowFrameStreak = 0;
+          resizeCanvas();
+        }
+      } else if (slowFrameStreak > 0) {
+        slowFrameStreak = Math.max(0, slowFrameStreak - 2);
+      }
+    }
+
     if (state.active) {
       state.active.update?.(dt, now / 1000);
       prepareCleanFrame();
