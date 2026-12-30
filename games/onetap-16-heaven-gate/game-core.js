@@ -1637,9 +1637,8 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     if (isFeed) {
       ctx.clearRect(0, 0, w, h);
       if (sprFeedVig) {
-        ctx.drawImage(sprFeedVig, 0, h * 0.72, w, h * 0.28);
+        ctx.drawImage(sprFeedVig, 0, h * 0.70, w, h * 0.30);
       }
-      drawTopHud(ctx, layout);
       return layout;
     }
 
