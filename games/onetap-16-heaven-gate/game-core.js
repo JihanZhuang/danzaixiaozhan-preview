@@ -1,27 +1,13 @@
 import { drawPillButton, roundRectPath, hitRect } from '../../shared/canvas-ui.js';
 import {
-  BLESSINGS,
-  loadCollection,
-  saveCollection,
-  getBlessingById,
-  computeBeatPercent,
-  formatSerial,
-  drawBlessing,
-  drawBlessingOutcome,
-  drawCollapsedFortuneRibbon,
-  drawBlessingGalleryModal,
-  hitTestGalleryModal,
-} from './blessings.js';
-import {
   ensureCalligraphyFont,
   isCalligraphyFontReady,
   onCalligraphyFontReady,
   getSkyStyleMeta,
-  getNextSkyStyleId,
-  getNextSkyFontId,
+  pickRandomSkyStyle,
+  pickRandomSkyFont,
   extractSingleChar,
   pickRandomSkyWord,
-  pickDefaultWordForBlessing,
   getSkySanctuaryRect,
   bakeSkyWordSprite,
   drawSkyWordLayer,
@@ -653,10 +639,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
   let inkCrescent = null;
   let mistWave = null;
   let cleanView = false;
-  let posterMode = false;
-  let galleryOpen = false;
-  const collection = loadCollection();
-  let activeOutcome = null;
+  let shareLocked = false;
   let openVideoEnded = false;
   let openVideoStarted = false;
   let openShatterShook = false;
@@ -677,12 +660,8 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
 
   // Interactive UI rects
   let retryBtnRect = null;
-  let cleanBtnRect = null;
-  let outcomeRects = null;
-  let galleryRects = null;
 
   // Finale Chinese Ink-Wash Cloud Scroll ("以天为纸 · 泼墨裂云") state & cached Retina sprite
-  let cardExpanded = false;
   let skyWord = '';
   let skyWordStyleId = 'inkgold';
   let skyWordFontId = 'xingkai';
@@ -710,8 +689,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
   function spawnSkyWordSparks(layoutRef) {
     const l = layoutRef || lastDrawLayout;
     if (!l) return;
-    const cardTop = (cardExpanded || posterMode) && outcomeRects && outcomeRects.cardRect ? outcomeRects.cardRect.y : null;
-    const sc = getSkySanctuaryRect(l.w, l.h, l.topSafe, cleanView ? null : cardTop);
+    const sc = getSkySanctuaryRect(l.w, l.h);
     const st = getSkyStyleMeta(skyWordStyleId);
     spawnParticles(sc.cx, sc.cy, 24, {
       minSpd: 85, maxSpd: 320, minR: 1.4, maxR: 3.2,
@@ -756,14 +734,14 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     ? null
     : createSkyWordModal({
       onConfirm: (payload) => {
+        if (shareLocked) return;
         if (payload && typeof payload === 'object') {
           setSkyWord(payload.char, { withFx: true, styleId: payload.styleId, fontId: payload.fontId });
         } else {
-          setSkyWord(payload, { withFx: true });
+          setSkyWord(payload, { withFx: true, styleId: pickRandomSkyStyle(skyWordStyleId), fontId: pickRandomSkyFont() });
         }
       },
       onRandom: (cur) => pickRandomSkyWord(cur),
-      onClear: () => setSkyWord('', { withFx: false }),
       onClose: () => { canvasWasNonEmpty = true; },
       getScrollImage: () => imgs.skyFinale,
     });
@@ -820,9 +798,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     phaseT = 0;
     impactFrameT = 0;
     cleanView = false;
-    posterMode = false;
-    galleryOpen = false;
-    cardExpanded = false;
+    shareLocked = false;
     if (skyWordModal) skyWordModal.close();
     skyWord = '';
     skyWordSprite = null;
@@ -831,8 +807,6 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     skyWordRevealed = false;
     openThroneFlashed = false;
     skyWordRects = null;
-    outcomeRects = null;
-    galleryRects = null;
     barrierRipple = null;
     thunderBurst = null;
     inkCrescent = null;
@@ -1000,8 +974,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       impactFrameT = 0.14;
       openStreak += 1;
       cleanView = false;
-      posterMode = false;
-      galleryOpen = false;
+      shareLocked = false;
       openVideoEnded = false;
       openVideoStarted = false;
       openShatterShook = false;
@@ -1018,15 +991,11 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       if (stats.bestCun === null || missCun < stats.bestCun) stats.bestCun = missCun;
       saveStats(stats);
 
-      // Draw a tiered collectible Heaven-Gate blessing (with skill & Easter-egg hidden triggers!)
-      activeOutcome = drawBlessing({
-        attempts,
-        missCun,
-        totalOpens: stats.totalOpens,
-        collection,
-      });
+      // Randomly pick initial calligraphy word, ink pigment, and master calligraphy font!
+      skyWord = pickRandomSkyWord('');
+      skyWordStyleId = pickRandomSkyStyle('');
+      skyWordFontId = pickRandomSkyFont();
       ensureCalligraphyFont(skyWordFontId);
-      skyWord = pickDefaultWordForBlessing(activeOutcome.blessing);
       skyWordCacheKey = '';
       skyWordRevealed = false;
       openThroneFlashed = false;
@@ -1191,107 +1160,68 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
 
     if (phase === 'open') {
       if (skyWordModal && skyWordModal.isOpen()) return;
-      if (galleryOpen) {
-        const res = hitTestGalleryModal(pt, galleryRects);
-        if (res.action === 'select' && res.blessing) {
-          activeOutcome = {
-            blessing: res.blessing,
-            isNew: false,
-            serial: formatSerial(Math.max(1, collection.drawCount), res.blessing),
-            beatPct: computeBeatPercent(attempts, missCun),
-          };
-          galleryOpen = false;
-          canvasWasNonEmpty = true;
-          audio.play('sword_draw', 0.35, 1.35);
-          return;
-        }
-        if (res.action === 'close') {
-          galleryOpen = false;
-          canvasWasNonEmpty = true;
-          return;
-        }
-        return;
-      }
-      if (posterMode) {
-        posterMode = false;
-        canvasWasNonEmpty = true;
-        return;
-      }
+      // State 2 (Pure Screenshot Mode): tapping anywhere exits clean page into State 3 (locked Share + Retry)
       if (cleanView) {
         cleanView = false;
         canvasWasNonEmpty = true;
         return;
       }
-      // Ink-Scroll Calligraphy Toolbar / Compact Bottom Dock ("🎲 随机 | ✍️ 写字 | 墨金 | 行楷" + "⚔️ 再斩")
       if (skyWordRects) {
-        if (skyWordRects.dockRetryBtn && hitRect(pt, skyWordRects.dockRetryBtn)) {
-          resetToAim({ resetAttempts: true, playDraw: true });
+        // State 3 (Post-Share Locked): ONLY [分享] and [再斩天门] are active; editing is strictly locked!
+        if (shareLocked) {
+          if (skyWordRects.shareBtn && hitRect(pt, skyWordRects.shareBtn)) {
+            cleanView = true;
+            canvasWasNonEmpty = true;
+            audio.play('sword_draw', 0.34, 1.44);
+            return;
+          }
+          if (skyWordRects.retryBtn && hitRect(pt, skyWordRects.retryBtn)) {
+            resetToAim({ resetAttempts: true, playDraw: true });
+            return;
+          }
           return;
         }
+        // State 1 (Creation State): ONLY [随机出字], [写字], [分享]
         if (skyWordRects.randomBtn && hitRect(pt, skyWordRects.randomBtn)) {
-          setSkyWord(pickRandomSkyWord(skyWord), { withFx: true, layout });
+          setSkyWord(pickRandomSkyWord(skyWord), {
+            withFx: true,
+            styleId: pickRandomSkyStyle(skyWordStyleId),
+            fontId: pickRandomSkyFont(),
+            layout,
+          });
           return;
         }
         if (skyWordRects.customBtn && hitRect(pt, skyWordRects.customBtn)) {
-          if (skyWordModal) skyWordModal.open({ char: skyWord, fontId: skyWordFontId, styleId: skyWordStyleId });
+          if (skyWordModal) {
+            skyWordModal.open({
+              char: skyWord,
+              styleId: pickRandomSkyStyle(skyWordStyleId),
+              fontId: pickRandomSkyFont(),
+            });
+          }
           return;
         }
-        if (skyWordRects.styleBtn && hitRect(pt, skyWordRects.styleBtn)) {
-          setSkyWord(skyWord || '猛', { withFx: true, styleId: getNextSkyStyleId(skyWordStyleId), layout });
+        if (skyWordRects.shareBtn && hitRect(pt, skyWordRects.shareBtn)) {
+          shareLocked = true;
+          cleanView = true;
+          canvasWasNonEmpty = true;
+          audio.play('sword_draw', 0.36, 1.48);
           return;
         }
-        if (skyWordRects.fontBtn && hitRect(pt, skyWordRects.fontBtn)) {
-          setSkyWord(skyWord || '猛', { withFx: true, fontId: getNextSkyFontId(skyWordFontId), layout });
-          return;
-        }
-        // Tapping directly on the colossal calligraphy character opens the Xuan-paper custom word sheet!
+        // Tapping directly on the calligraphy while unlocked also opens the write modal
         if (skyWordRects.eclipse) {
           const ec = skyWordRects.eclipse;
           if (Math.hypot(pt.x - ec.cx, pt.y - ec.cy) <= ec.spriteSize * 0.34) {
-            if (skyWordModal) skyWordModal.open({ char: skyWord, fontId: skyWordFontId, styleId: skyWordStyleId });
+            if (skyWordModal) {
+              skyWordModal.open({
+                char: skyWord,
+                styleId: pickRandomSkyStyle(skyWordStyleId),
+                fontId: pickRandomSkyFont(),
+              });
+            }
             return;
           }
         }
-      }
-      if (outcomeRects) {
-        if (outcomeRects.ribbonRect && hitRect(pt, outcomeRects.ribbonRect)) {
-          cardExpanded = true;
-          canvasWasNonEmpty = true;
-          audio.play('sword_draw', 0.30, 1.32);
-          return;
-        }
-        if (outcomeRects.galleryBtn && hitRect(pt, outcomeRects.galleryBtn)) {
-          galleryOpen = true;
-          canvasWasNonEmpty = true;
-          audio.play('sword_draw', 0.32, 1.25);
-          return;
-        }
-        if (outcomeRects.shareBtn && hitRect(pt, outcomeRects.shareBtn)) {
-          posterMode = true;
-          canvasWasNonEmpty = true;
-          audio.play('sword_draw', 0.38, 1.48);
-          return;
-        }
-        if (outcomeRects.retryBtn && hitRect(pt, outcomeRects.retryBtn)) {
-          resetToAim({ resetAttempts: true, playDraw: true });
-          return;
-        }
-        // Tapping the open misty sky collapses an expanded card OR toggles 100% pure zero-UI wallpaper mode!
-        if (cardExpanded && outcomeRects.cardRect && pt.y < outcomeRects.cardRect.y - 10) {
-          cardExpanded = false;
-          canvasWasNonEmpty = true;
-          return;
-        }
-        if (!cardExpanded && outcomeRects.ribbonRect && pt.y < outcomeRects.ribbonRect.y - 10) {
-          cleanView = true;
-          canvasWasNonEmpty = true;
-          return;
-        }
-      }
-      if (cleanBtnRect && hitRect(pt, cleanBtnRect)) {
-        cleanView = true;
-        canvasWasNonEmpty = true;
-        return;
       }
       if (retryBtnRect && hitRect(pt, retryBtnRect)) {
         resetToAim({ resetAttempts: true, playDraw: true });
@@ -1394,7 +1324,9 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
           skyWordRevealed = true;
           skyWordEngraveT = 0;
           if (!skyWord) {
-            skyWord = pickDefaultWordForBlessing(activeOutcome ? activeOutcome.blessing : null);
+            skyWord = pickRandomSkyWord('');
+            skyWordStyleId = pickRandomSkyStyle('');
+            skyWordFontId = pickRandomSkyFont();
             skyWordCacheKey = '';
           }
           ensureCalligraphyFont(skyWordFontId);
@@ -1850,67 +1782,10 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
     ctx.restore();
   }
 
-  function drawOpenVictoryPlaque(ctx, layout) {
-    if (isFeed || cleanView) {
-      retryBtnRect = null;
-      cleanBtnRect = null;
-      outcomeRects = null;
-      return false;
-    }
-    const revealAt = 18.2;
-    const fade = easeOutCubic(clamp((phaseT - revealAt) / 0.72, 0, 1));
-    if (fade <= 0.01) {
-      retryBtnRect = null;
-      cleanBtnRect = null;
-      outcomeRects = null;
-      return false;
-    }
-
-    if (!activeOutcome) {
-      activeOutcome = drawBlessing({
-        attempts: Math.max(1, attempts),
-        missCun,
-        totalOpens: Math.max(1, stats.totalOpens),
-        collection,
-      });
-    }
-
-    if (cardExpanded || posterMode) {
-      outcomeRects = drawBlessingOutcome(ctx, layout, {
-        blessing: activeOutcome.blessing,
-        isNew: activeOutcome.isNew,
-        serial: activeOutcome.serial,
-        beatPct: activeOutcome.beatPct,
-        attempts: Math.max(1, attempts),
-        missCun,
-        bestAttempts: stats.bestAttempts,
-        unlockedCount: collection.unlocked.length,
-        totalCount: BLESSINGS.length,
-        fade,
-        time,
-        posterMode,
-      });
-      retryBtnRect = outcomeRects ? outcomeRects.retryBtn : null;
-    } else {
-      outcomeRects = drawCollapsedFortuneRibbon(ctx, layout, {
-        blessing: activeOutcome.blessing,
-        isNew: activeOutcome.isNew,
-        unlockedCount: collection.unlocked.length,
-        totalCount: BLESSINGS.length,
-        fade,
-      });
-      retryBtnRect = null;
-    }
-    return true;
-  }
-
   function draw(ctx, w, h, safe, opts = {}) {
     const layout = computeLayout(w, h, safe, opts);
     lastDrawLayout = layout;
     retryBtnRect = null;
-    cleanBtnRect = null;
-    outcomeRects = null;
-    galleryRects = null;
     skyWordRects = null;
 
     // =========================================================
@@ -1931,11 +1806,10 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
       const bannerP = (phaseT - 1.65) / 2.65;
       const hasBanner = bannerP > 0 && bannerP < 1;
       const hasSkyWord = phaseT >= 18.2;
-      const hasPlaque = (!cleanView && phaseT >= 18.2) || galleryOpen;
       const hasFx = impactFrameT > 0 || !!beamSlash || particles.length > 0 || flashAlpha > 0.01;
 
       // During pure video playback (4.3s..18.2s), skip redrawing canvas completely (0.00ms/frame!)
-      if (!hasFx && !hasBanner && !hasPlaque && !hasSkyWord) {
+      if (!hasFx && !hasBanner && !hasSkyWord) {
         if (canvasWasNonEmpty) {
           ctx.clearRect(0, 0, w, h);
           canvasWasNonEmpty = false;
@@ -1950,12 +1824,8 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         drawInkImpactFrame(ctx, layout);
       }
       if (hasBanner) drawCalligraphyBanner(ctx, w, layout.topSafe + 68, bannerP);
-      if (hasPlaque && !cleanView) drawOpenVictoryPlaque(ctx, layout);
       if (hasSkyWord) {
         const skyFade = easeOutCubic(clamp((phaseT - 18.2) / 0.65, 0, 1));
-        const expandedCardTop = (cardExpanded || posterMode) && outcomeRects && outcomeRects.cardRect
-          ? outcomeRects.cardRect.y
-          : null;
         skyWordRects = drawSkyWordLayer(ctx, layout, {
           char: skyWord,
           sprite: ensureSkyWordSprite(),
@@ -1964,17 +1834,12 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
           fade: skyFade,
           time,
           engraveT: skyWordEngraveT,
-          showToolbar: !cleanView && !posterMode && !galleryOpen,
-          compactDock: !cardExpanded && !posterMode,
           cleanView,
-          cardTopY: expandedCardTop,
+          shareLocked,
         });
       }
       if (impactFrameT <= 0) {
         drawBeamAndParticles(ctx, w, h);
-      }
-      if (galleryOpen && activeOutcome) {
-        galleryRects = drawBlessingGalleryModal(ctx, layout, collection, activeOutcome.blessing.id);
       }
       return layout;
     }
@@ -2284,18 +2149,20 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
           missKind,
           missCun,
           cleanView,
-          posterMode,
-          galleryOpen,
+          shareLocked,
           skyWord,
           skyWordStyleId,
           skyWordFontId,
           skyWordModalOpen: skyWordModal ? skyWordModal.isOpen() : false,
           calligraphyFontReady: isCalligraphyFontReady(skyWordFontId),
           bothFontsReady: isCalligraphyFontReady('xingkai') && isCalligraphyFontReady('jiancao'),
-          blessingId: activeOutcome ? activeOutcome.blessing.id : null,
-          blessingTier: activeOutcome ? activeOutcome.blessing.tier : null,
-          unlockedCount: collection.unlocked.length,
-          totalBlessings: BLESSINGS.length,
+          buttons: skyWordRects ? {
+            randomBtn: !!skyWordRects.randomBtn,
+            customBtn: !!skyWordRects.customBtn,
+            shareBtn: !!skyWordRects.shareBtn,
+            retryBtn: !!skyWordRects.retryBtn,
+          } : null,
+          skyWordRects,
           swingOmega: getSwingOmega(),
           hitThreshold: HIT_THRESHOLD,
           openVideoReady: vidEl && !isFeed ? vidEl.readyState : -1,
@@ -2355,55 +2222,24 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
         cleanView = typeof val === 'boolean' ? val : !cleanView;
         canvasWasNonEmpty = true;
       },
-      _testSetCardExpanded: (val) => {
-        cardExpanded = !!val;
-        posterMode = false;
-        cleanView = false;
-        canvasWasNonEmpty = true;
-      },
-      _testPickBlessing: (id, isNew = true, fakeAttempts = null) => {
-        const b = getBlessingById(id);
-        if (typeof fakeAttempts === 'number') attempts = fakeAttempts;
-        if (!collection.unlocked.includes(b.id)) {
-          collection.unlocked.push(b.id);
-          saveCollection(collection);
-        }
-        activeOutcome = {
-          blessing: b,
-          isNew: !!isNew,
-          serial: formatSerial(Math.max(1, collection.drawCount + 1), b),
-          beatPct: computeBeatPercent(Math.max(1, attempts), missCun),
-        };
-        canvasWasNonEmpty = true;
-      },
-      _testSetPosterMode: (val) => {
-        posterMode = !!val;
-        galleryOpen = false;
-        cleanView = false;
-        canvasWasNonEmpty = true;
-      },
-      _testSetGalleryOpen: (val) => {
-        galleryOpen = !!val;
-        posterMode = false;
-        cleanView = false;
-        canvasWasNonEmpty = true;
-      },
       _testSetSkyWord: (ch, withFx = true, styleId = null, fontId = null) => {
         setSkyWord(ch, { withFx, styleId, fontId });
       },
-      _testSetSkyStyle: (styleId, withFx = true) => {
-        setSkyWord(skyWord || '猛', { withFx, styleId });
-      },
-      _testSetSkyFont: (fontId, withFx = true) => {
-        setSkyWord(skyWord || '猛', { withFx, fontId });
-      },
       _testRandomSkyWord: () => {
-        setSkyWord(pickRandomSkyWord(skyWord), { withFx: true });
+        setSkyWord(pickRandomSkyWord(skyWord), {
+          withFx: true,
+          styleId: pickRandomSkyStyle(skyWordStyleId),
+          fontId: pickRandomSkyFont(),
+        });
       },
       _testOpenWordModal: (open = true) => {
         if (!skyWordModal) return;
-        if (open) skyWordModal.open({ char: skyWord, fontId: skyWordFontId, styleId: skyWordStyleId });
-        else skyWordModal.close();
+        if (open) {
+          if (shareLocked) return;
+          skyWordModal.open({ char: skyWord, styleId: pickRandomSkyStyle(skyWordStyleId), fontId: pickRandomSkyFont() });
+        } else {
+          skyWordModal.close();
+        }
       },
     };
     window.__heavenGate = qaApi;

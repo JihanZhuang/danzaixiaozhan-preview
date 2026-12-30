@@ -19,10 +19,11 @@ export const SKY_FONTS = [
   },
 ];
 
-// Three museum-grade Chinese ink-wash calligraphy styles calibrated for the luminous misty dawn scroll:
-// 1. inkgold ("墨金" / 玄墨渗金, Default): Pitch-black sumi ink + dry flying-white + restrained kintsugi antique-gold blade fissure + vermilion chop
-// 2. crimson ("朱砂" / 朱墨镇天): Imperial cinnabar-vermilion lacquer ink + dark ink roots + flying-white + obsidian chop
-// 3. gilded  ("鎏金" / 泥金裂云): Antique smoked-bronze gold-leaf sumi ink + umber pooling + flying-white + vermilion chop
+// Four authentic Song-dynasty Chinese ink-painting pigments (randomly paired on each roll/write):
+// 1. inkgold ("玄墨渗金"): Jet-black sumi ink + flying-white + restrained kintsugi antique-gold fissure
+// 2. crimson ("朱墨镇天"): Imperial cinnabar-vermilion lacquer ink + flying-white + obsidian chop
+// 3. gilded  ("泥金裂云"): Antique smoked-bronze gold-leaf sumi ink + flying-white + vermilion chop
+// 4. indigo  ("青黛山岚"): Deep mineral indigo-slate ink + flying-white + pale gold rim + vermilion chop
 export const SKY_STYLES = [
   {
     id: 'inkgold',
@@ -49,8 +50,7 @@ export const SKY_STYLES = [
     sparkColors: ['#0F172A', '#1E293B', '#D97706', '#FDE68A'],
     moteCol: 'rgba(32, 36, 42, 0.34)',
     moteAccent: 'rgba(202, 154, 68, 0.42)',
-    accentBorder: 'rgba(212, 172, 98, 0.52)',
-    accentText: '#FDE68A',
+    accentBorder: 'rgba(212, 172, 98, 0.56)',
   },
   {
     id: 'crimson',
@@ -78,7 +78,6 @@ export const SKY_STYLES = [
     moteCol: 'rgba(127, 29, 29, 0.28)',
     moteAccent: 'rgba(217, 119, 6, 0.36)',
     accentBorder: 'rgba(220, 38, 38, 0.52)',
-    accentText: '#FCA5A5',
   },
   {
     id: 'gilded',
@@ -107,7 +106,33 @@ export const SKY_STYLES = [
     moteCol: 'rgba(146, 98, 28, 0.32)',
     moteAccent: 'rgba(234, 179, 8, 0.44)',
     accentBorder: 'rgba(217, 168, 72, 0.56)',
-    accentText: '#FEF08A',
+  },
+  {
+    id: 'indigo',
+    shortLabel: '青黛',
+    label: '青黛山岚',
+    inkStops: [
+      [0.0, '#091928'],
+      [0.36, '#153A54'],
+      [0.72, '#225A73'],
+      [1.0, '#0C2236'],
+    ],
+    bleedCol: 'rgba(18, 52, 76, 0.36)',
+    splatterCol: 'rgba(15, 44, 66, 0.86)',
+    splatterAccent: 'rgba(214, 178, 102, 0.68)',
+    goldVeins: false,
+    rimCol: 'rgba(224, 242, 254, 0.56)',
+    veinStops: ['#0C4A6E', '#0284C7', '#BAE6FD', '#FFFFFF'],
+    sealBg: 'rgba(176, 28, 28, 0.92)',
+    sealBorder: 'rgba(254, 226, 226, 0.78)',
+    sealText: '#FFFBEB',
+    sideTextCol: 'rgba(15, 36, 52, 0.64)',
+    slashInk: 'rgba(12, 36, 56, 0.92)',
+    slashCore: 'rgba(224, 242, 254, 0.96)',
+    sparkColors: ['#0C4A6E', '#0369A1', '#38BDF8', '#FEF3C7'],
+    moteCol: 'rgba(21, 58, 84, 0.30)',
+    moteAccent: 'rgba(212, 174, 96, 0.38)',
+    accentBorder: 'rgba(56, 136, 172, 0.54)',
   },
 ];
 
@@ -119,25 +144,6 @@ export const SKY_WORDS = [
 ];
 
 export const HOT_QUICK_WORDS = ['猛', '剑', '赢', '破', '道', '斩', '发', '顺'];
-
-const BLESSING_WORD_HINTS = {
-  h1_zero_inch_god: ['剑', '猛', '破', '绝'],
-  h2_vip_blackcard: ['赢', '猛', '顺', '发'],
-  h3_unyielding_ancestor: ['猛', '斩', '破', '燃'],
-  r1_god_edict: ['道', '镇', '成', '顺'],
-  r2_rich_rain: ['发', '富', '赢', '旺'],
-  r3_dragon_luck: ['猛', '胜', '巅', '燃'],
-  r4_peach_blossom: ['萍', '安', '顺', '归'],
-  e1_zero_overtime: ['爽', '稳', '安', '顺'],
-  e2_exam_pass: ['稳', '成', '赢', '巅'],
-  e3_health_body: ['安', '平', '守', '顺'],
-  e4_promotion: ['猛', '破', '成', '赢'],
-  e5_boss_quiet: ['镇', '定', '稳', '爽'],
-  c1_clear_mist: ['剑', '道', '明', '破'],
-  c2_good_mood: ['安', '平', '顺', '稳'],
-  c3_lucky_day: ['吉', '顺', '赢', '发'],
-  c4_peace_joy: ['平', '安', '守', '归'],
-};
 
 const loadedFontIds = new Set();
 const fontPromises = new Map();
@@ -151,14 +157,13 @@ export function getSkyFontMeta(fontId) {
   return SKY_FONTS.find((f) => f.id === fontId) || SKY_FONTS[0];
 }
 
-export function getNextSkyStyleId(curId) {
-  const idx = SKY_STYLES.findIndex((s) => s.id === curId);
-  return SKY_STYLES[(idx + 1) % SKY_STYLES.length].id;
+export function pickRandomSkyStyle(excludeId = '') {
+  const pool = excludeId ? SKY_STYLES.filter((s) => s.id !== excludeId) : SKY_STYLES;
+  return (pool[Math.floor(Math.random() * pool.length)] || SKY_STYLES[0]).id;
 }
 
-export function getNextSkyFontId(curId) {
-  const idx = SKY_FONTS.findIndex((f) => f.id === curId);
-  return SKY_FONTS[(idx + 1) % SKY_FONTS.length].id;
+export function pickRandomSkyFont() {
+  return SKY_FONTS[Math.floor(Math.random() * SKY_FONTS.length)].id;
 }
 
 export function isCalligraphyFontReady(fontId = 'xingkai') {
@@ -231,36 +236,19 @@ export function pickRandomSkyWord(excludeChar = '') {
   return pool[Math.floor(Math.random() * pool.length)] || '猛';
 }
 
-export function pickDefaultWordForBlessing(blessing) {
-  const hints = blessing && BLESSING_WORD_HINTS[blessing.id];
-  if (hints && hints.length > 0) {
-    return hints[Math.floor(Math.random() * hints.length)];
-  }
-  return pickRandomSkyWord('');
-}
-
 /**
- * Anchor the colossal calligraphy right inside the vast luminous misty Xuan-paper cloud sky
- * (y = 40.5% in full-screen / collapsed-dock mode, cleanly framed between the parted dark ink storm
- * clouds above and the lone cliff swordsman + sea of clouds below!).
+ * Anchor the colossal calligraphy right inside the luminous misty Xuan-paper center sky
+ * (92% full-screen unobstructed scroll, zero movement between editing, screenshot & locked states!).
  */
-export function getSkySanctuaryRect(w, h, topSafe = 44, cardTopY = null) {
+export function getSkySanctuaryRect(w, h) {
   const cx = Math.round(w * 0.5);
-  // If full fortune card is expanded, gently lift to stay clear above it; otherwise stay rock-steady!
-  if (typeof cardTopY === 'number') {
-    const usableH = Math.max(175, cardTopY - topSafe - 14);
-    const spriteSize = Math.round(Math.min(w * 0.78, usableH * 0.94, 316));
-    const cy = Math.round(topSafe + usableH * 0.50);
-    return { cx, cy, spriteSize, diameter: spriteSize };
-  }
-  // Full-screen 85%-100% ink scroll mode: monumental scale right in the luminous misty heart!
-  const spriteSize = Math.round(Math.min(w * 0.84, h * 0.44, 356));
-  const cy = Math.round(h * 0.415);
+  const spriteSize = Math.round(Math.min(w * 0.85, h * 0.45, 360));
+  const cy = Math.round(h * 0.42);
   return { cx, cy, spriteSize, diameter: spriteSize };
 }
 
 // =========================================================================
-// Pre-baked Zero-ShadowBlur Ink-Wash Sprites (Cloud Veils, Ink Slash, Droplets)
+// Pre-baked Zero-ShadowBlur Ink-Wash Sprites (Cloud Veils & Ink Sword Slash)
 // =========================================================================
 const fxSpriteCache = new Map();
 let sharedCloudRibbon = null;
@@ -275,7 +263,6 @@ function getCloudRibbonSprite() {
   const ctx = c.getContext('2d');
   if (!ctx) return c;
 
-  // Multi-lobe painterly misty Xuan-paper cloud wisp matching ink_cloud_scroll.webp (#DEDAD1)
   const lobes = [
     [w * 0.24, h * 0.56, 76, 36, 0.36],
     [w * 0.46, h * 0.48, 96, 44, 0.48],
@@ -311,7 +298,6 @@ function makeInkSlashSprite(inkCol, coreCol) {
   if (!ctx) return c;
   const cy = h * 0.5;
 
-  // Sweeping sumi-ink sword ribbon
   const gInk = ctx.createLinearGradient(0, cy, w, cy);
   gInk.addColorStop(0.0, 'rgba(0,0,0,0)');
   gInk.addColorStop(0.24, inkCol);
@@ -325,7 +311,6 @@ function makeInkSlashSprite(inkCol, coreCol) {
   ctx.closePath();
   ctx.fill();
 
-  // Razor-sharp antique-gold / white sword spine inside the ink arc
   const gCore = ctx.createLinearGradient(w * 0.10, cy, w, cy);
   gCore.addColorStop(0.0, 'rgba(255,255,255,0)');
   gCore.addColorStop(0.56, coreCol);
@@ -427,10 +412,10 @@ function extractGlyphEdgeAnchors(maskCanvas, rand) {
 
 /**
  * Pre-bake a 2x Retina 512x512 Museum-Grade Chinese Sumi-e Flying-White Ink Masterpiece:
- * - Authentic Xuan-paper wet-ink feather bleed (zero cheap drop-shadow or neon halo!)
- * - Real organic flying-white dry-brush bristle streaks (letting misty clouds breathe through the ink!)
- * - Restrained kintsugi antique-gold sword fissure & upper-right sunbeam edge kiss
- * - Boundary-anchored flung ink splatters & delicate gold flecks off the actual brush tips!
+ * - Authentic Xuan-paper wet-ink feather bleed (zero shadowBlur!)
+ * - Organic flying-white dry-brush bristle streaks
+ * - Restrained kintsugi antique-gold blade fissure (on inkgold / gilded) or crisp sunlit rim
+ * - Boundary-anchored flung ink splatters off actual brush tips
  */
 export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai') {
   const size = 512;
@@ -467,7 +452,7 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
 
   const anchors = extractGlyphEdgeAnchors(maskC, rand);
 
-  // 2. Authentic Xuan-Paper Wet-Ink Edge Bleed ("宣纸洇墨", softened via 128px downscale -> zero shadowBlur!)
+  // 2. Xuan-Paper Wet-Ink Edge Bleed ("宣纸洇墨")
   const bleedSm = document.createElement('canvas');
   bleedSm.width = 128;
   bleedSm.height = 128;
@@ -485,7 +470,7 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
   }
   ctx.restore();
 
-  // 3. Organic Calligraphic Flung Ink Splatters & Fine Brush Spray ("泼墨飞点") around REAL brush tips!
+  // 3. Organic Calligraphic Flung Ink Splatters around REAL brush tips
   ctx.save();
   for (let i = 0; i < anchors.length; i++) {
     const a = anchors[i];
@@ -494,10 +479,9 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
       const sx = a.x + a.nx * dist + (rand() - 0.5) * 14;
       const sy = a.y + a.ny * dist + (rand() - 0.5) * 14;
       const r = 1.6 + rand() * 4.4;
-      const isGold = rand() > 0.78;
-      ctx.fillStyle = isGold ? style.splatterAccent : style.splatterCol;
-      ctx.globalAlpha = isGold ? (0.45 + rand() * 0.42) : (0.50 + rand() * 0.45);
-      // Tapered flung ink drop aligned along outward brush momentum
+      const isAccent = rand() > 0.78;
+      ctx.fillStyle = isAccent ? style.splatterAccent : style.splatterCol;
+      ctx.globalAlpha = isAccent ? (0.45 + rand() * 0.42) : (0.50 + rand() * 0.45);
       ctx.save();
       ctx.translate(sx, sy);
       ctx.rotate(Math.atan2(a.ny, a.nx) + (rand() - 0.5) * 0.4);
@@ -506,7 +490,6 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
       ctx.fill();
       ctx.restore();
 
-      // Secondary satellite micro-dot
       if (rand() > 0.45) {
         const d2 = dist + 10 + rand() * 20;
         const r2 = 0.9 + rand() * 2.0;
@@ -520,7 +503,7 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
   }
   ctx.restore();
 
-  // 4. Isolated Ink Body Canvas: Rich Sumi Ink Wash + Flying-White Dry Brushwork + Kintsugi Gold Veins!
+  // 4. Isolated Ink Body: Rich Pigment Gradient + Smoky Wash + Kintsugi Gold Veins + Flying-White Bristles
   const inkC = document.createElement('canvas');
   inkC.width = size;
   inkC.height = size;
@@ -529,7 +512,6 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
   iCtx.drawImage(maskC, 0, 0);
   iCtx.globalCompositeOperation = 'source-in';
 
-  // Rich organic sumi-e ink density gradient (wet ink pools darker at stroke heart, smoky at edges)
   const inkGrad = iCtx.createLinearGradient(cx - 120, cy - 190, cx + 140, cy + 195);
   for (let i = 0; i < style.inkStops.length; i++) {
     inkGrad.addColorStop(style.inkStops[i][0], style.inkStops[i][1]);
@@ -537,7 +519,6 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
   iCtx.fillStyle = inkGrad;
   iCtx.fillRect(0, 0, size, size);
 
-  // Subtle internal smoky ink-wash tonal pooling ("墨分五色")
   iCtx.globalCompositeOperation = 'source-atop';
   for (let k = 0; k < 14; k++) {
     const px = 90 + rand() * 332;
@@ -553,24 +534,22 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
     iCtx.fill();
   }
 
-  // 4a. Restrained Kintsugi Antique-Gold Sword-Blade Fissures ("笔锋渗金") inside ink strokes!
+  // Sunlit rim kiss
+  const rimC = document.createElement('canvas');
+  rimC.width = size;
+  rimC.height = size;
+  const rCtx = rimC.getContext('2d');
+  rCtx.drawImage(maskC, 0, 0);
+  rCtx.globalCompositeOperation = 'source-in';
+  rCtx.fillStyle = style.rimCol;
+  rCtx.fillRect(0, 0, size, size);
+  rCtx.globalCompositeOperation = 'destination-out';
+  rCtx.drawImage(maskC, -2.1, 1.9);
+  iCtx.drawImage(rimC, 0, 0);
+
   if (style.goldVeins) {
     iCtx.save();
     iCtx.globalCompositeOperation = 'source-atop';
-    // Delicate grazing dawn-sunlight kiss along upper-right blade rim
-    const rimC = document.createElement('canvas');
-    rimC.width = size;
-    rimC.height = size;
-    const rCtx = rimC.getContext('2d');
-    rCtx.drawImage(maskC, 0, 0);
-    rCtx.globalCompositeOperation = 'source-in';
-    rCtx.fillStyle = style.rimCol;
-    rCtx.fillRect(0, 0, size, size);
-    rCtx.globalCompositeOperation = 'destination-out';
-    rCtx.drawImage(maskC, -2.2, 2.0);
-    iCtx.drawImage(rimC, 0, 0);
-
-    // 3 surgical razor-thin kintsugi gold sword veins slicing through the dark ink
     iCtx.lineCap = 'round';
     iCtx.lineJoin = 'round';
     const veinConfigs = [
@@ -590,7 +569,6 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
         vy += Math.sin(ang) * vc.step;
         pts.push({ x: vx, y: vy });
       }
-      // Outer warm burnished gold seam
       iCtx.strokeStyle = style.veinStops[1];
       iCtx.globalAlpha = 0.62;
       iCtx.lineWidth = v === 0 ? 3.2 : 2.2;
@@ -601,30 +579,15 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
       }
       iCtx.stroke();
 
-      // Inner razor luminous gold filament
       iCtx.strokeStyle = style.veinStops[3];
       iCtx.globalAlpha = 0.88;
       iCtx.lineWidth = v === 0 ? 1.15 : 0.85;
       iCtx.stroke();
     }
     iCtx.restore();
-  } else {
-    // Crimson lacquer sunlit stroke rim kiss
-    const rimC = document.createElement('canvas');
-    rimC.width = size;
-    rimC.height = size;
-    const rCtx = rimC.getContext('2d');
-    rCtx.drawImage(maskC, 0, 0);
-    rCtx.globalCompositeOperation = 'source-in';
-    rCtx.fillStyle = style.rimCol;
-    rCtx.fillRect(0, 0, size, size);
-    rCtx.globalCompositeOperation = 'destination-out';
-    rCtx.drawImage(maskC, -2.0, 1.8);
-    iCtx.drawImage(rimC, 0, 0);
   }
 
-  // 4b. AUTHENTIC FLYING-WHITE DRY BRUSH BRISTLE STREAKS ("枯笔飞白" via destination-out!)
-  // Lets the luminous pale misty cloud sky breathe organically through fast brush edges!
+  // Flying-White Dry Brush Bristle Streaks ("枯笔飞白")
   iCtx.save();
   iCtx.globalCompositeOperation = 'destination-out';
   iCtx.lineCap = 'round';
@@ -646,7 +609,6 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
     );
     iCtx.stroke();
   }
-  // Fine Xuan-paper tooth dry micro-specks
   for (let k = 0; k < 150; k++) {
     const tx = 64 + rand() * 384;
     const ty = 64 + rand() * 384;
@@ -660,7 +622,7 @@ export function bakeSkyWordSprite(char, styleId = 'inkgold', fontId = 'xingkai')
 }
 
 // =========================================================================
-// Pre-allocated Deterministic Flung Ink Drops & Gentle Wind Motes (0 GC!)
+// Deterministic Pre-allocated Flung Ink Drops & Gentle Wind Motes (0 GC!)
 // =========================================================================
 const FLUNG_DROPS = Array.from({ length: 30 }, (_, i) => {
   const ang = ((i * 137.5) % 360) * (Math.PI / 180);
@@ -721,13 +683,10 @@ function drawCinnabarChop(ctx, cx, cy, w, h, style, fontFamily, stampScale = 1) 
 }
 
 /**
- * Render the Museum-Grade 「以天为纸 · 泼墨裂云」 Full-Screen Chinese Ink-Wash Layer:
- * - Automatic 0.07s Ink-Wash Impact Frame + Ferocious Diagonal Ink-Gold Sword Slash
- * - Sweeping Calligraphic Reveal + 30 Radial Flung Ink Droplets + Cloud-Parting Wind Shockwave
- * - Colossal Flying-White Sumi Ink Calligraphy + Restrained Kintsugi Gold Blade Fissures
- * - REAL FOREGROUND DRIFTING CLOUD VEILS passing IN FRONT OF the lower strokes (kills sticker feel!)
- * - Minimalist Classical Vertical Colophon + Vermilion Artist Chop
- * - Compact 10% Bottom Dock ("🎲 随机 | ✍️ 写字 | 墨金 | 行楷" + "⚔️ 再斩") leaving 85%+ pure scroll!
+ * Render the 92%-Fullscreen 「以天为纸 · 泼墨裂云」 Ink-Wash Finale + Minimal 3-State Bottom Bar:
+ * - State 1 (Editing, !shareLocked & !cleanView): ONLY 3 sleek buttons -> [🎲 随机] [✍️ 写字] [📸 分享]
+ * - State 2 (Pure Screenshot Mode, cleanView):    ZERO buttons, 100% pure artwork ready to screenshot!
+ * - State 3 (Post-Share Locked, shareLocked & !cleanView): ONLY 2 buttons -> [📸 分享] [⚔️ 再斩天门]
  */
 export function drawSkyWordLayer(ctx, layout, state) {
   const {
@@ -738,10 +697,8 @@ export function drawSkyWordLayer(ctx, layout, state) {
     fade,
     time,
     engraveT,
-    showToolbar,
-    compactDock = false,
-    cleanView,
-    cardTopY,
+    cleanView = false,
+    shareLocked = false,
   } = state;
 
   if (fade <= 0.01) return null;
@@ -750,12 +707,11 @@ export function drawSkyWordLayer(ctx, layout, state) {
   const fontMeta = getSkyFontMeta(fontId);
   const fxPack = getThemeFxSprites(style.id);
   const cloudSpr = getCloudRibbonSprite();
-  const sanctuary = getSkySanctuaryRect(layout.w, layout.h, layout.topSafe, cleanView ? null : cardTopY);
+  const sanctuary = getSkySanctuaryRect(layout.w, layout.h);
   const { cx, cy, spriteSize } = sanctuary;
 
   if (char && sprite) {
     const animP = Math.min(1, Math.max(0, engraveT / 0.72));
-    // Monumental heavy ink-brush inertial settle (1.11 -> 1.00, zero cartoon bounce!)
     const settleEase = 1 - Math.pow(1 - animP, 3);
     const stampScale = animP < 1 ? (1.11 - 0.11 * settleEase) : 1.0;
     const wipeP = Math.min(1, Math.max(0, (engraveT - 0.04) / 0.30));
@@ -767,7 +723,7 @@ export function drawSkyWordLayer(ctx, layout, state) {
     ctx.save();
     ctx.globalAlpha = fade;
 
-    // 1. Expanding Cloud-Parting Wind Shockwave Ring pushing mist outward on sword-slash!
+    // 1. Expanding Cloud-Parting Wind Shockwave Ring on slash
     if (animP > 0.03 && animP < 0.94) {
       const rp = animP / 0.94;
       const easeR = 1 - Math.pow(1 - rp, 2.2);
@@ -786,11 +742,10 @@ export function drawSkyWordLayer(ctx, layout, state) {
       ctx.restore();
     }
 
-    // 2. COLOSSAL SUMI-E CALLIGRAPHY CHARACTER with Sweeping Brush-Sword Unveil!
+    // 2. COLOSSAL SUMI-E CALLIGRAPHY CHARACTER with Sweeping Brush-Sword Unveil
     if (wipeP >= 0.999) {
       ctx.drawImage(sprite, drawX, drawY, drawSz, drawSz);
     } else if (wipeP > 0.01) {
-      // Diagonal top-left-to-bottom-right sweeping calligraphy reveal clipped cleanly!
       ctx.save();
       ctx.beginPath();
       const sweepSpan = drawSz * 1.65;
@@ -804,8 +759,7 @@ export function drawSkyWordLayer(ctx, layout, state) {
       ctx.restore();
     }
 
-    // 3. REAL FOREGROUND DRIFTING CLOUD VEILS ("前景流云穿字") gliding IN FRONT OF the lower strokes!
-    // Physically embeds the colossal character deep inside the 10,000-foot sea of clouds!
+    // 3. Real Foreground Drifting Cloud Veils gliding IN FRONT OF the lower strokes
     ctx.save();
     const mistDrift1 = ((time * 13) % (layout.w + 260)) - 130;
     const mistDrift2 = ((time * 8.5 + layout.w * 0.52) % (layout.w + 280)) - 140;
@@ -820,7 +774,7 @@ export function drawSkyWordLayer(ctx, layout, state) {
     ctx.drawImage(cloudSpr, mistDrift2 - mistW2 * 0.5, cy + drawSz * 0.24, mistW2, mistH2);
     ctx.restore();
 
-    // 4. Minimalist Museum-Poster Classical Colophon + Vermilion Chop Stamp!
+    // 4. Classical Vertical Colophon + Vermilion Artist Chop
     if (wipeP > 0.62) {
       const sideA = Math.min(1, (wipeP - 0.62) / 0.38) * fade;
       const sealPop = engraveT < 0.58
@@ -834,7 +788,6 @@ export function drawSkyWordLayer(ctx, layout, state) {
       ctx.save();
       ctx.globalAlpha = sideA;
       drawClassicalVerticalInk(ctx, ['一', '剑', '开', '天', '门'], cx - flankOff, cy - 36, 17, style.sideTextCol, 11.5);
-      // Delicate traditional hairline ink rule
       ctx.strokeStyle = 'rgba(24, 28, 34, 0.22)';
       ctx.lineWidth = 0.75;
       ctx.beginPath();
@@ -847,7 +800,7 @@ export function drawSkyWordLayer(ctx, layout, state) {
       ctx.restore();
     }
 
-    // 5. 30 Physical Flung Sumi-Ink Droplets & Antique-Gold Flecks ("泼墨飞溅" 0.03s..0.95s)
+    // 5. 30 Physical Flung Sumi-Ink Droplets on slash
     if (engraveT >= 0.02 && engraveT < 0.98) {
       ctx.save();
       for (let i = 0; i < FLUNG_DROPS.length; i++) {
@@ -875,7 +828,7 @@ export function drawSkyWordLayer(ctx, layout, state) {
       ctx.restore();
     }
 
-    // 6. Ferocious Diagonal Sumi-Ink + Gold Sword Slash ("一剑落墨" 0.00s..0.28s)
+    // 6. Diagonal Sumi-Ink + Gold Sword Slash
     if (engraveT >= 0 && engraveT <= 0.28) {
       const sp = engraveT / 0.28;
       const ease = 1 - Math.pow(1 - sp, 2.2);
@@ -893,7 +846,7 @@ export function drawSkyWordLayer(ctx, layout, state) {
       ctx.restore();
     }
 
-    // 7. Crisp 0.075s Ink-Wash Impact Frame Flash ("天门一刹")
+    // 7. Crisp 0.075s Ink-Wash Impact Frame Flash
     if (impactFrame > 0.02) {
       ctx.save();
       ctx.fillStyle = `rgba(248, 245, 236, ${(impactFrame * 0.44 * fade).toFixed(3)})`;
@@ -904,7 +857,7 @@ export function drawSkyWordLayer(ctx, layout, state) {
     ctx.restore();
   }
 
-  // 8. Serene Drifting Ink-Ash & Antique-Gold Breeze Motes across the mountain mist
+  // 8. Serene Drifting Ink-Ash & Antique-Gold Breeze Motes
   ctx.save();
   for (let i = 0; i < SCROLL_MOTES.length; i++) {
     const m = SCROLL_MOTES[i];
@@ -922,132 +875,100 @@ export function drawSkyWordLayer(ctx, layout, state) {
   }
   ctx.restore();
 
-  // 9. Minimalist Bottom Controls (Hidden in Poster Mode & 100% Pure Wallpaper Mode!)
-  if (!showToolbar) {
-    return { eclipse: sanctuary, randomBtn: null, customBtn: null, styleBtn: null, fontBtn: null, dockRetryBtn: null };
+  // 9. STATE 2: 100% PURE SCREENSHOT PAGE — ZERO UI BUTTONS, ZERO HINTS!
+  if (cleanView) {
+    return { eclipse: sanctuary, randomBtn: null, customBtn: null, shareBtn: null, retryBtn: null };
   }
 
-  if (compactDock) {
-    // 85% Full-Screen Minimalist Bottom Dock: Left 4-action ink capsule + Right "⚔️ 再斩" pill!
-    const totalW = Math.min(layout.w - 22, 356);
-    const barH = 38;
-    const gapX = 8;
-    const retryW = 90;
-    const leftW = totalW - retryW - gapX;
-    const leftX = Math.round((layout.w - totalW) * 0.5);
-    const barY = Math.round(layout.botSafe - barH - 4);
-
-    const segW = leftW / 4;
-    const randomBtn = { x: leftX, y: barY, w: segW, h: barH };
-    const customBtn = { x: leftX + segW, y: barY, w: segW, h: barH };
-    const styleBtn = { x: leftX + segW * 2, y: barY, w: segW, h: barH };
-    const fontBtn = { x: leftX + segW * 3, y: barY, w: segW, h: barH };
-    const dockRetryBtn = { x: leftX + leftW + gapX, y: barY, w: retryW, h: barH };
-
-    ctx.save();
-    ctx.globalAlpha = fade;
-
-    roundRectPath(ctx, leftX, barY, leftW, barH, 999);
-    ctx.fillStyle = 'rgba(14, 17, 22, 0.84)';
-    ctx.fill();
-    ctx.strokeStyle = style.accentBorder;
-    ctx.lineWidth = 1.1;
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(232, 226, 214, 0.18)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let d = 1; d <= 3; d++) {
-      const dx = Math.round(leftX + segW * d);
-      ctx.moveTo(dx, barY + 9);
-      ctx.lineTo(dx, barY + barH - 9);
-    }
-    ctx.stroke();
-
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = '700 11.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-    const midY = barY + barH * 0.5 + 0.5;
-
-    ctx.fillStyle = '#F5F2EB';
-    ctx.fillText('🎲 随机', randomBtn.x + segW * 0.5, midY);
-    ctx.fillStyle = '#FDE047';
-    ctx.fillText('✍️ 写字', customBtn.x + segW * 0.5, midY);
-    ctx.fillStyle = style.accentText;
-    ctx.fillText(style.shortLabel, styleBtn.x + segW * 0.5, midY);
-    ctx.fillStyle = '#E7E5E4';
-    ctx.fillText(fontMeta.shortLabel, fontBtn.x + segW * 0.5, midY);
-
-    drawPillButton(ctx, dockRetryBtn, '⚔️ 再斩', {
-      bg: '#B45309',
-      bgBottom: '#78350F',
-      text: '#FFFBEB',
-      border: 'rgba(254, 240, 138, 0.78)',
-      fontSize: 12.5,
-      radius: 19,
-    });
-
-    ctx.restore();
-    return { eclipse: sanctuary, randomBtn, customBtn, styleBtn, fontBtn, dockRetryBtn };
-  }
-
-  // Expanded-Card Mode: sleek 4-action floating capsule directly above expanded fortune card
-  const barW = Math.min(layout.w - 22, 344);
-  const barH = 34;
-  const barX = Math.round((layout.w - barW) * 0.5);
-  const barY = typeof cardTopY === 'number'
-    ? Math.round(cardTopY - barH - 10)
-    : Math.round(cy + spriteSize * 0.46 + 12);
-
-  const segW = barW / 4;
-  const randomBtn = { x: barX, y: barY, w: segW, h: barH };
-  const customBtn = { x: barX + segW, y: barY, w: segW, h: barH };
-  const styleBtn = { x: barX + segW * 2, y: barY, w: segW, h: barH };
-  const fontBtn = { x: barX + segW * 3, y: barY, w: segW, h: barH };
+  const barH = 42;
+  const barY = Math.round(layout.botSafe - barH - 8);
 
   ctx.save();
   ctx.globalAlpha = fade;
 
-  roundRectPath(ctx, barX, barY, barW, barH, 999);
-  ctx.fillStyle = 'rgba(14, 17, 22, 0.84)';
-  ctx.fill();
-  ctx.strokeStyle = style.accentBorder;
-  ctx.lineWidth = 1.1;
-  ctx.stroke();
+  // 10. STATE 3: POST-SHARE LOCKED BAR — ONLY [📸 分享] + [⚔️ 再斩天门] (NO MORE EDITING!)
+  if (shareLocked) {
+    const totalW = Math.min(layout.w - 36, 312);
+    const gap = 12;
+    const shareW = Math.round((totalW - gap) * 0.44);
+    const retryW = totalW - gap - shareW;
+    const startX = Math.round((layout.w - totalW) * 0.5);
 
-  ctx.strokeStyle = 'rgba(232, 226, 214, 0.18)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let d = 1; d <= 3; d++) {
-    const dx = Math.round(barX + segW * d);
-    ctx.moveTo(dx, barY + 8);
-    ctx.lineTo(dx, barY + barH - 8);
+    const shareBtn = { x: startX, y: barY, w: shareW, h: barH };
+    const retryBtn = { x: startX + shareW + gap, y: barY, w: retryW, h: barH };
+
+    drawPillButton(ctx, shareBtn, '📸 分享', {
+      bg: 'rgba(18, 22, 28, 0.88)',
+      bgBottom: 'rgba(10, 12, 16, 0.94)',
+      text: '#FEF3C7',
+      border: style.accentBorder,
+      fontSize: 13.5,
+      radius: 21,
+    });
+
+    drawPillButton(ctx, retryBtn, '⚔️ 再斩天门', {
+      bg: '#B45309',
+      bgBottom: '#78350F',
+      text: '#FFFBEB',
+      border: 'rgba(254, 240, 138, 0.86)',
+      fontSize: 14,
+      radius: 21,
+      shimmer: time,
+    });
+
+    ctx.restore();
+    return { eclipse: sanctuary, randomBtn: null, customBtn: null, shareBtn, retryBtn };
   }
-  ctx.stroke();
 
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = '700 12px "PingFang SC", "Microsoft YaHei", sans-serif';
-  const midY = barY + barH * 0.5 + 0.5;
+  // 11. STATE 1: MINIMALIST 3-BUTTON CREATION BAR — ONLY [🎲 随机出字] [✍️ 写字] [📸 分享]
+  const totalW = Math.min(layout.w - 24, 348);
+  const gap = 9;
+  const randW = Math.round((totalW - gap * 2) * 0.34);
+  const writeW = Math.round((totalW - gap * 2) * 0.31);
+  const shareW = totalW - gap * 2 - randW - writeW;
+  const startX = Math.round((layout.w - totalW) * 0.5);
 
-  ctx.fillStyle = '#F5F2EB';
-  ctx.fillText('🎲 随机', randomBtn.x + segW * 0.5, midY);
-  ctx.fillStyle = '#FDE047';
-  ctx.fillText('✍️ 写字', customBtn.x + segW * 0.5, midY);
-  ctx.fillStyle = style.accentText;
-  ctx.fillText(`墨·${style.shortLabel}`, styleBtn.x + segW * 0.5, midY);
-  ctx.fillStyle = '#E7E5E4';
-  ctx.fillText(`书·${fontMeta.shortLabel}`, fontBtn.x + segW * 0.5, midY);
+  const randomBtn = { x: startX, y: barY, w: randW, h: barH };
+  const customBtn = { x: startX + randW + gap, y: barY, w: writeW, h: barH };
+  const shareBtn = { x: startX + randW + writeW + gap * 2, y: barY, w: shareW, h: barH };
+
+  drawPillButton(ctx, randomBtn, '🎲 随机出字', {
+    bg: 'rgba(18, 22, 28, 0.86)',
+    bgBottom: 'rgba(10, 12, 16, 0.92)',
+    text: '#F5F2EB',
+    border: 'rgba(214, 206, 192, 0.44)',
+    fontSize: 13,
+    radius: 21,
+  });
+
+  drawPillButton(ctx, customBtn, '✍️ 写字', {
+    bg: 'rgba(18, 22, 28, 0.86)',
+    bgBottom: 'rgba(10, 12, 16, 0.92)',
+    text: '#FDE68A',
+    border: style.accentBorder,
+    fontSize: 13.5,
+    radius: 21,
+  });
+
+  drawPillButton(ctx, shareBtn, '📸 分享', {
+    bg: '#B45309',
+    bgBottom: '#78350F',
+    text: '#FFFBEB',
+    border: 'rgba(254, 240, 138, 0.88)',
+    fontSize: 14,
+    radius: 21,
+    shimmer: time,
+  });
 
   ctx.restore();
-  return { eclipse: sanctuary, randomBtn, customBtn, styleBtn, fontBtn, dockRetryBtn: null };
+  return { eclipse: sanctuary, randomBtn, customBtn, shareBtn, retryBtn: null };
 }
 
 /**
- * Refined Xuan-Paper Ink-Scroll Modal ("⚔️ 以天为纸 · 泼墨落字")
- * Renders a REAL live miniature sumi-ink & flying-white canvas preview on the misty cloud scroll!
+ * Ultra-Clean Xuan-Paper Ink Modal ("⚔️ 以天为纸 · 写字")
+ * Zero color/font toggles (pigment & brush style are randomized automatically!).
  */
-export function createSkyWordModal({ onConfirm, onRandom, onClear, onClose, getScrollImage = null }) {
+export function createSkyWordModal({ onConfirm, onRandom, onClose, getScrollImage = null }) {
   if (typeof document === 'undefined') {
     return { open() {}, close() {}, isOpen: () => false, destroy() {} };
   }
@@ -1057,21 +978,16 @@ export function createSkyWordModal({ onConfirm, onRandom, onClear, onClose, getS
   backdrop.id = 'skyWordModal';
   backdrop.className = 'sky-word-modal hidden';
   backdrop.innerHTML = `
-    <div class="sw-card" role="dialog" aria-modal="true" aria-label="以天为纸落字">
+    <div class="sw-card" role="dialog" aria-modal="true" aria-label="天幕写字">
       <div class="sw-head">
-        <span class="sw-title">⚔️ 以天为纸 · 泼墨落字</span>
+        <span class="sw-title">⚔️ 以天为纸 · 写字</span>
         <button type="button" class="sw-close" aria-label="关闭">✕</button>
       </div>
       <div class="sw-preview-wrap">
         <div class="sw-scroll-frame" id="swScrollFrame">
           <canvas id="swPreviewCanvas" width="224" height="224"></canvas>
-          <span class="sw-preview-empty hidden" id="swPreviewEmpty">留白</span>
         </div>
-        <div class="sw-preview-tip">输入任意一字（姓氏 / 霸气单字 / 心头所念）</div>
-      </div>
-      <div class="sw-switch-row">
-        <div class="sw-seg-group" id="swFontGroup"></div>
-        <div class="sw-seg-group" id="swStyleGroup"></div>
+        <div class="sw-preview-tip">输入任意一字 · 墨色随剑意随机生成</div>
       </div>
       <div class="sw-input-row">
         <input type="text" class="sw-input" id="swInput" placeholder="输入一字，如：猛、剑、姓氏…" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="12" />
@@ -1079,7 +995,6 @@ export function createSkyWordModal({ onConfirm, onRandom, onClear, onClose, getS
       </div>
       <div class="sw-chips" id="swChips"></div>
       <div class="sw-actions">
-        <button type="button" class="sw-btn-ghost" id="swBtnClear">清空留白</button>
         <button type="button" class="sw-btn-primary" id="swBtnConfirm">⚔️ 一剑落墨</button>
       </div>
     </div>
@@ -1090,13 +1005,9 @@ export function createSkyWordModal({ onConfirm, onRandom, onClear, onClose, getS
   const closeBtn = backdrop.querySelector('.sw-close');
   const frameEl = backdrop.querySelector('#swScrollFrame');
   const previewCanvas = backdrop.querySelector('#swPreviewCanvas');
-  const previewEmptyEl = backdrop.querySelector('#swPreviewEmpty');
-  const fontGroupEl = backdrop.querySelector('#swFontGroup');
-  const styleGroupEl = backdrop.querySelector('#swStyleGroup');
   const inputEl = backdrop.querySelector('#swInput');
   const randBtn = backdrop.querySelector('#swBtnRand');
   const chipsEl = backdrop.querySelector('#swChips');
-  const clearBtn = backdrop.querySelector('#swBtnClear');
   const confirmBtn = backdrop.querySelector('#swBtnConfirm');
 
   let openState = false;
@@ -1104,38 +1015,6 @@ export function createSkyWordModal({ onConfirm, onRandom, onClear, onClose, getS
   let draftChar = '猛';
   let draftFontId = 'xingkai';
   let draftStyleId = 'inkgold';
-
-  const fontBtns = new Map();
-  const styleBtns = new Map();
-
-  for (const f of SKY_FONTS) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'sw-seg-btn';
-    b.textContent = f.shortLabel;
-    b.addEventListener('click', (e) => {
-      e.stopPropagation();
-      draftFontId = f.id;
-      ensureCalligraphyFont(draftFontId).then(() => { if (openState) syncPreview(); });
-      syncPreview();
-    });
-    fontGroupEl.appendChild(b);
-    fontBtns.set(f.id, b);
-  }
-
-  for (const s of SKY_STYLES) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'sw-seg-btn';
-    b.textContent = s.shortLabel;
-    b.addEventListener('click', (e) => {
-      e.stopPropagation();
-      draftStyleId = s.id;
-      syncPreview();
-    });
-    styleGroupEl.appendChild(b);
-    styleBtns.set(s.id, b);
-  }
 
   for (const ch of HOT_QUICK_WORDS) {
     const b = document.createElement('button');
@@ -1176,24 +1055,18 @@ export function createSkyWordModal({ onConfirm, onRandom, onClear, onClose, getS
       }
 
       if (draftChar) {
-        previewEmptyEl.classList.add('hidden');
         const spr = bakeSkyWordSprite(draftChar, draftStyleId, draftFontId);
         pCtx.drawImage(spr, 6, 6, pw - 12, ph - 12);
-      } else {
-        previewEmptyEl.classList.remove('hidden');
       }
     }
 
     const chipFont = `"${fm.family}", "Kaiti SC", "STKaiti", serif`;
     const chips = chipsEl.querySelectorAll('.sw-chip');
     for (let i = 0; i < chips.length; i++) chips[i].style.fontFamily = chipFont;
-
-    for (const [id, btn] of fontBtns.entries()) btn.classList.toggle('active', id === draftFontId);
-    for (const [id, btn] of styleBtns.entries()) btn.classList.toggle('active', id === draftStyleId);
   }
 
   function commitAndClose() {
-    const ch = extractSingleChar(inputEl.value) || draftChar;
+    const ch = extractSingleChar(inputEl.value) || draftChar || '猛';
     close();
     if (typeof onConfirm === 'function') {
       onConfirm({ char: ch, fontId: draftFontId, styleId: draftStyleId });
@@ -1203,10 +1076,12 @@ export function createSkyWordModal({ onConfirm, onRandom, onClear, onClose, getS
   function open(opts = {}) {
     if (typeof opts === 'string') {
       draftChar = extractSingleChar(opts) || '猛';
+      draftStyleId = pickRandomSkyStyle(draftStyleId);
+      draftFontId = pickRandomSkyFont();
     } else {
       draftChar = extractSingleChar(opts.char || '') || '猛';
-      if (opts.fontId) draftFontId = getSkyFontMeta(opts.fontId).id;
-      if (opts.styleId) draftStyleId = getSkyStyleMeta(opts.styleId).id;
+      draftStyleId = opts.styleId ? getSkyStyleMeta(opts.styleId).id : pickRandomSkyStyle(draftStyleId);
+      draftFontId = opts.fontId ? getSkyFontMeta(opts.fontId).id : pickRandomSkyFont();
     }
     ensureCalligraphyFont(draftFontId).then(() => { if (openState) syncPreview(); });
     inputEl.value = draftChar;
@@ -1245,15 +1120,13 @@ export function createSkyWordModal({ onConfirm, onRandom, onClear, onClose, getS
     if (ch) {
       draftChar = ch;
       inputEl.value = ch;
-    } else {
-      draftChar = '';
     }
     syncPreview();
   });
   inputEl.addEventListener('input', () => {
     if (composing) return;
     const ch = extractSingleChar(inputEl.value);
-    draftChar = ch;
+    if (ch) draftChar = ch;
     syncPreview();
   });
   inputEl.addEventListener('keydown', (e) => {
@@ -1270,14 +1143,11 @@ export function createSkyWordModal({ onConfirm, onRandom, onClear, onClose, getS
     e.stopPropagation();
     const next = typeof onRandom === 'function' ? onRandom(draftChar) : pickRandomSkyWord(draftChar);
     draftChar = next;
+    draftStyleId = pickRandomSkyStyle(draftStyleId);
+    draftFontId = pickRandomSkyFont();
     inputEl.value = next;
+    ensureCalligraphyFont(draftFontId).then(() => { if (openState) syncPreview(); });
     syncPreview();
-  });
-
-  clearBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    close();
-    if (typeof onClear === 'function') onClear();
   });
 
   confirmBtn.addEventListener('click', (e) => {
