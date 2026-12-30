@@ -1,5 +1,5 @@
 import { hitRect } from '../../../shared/canvas-ui.js';
-import { createHeavenGateCore } from '../game-core.js?v=20261230q';
+import { createHeavenGateCore } from '../game-core.js?v=20261230r';
 
 function makeRadialSprite(size, stops, scaleY = 1) {
   const c = document.createElement('canvas');

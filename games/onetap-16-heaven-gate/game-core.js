@@ -12,32 +12,32 @@ import {
   bakeSkyWordSprite,
   drawSkyWordLayer,
   createSkyWordModal,
-} from './sky-word.js?v=20261230q';
+} from './sky-word.js?v=20261230r';
 
 const STORAGE_KEY = 'onetap_heaven_gate_v2';
 
-// Exact 9:16 video reference dimensions & calibrated landmarks from sky_idle.webp (1080x1920)
+// Exact 9:16 video reference dimensions & calibrated landmarks from sky_idle.webp (1152x2048)
 const REF_W = 720;
 const REF_H = 1280;
 const STAR_NX = 0.5001;
 const STAR_NY = 0.2892;
 const SWORD_PIVOT_NY = 0.616;
 
-// Fast sword oscillation & razor single-point threshold ("只有一个点，剑晃动比较快，比较难一击命中")
-const BASE_SWING_OMEGA = 4.10;
-const HIT_THRESHOLD = 0.064;
-const ZONE_BARRIER_MAX = 0.20;
-const ZONE_THUNDER_MAX = 0.46;
-const ZONE_CRESCENT_MAX = 0.76;
+// High-speed sword oscillation & razor single-point threshold ("挥剑速度更快，没那么容易点到")
+const BASE_SWING_OMEGA = 5.65;
+const HIT_THRESHOLD = 0.060;
+const ZONE_BARRIER_MAX = 0.18;
+const ZONE_THUNDER_MAX = 0.45;
+const ZONE_CRESCENT_MAX = 0.74;
 
 const OPEN_VIDEO_DURATION = 19.625;
 
-// Single-GPU-page (<=1800px) HD true-RGBA WebP VFX sprite sheets (5x4 = 20 frames each!)
+// Single-GPU-page (<=2000px) UHD true-RGBA WebP VFX sprite sheets (5x4 = 20 frames each!)
 const VFX_SHEETS = {
-  resonance: { cols: 5, rows: 4, count: 20, tw: 360, th: 360 },
-  barrier: { cols: 5, rows: 4, count: 20, tw: 360, th: 420 },
-  thunder: { cols: 5, rows: 4, count: 20, tw: 360, th: 428 },
-  crescent: { cols: 5, rows: 4, count: 20, tw: 360, th: 420 },
+  resonance: { cols: 5, rows: 4, count: 20, tw: 400, th: 400 },
+  barrier: { cols: 5, rows: 4, count: 20, tw: 400, th: 468 },
+  thunder: { cols: 5, rows: 4, count: 20, tw: 400, th: 476 },
+  crescent: { cols: 5, rows: 4, count: 20, tw: 400, th: 468 },
 };
 
 // 19 unique full-HD real-CGI ONE-HANDED glowing sword frames (2000x2000, 400x500 tiles, #162 golden blade at center 0°)
@@ -771,7 +771,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
   }
 
   function getSwingOmega() {
-    return BASE_SWING_OMEGA + Math.min(1.15, openStreak * 0.28);
+    return BASE_SWING_OMEGA + Math.min(0.85, openStreak * 0.22);
   }
 
   function generateLightningBolts(w, h, starX, starY) {
@@ -1354,7 +1354,8 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
 
     if (phase === 'aim') {
       if (!testFreezeAim) {
-        swingPhase += getSwingOmega() * step;
+        const apexSurge = 1 + 0.20 * (1 - Math.abs(aimNorm));
+        swingPhase += getSwingOmega() * apexSurge * step;
         aimNorm = Math.sin(swingPhase);
       }
       const nowLocked = Math.abs(aimNorm) <= HIT_THRESHOLD;
@@ -1884,7 +1885,7 @@ export function createHeavenGateCore({ isFeed = false } = {}) {
 
     // 3. Soft glowing rising motes using pre-baked 64x64 sprite (zero arc() tessellations!)
     const lockedOn = phase === 'aim' && Math.abs(aimNorm) <= HIT_THRESHOLD;
-    const resonance = phase === 'aim' ? clamp(1 - Math.abs(aimNorm) / 0.17, 0, 1) : 0;
+    const resonance = phase === 'aim' ? clamp(1 - Math.abs(aimNorm) / 0.14, 0, 1) : 0;
     const resBoost = Math.max(resonance, lockFlash * 0.88);
     const moteSpr = resBoost > 0.18 ? sprGold : sprCyan;
     const moteScale = 1 + resBoost * 0.42;
