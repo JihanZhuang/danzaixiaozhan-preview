@@ -795,8 +795,8 @@ export function drawSkyWordLayer(ctx, layout, state) {
       ctx.lineTo(cx - flankOff + 10, cy + 44);
       ctx.stroke();
 
-      drawClassicalVerticalInk(ctx, ['剑', '气', '长', '存'], cx + flankOff, cy - 34, 16, style.sideTextCol, 11);
-      drawCinnabarChop(ctx, cx + flankOff, cy + 36, 19, 32, style, sealFont, sealPop);
+      drawClassicalVerticalInk(ctx, ['剑', '气', '长', '存'], cx + flankOff, cy - 42, 16, style.sideTextCol, 11);
+      drawCinnabarChop(ctx, cx + flankOff, cy + 44, 19, 32, style, sealFont, sealPop);
       ctx.restore();
     }
 
