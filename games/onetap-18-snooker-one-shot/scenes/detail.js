@@ -1,4 +1,4 @@
-import { createSnookerCore } from '../game-core.js?v=20261231s2';
+import { createSnookerCore } from '../game-core.js?v=20261231s3';
 
 export function createDetail(progress, bridge) {
   const core = createSnookerCore({ isFeed: false });

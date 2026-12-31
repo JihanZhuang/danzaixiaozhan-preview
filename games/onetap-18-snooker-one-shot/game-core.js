@@ -169,10 +169,13 @@ function saveRecord(rec) {
   } catch (_) {}
 }
 
-// ---------- Offscreen Pre-Baked Assets ----------
+// ---------- Offscreen Pre-Baked Assets (Zero Per-Frame Gradient / Blur Allocations) ----------
 
 let _tableCanvas = null;
 let _ballSprites = null;
+let _arenaBgCanvas = null;
+let _cueSpriteCanvas = null;
+let _powerBarGradCanvas = null;
 
 function createOffscreen(w, h) {
   if (typeof document === 'undefined') return null;
@@ -182,10 +185,162 @@ function createOffscreen(w, h) {
   return c;
 }
 
+export function releaseSnookerOffscreenCaches() {
+  if (_tableCanvas) { _tableCanvas.width = 0; _tableCanvas.height = 0; _tableCanvas = null; }
+  if (_arenaBgCanvas) { _arenaBgCanvas.width = 0; _arenaBgCanvas.height = 0; _arenaBgCanvas = null; }
+  if (_cueSpriteCanvas) { _cueSpriteCanvas.width = 0; _cueSpriteCanvas.height = 0; _cueSpriteCanvas = null; }
+  if (_powerBarGradCanvas) { _powerBarGradCanvas.width = 0; _powerBarGradCanvas.height = 0; _powerBarGradCanvas = null; }
+  if (_ballSprites) {
+    for (const c of Object.values(_ballSprites)) {
+      if (c) { c.width = 0; c.height = 0; }
+    }
+    _ballSprites = null;
+  }
+}
+
+function getPrebakedArenaBgCanvas() {
+  if (_arenaBgCanvas) return _arenaBgCanvas;
+  const w = 128;
+  const h = 256;
+  const c = createOffscreen(w, h);
+  if (!c) return null;
+  const g = c.getContext('2d');
+  if (!g) return null;
+
+  // Prime opaque dark base before gradients (C2D-06 alpha-bleed safe!)
+  g.fillStyle = '#040A08';
+  g.fillRect(0, 0, w, h);
+
+  const bg = g.createRadialGradient(w * 0.5, h * 0.42, 8, w * 0.5, h * 0.5, h * 0.65);
+  bg.addColorStop(0, '#102A20');
+  bg.addColorStop(0.5, '#081812');
+  bg.addColorStop(1, '#040A08');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, w, h);
+
+  const glow = g.createRadialGradient(w * 0.5, h * 0.26, 4, w * 0.5, h * 0.35, w * 0.72);
+  glow.addColorStop(0, 'rgba(253, 224, 71, 0.075)');
+  glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
+  g.fillStyle = glow;
+  g.fillRect(0, 0, w, h);
+
+  _arenaBgCanvas = c;
+  return _arenaBgCanvas;
+}
+
+function getPrebakedPowerBarGradCanvas() {
+  if (_powerBarGradCanvas) return _powerBarGradCanvas;
+  const c = createOffscreen(128, 8);
+  if (!c) return null;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  g.fillStyle = '#10B981';
+  g.fillRect(0, 0, 128, 8);
+  const grad = g.createLinearGradient(0, 0, 128, 0);
+  grad.addColorStop(0, '#10B981');
+  grad.addColorStop(0.68, '#F59E0B');
+  grad.addColorStop(1, '#EF4444');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 8);
+  _powerBarGradCanvas = c;
+  return _powerBarGradCanvas;
+}
+
+// Pre-baked 2x supersampled Ash / Ebony / Brass Snooker Cue Sprite (logical 28x150, center X=14, tip Y=4)
+const CUE_SPRITE_W = 28;
+const CUE_SPRITE_H = 152;
+const CUE_SPRITE_CX = 14;
+const CUE_SPRITE_TIP_Y = 4;
+
+function getPrebakedCueSpriteCanvas() {
+  if (_cueSpriteCanvas) return _cueSpriteCanvas;
+  const S = 2;
+  const c = createOffscreen(CUE_SPRITE_W * S, CUE_SPRITE_H * S);
+  if (!c) return null;
+  const g = c.getContext('2d');
+  if (!g) return null;
+
+  g.save();
+  g.scale(S, S);
+  g.translate(CUE_SPRITE_CX, CUE_SPRITE_TIP_Y);
+
+  const cueLen = 136;
+
+  // Soft drop shadow
+  g.save();
+  g.translate(3.5, 4.5);
+  g.fillStyle = 'rgba(0, 0, 0, 0.34)';
+  g.beginPath();
+  g.moveTo(-2.4, 0);
+  g.lineTo(2.4, 0);
+  g.lineTo(5.4, cueLen);
+  g.lineTo(-5.4, cueLen);
+  g.closePath();
+  g.fill();
+  g.restore();
+
+  // Chalked blue leather tip
+  g.fillStyle = '#0284C7';
+  roundRectPath(g, -2.5, 0, 5, 4.5, 1.5);
+  g.fill();
+
+  // Brass ferrule
+  g.fillStyle = '#FDE047';
+  g.fillRect(-2.6, 4.2, 5.2, 5.2);
+
+  // Ash wood shaft
+  const shaftGrad = g.createLinearGradient(-4, 0, 4, 0);
+  shaftGrad.addColorStop(0, '#B4824E');
+  shaftGrad.addColorStop(0.35, '#F6DEC0');
+  shaftGrad.addColorStop(0.7, '#E2BA8A');
+  shaftGrad.addColorStop(1, '#8C5B2E');
+  g.fillStyle = shaftGrad;
+  g.beginPath();
+  g.moveTo(-2.6, 9.2);
+  g.lineTo(2.6, 9.2);
+  g.lineTo(4.1, 84);
+  g.lineTo(-4.1, 84);
+  g.closePath();
+  g.fill();
+
+  // Brass joint
+  g.fillStyle = '#EAB308';
+  g.fillRect(-4.2, 82, 8.4, 4.2);
+
+  // Ebony butt
+  const buttGrad = g.createLinearGradient(-5.5, 0, 5.5, 0);
+  buttGrad.addColorStop(0, '#0F172A');
+  buttGrad.addColorStop(0.35, '#334155');
+  buttGrad.addColorStop(0.7, '#1E293B');
+  buttGrad.addColorStop(1, '#020617');
+  g.fillStyle = buttGrad;
+  g.beginPath();
+  g.moveTo(-4.1, 86.2);
+  g.lineTo(4.1, 86.2);
+  g.lineTo(5.5, cueLen);
+  g.lineTo(-5.5, cueLen);
+  g.closePath();
+  g.fill();
+
+  // Maple/gold chevron splice
+  g.fillStyle = '#F59E0B';
+  g.beginPath();
+  g.moveTo(0, 90);
+  g.lineTo(3.1, 114);
+  g.lineTo(0, 109);
+  g.lineTo(-3.1, 114);
+  g.closePath();
+  g.fill();
+
+  g.restore();
+  _cueSpriteCanvas = c;
+  return _cueSpriteCanvas;
+}
+
 function getPrebakedBallSprites() {
   if (_ballSprites) return _ballSprites;
   const map = {};
-  const sz = 128;
+  const sz = 96; // 96x96 (~4x supersampled for ~25px logical render, 44% less VRAM than 128x128)
   const cx = sz * 0.5;
   const cy = sz * 0.5;
   const r = sz * 0.42;
@@ -197,13 +352,13 @@ function getPrebakedBallSprites() {
     if (!g) continue;
 
     // Soft ambient drop shadow
-    const sh = g.createRadialGradient(cx + 4, cy + 7, r * 0.25, cx + 4, cy + 7, r * 1.15);
+    const sh = g.createRadialGradient(cx + 3, cy + 5.2, r * 0.25, cx + 3, cy + 5.2, r * 1.15);
     sh.addColorStop(0, 'rgba(0,0,0,0.48)');
     sh.addColorStop(0.72, 'rgba(0,0,0,0.18)');
     sh.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = sh;
     g.beginPath();
-    g.arc(cx + 4, cy + 7, r * 1.15, 0, Math.PI * 2);
+    g.arc(cx + 3, cy + 5.2, r * 1.15, 0, Math.PI * 2);
     g.fill();
 
     // Main spherical phenolic body
@@ -243,7 +398,7 @@ function getPrebakedBallSprites() {
     g.strokeStyle = kind === 'green'
       ? 'rgba(220, 252, 231, 0.52)'
       : (kind === 'white' ? 'rgba(120,113,108,0.45)' : 'rgba(0,0,0,0.40)');
-    g.lineWidth = kind === 'green' ? 2.4 : 2;
+    g.lineWidth = kind === 'green' ? 1.9 : 1.5;
     g.beginPath();
     g.arc(cx, cy, r - 0.5, 0, Math.PI * 2);
     g.stroke();
@@ -256,7 +411,7 @@ function getPrebakedBallSprites() {
 
 function getPrebakedTableCanvas() {
   if (_tableCanvas) return _tableCanvas;
-  const S = 2; // 2x supersampled 720x1320
+  const S = 2; // 2x supersampled 720x1320 (well under 2048px GPU max edge)
   const c = createOffscreen(TABLE_W * S, TABLE_H * S);
   if (!c) return null;
   const g = c.getContext('2d');
@@ -324,7 +479,7 @@ function getPrebakedTableCanvas() {
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
   };
-  for (let i = 0; i < 2400; i++) {
+  for (let i = 0; i < 2200; i++) {
     const nx = FELT.l + rand() * FELT.w;
     const ny = FELT.t + rand() * FELT.h;
     g.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.022)' : 'rgba(0,0,0,0.032)';
@@ -516,200 +671,168 @@ function getPrebakedTableCanvas() {
   return _tableCanvas;
 }
 
-// ---------- Procedural WebAudio Snooker Synthesizer ----------
+// ---------- Pooled Offline 44.1kHz MP3 Audio Player (Zero Runtime Synthesis) ----------
 
-function createSnookerAudio() {
-  let ctx = null;
+const SFX_SPEC = {
+  cueStrike: { file: 'cue-strike.mp3', voices: 1 },
+  ballClack: { file: 'ball-clack.mp3', voices: 2 },
+  cushionThud: { file: 'cushion-thud.mp3', voices: 2 },
+  pocketDrop: { file: 'pocket-drop.mp3', voices: 2 },
+  pocketHigh: { file: 'pocket-high.mp3', voices: 2 },
+  miracleFanfare: { file: 'miracle-fanfare.mp3', voices: 1 },
+  foulScratch: { file: 'foul-scratch.mp3', voices: 1 },
+  uiClick: { file: 'ui-click.mp3', voices: 1 },
+};
+
+function resolveDefaultSfxBase() {
+  try {
+    return new URL('./assets/sfx/', import.meta.url).href;
+  } catch (_) {
+    return 'assets/sfx/';
+  }
+}
+
+function createSnookerAudio({ audioBasePath = null, enabled = true } = {}) {
   let muted = false;
+  let unlocked = false;
+  let initialized = false;
   let lastClackMs = 0;
   let lastWallMs = 0;
+  let lastDropMs = 0;
+  const pools = {};
+  const cursors = {};
 
-  function ensure() {
-    if (muted) return null;
-    if (!ctx && typeof window !== 'undefined') {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (AC) {
-        try { ctx = new AC(); } catch (_) { ctx = null; }
+  const hasDyAudio = typeof dy !== 'undefined' && dy && typeof dy.createInnerAudioContext === 'function';
+  const base = audioBasePath != null ? audioBasePath : (hasDyAudio ? 'assets/sfx/' : resolveDefaultSfxBase());
+
+  function initPools() {
+    if (!enabled || initialized) return;
+    initialized = true;
+    for (const [key, spec] of Object.entries(SFX_SPEC)) {
+      const src = `${base}${spec.file}`;
+      const list = [];
+      for (let i = 0; i < spec.voices; i++) {
+        if (hasDyAudio) {
+          try {
+            const inst = dy.createInnerAudioContext();
+            inst.src = src;
+            inst.autoplay = false;
+            inst.loop = false;
+            list.push({ type: 'dy', inst });
+          } catch (_) {}
+        } else if (typeof Audio !== 'undefined') {
+          try {
+            const el = new Audio(src);
+            el.preload = 'auto';
+            list.push({ type: 'html', inst: el });
+          } catch (_) {}
+        }
       }
+      pools[key] = list;
+      cursors[key] = 0;
     }
-    if (ctx && ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
-    }
-    return ctx;
   }
 
   function unlock() {
-    ensure();
+    if (!enabled) return;
+    unlocked = true;
+    initPools();
+  }
+
+  function playKey(key, volume = 0.8) {
+    if (!enabled || muted) return;
+    if (!initialized) initPools();
+    const list = pools[key];
+    if (!list || list.length === 0) return;
+    const idx = cursors[key] % list.length;
+    cursors[key] = (idx + 1) % list.length;
+    const slot = list[idx];
+    const vol = clamp(volume, 0.05, 1.0);
+    try {
+      if (slot.type === 'dy') {
+        slot.inst.volume = vol;
+        if (typeof slot.inst.stop === 'function') slot.inst.stop();
+        if (typeof slot.inst.seek === 'function') slot.inst.seek(0);
+        slot.inst.play();
+      } else {
+        const el = slot.inst;
+        el.volume = vol;
+        el.currentTime = 0;
+        const p = el.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  function stopAll() {
+    for (const list of Object.values(pools)) {
+      for (const slot of list) {
+        try {
+          if (slot.type === 'dy') {
+            if (typeof slot.inst.stop === 'function') slot.inst.stop();
+          } else {
+            slot.inst.pause();
+            slot.inst.currentTime = 0;
+          }
+        } catch (_) {}
+      }
+    }
+  }
+
+  function destroy() {
+    stopAll();
+    for (const [key, list] of Object.entries(pools)) {
+      for (const slot of list) {
+        try {
+          if (slot.type === 'dy' && typeof slot.inst.destroy === 'function') {
+            slot.inst.destroy();
+          } else if (slot.type === 'html') {
+            slot.inst.src = '';
+          }
+        } catch (_) {}
+      }
+      delete pools[key];
+    }
+    initialized = false;
   }
 
   function playCueStrike(power = 0.79) {
-    const c = ensure();
-    if (!c) return;
-    const now = c.currentTime;
-    const vol = 0.18 + power * 0.24;
-
-    const bufLen = Math.floor(c.sampleRate * 0.038);
-    const buf = c.createBuffer(1, bufLen, c.sampleRate);
-    const ch = buf.getChannelData(0);
-    for (let i = 0; i < bufLen; i++) {
-      ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufLen * 0.22));
-    }
-    const noise = c.createBufferSource();
-    noise.buffer = buf;
-    const bp = c.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(1650 + power * 600, now);
-    bp.Q.value = 1.4;
-    const ng = c.createGain();
-    ng.gain.setValueAtTime(vol * 1.1, now);
-    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.038);
-    noise.connect(bp).connect(ng).connect(c.destination);
-    noise.start(now);
-
-    const osc = c.createOscillator();
-    const og = c.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(240 + power * 70, now);
-    osc.frequency.exponentialRampToValueAtTime(82, now + 0.075);
-    og.gain.setValueAtTime(vol * 0.85, now);
-    og.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-    osc.connect(og).connect(c.destination);
-    osc.start(now);
-    osc.stop(now + 0.085);
+    playKey('cueStrike', 0.45 + power * 0.50);
   }
 
   function playBallClack(relSpeed) {
-    const c = ensure();
-    if (!c) return;
     const nowMs = performance.now();
-    if (nowMs - lastClackMs < 18) return;
+    if (nowMs - lastClackMs < 28) return;
     lastClackMs = nowMs;
-
-    const now = c.currentTime;
-    const intensity = clamp(relSpeed / 1000, 0.08, 1.0);
-    const vol = 0.06 + intensity * 0.22;
-
-    const freqs = [2280 + intensity * 380, 3840 + intensity * 450];
-    freqs.forEach((f, idx) => {
-      const osc = c.createOscillator();
-      const g = c.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(f, now);
-      osc.frequency.exponentialRampToValueAtTime(f * 0.84, now + 0.028);
-      g.gain.setValueAtTime(vol * (idx === 0 ? 0.85 : 0.45), now);
-      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.032);
-      osc.connect(g).connect(c.destination);
-      osc.start(now);
-      osc.stop(now + 0.035);
-    });
+    const intensity = clamp(relSpeed / 1000, 0.12, 1.0);
+    playKey('ballClack', 0.24 + intensity * 0.68);
   }
 
   function playCushionThud(speed) {
-    const c = ensure();
-    if (!c) return;
     const nowMs = performance.now();
-    if (nowMs - lastWallMs < 32) return;
+    if (nowMs - lastWallMs < 40) return;
     lastWallMs = nowMs;
-
-    const now = c.currentTime;
-    const intensity = clamp(speed / 900, 0.1, 1.0);
-    const osc = c.createOscillator();
-    const g = c.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(125 + intensity * 35, now);
-    osc.frequency.exponentialRampToValueAtTime(48, now + 0.065);
-    g.gain.setValueAtTime(0.05 + intensity * 0.16, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
-    osc.connect(g).connect(c.destination);
-    osc.start(now);
-    osc.stop(now + 0.075);
+    const intensity = clamp(speed / 900, 0.15, 1.0);
+    playKey('cushionThud', 0.22 + intensity * 0.60);
   }
 
   function playPocketDrop(comboIdx, isCueScratch = false) {
-    const c = ensure();
-    if (!c) return;
-    const now = c.currentTime;
-
-    const thud = c.createOscillator();
-    const tg = c.createGain();
-    thud.type = 'triangle';
-    thud.frequency.setValueAtTime(175, now);
-    thud.frequency.exponentialRampToValueAtTime(62, now + 0.09);
-    tg.gain.setValueAtTime(0.2, now);
-    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
-    thud.connect(tg).connect(c.destination);
-    thud.start(now);
-    thud.stop(now + 0.1);
-
     if (isCueScratch) {
-      [220, 146.8].forEach((freq, i) => {
-        const osc = c.createOscillator();
-        const g = c.createGain();
-        osc.type = 'sawtooth';
-        const lp = c.createBiquadFilter();
-        lp.type = 'lowpass';
-        lp.frequency.value = 620;
-        const t0 = now + i * 0.14;
-        osc.frequency.setValueAtTime(freq, t0);
-        g.gain.setValueAtTime(0.12, t0);
-        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
-        osc.connect(lp).connect(g).connect(c.destination);
-        osc.start(t0);
-        osc.stop(t0 + 0.24);
-      });
+      playKey('foulScratch', 0.85);
       return;
     }
-
-    // 12-step ascending pentatonic Crucible cascade chime!
-    const scale = [
-      392.0, 440.0, 493.88, 523.25, 587.33, 659.25,
-      739.99, 783.99, 880.0, 987.77, 1046.5, 1318.5,
-    ];
-    const f = scale[Math.min(scale.length - 1, Math.max(0, comboIdx - 1))];
-    const osc = c.createOscillator();
-    const g = c.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(f, now + 0.02);
-    g.gain.setValueAtTime(0.15, now + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
-    osc.connect(g).connect(c.destination);
-    osc.start(now + 0.02);
-    osc.stop(now + 0.32);
+    const nowMs = performance.now();
+    if (nowMs - lastDropMs < 35) return;
+    lastDropMs = nowMs;
+    playKey(comboIdx >= 6 ? 'pocketHigh' : 'pocketDrop', 0.78);
   }
 
   function playMiracleFanfare() {
-    const c = ensure();
-    if (!c) return;
-    const now = c.currentTime;
-    const notes = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.5, 1567.98];
-    notes.forEach((f, idx) => {
-      const t0 = now + idx * 0.06;
-      const osc = c.createOscillator();
-      const g = c.createGain();
-      osc.type = idx >= 4 ? 'triangle' : 'sine';
-      osc.frequency.setValueAtTime(f, t0);
-      g.gain.setValueAtTime(0.14, t0);
-      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.6);
-      osc.connect(g).connect(c.destination);
-      osc.start(t0);
-      osc.stop(t0 + 0.62);
-    });
+    playKey('miracleFanfare', 0.88);
   }
 
   function playClick() {
-    const c = ensure();
-    if (!c) return;
-    const now = c.currentTime;
-    const osc = c.createOscillator();
-    const g = c.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(760, now);
-    osc.frequency.exponentialRampToValueAtTime(520, now + 0.045);
-    g.gain.setValueAtTime(0.11, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-    osc.connect(g).connect(c.destination);
-    osc.start(now);
-    osc.stop(now + 0.055);
+    playKey('uiClick', 0.65);
   }
 
   return {
@@ -720,10 +843,14 @@ function createSnookerAudio() {
     playPocketDrop,
     playMiracleFanfare,
     playClick,
+    stopAll,
+    destroy,
     get muted() { return muted; },
+    get unlocked() { return unlocked; },
     toggleMute() {
       muted = !muted;
-      if (!muted) playClick();
+      if (muted) stopAll();
+      else playClick();
       return muted;
     },
   };
@@ -731,8 +858,13 @@ function createSnookerAudio() {
 
 // ---------- Core Game Factory ----------
 
-export function createSnookerCore({ isFeed = false } = {}) {
-  const audio = createSnookerAudio();
+export function createSnookerCore({
+  isFeed = false,
+  audioBasePath = null,
+  enableTestHook = true,
+  recordProvider = null,
+} = {}) {
+  const audio = createSnookerAudio({ audioBasePath, enabled: !isFeed });
   const juice = createJuice();
 
   let active = false;
@@ -757,8 +889,10 @@ export function createSnookerCore({ isFeed = false } = {}) {
   let restTimer = 0;
   let slowMoFactor = 1.0;
 
-  // Frame state
+  // Frame state (targetBallsOrdered pre-sorted once per rack — zero per-frame sort/slice!)
   let balls = buildMiracleRack();
+  let targetBallsOrdered = balls.slice(1).sort((a, b) => a.order - b.order);
+  let cachedOutcome = null;
   let pottedCount = 0;
   let pottedPts = 0;
   let cueScratched = false;
@@ -766,7 +900,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
   let isNewRecord = false;
   let purePosterMode = false;
   let posterToastTimer = 0;
-  let record = loadRecord();
+  let record = recordProvider ? recordProvider.load() : loadRecord();
 
   // Table VFX
   let chalkPuffs = [];
@@ -786,6 +920,8 @@ export function createSnookerCore({ isFeed = false } = {}) {
 
   function resetFrame() {
     balls = buildMiracleRack();
+    targetBallsOrdered = balls.slice(1).sort((a, b) => a.order - b.order);
+    cachedOutcome = null;
     phase = 'aim';
     aimFrozenTest = false;
     aimU = AIM_START_U;
@@ -850,7 +986,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
   function spawnVictoryConfetti() {
     confetti = [];
     const palette = ['#FDE047', '#F59E0B', '#34D399', '#F472B6', '#60A5FA', '#FFFBEB'];
-    for (let i = 0; i < 72; i++) {
+    for (let i = 0; i < 56; i++) {
       confetti.push({
         x: Math.random() * lastLayout.w,
         y: -20 - Math.random() * lastLayout.h * 0.5,
@@ -935,6 +1071,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
       return;
     }
 
+    if (recordProvider) record = recordProvider.load();
     const netScore = Math.max(0, pottedPts - (cueScratched ? 4 : 0));
     const clearedAll = pottedCount === MAX_TARGETS && !cueScratched;
     record.frames += 1;
@@ -943,7 +1080,10 @@ export function createSnookerCore({ isFeed = false } = {}) {
       record.bestScore = netScore;
       isNewRecord = true;
     }
-    saveRecord(record);
+    if (recordProvider) recordProvider.save(record);
+    else saveRecord(record);
+
+    cachedOutcome = evaluateOutcome();
 
     if (clearedAll) {
       audio.playMiracleFanfare();
@@ -960,12 +1100,14 @@ export function createSnookerCore({ isFeed = false } = {}) {
     for (let i = 0; i < balls.length; i++) {
       const b = balls[i];
       if (b.potted) continue;
+      if (b.vx === 0 && b.vy === 0) continue;
 
       b.x += b.vx * PHYS_STEP;
       b.y += b.vy * PHYS_STEP;
 
-      const spdNow = Math.hypot(b.vx, b.vy);
-      if (spdNow > 5) {
+      const v2 = b.vx * b.vx + b.vy * b.vy;
+      if (v2 > 25) {
+        const spdNow = Math.sqrt(v2);
         b.rollPhase += spdNow * PHYS_STEP * 0.12;
         b.rollAng = Math.atan2(b.vy, b.vx);
       }
@@ -1443,21 +1585,16 @@ export function createSnookerCore({ isFeed = false } = {}) {
     }
   }
 
-  // ---------- Rendering ----------
+  // ---------- Rendering (Zero Per-Frame Gradients / ShadowBlur / Array Sorts) ----------
 
   function drawArenaBackground(ctx, w, h) {
-    const g = ctx.createRadialGradient(w * 0.5, h * 0.42, 30, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
-    g.addColorStop(0, '#102A20');
-    g.addColorStop(0.5, '#081812');
-    g.addColorStop(1, '#040A08');
-    ctx.fillStyle = g;
-    ctx.fillRect(-30, -30, w + 60, h + 60);
-
-    const glow = ctx.createRadialGradient(w * 0.5, h * 0.26, 10, w * 0.5, h * 0.35, w * 0.62);
-    glow.addColorStop(0, 'rgba(253, 224, 71, 0.065)');
-    glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, w, h);
+    const bg = getPrebakedArenaBgCanvas();
+    if (bg) {
+      ctx.drawImage(bg, -30, -30, w + 60, h + 60);
+    } else {
+      ctx.fillStyle = '#081812';
+      ctx.fillRect(-30, -30, w + 60, h + 60);
+    }
   }
 
   function drawCueStickAndSight(ctx) {
@@ -1481,7 +1618,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
       ctx.moveTo(sight.startX, sight.startY);
       ctx.lineTo(sight.endX, sight.endY);
       ctx.strokeStyle = goldSync > 0.45
-        ? `rgba(253, 224, 71, ${0.60 + goldSync * 0.38})`
+        ? `rgba(253, 224, 71, ${(0.60 + goldSync * 0.38).toFixed(3)})`
         : 'rgba(255, 255, 255, 0.52)';
       ctx.lineWidth = goldSync > 0.5 ? 2.2 : 1.5;
       ctx.stroke();
@@ -1490,7 +1627,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
       ctx.beginPath();
       ctx.arc(sight.endX, sight.endY, BALL_R, 0, Math.PI * 2);
       ctx.strokeStyle = goldSync > 0.45
-        ? `rgba(253, 224, 71, ${0.68 + goldSync * 0.32})`
+        ? `rgba(253, 224, 71, ${(0.68 + goldSync * 0.32).toFixed(3)})`
         : 'rgba(255, 255, 255, 0.46)';
       ctx.lineWidth = 1.4;
       ctx.stroke();
@@ -1510,94 +1647,38 @@ export function createSnookerCore({ isFeed = false } = {}) {
         const pulseR = BALL_R + 5 + Math.sin(totalTime * 16) * 2.5;
         ctx.beginPath();
         ctx.arc(cue.x, cue.y, pulseR, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(253, 224, 71, ${goldSync * 0.92})`;
+        ctx.strokeStyle = `rgba(253, 224, 71, ${(goldSync * 0.92).toFixed(3)})`;
         ctx.lineWidth = 2.3;
         ctx.stroke();
       }
       ctx.restore();
     }
 
-    // 2. Two-Piece Ash / Ebony / Brass Snooker Cue Stick
+    // 2. Pre-baked Two-Piece Ash / Ebony / Brass Snooker Cue Sprite (1 drawImage, 0 gradients!)
     let tipGap = 15 + curPower * 54;
     if (phase === 'strike') {
       const easeIn = strikeProgress * strikeProgress;
       tipGap = (15 + shotRawPower * 54) * (1 - easeIn) + (BALL_R - 1) * easeIn;
     }
 
-    const cueLen = 136;
+    const cueSprite = getPrebakedCueSpriteCanvas();
     ctx.save();
     ctx.translate(cue.x, cue.y);
     ctx.rotate(rad);
 
-    // Cue drop shadow
-    ctx.save();
-    ctx.translate(4, 5);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
-    ctx.beginPath();
-    ctx.moveTo(-2.4, tipGap);
-    ctx.lineTo(2.4, tipGap);
-    ctx.lineTo(5.4, tipGap + cueLen);
-    ctx.lineTo(-5.4, tipGap + cueLen);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-
-    // Chalked blue leather tip
-    ctx.fillStyle = '#0284C7';
-    roundRectPath(ctx, -2.5, tipGap, 5, 4.5, 1.5);
-    ctx.fill();
-
-    // Brass ferrule
-    ctx.fillStyle = '#FDE047';
-    ctx.fillRect(-2.6, tipGap + 4.2, 5.2, 5.2);
-
-    // Ash wood shaft
-    const shaftGrad = ctx.createLinearGradient(-4, 0, 4, 0);
-    shaftGrad.addColorStop(0, '#B4824E');
-    shaftGrad.addColorStop(0.35, '#F6DEC0');
-    shaftGrad.addColorStop(0.7, '#E2BA8A');
-    shaftGrad.addColorStop(1, '#8C5B2E');
-    ctx.fillStyle = shaftGrad;
-    ctx.beginPath();
-    ctx.moveTo(-2.6, tipGap + 9.2);
-    ctx.lineTo(2.6, tipGap + 9.2);
-    ctx.lineTo(4.1, tipGap + 84);
-    ctx.lineTo(-4.1, tipGap + 84);
-    ctx.closePath();
-    ctx.fill();
-
-    // Brass joint
-    ctx.fillStyle = '#EAB308';
-    ctx.fillRect(-4.2, tipGap + 82, 8.4, 4.2);
-
-    // Ebony butt
-    const buttGrad = ctx.createLinearGradient(-5.5, 0, 5.5, 0);
-    buttGrad.addColorStop(0, '#0F172A');
-    buttGrad.addColorStop(0.35, '#334155');
-    buttGrad.addColorStop(0.7, '#1E293B');
-    buttGrad.addColorStop(1, '#020617');
-    ctx.fillStyle = buttGrad;
-    ctx.beginPath();
-    ctx.moveTo(-4.1, tipGap + 86.2);
-    ctx.lineTo(4.1, tipGap + 86.2);
-    ctx.lineTo(5.5, tipGap + cueLen);
-    ctx.lineTo(-5.5, tipGap + cueLen);
-    ctx.closePath();
-    ctx.fill();
-
-    // Maple/gold chevron splice
-    ctx.fillStyle = '#F59E0B';
-    ctx.beginPath();
-    ctx.moveTo(0, tipGap + 90);
-    ctx.lineTo(3.1, tipGap + 114);
-    ctx.lineTo(0, tipGap + 109);
-    ctx.lineTo(-3.1, tipGap + 114);
-    ctx.closePath();
-    ctx.fill();
+    if (cueSprite) {
+      ctx.drawImage(
+        cueSprite,
+        -CUE_SPRITE_CX,
+        tipGap - CUE_SPRITE_TIP_Y,
+        CUE_SPRITE_W,
+        CUE_SPRITE_H,
+      );
+    }
 
     // Golden ferrule resonance aura
     if (phase === 'aim' && goldSync > 0.4) {
-      ctx.strokeStyle = `rgba(253, 224, 71, ${goldSync * 0.92})`;
+      ctx.strokeStyle = `rgba(253, 224, 71, ${(goldSync * 0.92).toFixed(3)})`;
       ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.arc(0, tipGap + 4, 7 + goldSync * 4, 0, Math.PI * 2);
@@ -1631,11 +1712,9 @@ export function createSnookerCore({ isFeed = false } = {}) {
     ctx.translate(tableX, tableY);
     ctx.scale(scale, scale);
 
-    ctx.save();
     ctx.fillStyle = 'rgba(0, 0, 0, 0.52)';
     roundRectPath(ctx, -6, 6, TABLE_W + 12, TABLE_H + 10, 28);
     ctx.fill();
-    ctx.restore();
 
     const tableImg = getPrebakedTableCanvas();
     if (tableImg) {
@@ -1661,17 +1740,17 @@ export function createSnookerCore({ isFeed = false } = {}) {
       const b = balls[i];
       if (b.trail.length < 2) continue;
       const st = BALL_STYLES[b.kind] || BALL_STYLES.white;
+      ctx.save();
+      ctx.fillStyle = st.glow;
       for (let t = 0; t < b.trail.length; t++) {
         const pt = b.trail[t];
         const frac = (t + 1) / b.trail.length;
-        ctx.save();
         ctx.globalAlpha = Math.max(0, pt.a * 0.35 * frac);
-        ctx.fillStyle = st.glow;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, BALL_R * (0.35 + frac * 0.45), 0, Math.PI * 2);
         ctx.fill();
-        ctx.restore();
       }
+      ctx.restore();
     }
 
     // 3D phenolic balls + pocket drop animation
@@ -1698,7 +1777,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
 
       ctx.drawImage(sp, b.x - spriteDraw * 0.5, b.y - spriteDraw * 0.5, spriteDraw, spriteDraw);
 
-      if (b.id === 'cue' && Math.hypot(b.vx, b.vy) > 12) {
+      if (b.id === 'cue' && (b.vx * b.vx + b.vy * b.vy) > 144) {
         const dotX = b.x + Math.cos(b.rollAng) * Math.sin(b.rollPhase) * (BALL_R * 0.45);
         const dotY = b.y + Math.sin(b.rollAng) * Math.sin(b.rollPhase) * (BALL_R * 0.45);
         ctx.fillStyle = 'rgba(220, 38, 38, 0.55)';
@@ -1709,15 +1788,17 @@ export function createSnookerCore({ isFeed = false } = {}) {
     }
 
     // Chalk puffs
-    for (let i = 0; i < chalkPuffs.length; i++) {
-      const p = chalkPuffs[i];
-      const a = Math.max(0, p.life / p.maxLife);
+    if (chalkPuffs.length > 0) {
       ctx.save();
-      ctx.globalAlpha = a * 0.65;
-      ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-      ctx.fill();
+      for (let i = 0; i < chalkPuffs.length; i++) {
+        const p = chalkPuffs[i];
+        const a = Math.max(0, p.life / p.maxLife);
+        ctx.globalAlpha = a * 0.65;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
 
@@ -1748,16 +1829,15 @@ export function createSnookerCore({ isFeed = false } = {}) {
     ctx.lineWidth = bothGold ? 2.1 : 1.4;
     ctx.stroke();
 
-    // Row 1: 12-ball live status ribbon (6 Reds + 6 Official Colors) + live score + embedded mute icon
+    // Row 1: 12-ball live status ribbon (pre-sorted targetBallsOrdered!) + live score + embedded mute icon
     const row1Y = hudY + (isShort ? 18 : 20);
-    const targetBalls = balls.slice(1).sort((a, b) => a.order - b.order);
     const sprites = getPrebakedBallSprites();
     const pipStartX = hudX + 14;
     const pipGap = 13.6;
 
-    for (let i = 0; i < targetBalls.length; i++) {
-      const tb = targetBalls[i];
-      const groupOffset = i >= 6 ? 6 : 0; // clean visual gap separating 6 reds from 6 colors!
+    for (let i = 0; i < targetBallsOrdered.length; i++) {
+      const tb = targetBallsOrdered[i];
+      const groupOffset = i >= 6 ? 6 : 0;
       const px = pipStartX + i * pipGap + groupOffset;
       const sp = sprites[tb.kind];
       ctx.save();
@@ -1867,7 +1947,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
     ctx.lineWidth = 1.4;
     ctx.stroke();
 
-    // -- Right: Power Meter (22% to 95%, gold sweet tick at 79%) --
+    // -- Right: Power Meter (22% to 95%, gold sweet tick at 79%, pre-baked gradient texture!) --
     const powFrac = clamp((showPow - 0.22) / (0.95 - 0.22), 0, 1);
     const powSweetFrac = (SWEET_POWER - 0.22) / (0.95 - 0.22);
     fillFittedText(ctx, '力度', rightColX, row2Y - 6, 36, 10.5, {
@@ -1882,13 +1962,15 @@ export function createSnookerCore({ isFeed = false } = {}) {
     ctx.fill();
 
     const fillW = Math.max(6, powFrac * colW);
-    const pGrad = ctx.createLinearGradient(rightColX, 0, rightColX + colW, 0);
-    pGrad.addColorStop(0, '#10B981');
-    pGrad.addColorStop(0.68, '#F59E0B');
-    pGrad.addColorStop(1, '#EF4444');
-    roundRectPath(ctx, rightColX, barY, fillW, barH, 3.5);
-    ctx.fillStyle = pGrad;
-    ctx.fill();
+    const pBarTex = getPrebakedPowerBarGradCanvas();
+    if (pBarTex) {
+      const srcW = Math.max(2, Math.round(128 * (fillW / colW)));
+      ctx.drawImage(pBarTex, 0, 0, srcW, 8, rightColX, barY, fillW, barH);
+    } else {
+      ctx.fillStyle = powHit ? '#F59E0B' : '#10B981';
+      roundRectPath(ctx, rightColX, barY, fillW, barH, 3.5);
+      ctx.fill();
+    }
 
     const powSweetX = rightColX + powSweetFrac * colW;
     ctx.fillStyle = powHit ? 'rgba(253, 224, 71, 0.78)' : 'rgba(253, 224, 71, 0.34)';
@@ -1971,26 +2053,28 @@ export function createSnookerCore({ isFeed = false } = {}) {
   function drawSettlementScreen(ctx, w, h, safe) {
     if (isFeed || phase !== 'result') return;
 
-    const out = evaluateOutcome();
+    const out = cachedOutcome || evaluateOutcome();
     const enterP = clamp(resultTimer / 0.28, 0, 1);
     const easeOut = 1 - (1 - enterP) ** 3;
     const isShort = h < 700;
 
     ctx.save();
-    ctx.fillStyle = `rgba(3, 10, 8, ${0.74 * easeOut})`;
+    ctx.fillStyle = `rgba(3, 10, 8, ${(0.74 * easeOut).toFixed(3)})`;
     ctx.fillRect(0, 0, w, h);
 
     if (out.isMiracle && confetti.length > 0) {
+      ctx.save();
+      ctx.globalAlpha = 0.88 * easeOut;
       for (let i = 0; i < confetti.length; i++) {
         const c = confetti[i];
         ctx.save();
         ctx.translate(c.x, c.y);
         ctx.rotate(c.rot);
         ctx.fillStyle = c.color;
-        ctx.globalAlpha = 0.88 * easeOut;
         ctx.fillRect(-c.w * 0.5, -c.h * 0.5, c.w, c.h);
         ctx.restore();
       }
+      ctx.restore();
     }
 
     // Symmetrical card height sized cleanly for BOTH 375x812 and short 375x667!
@@ -2008,24 +2092,32 @@ export function createSnookerCore({ isFeed = false } = {}) {
     ctx.translate(-w * 0.5, -(cardY + cardH * 0.5));
     ctx.globalAlpha = easeOut;
 
+    // Concentric golden aura rings (ZERO ctx.shadowBlur -> zero Android GPU stall!)
     if (out.isMiracle) {
-      ctx.save();
-      ctx.shadowColor = 'rgba(250, 204, 21, 0.42)';
-      ctx.shadowBlur = 28;
-      roundRectPath(ctx, cardX, cardY, cardW, cardH, 22);
-      ctx.fillStyle = '#0A1C15';
-      ctx.fill();
-      ctx.restore();
+      const halos = [
+        { pad: 10, alpha: 0.09, lw: 6, r: 28 },
+        { pad: 5, alpha: 0.16, lw: 4, r: 25 },
+        { pad: 2, alpha: 0.28, lw: 2.5, r: 23 },
+      ];
+      for (let i = 0; i < halos.length; i++) {
+        const hl = halos[i];
+        roundRectPath(ctx, cardX - hl.pad, cardY - hl.pad, cardW + hl.pad * 2, cardH + hl.pad * 2, hl.r);
+        ctx.strokeStyle = `rgba(250, 204, 21, ${hl.alpha})`;
+        ctx.lineWidth = hl.lw;
+        ctx.stroke();
+      }
     }
 
-    const cardGrad = ctx.createLinearGradient(cardX, cardY, cardX, cardY + cardH);
-    cardGrad.addColorStop(0, '#0F261D');
-    cardGrad.addColorStop(0.55, '#091812');
-    cardGrad.addColorStop(1, '#06110D');
+    // Layered opaque emerald-obsidian card body (zero per-frame gradient, zero C2D-06 alpha bleed!)
     roundRectPath(ctx, cardX, cardY, cardW, cardH, 22);
-    ctx.fillStyle = cardGrad;
+    ctx.fillStyle = '#07140F';
     ctx.fill();
 
+    roundRectPath(ctx, cardX + 1, cardY + 1, cardW - 2, Math.round(cardH * 0.42), 21);
+    ctx.fillStyle = '#0D231A';
+    ctx.fill();
+
+    roundRectPath(ctx, cardX, cardY, cardW, cardH, 22);
     ctx.strokeStyle = out.isMiracle ? '#FDE047' : 'rgba(212, 175, 55, 0.62)';
     ctx.lineWidth = out.isMiracle ? 2.4 : 1.6;
     ctx.stroke();
@@ -2091,7 +2183,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
     });
     curY += isShort ? 20 : 22;
 
-    // 5. 12-Ball Showcase Tray (2 rows x 6 balls: Row 1 = 6 Reds, Row 2 = 6 Official Colors!)
+    // 5. 12-Ball Showcase Tray (2 rows x 6 balls: pre-sorted targetBallsOrdered!)
     const trayX = cardX + 16;
     const trayW = cardW - 32;
     const rowH = isShort ? 47 : 50;
@@ -2103,20 +2195,18 @@ export function createSnookerCore({ isFeed = false } = {}) {
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // Subtle divider between Red row & Color row
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
     ctx.beginPath();
     ctx.moveTo(trayX + 10, curY + rowH + 4);
     ctx.lineTo(trayX + trayW - 10, curY + rowH + 4);
     ctx.stroke();
 
-    const targetBalls = balls.slice(1).sort((a, b) => a.order - b.order);
     const sprites = getPrebakedBallSprites();
     const cellW = trayW / 6;
     const bDraw = isShort ? 25 : 27;
 
-    for (let i = 0; i < targetBalls.length; i++) {
-      const tb = targetBalls[i];
+    for (let i = 0; i < targetBallsOrdered.length; i++) {
+      const tb = targetBallsOrdered[i];
       const st = BALL_STYLES[tb.kind];
       const row = i < 6 ? 0 : 1;
       const col = i % 6;
@@ -2288,7 +2378,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
     }
   }
 
-  if (typeof window !== 'undefined' && !isFeed) {
+  if (enableTestHook && typeof window !== 'undefined' && !isFeed) {
     window.__snookerTest = {
       getState() {
         return {
@@ -2342,9 +2432,14 @@ export function createSnookerCore({ isFeed = false } = {}) {
     },
     deactivate() {
       active = false;
+      audio.stopAll();
     },
     pause() {
       paused = true;
+      audio.stopAll();
+    },
+    resume() {
+      paused = false;
     },
     restart() {
       paused = false;
@@ -2361,7 +2456,9 @@ export function createSnookerCore({ isFeed = false } = {}) {
     draw,
     destroy() {
       active = false;
-      if (typeof window !== 'undefined' && !isFeed && window.__snookerTest) {
+      paused = true;
+      audio.destroy();
+      if (enableTestHook && typeof window !== 'undefined' && !isFeed && window.__snookerTest) {
         delete window.__snookerTest;
       }
     },
