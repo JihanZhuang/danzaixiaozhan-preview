@@ -1,5 +1,5 @@
 import { drawPillButton } from '../../../shared/canvas-ui.js';
-import { createSnookerCore } from '../game-core.js?v=20261231s';
+import { createSnookerCore } from '../game-core.js?v=20261231s2';
 
 export function createFeed(progress, bridge) {
   const core = createSnookerCore({ isFeed: true });

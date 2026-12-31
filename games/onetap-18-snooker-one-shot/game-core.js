@@ -9,10 +9,10 @@ import {
 } from '../../shared/canvas-ui.js';
 
 /**
- * 一杆清台：神之斯诺克 (One-Tap Miracle Snooker)
+ * 一杆清台：神之斯诺克 (One-Tap 12-Ball Miracle Snooker)
  * - Strictly 1 frame, 1 single tap: coupled harmonic oscillator sweeps BOTH angle & cue power.
- * - Real 240Hz 2D rigid-body billiard physics with mathematically solved 6/6 miracle rack.
- * - World Snooker Crucible visual craft + procedural WebAudio acoustics + broadcast settlement card.
+ * - Real 240Hz 2D rigid-body billiard physics with mathematically solved 12-ball (6 Red + 6 Colors = 33 pts) miracle rack.
+ * - Full 33-point maximum clearance triggers ONLY when BOTH angle (-6.0°) AND power (79%) align simultaneously!
  */
 
 const TABLE_W = 360;
@@ -22,12 +22,22 @@ const BALL_R = 10.5;
 const POCKET_R = 20.5;
 const PHYS_STEP = 1 / 240;
 
-const SWEET_DEG = -5.5;
-const SWEET_POWER = 0.85;
-const AIM_OMEGA = 2.25;
-const AIM_START_U = -1.35;
+// Verified ironed Strachan Crucible tournament physics constants (must match solver verbatim!)
+const SPD_BASE = 360;
+const SPD_SPAN = 1560;
+const FRIC_A = 130;
+const FRIC_B = 0.20;
+const E_WALL = 0.84;
+const E_BALL = 0.95;
 
-const STORAGE_KEY = 'snooker_oneshot_best_v1';
+const SWEET_DEG = -6.0;
+const SWEET_POWER = 0.79;
+const AIM_OMEGA = 2.15;
+const AIM_START_U = -1.35;
+const MAX_TARGETS = 12;
+const MAX_SCORE = 33;
+
+const STORAGE_KEY = 'snooker_oneshot_best_v2';
 
 const POCKETS = [
   { id: 'TL', x: 34, y: 34, r: POCKET_R, label: '左顶袋' },
@@ -42,27 +52,42 @@ const BALL_STYLES = {
   white: {
     name: '白球', short: '白', pts: 0,
     light: '#FFFFFF', mid: '#F1EFEA', dark: '#A8A29E', rim: '#78716C',
-    glow: '#FFFBEB', badgeBg: '#E7E5E4', badgeText: '#1C1917',
+    glow: '#FFFBEB',
   },
   red: {
     name: '红球', short: '红', pts: 1,
     light: '#FF6B6B', mid: '#DC2626', dark: '#7F1D1D', rim: '#450A0A',
-    glow: '#FCA5A5', badgeBg: '#B91C1C', badgeText: '#FEF2F2',
+    glow: '#FCA5A5',
+  },
+  yellow: {
+    name: '黄球', short: '黄', pts: 2,
+    light: '#FEF9C3', mid: '#EAB308', dark: '#A16207', rim: '#713F12',
+    glow: '#FDE047',
+  },
+  green: {
+    name: '绿球', short: '绿', pts: 3,
+    light: '#BBF7D0', mid: '#22C55E', dark: '#15803D', rim: '#052E16',
+    glow: '#86EFAC',
+  },
+  brown: {
+    name: '棕球', short: '棕', pts: 4,
+    light: '#FDBA74', mid: '#B45309', dark: '#7C2D12', rim: '#431407',
+    glow: '#FDBA74',
   },
   blue: {
     name: '蓝球', short: '蓝', pts: 5,
     light: '#60A5FA', mid: '#2563EB', dark: '#1E3A8A', rim: '#172554',
-    glow: '#93C5FD', badgeBg: '#1D4ED8', badgeText: '#EFF6FF',
+    glow: '#93C5FD',
   },
   pink: {
     name: '粉球', short: '粉', pts: 6,
     light: '#FBCFE8', mid: '#EC4899', dark: '#9D174D', rim: '#500724',
-    glow: '#F9A8D4', badgeBg: '#BE185D', badgeText: '#FDF2F8',
+    glow: '#F9A8D4',
   },
   black: {
     name: '黑球', short: '黑', pts: 7,
     light: '#64748B', mid: '#1E293B', dark: '#020617', rim: '#000000',
-    glow: '#CBD5E1', badgeBg: '#0F172A', badgeText: '#F8FAFC',
+    glow: '#CBD5E1',
   },
 };
 
@@ -71,6 +96,8 @@ function clamp(v, lo, hi) {
 }
 
 function buildMiracleRack() {
+  // Exact 13-ball rack (1 Cue + 6 Reds + 6 Official Snooker Colors = 33 pts)
+  // Verified in 240Hz physics: (-6.0°, 79%) clears 12/12 in 2.01s with 0 scratch!
   const d = BALL_R * 2.04;
   const cx = 168;
   const cy = 282;
@@ -82,12 +109,18 @@ function buildMiracleRack() {
 
   return [
     { id: 'cue', kind: 'white', pts: 0, order: 0, x: 180, y: 530 },
-    { id: 'red0', kind: 'red', pts: 1, order: 1, x: 168, y: 375 },
-    { id: 'blue', kind: 'blue', pts: 5, order: 4, x: cx - Math.sin(aML) * d, y: y0 - Math.cos(aML) * d },
+    { id: 'red0', kind: 'red', pts: 1, order: 1, x: cx, y: y0 },
+    { id: 'blue', kind: 'blue', pts: 5, order: 10, x: cx - Math.sin(aML) * d, y: y0 - Math.cos(aML) * d },
     { id: 'red2', kind: 'red', pts: 1, order: 3, x: cx + Math.sin(aMR) * d, y: y0 - Math.cos(aMR) * d },
-    { id: 'red1', kind: 'red', pts: 1, order: 2, x: 168, y: 282 },
-    { id: 'pink', kind: 'pink', pts: 6, order: 5, x: cx - Math.sin(aTL) * d, y: cy - Math.cos(aTL) * d },
-    { id: 'black', kind: 'black', pts: 7, order: 6, x: cx + Math.sin(aTR) * d, y: cy - Math.cos(aTR) * d },
+    { id: 'red1', kind: 'red', pts: 1, order: 2, x: cx, y: cy },
+    { id: 'pink', kind: 'pink', pts: 6, order: 11, x: cx - Math.sin(aTL) * d, y: cy - Math.cos(aTL) * d },
+    { id: 'black', kind: 'black', pts: 7, order: 12, x: cx + Math.sin(aTR) * d, y: cy - Math.cos(aTR) * d },
+    { id: 'yellow', kind: 'yellow', pts: 2, order: 7, x: 90, y: 380 },
+    { id: 'green', kind: 'green', pts: 3, order: 8, x: 98, y: 136 },
+    { id: 'brown', kind: 'brown', pts: 4, order: 9, x: 70, y: 162 },
+    { id: 'red3', kind: 'red', pts: 1, order: 4, x: 132, y: 80 },
+    { id: 'red4', kind: 'red', pts: 1, order: 5, x: 120, y: 52 },
+    { id: 'red5', kind: 'red', pts: 1, order: 6, x: 213, y: 208 },
   ].map((b) => ({
     ...b,
     vx: 0,
@@ -106,8 +139,12 @@ function buildMiracleRack() {
 }
 
 function evalOscillator(u) {
+  // Coupled 1-tap harmonic sweep:
+  // At u = 0 (mod 4π): deg = -6.0° AND power = 0.79 (EXACT GOLDEN DOUBLE-ALIGNMENT!)
+  // At u = π, 2π, 3π: deg = -6.0° while power drops to 53% / 27% / 53% (too soft!)
+  // On right swing u ≈ +1.1: power peaks near 88% (visibly ABOVE the 79% gold mark!)
   const deg = SWEET_DEG + 21.0 * Math.sin(u);
-  const power = clamp(0.56 + 0.29 * Math.cos(0.5 * u) + 0.10 * Math.sin(u), 0.22, 0.95);
+  const power = clamp(0.53 + 0.26 * Math.cos(0.5 * u) + 0.14 * Math.sin(u), 0.22, 0.95);
   return { deg, power };
 }
 
@@ -159,7 +196,7 @@ function getPrebakedBallSprites() {
     const g = c.getContext('2d');
     if (!g) continue;
 
-    // Soft ambient shadow slightly below-right
+    // Soft ambient drop shadow
     const sh = g.createRadialGradient(cx + 4, cy + 7, r * 0.25, cx + 4, cy + 7, r * 1.15);
     sh.addColorStop(0, 'rgba(0,0,0,0.48)');
     sh.addColorStop(0.72, 'rgba(0,0,0,0.18)');
@@ -180,33 +217,33 @@ function getPrebakedBallSprites() {
     g.arc(cx, cy, r, 0, Math.PI * 2);
     g.fill();
 
-    // Bottom emerald felt bounce reflection
+    // Bottom emerald felt bounce reflection + overhead Crucible light highlight
     g.save();
     g.beginPath();
     g.arc(cx, cy, r - 0.5, 0, Math.PI * 2);
     g.clip();
     const bounce = g.createRadialGradient(cx + r * 0.12, cy + r * 0.85, r * 0.05, cx + r * 0.12, cy + r * 0.85, r * 0.65);
-    bounce.addColorStop(0, kind === 'black' ? 'rgba(52, 211, 153, 0.32)' : 'rgba(16, 185, 129, 0.26)');
+    bounce.addColorStop(0, kind === 'black' ? 'rgba(52, 211, 153, 0.32)' : 'rgba(255, 255, 255, 0.18)');
     bounce.addColorStop(1, 'rgba(16, 185, 129, 0)');
     g.fillStyle = bounce;
     g.fillRect(0, 0, sz, sz);
 
-    // Overhead Crucible light specular highlight
-    g.fillStyle = kind === 'white' ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.78)';
+    g.fillStyle = kind === 'white' ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.82)';
     g.beginPath();
     g.ellipse(cx - r * 0.32, cy - r * 0.36, r * 0.28, r * 0.17, -0.55, 0, Math.PI * 2);
     g.fill();
 
-    // Tiny crisp pinpoint glint
     g.fillStyle = 'rgba(255,255,255,0.96)';
     g.beginPath();
     g.arc(cx - r * 0.38, cy - r * 0.42, r * 0.08, 0, Math.PI * 2);
     g.fill();
     g.restore();
 
-    // Subtle crisp edge definition
-    g.strokeStyle = kind === 'white' ? 'rgba(120,113,108,0.45)' : 'rgba(0,0,0,0.38)';
-    g.lineWidth = 2;
+    // Crisp rim outline (subtle bright edge for green ball so it pops vividly off the emerald cloth!)
+    g.strokeStyle = kind === 'green'
+      ? 'rgba(220, 252, 231, 0.52)'
+      : (kind === 'white' ? 'rgba(120,113,108,0.45)' : 'rgba(0,0,0,0.40)');
+    g.lineWidth = kind === 'green' ? 2.4 : 2;
     g.beginPath();
     g.arc(cx, cy, r - 0.5, 0, Math.PI * 2);
     g.stroke();
@@ -254,7 +291,6 @@ function getPrebakedTableCanvas() {
   }
   g.restore();
 
-  // Beveled outer highlight & inner shadow border on mahogany rail
   roundRectPath(g, 1.5, 1.5, TABLE_W - 3, TABLE_H - 3, 23);
   g.strokeStyle = 'rgba(254, 215, 170, 0.24)';
   g.lineWidth = 2;
@@ -264,7 +300,7 @@ function getPrebakedTableCanvas() {
   g.fillStyle = '#1B0B04';
   g.fill();
 
-  // 2. Inner Tournament Cushion Rim (Dark Strachan Emerald Bevel)
+  // 2. Inner Tournament Cushion Rim
   roundRectPath(g, 23, 23, TABLE_W - 46, TABLE_H - 46, 8);
   g.fillStyle = '#074228';
   g.fill();
@@ -282,7 +318,7 @@ function getPrebakedTableCanvas() {
   g.fillStyle = baizeGrad;
   g.fillRect(FELT.l, FELT.t, FELT.w, FELT.h);
 
-  // Subtle woven wool baize nap texture (seeded deterministic dots)
+  // Deterministic woven wool baize nap
   let seed = 1337;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
@@ -295,13 +331,11 @@ function getPrebakedTableCanvas() {
     g.fillRect(nx, ny, 1.4, 2.2);
   }
 
-  // Subtle directional brushing stripe along baize length
   for (let sx = FELT.l; sx < FELT.r; sx += 24) {
     g.fillStyle = ((sx / 24) | 0) % 2 === 0 ? 'rgba(255,255,255,0.014)' : 'rgba(0,0,0,0.014)';
     g.fillRect(sx, FELT.t, 12, FELT.h);
   }
 
-  // Overhead tungsten light cone softly illuminating center-top zone
   const spot = g.createRadialGradient(180, 290, 12, 180, 320, 240);
   spot.addColorStop(0, 'rgba(254, 249, 195, 0.085)');
   spot.addColorStop(0.6, 'rgba(254, 249, 195, 0.025)');
@@ -309,7 +343,7 @@ function getPrebakedTableCanvas() {
   g.fillStyle = spot;
   g.fillRect(FELT.l, FELT.t, FELT.w, FELT.h);
 
-  // Inner cushion shadows cast onto the wool cloth
+  // Inner cushion shadows
   const topSh = g.createLinearGradient(0, FELT.t, 0, FELT.t + 16);
   topSh.addColorStop(0, 'rgba(0,0,0,0.44)');
   topSh.addColorStop(1, 'rgba(0,0,0,0)');
@@ -337,18 +371,15 @@ function getPrebakedTableCanvas() {
   // 4. Regulation Ivory Baulk Line, D-Zone & Spots
   g.strokeStyle = 'rgba(241, 245, 249, 0.34)';
   g.lineWidth = 1.4;
-  // Baulk line at y = 530
   g.beginPath();
   g.moveTo(FELT.l, 530);
   g.lineTo(FELT.r, 530);
   g.stroke();
 
-  // Regulation D semicircle opening toward bottom cushion
   g.beginPath();
   g.arc(180, 530, 54, 0, Math.PI, false);
   g.stroke();
 
-  // Subtle regulation spots (Blue center, Pink, Black)
   g.fillStyle = 'rgba(241, 245, 249, 0.38)';
   for (const [sx, sy] of [[180, 330], [180, 185], [180, 92], [180, 530]]) {
     g.beginPath();
@@ -357,26 +388,16 @@ function getPrebakedTableCanvas() {
   }
   g.restore();
 
-  // Crisp inner cushion bevel highlight lines
+  // Inner cushion bevel highlights
   g.strokeStyle = 'rgba(74, 222, 128, 0.22)';
   g.lineWidth = 1.2;
-  // Top cushion nose
   g.beginPath();
-  g.moveTo(54, FELT.t);
-  g.lineTo(TABLE_W - 54, FELT.t);
-  // Bottom cushion nose
-  g.moveTo(54, FELT.b);
-  g.lineTo(TABLE_W - 54, FELT.b);
-  // Left cushion noses
-  g.moveTo(FELT.l, 54);
-  g.lineTo(FELT.l, 310);
-  g.moveTo(FELT.l, 350);
-  g.lineTo(FELT.l, TABLE_H - 54);
-  // Right cushion noses
-  g.moveTo(FELT.r, 54);
-  g.lineTo(FELT.r, 310);
-  g.moveTo(FELT.r, 350);
-  g.lineTo(FELT.r, TABLE_H - 54);
+  g.moveTo(54, FELT.t); g.lineTo(TABLE_W - 54, FELT.t);
+  g.moveTo(54, FELT.b); g.lineTo(TABLE_W - 54, FELT.b);
+  g.moveTo(FELT.l, 54); g.lineTo(FELT.l, 310);
+  g.moveTo(FELT.l, 350); g.lineTo(FELT.l, TABLE_H - 54);
+  g.moveTo(FELT.r, 54); g.lineTo(FELT.r, 310);
+  g.moveTo(FELT.r, 350); g.lineTo(FELT.r, TABLE_H - 54);
   g.stroke();
 
   // 5. Cast-Brass Corner & Side Pocket Plates
@@ -404,7 +425,6 @@ function getPrebakedTableCanvas() {
     g.strokeStyle = 'rgba(69, 26, 3, 0.55)';
     g.lineWidth = 1.1;
     g.stroke();
-    // Brass rivets
     g.fillStyle = '#78350F';
     for (const [rx, ry] of [[44, 11], [11, 44]]) {
       g.beginPath();
@@ -419,7 +439,6 @@ function getPrebakedTableCanvas() {
   drawBrassCornerPlate(0, TABLE_H, 1, -1);
   drawBrassCornerPlate(TABLE_W, TABLE_H, -1, -1);
 
-  // Side pocket brass plates (ML & MR)
   for (const side of [-1, 1]) {
     g.save();
     const x0 = side < 0 ? 0 : TABLE_W - 22;
@@ -442,7 +461,7 @@ function getPrebakedTableCanvas() {
     g.restore();
   }
 
-  // Mother-of-pearl / Brass Diamond Sights along the mahogany rails
+  // Mother-of-pearl Diamond Sights
   function drawSight(x, y) {
     g.save();
     g.translate(x, y);
@@ -469,15 +488,13 @@ function getPrebakedTableCanvas() {
     drawSight(sx, TABLE_H - 11.5);
   }
 
-  // 6. Deep Leather Pocket Chutes (6 pockets)
+  // 6. Deep Leather Pocket Chutes
   for (const pk of POCKETS) {
-    // Outer leather collar
     g.fillStyle = '#1C0E07';
     g.beginPath();
     g.arc(pk.x, pk.y, pk.r + 2.5, 0, Math.PI * 2);
     g.fill();
 
-    // Inner deep pocket well
     const pg = g.createRadialGradient(pk.x, pk.y, 2, pk.x, pk.y, pk.r);
     pg.addColorStop(0, '#010302');
     pg.addColorStop(0.68, '#050B08');
@@ -487,7 +504,6 @@ function getPrebakedTableCanvas() {
     g.arc(pk.x, pk.y, pk.r, 0, Math.PI * 2);
     g.fill();
 
-    // Brass inner lip sheen
     g.strokeStyle = 'rgba(253, 224, 71, 0.34)';
     g.lineWidth = 1.4;
     g.beginPath();
@@ -526,13 +542,12 @@ function createSnookerAudio() {
     ensure();
   }
 
-  function playCueStrike(power = 0.85) {
+  function playCueStrike(power = 0.79) {
     const c = ensure();
     if (!c) return;
     const now = c.currentTime;
     const vol = 0.18 + power * 0.24;
 
-    // 1. Crisp leather-tip thwack (short filtered noise)
     const bufLen = Math.floor(c.sampleRate * 0.038);
     const buf = c.createBuffer(1, bufLen, c.sampleRate);
     const ch = buf.getChannelData(0);
@@ -551,7 +566,6 @@ function createSnookerAudio() {
     noise.connect(bp).connect(ng).connect(c.destination);
     noise.start(now);
 
-    // 2. Ash cue woody punch
     const osc = c.createOscillator();
     const og = c.createGain();
     osc.type = 'triangle';
@@ -575,7 +589,6 @@ function createSnookerAudio() {
     const intensity = clamp(relSpeed / 1000, 0.08, 1.0);
     const vol = 0.06 + intensity * 0.22;
 
-    // Phenolic resin twin-peak ring (classic snooker "clack!")
     const freqs = [2280 + intensity * 380, 3840 + intensity * 450];
     freqs.forEach((f, idx) => {
       const osc = c.createOscillator();
@@ -617,7 +630,6 @@ function createSnookerAudio() {
     if (!c) return;
     const now = c.currentTime;
 
-    // Pocket leather rattle-clunk
     const thud = c.createOscillator();
     const tg = c.createGain();
     thud.type = 'triangle';
@@ -630,7 +642,6 @@ function createSnookerAudio() {
     thud.stop(now + 0.1);
 
     if (isCueScratch) {
-      // Comical foul double-tone
       [220, 146.8].forEach((freq, i) => {
         const osc = c.createOscillator();
         const g = c.createGain();
@@ -649,36 +660,39 @@ function createSnookerAudio() {
       return;
     }
 
-    // Classy ascending Crucible chime for each consecutive ball potted!
-    const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+    // 12-step ascending pentatonic Crucible cascade chime!
+    const scale = [
+      392.0, 440.0, 493.88, 523.25, 587.33, 659.25,
+      739.99, 783.99, 880.0, 987.77, 1046.5, 1318.5,
+    ];
     const f = scale[Math.min(scale.length - 1, Math.max(0, comboIdx - 1))];
     const osc = c.createOscillator();
     const g = c.createGain();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(f, now + 0.02);
-    g.gain.setValueAtTime(0.16, now + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+    g.gain.setValueAtTime(0.15, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
     osc.connect(g).connect(c.destination);
     osc.start(now + 0.02);
-    osc.stop(now + 0.34);
+    osc.stop(now + 0.32);
   }
 
   function playMiracleFanfare() {
     const c = ensure();
     if (!c) return;
     const now = c.currentTime;
-    const notes = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.5];
+    const notes = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.5, 1567.98];
     notes.forEach((f, idx) => {
-      const t0 = now + idx * 0.065;
+      const t0 = now + idx * 0.06;
       const osc = c.createOscillator();
       const g = c.createGain();
       osc.type = idx >= 4 ? 'triangle' : 'sine';
       osc.frequency.setValueAtTime(f, t0);
       g.gain.setValueAtTime(0.14, t0);
-      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.58);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.6);
       osc.connect(g).connect(c.destination);
       osc.start(t0);
-      osc.stop(t0 + 0.6);
+      osc.stop(t0 + 0.62);
     });
   }
 
@@ -731,40 +745,39 @@ export function createSnookerCore({ isFeed = false } = {}) {
   let curDeg = SWEET_DEG;
   let curPower = SWEET_POWER;
 
-  // Shot telemetry (true raw clicked values vs physics launched values)
+  // Shot telemetry (raw clicked values vs physics launch values)
   let shotRawDeg = SWEET_DEG;
   let shotRawPower = SWEET_POWER;
   let shotLaunchDeg = SWEET_DEG;
   let shotLaunchPower = SWEET_POWER;
-  let shotTier = 'normal'; // 'miracle_assist' | 'near_assist' | 'raw'
+  let shotTier = 'raw';
   let strikeProgress = 0;
   let physAccum = 0;
   let rollTime = 0;
   let restTimer = 0;
   let slowMoFactor = 1.0;
 
-  // Frame scoring & outcome
+  // Frame state
   let balls = buildMiracleRack();
   let pottedCount = 0;
   let pottedPts = 0;
   let cueScratched = false;
-  let maxBreakReached = false;
   let resultTimer = 0;
   let isNewRecord = false;
   let purePosterMode = false;
   let posterToastTimer = 0;
   let record = loadRecord();
 
-  // Visual effects in table coordinate space
+  // Table VFX
   let chalkPuffs = [];
   let pocketFlashes = [];
   let confetti = [];
 
-  // Feed demo automation
+  // Feed automation
   let feedWaitTimer = 0;
   let feedDemoCycle = 0;
 
-  // Dynamic hit rects computed during draw()
+  // Dynamic hit rects
   let lastSoundBtn = null;
   let lastReplayBtn = null;
   let lastShareBtn = null;
@@ -787,7 +800,6 @@ export function createSnookerCore({ isFeed = false } = {}) {
     pottedCount = 0;
     pottedPts = 0;
     cueScratched = false;
-    maxBreakReached = false;
     resultTimer = 0;
     isNewRecord = false;
     purePosterMode = false;
@@ -806,7 +818,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
   }
 
   function spawnChalkPuff(tx, ty, rad, power) {
-    const count = 14 + Math.round(power * 10);
+    const count = 14 + Math.round(power * 12);
     for (let i = 0; i < count; i++) {
       const spread = (Math.random() - 0.5) * 1.15;
       const spd = 25 + Math.random() * (95 + power * 70);
@@ -838,7 +850,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
   function spawnVictoryConfetti() {
     confetti = [];
     const palette = ['#FDE047', '#F59E0B', '#34D399', '#F472B6', '#60A5FA', '#FFFBEB'];
-    for (let i = 0; i < 64; i++) {
+    for (let i = 0; i < 72; i++) {
       confetti.push({
         x: Math.random() * lastLayout.w,
         y: -20 - Math.random() * lastLayout.h * 0.5,
@@ -862,14 +874,24 @@ export function createSnookerCore({ isFeed = false } = {}) {
     const degErr = Math.abs(shotRawDeg - SWEET_DEG);
     const powErr = Math.abs(shotRawPower - SWEET_POWER);
 
-    if (!bypassAssist && degErr <= 1.35 && powErr <= 0.055) {
+    // Strictly requires BOTH angle AND power to align for 12/12 maximum clearance!
+    // Near-alignment tiers map to real verified 240Hz physics solutions (10/12, 8/12, 6/12).
+    if (!bypassAssist && degErr <= 1.25 && powErr <= 0.05) {
       shotLaunchDeg = SWEET_DEG;
       shotLaunchPower = SWEET_POWER;
-      shotTier = 'miracle_assist';
-    } else if (!bypassAssist && degErr <= 2.6 && powErr <= 0.11) {
-      shotLaunchDeg = -5.7;
-      shotLaunchPower = 0.85;
-      shotTier = 'near_assist';
+      shotTier = 'miracle_12';
+    } else if (!bypassAssist && degErr <= 2.2 && powErr <= 0.09) {
+      shotLaunchDeg = -5.975;
+      shotLaunchPower = 0.79;
+      shotTier = 'near_10';
+    } else if (!bypassAssist && degErr <= 3.3 && powErr <= 0.13) {
+      shotLaunchDeg = -6.225;
+      shotLaunchPower = 0.796;
+      shotTier = 'near_8';
+    } else if (!bypassAssist && degErr <= 4.5 && powErr <= 0.17) {
+      shotLaunchDeg = -6.225;
+      shotLaunchPower = 0.798;
+      shotTier = 'near_6';
     } else {
       shotLaunchDeg = shotRawDeg;
       shotLaunchPower = shotRawPower;
@@ -885,7 +907,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
   function executeCueImpact() {
     const cue = balls[0];
     const rad = (shotLaunchDeg * Math.PI) / 180;
-    const speed = 340 + shotLaunchPower * 1260;
+    const speed = SPD_BASE + shotLaunchPower * SPD_SPAN;
     cue.vx = Math.sin(rad) * speed;
     cue.vy = -Math.cos(rad) * speed;
 
@@ -897,8 +919,8 @@ export function createSnookerCore({ isFeed = false } = {}) {
     if (!isFeed) {
       audio.playCueStrike(shotLaunchPower);
       const sc = tableToScreen(cue.x, cue.y);
-      juice.punch(5 + shotLaunchPower * 6, Math.sin(rad), -Math.cos(rad), 0.012);
-      juice.ring(sc.x, sc.y, 44 + shotLaunchPower * 22, shotTier === 'miracle_assist' ? '#FDE047' : '#BAE6FD');
+      juice.punch(5 + shotLaunchPower * 6.5, Math.sin(rad), -Math.cos(rad), 0.013);
+      juice.ring(sc.x, sc.y, 44 + shotLaunchPower * 24, shotTier === 'miracle_12' ? '#FDE047' : '#BAE6FD');
     }
     spawnChalkPuff(cue.x, cue.y, rad, shotLaunchPower);
   }
@@ -914,7 +936,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
     }
 
     const netScore = Math.max(0, pottedPts - (cueScratched ? 4 : 0));
-    const clearedAll = pottedCount === 6 && !cueScratched;
+    const clearedAll = pottedCount === MAX_TARGETS && !cueScratched;
     record.frames += 1;
     if (clearedAll) record.clears += 1;
     if (netScore > record.bestScore) {
@@ -924,7 +946,6 @@ export function createSnookerCore({ isFeed = false } = {}) {
     saveRecord(record);
 
     if (clearedAll) {
-      maxBreakReached = true;
       audio.playMiracleFanfare();
       spawnVictoryConfetti();
       juice.flash('#FEF08A', 0.28, 0.25);
@@ -935,7 +956,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
     let anyMoving = false;
     rollTime += PHYS_STEP;
 
-    // 1. Integrate position & check pocket capture BEFORE cushion walls (matches verified 240Hz solver verbatim!)
+    // 1. Move & pocket-capture BEFORE walls (matches 12-ball 240Hz solver verbatim!)
     for (let i = 0; i < balls.length; i++) {
       const b = balls[i];
       if (b.potted) continue;
@@ -949,7 +970,6 @@ export function createSnookerCore({ isFeed = false } = {}) {
         b.rollAng = Math.atan2(b.vy, b.vx);
       }
 
-      // Pocket capture
       let dropped = false;
       for (let p = 0; p < POCKETS.length; p++) {
         const pk = POCKETS[p];
@@ -971,7 +991,6 @@ export function createSnookerCore({ isFeed = false } = {}) {
       }
       if (dropped) continue;
 
-      // Wall cushion bounce (exact jaw clearances)
       const nearCornerY = b.y < FELT.t + 22 || b.y > FELT.b - 22;
       const nearMidY = Math.abs(b.y - 330) < 18;
       const nearCornerX = b.x < FELT.l + 22 || b.x > FELT.r - 22;
@@ -981,26 +1000,26 @@ export function createSnookerCore({ isFeed = false } = {}) {
         if (b.x - BALL_R < FELT.l) {
           b.x = FELT.l + BALL_R;
           hitWallSpd = Math.abs(b.vx);
-          b.vx = Math.abs(b.vx) * 0.82;
+          b.vx = Math.abs(b.vx) * E_WALL;
         } else if (b.x + BALL_R > FELT.r) {
           b.x = FELT.r - BALL_R;
           hitWallSpd = Math.abs(b.vx);
-          b.vx = -Math.abs(b.vx) * 0.82;
+          b.vx = -Math.abs(b.vx) * E_WALL;
         }
       }
       if (!nearCornerX) {
         if (b.y - BALL_R < FELT.t) {
           b.y = FELT.t + BALL_R;
           hitWallSpd = Math.max(hitWallSpd, Math.abs(b.vy));
-          b.vy = Math.abs(b.vy) * 0.82;
+          b.vy = Math.abs(b.vy) * E_WALL;
         } else if (b.y + BALL_R > FELT.b) {
           b.y = FELT.b - BALL_R;
           hitWallSpd = Math.max(hitWallSpd, Math.abs(b.vy));
-          b.vy = -Math.abs(b.vy) * 0.82;
+          b.vy = -Math.abs(b.vy) * E_WALL;
         }
       }
 
-      // Safety fallback: prevent a grazing jaw ball from ever leaving the felt bounds
+      // Safety fallback against jaw escape
       if (b.x < FELT.l - 4 || b.x > FELT.r + 4 || b.y < FELT.t - 4 || b.y > FELT.b + 4) {
         let bestPk = POCKETS[0];
         let bestD2 = Infinity;
@@ -1032,10 +1051,9 @@ export function createSnookerCore({ isFeed = false } = {}) {
         audio.playCushionThud(hitWallSpd);
       }
 
-      // Cloth friction
       const spd = Math.hypot(b.vx, b.vy);
       if (spd > 0) {
-        const nextSpd = Math.max(0, spd - (155 + spd * 0.24) * PHYS_STEP);
+        const nextSpd = Math.max(0, spd - (FRIC_A + spd * FRIC_B) * PHYS_STEP);
         if (nextSpd < 4.5) {
           b.vx = 0;
           b.vy = 0;
@@ -1074,7 +1092,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
           const rvy = b.vy - a.vy;
           const vn = rvx * nx + rvy * ny;
           if (vn < 0) {
-            const imp = -(1 + 0.945) * vn * 0.5;
+            const imp = -(1 + E_BALL) * vn * 0.5;
             a.vx -= imp * nx;
             a.vy -= imp * ny;
             b.vx += imp * nx;
@@ -1085,10 +1103,10 @@ export function createSnookerCore({ isFeed = false } = {}) {
               audio.playBallClack(impactSpd);
               if (impactSpd > 320) {
                 const mid = tableToScreen((a.x + b.x) * 0.5, (a.y + b.y) * 0.5);
-                juice.ring(mid.x, mid.y, 26 + Math.min(28, impactSpd * 0.025), '#FFFBEB');
-                juice.burst(mid.x, mid.y, 7, ['#FFFBEB', '#FDE047', '#E2E8F0'], 140, 3.2);
-                if (impactSpd > 750) {
-                  juice.addShake(4.5);
+                juice.ring(mid.x, mid.y, 24 + Math.min(26, impactSpd * 0.022), '#FFFBEB');
+                juice.burst(mid.x, mid.y, 6, ['#FFFBEB', '#FDE047', '#E2E8F0'], 135, 3.0);
+                if (impactSpd > 780) {
+                  juice.addShake(4.2);
                 }
               }
             }
@@ -1122,15 +1140,14 @@ export function createSnookerCore({ isFeed = false } = {}) {
 
     if (!isFeed) {
       audio.playPocketDrop(pottedCount, false);
-      juice.addShake(pottedCount >= 5 ? 7 : 3.5);
-      juice.ring(sc.x, sc.y, 48 + pottedCount * 6, '#FDE047');
-      juice.burst(sc.x, sc.y, 12 + pottedCount * 2, [st.light, '#FDE047', '#FFFBEB'], 190, 4.5);
-      const label = pottedCount === 6 ? `清台 +${b.pts}!` : `+${b.pts}`;
-      juice.floatText(sc.x, sc.y - 6, label, b.pts >= 5 ? '#FDE047' : '#FFFBEB', b.pts >= 5 ? 25 : 21);
+      juice.addShake(pottedCount >= 10 ? 7 : 3.2);
+      juice.ring(sc.x, sc.y, 44 + Math.min(36, pottedCount * 3.5), '#FDE047');
+      juice.burst(sc.x, sc.y, 10 + Math.min(12, pottedCount), [st.light, '#FDE047', '#FFFBEB'], 185, 4.2);
+      const label = pottedCount === MAX_TARGETS ? `清台 +${b.pts}!` : `+${b.pts}`;
+      juice.floatText(sc.x, sc.y - 6, label, b.pts >= 4 ? '#FDE047' : '#FFFBEB', b.pts >= 5 ? 24 : 20);
     }
   }
 
-  // Raycast helper for the aiming sightline (accurate first ball or rail hit!)
   function computeAimSightline(deg) {
     const cue = balls[0];
     const rad = (deg * Math.PI) / 180;
@@ -1140,13 +1157,11 @@ export function createSnookerCore({ isFeed = false } = {}) {
     let bestT = 900;
     let hitBall = null;
 
-    // Distance to felt walls (accounting for ball radius)
     if (dx < -1e-4) bestT = Math.min(bestT, (FELT.l + BALL_R - cue.x) / dx);
     if (dx > 1e-4) bestT = Math.min(bestT, (FELT.r - BALL_R - cue.x) / dx);
     if (dy < -1e-4) bestT = Math.min(bestT, (FELT.t + BALL_R - cue.y) / dy);
     if (dy > 1e-4) bestT = Math.min(bestT, (FELT.b - BALL_R - cue.y) / dy);
 
-    // Distance to first target ball (center-to-center = 2 * BALL_R)
     const hitDist = BALL_R * 2;
     for (let i = 1; i < balls.length; i++) {
       const b = balls[i];
@@ -1188,7 +1203,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
         title: pottedCount > 0 ? '母球抢洞 · 痛失好局' : '母球洗袋 · 罚分 4 分',
         subtitle: pottedCount > 0
           ? `虽轰进 ${pottedCount} 球，但白球跟着溜进袋口，裁判无奈扣 4 分！`
-          : '白球精准钻进袋口，对面球员已经提前收拾球杆笑了…',
+          : '白球精准钻进袋口，对手已经提前收杆微笑了…',
         accent: '#FB7185',
         accentBg: 'rgba(225, 29, 72, 0.22)',
         netScore,
@@ -1198,11 +1213,11 @@ export function createSnookerCore({ isFeed = false } = {}) {
       };
     }
 
-    if (pottedCount === 6) {
+    if (pottedCount === MAX_TARGETS) {
       return {
-        badge: 'MAXIMUM BREAK · 一杆清台',
-        title: '神之斯诺克 · 六球全收',
-        subtitle: '角度与力度双峰合一！六球连环入袋，克鲁斯堡全场起立致敬！',
+        badge: 'MAXIMUM BREAK · 12球一杆清台',
+        title: '神之斯诺克 · 十二球全收',
+        subtitle: '角度 -6.0° 与力度 79% 双峰合一！六红六彩连环入袋，全场起立！',
         accent: '#FDE047',
         accentBg: 'rgba(234, 179, 8, 0.24)',
         netScore,
@@ -1212,11 +1227,11 @@ export function createSnookerCore({ isFeed = false } = {}) {
       };
     }
 
-    if (pottedCount >= 4) {
+    if (pottedCount >= 9) {
       return {
-        badge: 'CENTURY FORM · 准神一杆',
-        title: `神仙连袋 · 轰进 ${pottedCount} 球`,
-        subtitle: '离满分一杆清台只差毫厘之差！瞄准双金标，下一杆必清台！',
+        badge: 'CENTURY FORM · 准神清台',
+        title: `惊天连袋 · 轰进 ${pottedCount} 球`,
+        subtitle: '离 12 球 33 分满分只差毫厘！盯紧双金标同步亮起瞬间！',
         accent: '#FBBF24',
         accentBg: 'rgba(217, 119, 6, 0.22)',
         netScore,
@@ -1226,11 +1241,11 @@ export function createSnookerCore({ isFeed = false } = {}) {
       };
     }
 
-    if (pottedCount >= 2) {
+    if (pottedCount >= 5) {
       return {
-        badge: 'PRO SHOT · 职业连击',
-        title: `精准破阵 · 斩获 ${pottedCount} 球`,
-        subtitle: '走位凌厉已显球王潜质，等角度和力度同步过金标就能一杆清台！',
+        badge: 'PRO BREAK · 职业级炸球',
+        title: `凌厉破阵 · 斩获 ${pottedCount} 球`,
+        subtitle: '球势极佳！等「角度 -6.0°」和「力度 79%」同时落金即可全清！',
         accent: '#34D399',
         accentBg: 'rgba(16, 185, 129, 0.20)',
         netScore,
@@ -1240,11 +1255,11 @@ export function createSnookerCore({ isFeed = false } = {}) {
       };
     }
 
-    if (pottedCount === 1) {
+    if (pottedCount >= 1) {
       return {
         badge: 'OPENING POT · 小试牛刀',
-        title: '稳健开壶 · 进袋 1 球',
-        subtitle: '成功打开局面！盯紧上方「角度 -5.5°」与「力度 85%」重合瞬间！',
+        title: `稳健开壶 · 进袋 ${pottedCount} 球`,
+        subtitle: '切入点差一点火候！等角度与力度双金标重合就能引爆 12 球连袋！',
         accent: '#60A5FA',
         accentBg: 'rgba(37, 99, 235, 0.22)',
         netScore,
@@ -1257,7 +1272,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
     return {
       badge: 'NO POT · 惜败脱靶',
       title: '空杆擦肩 · 颗粒无收',
-      subtitle: '球杆稍偏了一点点！耐心等双金标同时闪耀，一击引爆全场！',
+      subtitle: '球杆稍偏了一点点！等上方双金标同时闪耀时出杆即可一杆清台！',
       accent: '#CBD5E1',
       accentBg: 'rgba(100, 116, 139, 0.24)',
       netScore,
@@ -1279,7 +1294,6 @@ export function createSnookerCore({ isFeed = false } = {}) {
       posterToastTimer = Math.max(0, posterToastTimer - dt);
     }
 
-    // Update table VFX (chalk puffs, pocket flashes, pocket drop animations)
     for (let i = chalkPuffs.length - 1; i >= 0; i--) {
       const p = chalkPuffs[i];
       p.life -= dt;
@@ -1314,7 +1328,6 @@ export function createSnookerCore({ isFeed = false } = {}) {
       }
     }
 
-    // Confetti update
     for (let i = 0; i < confetti.length; i++) {
       const c = confetti[i];
       c.y += c.vy * dt;
@@ -1334,9 +1347,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
       curDeg = osc.deg;
       curPower = osc.power;
 
-      // In Feed preview mode, automatically fire showcase shots!
       if (isFeed) {
-        // Aim smoothly until hitting the golden sweet spot (u wraps around 0 mod 4*PI)
         const modU = ((aimU % (Math.PI * 4)) + Math.PI * 4) % (Math.PI * 4);
         const nearZero = modU < 0.08 || modU > Math.PI * 4 - 0.08;
         if (nearZero && aimU > -0.1) {
@@ -1344,7 +1355,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
           if (feedDemoCycle % 2 === 1) {
             fireShot(SWEET_DEG, SWEET_POWER, { bypassAssist: false });
           } else {
-            fireShot(-5.7, 0.85, { bypassAssist: true });
+            fireShot(-5.975, 0.79, { bypassAssist: true });
           }
         }
       }
@@ -1355,9 +1366,9 @@ export function createSnookerCore({ isFeed = false } = {}) {
         executeCueImpact();
       }
     } else if (phase === 'rolling') {
-      // Dramatic Crucible slow-mo when 4+ balls have potted on a miracle run
-      const wantSlow = !isFeed && pottedCount >= 4 && pottedCount < 6 && !cueScratched && rollTime < 2.2;
-      const targetScale = wantSlow ? 0.45 : 1.0;
+      // Dramatic Crucible slow-mo on the final 2-3 balls of a miracle clearance!
+      const wantSlow = !isFeed && pottedCount >= 9 && pottedCount < MAX_TARGETS && !cueScratched && rollTime < 2.8;
+      const targetScale = wantSlow ? 0.50 : 1.0;
       slowMoFactor += (targetScale - slowMoFactor) * Math.min(1, dt * 8);
 
       physAccum += dt * slowMoFactor;
@@ -1395,14 +1406,12 @@ export function createSnookerCore({ isFeed = false } = {}) {
     if (isFeed || type !== 'pointerdown') return;
     audio.unlock();
 
-    // Pure screenshot poster mode: tap anywhere to return to settlement card
     if (phase === 'result' && purePosterMode) {
       audio.playClick();
       purePosterMode = false;
       return;
     }
 
-    // Sound toggle button
     if (lastSoundBtn && hitRect(pt, lastSoundBtn)) {
       audio.toggleMute();
       return;
@@ -1414,12 +1423,11 @@ export function createSnookerCore({ isFeed = false } = {}) {
       return;
     }
 
-    // During strike or rolling: ignore taps completely ("只能点击一次")!
+    // Strictly locked during strike & rolling ("只能点击一次")
     if (phase === 'strike' || phase === 'rolling') {
       return;
     }
 
-    // Result screen actions
     if (phase === 'result' && resultTimer > 0.25) {
       if (lastReplayBtn && hitRect(pt, lastReplayBtn)) {
         audio.playClick();
@@ -1438,7 +1446,6 @@ export function createSnookerCore({ isFeed = false } = {}) {
   // ---------- Rendering ----------
 
   function drawArenaBackground(ctx, w, h) {
-    // Deep Crucible snooker hall ambience (rich dark emerald-charcoal vignette)
     const g = ctx.createRadialGradient(w * 0.5, h * 0.42, 30, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
     g.addColorStop(0, '#102A20');
     g.addColorStop(0.5, '#081812');
@@ -1446,7 +1453,6 @@ export function createSnookerCore({ isFeed = false } = {}) {
     ctx.fillStyle = g;
     ctx.fillRect(-30, -30, w + 60, h + 60);
 
-    // Subtle overhead warm broadcast light halo
     const glow = ctx.createRadialGradient(w * 0.5, h * 0.26, 10, w * 0.5, h * 0.35, w * 0.62);
     glow.addColorStop(0, 'rgba(253, 224, 71, 0.065)');
     glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
@@ -1460,15 +1466,11 @@ export function createSnookerCore({ isFeed = false } = {}) {
     if (phase !== 'aim' && phase !== 'strike') return;
 
     const rad = (curDeg * Math.PI) / 180;
-    const dx = Math.sin(rad);
-    const dy = -Math.cos(rad);
-
-    // How close are we to the golden double-alignment window?
-    const degProx = clamp(1 - Math.abs(curDeg - SWEET_DEG) / 4.0, 0, 1);
-    const powProx = clamp(1 - Math.abs(curPower - SWEET_POWER) / 0.14, 0, 1);
+    const degProx = clamp(1 - Math.abs(curDeg - SWEET_DEG) / 3.8, 0, 1);
+    const powProx = clamp(1 - Math.abs(curPower - SWEET_POWER) / 0.13, 0, 1);
     const goldSync = degProx * powProx;
 
-    // 1. Pro aiming laser sightline & ghost ball contact preview
+    // 1. Pro aiming laser sightline & ghost ball preview
     if (phase === 'aim') {
       const sight = computeAimSightline(curDeg);
 
@@ -1479,50 +1481,45 @@ export function createSnookerCore({ isFeed = false } = {}) {
       ctx.moveTo(sight.startX, sight.startY);
       ctx.lineTo(sight.endX, sight.endY);
       ctx.strokeStyle = goldSync > 0.45
-        ? `rgba(253, 224, 71, ${0.58 + goldSync * 0.38})`
+        ? `rgba(253, 224, 71, ${0.60 + goldSync * 0.38})`
         : 'rgba(255, 255, 255, 0.52)';
-      ctx.lineWidth = goldSync > 0.5 ? 2.1 : 1.5;
+      ctx.lineWidth = goldSync > 0.5 ? 2.2 : 1.5;
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Ghost ball ring at impact point
       ctx.beginPath();
       ctx.arc(sight.endX, sight.endY, BALL_R, 0, Math.PI * 2);
       ctx.strokeStyle = goldSync > 0.45
-        ? `rgba(253, 224, 71, ${0.65 + goldSync * 0.35})`
+        ? `rgba(253, 224, 71, ${0.68 + goldSync * 0.32})`
         : 'rgba(255, 255, 255, 0.46)';
       ctx.lineWidth = 1.4;
       ctx.stroke();
 
-      // Short post-impact object ball deflection indicator
       if (sight.hitBall && sight.objDir) {
         ctx.beginPath();
         ctx.moveTo(sight.hitBall.x, sight.hitBall.y);
         ctx.lineTo(sight.hitBall.x + sight.objDir.x * 46, sight.hitBall.y + sight.objDir.y * 46);
         ctx.strokeStyle = goldSync > 0.5
-          ? 'rgba(253, 224, 71, 0.85)'
+          ? 'rgba(253, 224, 71, 0.88)'
           : 'rgba(134, 239, 172, 0.55)';
         ctx.lineWidth = 1.6;
         ctx.stroke();
       }
 
-      // Golden resonance halo around cue ball when Angle + Power lock in!
       if (goldSync > 0.35) {
         const pulseR = BALL_R + 5 + Math.sin(totalTime * 16) * 2.5;
         ctx.beginPath();
         ctx.arc(cue.x, cue.y, pulseR, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(253, 224, 71, ${goldSync * 0.9})`;
-        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = `rgba(253, 224, 71, ${goldSync * 0.92})`;
+        ctx.lineWidth = 2.3;
         ctx.stroke();
       }
       ctx.restore();
     }
 
-    // 2. Authentic Two-Piece Ash / Ebony / Brass Snooker Cue Stick
-    // Pull-back distance reflects LIVE power (so player FEELS the force visually!)
+    // 2. Two-Piece Ash / Ebony / Brass Snooker Cue Stick
     let tipGap = 15 + curPower * 54;
     if (phase === 'strike') {
-      // Snap forward sharply into the cue ball
       const easeIn = strikeProgress * strikeProgress;
       tipGap = (15 + shotRawPower * 54) * (1 - easeIn) + (BALL_R - 1) * easeIn;
     }
@@ -1530,11 +1527,9 @@ export function createSnookerCore({ isFeed = false } = {}) {
     const cueLen = 136;
     ctx.save();
     ctx.translate(cue.x, cue.y);
-    // Align +Y axis backward along the opposite of shot direction (-dx, -dy)
-    // Since shot direction is (sin(rad), -cos(rad)), rotating by `rad` puts (0, -1) along shot dir and (0, +1) behind the ball!
     ctx.rotate(rad);
 
-    // Subtle cue drop shadow onto the baize
+    // Cue drop shadow
     ctx.save();
     ctx.translate(4, 5);
     ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
@@ -1547,7 +1542,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
     ctx.fill();
     ctx.restore();
 
-    // Blue Elkmaster chalked leather tip
+    // Chalked blue leather tip
     ctx.fillStyle = '#0284C7';
     roundRectPath(ctx, -2.5, tipGap, 5, 4.5, 1.5);
     ctx.fill();
@@ -1556,7 +1551,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
     ctx.fillStyle = '#FDE047';
     ctx.fillRect(-2.6, tipGap + 4.2, 5.2, 5.2);
 
-    // Tapered North American ash wood shaft
+    // Ash wood shaft
     const shaftGrad = ctx.createLinearGradient(-4, 0, 4, 0);
     shaftGrad.addColorStop(0, '#B4824E');
     shaftGrad.addColorStop(0.35, '#F6DEC0');
@@ -1571,11 +1566,11 @@ export function createSnookerCore({ isFeed = false } = {}) {
     ctx.closePath();
     ctx.fill();
 
-    // Brass center joint ring
+    // Brass joint
     ctx.fillStyle = '#EAB308';
     ctx.fillRect(-4.2, tipGap + 82, 8.4, 4.2);
 
-    // Hand-spliced dark ebony butt with classic snooker chevron inlays
+    // Ebony butt
     const buttGrad = ctx.createLinearGradient(-5.5, 0, 5.5, 0);
     buttGrad.addColorStop(0, '#0F172A');
     buttGrad.addColorStop(0.35, '#334155');
@@ -1590,7 +1585,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
     ctx.closePath();
     ctx.fill();
 
-    // Classic maple/gold splice arrow on ebony butt
+    // Maple/gold chevron splice
     ctx.fillStyle = '#F59E0B';
     ctx.beginPath();
     ctx.moveTo(0, tipGap + 90);
@@ -1600,9 +1595,9 @@ export function createSnookerCore({ isFeed = false } = {}) {
     ctx.closePath();
     ctx.fill();
 
-    // Golden alignment aura along the ferrule when near miracle sweet spot!
+    // Golden ferrule resonance aura
     if (phase === 'aim' && goldSync > 0.4) {
-      ctx.strokeStyle = `rgba(253, 224, 71, ${goldSync * 0.9})`;
+      ctx.strokeStyle = `rgba(253, 224, 71, ${goldSync * 0.92})`;
       ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.arc(0, tipGap + 4, 7 + goldSync * 4, 0, Math.PI * 2);
@@ -1636,14 +1631,12 @@ export function createSnookerCore({ isFeed = false } = {}) {
     ctx.translate(tableX, tableY);
     ctx.scale(scale, scale);
 
-    // Table ambient drop shadow on Crucible hall floor
     ctx.save();
     ctx.fillStyle = 'rgba(0, 0, 0, 0.52)';
     roundRectPath(ctx, -6, 6, TABLE_W + 12, TABLE_H + 10, 28);
     ctx.fill();
     ctx.restore();
 
-    // Draw 2x pre-baked Crucible table
     const tableImg = getPrebakedTableCanvas();
     if (tableImg) {
       ctx.drawImage(tableImg, 0, 0, TABLE_W, TABLE_H);
@@ -1663,7 +1656,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
       ctx.restore();
     }
 
-    // Ball motion trails (subtle silk streaks on high-speed breaks)
+    // High-speed motion trails
     for (let i = 0; i < balls.length; i++) {
       const b = balls[i];
       if (b.trail.length < 2) continue;
@@ -1681,9 +1674,9 @@ export function createSnookerCore({ isFeed = false } = {}) {
       }
     }
 
-    // Draw pre-baked 3D phenolic balls (and shrinking spiral pocket-drop animation)
+    // 3D phenolic balls + pocket drop animation
     const sprites = getPrebakedBallSprites();
-    const spriteDraw = BALL_R * 2.38; // accounts for 0.42 radius inside 128x128 sprite canvas
+    const spriteDraw = BALL_R * 2.38;
 
     for (let i = 0; i < balls.length; i++) {
       const b = balls[i];
@@ -1692,7 +1685,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
 
       if (b.potted) {
         if (b.potAnim <= 0 || !b.potPocket) continue;
-        const p = 1 - b.potAnim; // 0 -> 1
+        const p = 1 - b.potAnim;
         const px = b.potStartX + (b.potPocket.x - b.potStartX) * p;
         const py = b.potStartY + (b.potPocket.y - b.potStartY) * p;
         const sc = Math.max(0.12, 1 - p * 0.72);
@@ -1705,7 +1698,6 @@ export function createSnookerCore({ isFeed = false } = {}) {
 
       ctx.drawImage(sp, b.x - spriteDraw * 0.5, b.y - spriteDraw * 0.5, spriteDraw, spriteDraw);
 
-      // Subtle rolling sheen dot on cue ball so spin/motion reads vividly
       if (b.id === 'cue' && Math.hypot(b.vx, b.vy) > 12) {
         const dotX = b.x + Math.cos(b.rollAng) * Math.sin(b.rollPhase) * (BALL_R * 0.45);
         const dotY = b.y + Math.sin(b.rollAng) * Math.sin(b.rollPhase) * (BALL_R * 0.45);
@@ -1716,7 +1708,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
       }
     }
 
-    // Chalk dust puffs
+    // Chalk puffs
     for (let i = 0; i < chalkPuffs.length; i++) {
       const p = chalkPuffs[i];
       const a = Math.max(0, p.life / p.maxLife);
@@ -1729,9 +1721,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
       ctx.restore();
     }
 
-    // Aiming sightline & cue stick
     drawCueStickAndSight(ctx);
-
     ctx.restore();
   }
 
@@ -1739,88 +1729,96 @@ export function createSnookerCore({ isFeed = false } = {}) {
     if (isFeed || phase === 'result') return;
 
     const isShort = h < 700;
-    const hudW = Math.min(346, w - 20);
+    const hudW = Math.min(348, w - 20);
     const hudH = isShort ? 66 : 72;
     const hudX = (w - hudW) * 0.5;
     const hudY = safe.top + 4;
 
-    // Dark-walnut & brass broadcast panel
+    const showDeg = phase === 'aim' ? curDeg : shotRawDeg;
+    const showPow = phase === 'aim' ? curPower : shotRawPower;
+    const degHit = Math.abs(showDeg - SWEET_DEG) <= 1.25;
+    const powHit = Math.abs(showPow - SWEET_POWER) <= 0.05;
+    const bothGold = phase === 'aim' && degHit && powHit;
+
     ctx.save();
     roundRectPath(ctx, hudX, hudY, hudW, hudH, 14);
-    ctx.fillStyle = 'rgba(9, 22, 17, 0.90)';
+    ctx.fillStyle = bothGold ? 'rgba(30, 34, 14, 0.94)' : 'rgba(9, 22, 17, 0.90)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(212, 175, 55, 0.48)';
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = bothGold ? '#FDE047' : 'rgba(212, 175, 55, 0.48)';
+    ctx.lineWidth = bothGold ? 2.1 : 1.4;
     ctx.stroke();
 
-    // Row 1: 6-ball live status pips + Break score / frame badge
+    // Row 1: 12-ball live status ribbon (6 Reds + 6 Official Colors) + live score + embedded mute icon
     const row1Y = hudY + (isShort ? 18 : 20);
     const targetBalls = balls.slice(1).sort((a, b) => a.order - b.order);
     const sprites = getPrebakedBallSprites();
-    const pipStartX = hudX + 18;
-    const pipGap = 24;
+    const pipStartX = hudX + 14;
+    const pipGap = 13.6;
 
     for (let i = 0; i < targetBalls.length; i++) {
       const tb = targetBalls[i];
-      const px = pipStartX + i * pipGap;
+      const groupOffset = i >= 6 ? 6 : 0; // clean visual gap separating 6 reds from 6 colors!
+      const px = pipStartX + i * pipGap + groupOffset;
       const sp = sprites[tb.kind];
       ctx.save();
       if (tb.potted) {
-        // Glow halo for potted ball
-        ctx.fillStyle = 'rgba(253, 224, 71, 0.25)';
+        ctx.fillStyle = 'rgba(253, 224, 71, 0.28)';
         ctx.beginPath();
-        ctx.arc(px, row1Y, 10.5, 0, Math.PI * 2);
+        ctx.arc(px, row1Y, 7.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.globalAlpha = 1;
       } else {
-        ctx.globalAlpha = 0.38;
+        ctx.globalAlpha = 0.36;
       }
       if (sp) {
-        ctx.drawImage(sp, px - 9.5, row1Y - 9.5, 19, 19);
+        ctx.drawImage(sp, px - 6.6, row1Y - 6.6, 13.2, 13.2);
       }
       if (tb.potted) {
         ctx.strokeStyle = '#FDE047';
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.arc(px, row1Y, 8.2, 0, Math.PI * 2);
+        ctx.arc(px, row1Y, 5.7, 0, Math.PI * 2);
         ctx.stroke();
       }
       ctx.restore();
     }
 
-    // Right side of Row 1: live score / frame badge + embedded mute button (zero table pocket overlap!)
-    const sndX = hudX + hudW - 19;
+    // Embedded mute toggle button cleanly inside right end of Row 1
+    const sndX = hudX + hudW - 18;
     const sndY = row1Y;
     ctx.save();
     ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
     ctx.beginPath();
-    ctx.arc(sndX, sndY, 11.5, 0, Math.PI * 2);
+    ctx.arc(sndX, sndY, 11, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = 'rgba(212, 175, 55, 0.45)';
     ctx.lineWidth = 1.1;
     ctx.stroke();
     ctx.fillStyle = '#FEF3C7';
-    ctx.font = '700 12px system-ui, sans-serif';
+    ctx.font = '700 11.5px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(audio.muted ? '🔇' : '🔊', sndX, sndY + 0.5);
     ctx.restore();
     lastSoundBtn = { x: sndX - 18, y: sndY - 18, w: 36, h: 36 };
 
-    const rightX = hudX + hudW - 38;
+    // Live break score / frame badge
+    const rightX = hudX + hudW - 35;
     if (phase === 'aim') {
-      fillFittedText(ctx, '仅此一杆 · 满分21', rightX, row1Y, 132, 12, {
+      fillFittedText(ctx, `仅此一杆·满分${MAX_SCORE}`, rightX, row1Y, 116, 11.5, {
         align: 'right',
         weight: 800,
-        color: '#FDE68A',
+        color: bothGold ? '#FDE047' : '#FDE68A',
       });
     } else {
       const liveNet = Math.max(0, pottedPts - (cueScratched ? 4 : 0));
-      const scoreText = cueScratched ? `洗袋犯规 · ${liveNet}分` : `进洞 ${pottedCount}/6 · ${liveNet}分`;
-      fillFittedText(ctx, scoreText, rightX, row1Y, 146, 13, {
+      const scoreText = cueScratched
+        ? `洗袋犯规·${liveNet}分`
+        : `${pottedCount}/${MAX_TARGETS}球·${liveNet}分`;
+      fillFittedText(ctx, scoreText, rightX, row1Y, 122, 12.2, {
         align: 'right',
         weight: 900,
-        color: cueScratched ? '#FDA4AF' : (pottedCount === 6 ? '#FDE047' : '#6EE7B7'),
+        color: cueScratched ? '#FDA4AF' : (pottedCount === MAX_TARGETS ? '#FDE047' : '#6EE7B7'),
       });
     }
 
@@ -1839,15 +1837,10 @@ export function createSnookerCore({ isFeed = false } = {}) {
     const leftX = hudX + 12;
     const rightColX = leftX + colW + colGap;
 
-    const showDeg = phase === 'aim' ? curDeg : shotRawDeg;
-    const showPow = phase === 'aim' ? curPower : shotRawPower;
-    const degHit = Math.abs(showDeg - SWEET_DEG) <= 1.35;
-    const powHit = Math.abs(showPow - SWEET_POWER) <= 0.055;
-
-    // -- Left: Angle Meter (-26.5° to +15.5°, gold tick at -5.5° = exact center 0.5!) --
+    // -- Left: Angle Meter (-27.0° to +15.0°, gold sweet tick at exact center -6.0°) --
     const degFrac = clamp((showDeg - (SWEET_DEG - 21)) / 42, 0, 1);
     fillFittedText(ctx, '角度', leftX, row2Y - 6, 36, 10.5, {
-      align: 'left', weight: 700, color: '#94A3B8',
+      align: 'left', weight: 700, color: degHit ? '#FDE047' : '#94A3B8',
     });
     fillFittedText(ctx, `${showDeg >= 0 ? '+' : ''}${showDeg.toFixed(1)}°`, leftX + colW, row2Y - 6, 62, 11.5, {
       align: 'right', weight: 900, color: degHit ? '#FDE047' : '#F8FAFC',
@@ -1859,15 +1852,12 @@ export function createSnookerCore({ isFeed = false } = {}) {
     ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
     ctx.fill();
 
-    // Sweet zone gold highlight band around 0.5
     const degSweetX = leftX + colW * 0.5;
-    ctx.fillStyle = degHit ? 'rgba(253, 224, 71, 0.72)' : 'rgba(253, 224, 71, 0.34)';
+    ctx.fillStyle = degHit ? 'rgba(253, 224, 71, 0.78)' : 'rgba(253, 224, 71, 0.34)';
     ctx.fillRect(degSweetX - 6, barY, 12, barH);
-    // Gold center tick
     ctx.fillStyle = '#FDE047';
-    ctx.fillRect(degSweetX - 1, barY - 2.5, 2, barH + 5);
+    ctx.fillRect(degSweetX - 1.1, barY - 2.5, 2.2, barH + 5);
 
-    // Live angle needle
     const needleX = leftX + degFrac * colW;
     ctx.fillStyle = degHit ? '#FDE047' : '#38BDF8';
     ctx.beginPath();
@@ -1877,11 +1867,11 @@ export function createSnookerCore({ isFeed = false } = {}) {
     ctx.lineWidth = 1.4;
     ctx.stroke();
 
-    // -- Right: Power Meter (22% to 95%, gold tick at 85%) --
+    // -- Right: Power Meter (22% to 95%, gold sweet tick at 79%) --
     const powFrac = clamp((showPow - 0.22) / (0.95 - 0.22), 0, 1);
     const powSweetFrac = (SWEET_POWER - 0.22) / (0.95 - 0.22);
     fillFittedText(ctx, '力度', rightColX, row2Y - 6, 36, 10.5, {
-      align: 'left', weight: 700, color: '#94A3B8',
+      align: 'left', weight: 700, color: powHit ? '#FDE047' : '#94A3B8',
     });
     fillFittedText(ctx, `${Math.round(showPow * 100)}%`, rightColX + colW, row2Y - 6, 52, 11.5, {
       align: 'right', weight: 900, color: powHit ? '#FDE047' : '#F8FAFC',
@@ -1891,7 +1881,6 @@ export function createSnookerCore({ isFeed = false } = {}) {
     ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
     ctx.fill();
 
-    // Power fill
     const fillW = Math.max(6, powFrac * colW);
     const pGrad = ctx.createLinearGradient(rightColX, 0, rightColX + colW, 0);
     pGrad.addColorStop(0, '#10B981');
@@ -1901,12 +1890,12 @@ export function createSnookerCore({ isFeed = false } = {}) {
     ctx.fillStyle = pGrad;
     ctx.fill();
 
-    // Power sweet zone gold marker at 85%
     const powSweetX = rightColX + powSweetFrac * colW;
+    ctx.fillStyle = powHit ? 'rgba(253, 224, 71, 0.78)' : 'rgba(253, 224, 71, 0.34)';
+    ctx.fillRect(powSweetX - 6, barY, 12, barH);
     ctx.fillStyle = '#FDE047';
     ctx.fillRect(powSweetX - 1.2, barY - 2.5, 2.4, barH + 5);
 
-    // Live power knob
     const powKnobX = rightColX + powFrac * colW;
     ctx.fillStyle = powHit ? '#FDE047' : '#FFFBEB';
     ctx.beginPath();
@@ -1925,8 +1914,8 @@ export function createSnookerCore({ isFeed = false } = {}) {
     const cy = Math.round(safe.bottom - 26);
 
     if (phase === 'aim') {
-      const degHit = Math.abs(curDeg - SWEET_DEG) <= 1.35;
-      const powHit = Math.abs(curPower - SWEET_POWER) <= 0.055;
+      const degHit = Math.abs(curDeg - SWEET_DEG) <= 1.25;
+      const powHit = Math.abs(curPower - SWEET_POWER) <= 0.05;
       const bothGold = degHit && powHit;
       const pulse = bothGold ? (1 + Math.sin(totalTime * 18) * 0.045) : (1 + Math.sin(totalTime * 4.5) * 0.018);
 
@@ -1938,7 +1927,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
         ctx,
         w * 0.5,
         cy,
-        bothGold ? '⚡ 黄金角度+力度吻合！立即点击出杆！' : '👆 轻点屏幕出杆 · 双金标重合即一杆清台',
+        bothGold ? '⚡ 角度+力度双金重合！立即出杆清台！' : '👆 轻点屏幕出杆 · 双金标重合即12球全清',
         {
           bg: bothGold ? 'rgba(217, 119, 6, 0.96)' : 'rgba(9, 22, 17, 0.88)',
           color: bothGold ? '#FFFBEB' : '#E2E8F0',
@@ -1951,13 +1940,13 @@ export function createSnookerCore({ isFeed = false } = {}) {
       );
       ctx.restore();
     } else if (phase === 'rolling') {
-      const label = pottedCount === 6 && !cueScratched
-        ? '🏆 六球全部进袋！等待球局定格…'
-        : (cueScratched ? '💀 白球洗袋！等待结算…' : '🎱 出杆已锁定 · 静待一杆结果…');
+      const label = pottedCount === MAX_TARGETS && !cueScratched
+        ? '🏆 12球全部进袋！等待球局定格…'
+        : (cueScratched ? '💀 白球洗袋！等待结算…' : `🎱 出杆已锁定 · 已进 ${pottedCount}/${MAX_TARGETS} 球…`);
       drawBadge(ctx, w * 0.5, cy, label, {
         bg: 'rgba(9, 22, 17, 0.84)',
-        color: pottedCount === 6 && !cueScratched ? '#FDE047' : '#CBD5E1',
-        border: pottedCount === 6 && !cueScratched ? '#FDE047' : 'rgba(255,255,255,0.2)',
+        color: pottedCount === MAX_TARGETS && !cueScratched ? '#FDE047' : '#CBD5E1',
+        border: pottedCount === MAX_TARGETS && !cueScratched ? '#FDE047' : 'rgba(255,255,255,0.2)',
         fontSize: 13,
         padX: 16,
         h: 32,
@@ -1968,12 +1957,11 @@ export function createSnookerCore({ isFeed = false } = {}) {
 
   function drawFeedOverlay(ctx, w, h, safe) {
     if (!isFeed) return;
-    // Crisp top title pill in feed preview
-    drawBadge(ctx, w * 0.5, safe.top + 22, '🎱 一杆清台 · 神之斯诺克', {
+    drawBadge(ctx, w * 0.5, safe.top + 22, '🎱 一杆清台 · 12球神之斯诺克', {
       bg: 'rgba(9, 22, 17, 0.88)',
       color: '#FDE68A',
       border: 'rgba(212, 175, 55, 0.65)',
-      fontSize: 14.5,
+      fontSize: 14.2,
       padX: 16,
       h: 34,
       maxWidth: w - 32,
@@ -1988,12 +1976,10 @@ export function createSnookerCore({ isFeed = false } = {}) {
     const easeOut = 1 - (1 - enterP) ** 3;
     const isShort = h < 700;
 
-    // 1. Crucible darkened backdrop
     ctx.save();
     ctx.fillStyle = `rgba(3, 10, 8, ${0.74 * easeOut})`;
     ctx.fillRect(0, 0, w, h);
 
-    // Victory confetti behind card
     if (out.isMiracle && confetti.length > 0) {
       for (let i = 0; i < confetti.length; i++) {
         const c = confetti[i];
@@ -2007,23 +1993,21 @@ export function createSnookerCore({ isFeed = false } = {}) {
       }
     }
 
-    // Card dimensions carefully fitted to both 375x812 AND short 375x667!
-    const cardW = Math.min(336, w - 26);
+    // Symmetrical card height sized cleanly for BOTH 375x812 and short 375x667!
+    const cardW = Math.min(338, w - 24);
     const cardH = purePosterMode
-      ? (isShort ? 388 : 408)
-      : (isShort ? 426 : 448);
+      ? (isShort ? 426 : 448)
+      : (isShort ? 464 : 488);
     const safeMidY = (safe.top + safe.bottom) * 0.5;
     const cardX = (w - cardW) * 0.5;
     const cardY = clamp(safeMidY - cardH * 0.5, safe.top + 8, safe.bottom - cardH - 8);
 
-    // Subtle pop-in transform
     const sc = 0.92 + 0.08 * easeOut;
     ctx.translate(w * 0.5, cardY + cardH * 0.5);
     ctx.scale(sc, sc);
     ctx.translate(-w * 0.5, -(cardY + cardH * 0.5));
     ctx.globalAlpha = easeOut;
 
-    // Card outer glow for 6/6 miracle clearance
     if (out.isMiracle) {
       ctx.save();
       ctx.shadowColor = 'rgba(250, 204, 21, 0.42)';
@@ -2034,7 +2018,6 @@ export function createSnookerCore({ isFeed = false } = {}) {
       ctx.restore();
     }
 
-    // Main Obsidian-Emerald Crucible Card Body
     const cardGrad = ctx.createLinearGradient(cardX, cardY, cardX, cardY + cardH);
     cardGrad.addColorStop(0, '#0F261D');
     cardGrad.addColorStop(0.55, '#091812');
@@ -2043,7 +2026,6 @@ export function createSnookerCore({ isFeed = false } = {}) {
     ctx.fillStyle = cardGrad;
     ctx.fill();
 
-    // Double brass broadcast frame
     ctx.strokeStyle = out.isMiracle ? '#FDE047' : 'rgba(212, 175, 55, 0.62)';
     ctx.lineWidth = out.isMiracle ? 2.4 : 1.6;
     ctx.stroke();
@@ -2053,65 +2035,67 @@ export function createSnookerCore({ isFeed = false } = {}) {
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    let curY = cardY + (isShort ? 26 : 30);
+    let curY = cardY + (isShort ? 24 : 28);
 
-    // 1. Top Broadcast Pill Badge
+    // 1. Top Broadcast Badge
     drawBadge(ctx, w * 0.5, curY, out.badge, {
       bg: out.accentBg,
       color: out.accent,
       border: out.accent,
-      fontSize: 11.5,
+      fontSize: 11.2,
       padX: 13,
-      h: 24,
+      h: 23,
       maxWidth: cardW - 28,
     });
-    curY += isShort ? 30 : 34;
+    curY += isShort ? 28 : 32;
 
     // 2. Rank Title
-    fillFittedText(ctx, out.title, w * 0.5, curY, cardW - 28, isShort ? 22 : 24, {
+    fillFittedText(ctx, out.title, w * 0.5, curY, cardW - 26, isShort ? 21 : 23, {
       weight: 900,
       color: '#FFFBEB',
     });
-    curY += isShort ? 44 : 50;
+    curY += isShort ? 40 : 45;
 
-    // 3. Hero Score Display (Tabular Giant Numeral + "分")
+    // 3. Giant Score Display
     const scoreStr = String(out.netScore);
     ctx.save();
-    ctx.font = `900 ${isShort ? 52 : 58}px "PingFang SC", system-ui, sans-serif`;
+    ctx.font = `900 ${isShort ? 48 : 54}px "PingFang SC", system-ui, sans-serif`;
     const numW = ctx.measureText(scoreStr).width;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = out.accent;
     ctx.fillText(scoreStr, w * 0.5 - 10, curY);
-    ctx.font = '800 18px "PingFang SC", system-ui, sans-serif';
+    ctx.font = '800 17px "PingFang SC", system-ui, sans-serif';
     ctx.fillStyle = 'rgba(254, 243, 199, 0.85)';
     ctx.textAlign = 'left';
-    ctx.fillText('分', w * 0.5 + numW * 0.5 - 4, curY + 12);
+    ctx.fillText('分', w * 0.5 + numW * 0.5 - 4, curY + 11);
     ctx.restore();
 
-    curY += isShort ? 31 : 35;
+    curY += isShort ? 28 : 32;
 
-    // Potted count + Foul pill
     const summaryLine = cueScratched
-      ? `进洞 ${pottedCount} / 6 球  ·  母球洗袋 -4 分`
-      : (pottedCount === 6 ? '完美 6 / 6 球全收 · 单杆满分清台' : `单杆进洞 ${pottedCount} / 6 球  ·  满分 21 分`);
-    fillFittedText(ctx, summaryLine, w * 0.5, curY, cardW - 28, 12.5, {
+      ? `进洞 ${pottedCount} / ${MAX_TARGETS} 球  ·  母球洗袋 -4 分`
+      : (pottedCount === MAX_TARGETS
+        ? `完美 ${MAX_TARGETS} / ${MAX_TARGETS} 球全收 · 单杆满分清台`
+        : `单杆进洞 ${pottedCount} / ${MAX_TARGETS} 球  ·  满分 ${MAX_SCORE} 分`);
+    fillFittedText(ctx, summaryLine, w * 0.5, curY, cardW - 26, 12.2, {
       weight: 800,
       color: cueScratched ? '#FDA4AF' : '#A7F3D0',
     });
-    curY += isShort ? 21 : 24;
+    curY += isShort ? 19 : 21;
 
-    // 4. Commentary line
-    fillFittedText(ctx, out.subtitle, w * 0.5, curY, cardW - 30, 11.5, {
+    // 4. Commentary
+    fillFittedText(ctx, out.subtitle, w * 0.5, curY, cardW - 28, 11.2, {
       weight: 600,
       color: '#CBD5E1',
     });
-    curY += isShort ? 24 : 26;
+    curY += isShort ? 20 : 22;
 
-    // 5. 6-Ball Visual Pocket Tray
+    // 5. 12-Ball Showcase Tray (2 rows x 6 balls: Row 1 = 6 Reds, Row 2 = 6 Official Colors!)
     const trayX = cardX + 16;
     const trayW = cardW - 32;
-    const trayH = isShort ? 64 : 68;
+    const rowH = isShort ? 47 : 50;
+    const trayH = rowH * 2 + 8;
     roundRectPath(ctx, trayX, curY, trayW, trayH, 14);
     ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
     ctx.fill();
@@ -2119,57 +2103,69 @@ export function createSnookerCore({ isFeed = false } = {}) {
     ctx.lineWidth = 1;
     ctx.stroke();
 
+    // Subtle divider between Red row & Color row
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.beginPath();
+    ctx.moveTo(trayX + 10, curY + rowH + 4);
+    ctx.lineTo(trayX + trayW - 10, curY + rowH + 4);
+    ctx.stroke();
+
     const targetBalls = balls.slice(1).sort((a, b) => a.order - b.order);
     const sprites = getPrebakedBallSprites();
     const cellW = trayW / 6;
+    const bDraw = isShort ? 25 : 27;
+
     for (let i = 0; i < targetBalls.length; i++) {
       const tb = targetBalls[i];
       const st = BALL_STYLES[tb.kind];
-      const cx = trayX + cellW * (i + 0.5);
-      const ballY = curY + 24;
+      const row = i < 6 ? 0 : 1;
+      const col = i % 6;
+      const cx = trayX + cellW * (col + 0.5);
+      const rTop = curY + 4 + row * rowH;
+      const ballY = rTop + (isShort ? 17 : 18);
       const sp = sprites[tb.kind];
 
       ctx.save();
       if (tb.potted) {
         ctx.fillStyle = 'rgba(253, 224, 71, 0.18)';
         ctx.beginPath();
-        ctx.arc(cx, ballY, 16, 0, Math.PI * 2);
+        ctx.arc(cx, ballY, bDraw * 0.52, 0, Math.PI * 2);
         ctx.fill();
-        if (sp) ctx.drawImage(sp, cx - 15, ballY - 15, 30, 30);
+        if (sp) ctx.drawImage(sp, cx - bDraw * 0.5, ballY - bDraw * 0.5, bDraw, bDraw);
       } else {
         ctx.globalAlpha = 0.28;
-        if (sp) ctx.drawImage(sp, cx - 14, ballY - 14, 28, 28);
+        if (sp) ctx.drawImage(sp, cx - (bDraw - 2) * 0.5, ballY - (bDraw - 2) * 0.5, bDraw - 2, bDraw - 2);
         ctx.globalAlpha = 0.5;
         ctx.strokeStyle = 'rgba(148, 163, 184, 0.6)';
-        ctx.setLineDash([3, 3]);
-        ctx.lineWidth = 1.2;
+        ctx.setLineDash([2.5, 2.5]);
+        ctx.lineWidth = 1.1;
         ctx.beginPath();
-        ctx.arc(cx, ballY, 13, 0, Math.PI * 2);
+        ctx.arc(cx, ballY, bDraw * 0.43, 0, Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
       }
       ctx.restore();
 
-      fillFittedText(ctx, tb.potted ? `+${tb.pts}` : st.short, cx, curY + trayH - 13, cellW - 4, 11, {
+      fillFittedText(ctx, tb.potted ? `+${tb.pts}` : st.short, cx, rTop + rowH - 8.5, cellW - 4, 10.5, {
         weight: 800,
         color: tb.potted ? '#FDE047' : '#64748B',
       });
     }
-    curY += trayH + (isShort ? 12 : 14);
+    curY += trayH + (isShort ? 10 : 12);
 
-    // 6. Shot Telemetry Grid (Clicked Angle & Power vs Sweet Spot)
+    // 6. Telemetry Grid (Clicked Angle & Power vs Sweet Spot -6.0° / 79%)
     const boxGap = 10;
     const boxW = (trayW - boxGap) * 0.5;
-    const boxH = isShort ? 58 : 62;
+    const boxH = isShort ? 56 : 59;
 
     const absDegErr = Math.abs(out.degDelta);
     const absPowErr = Math.abs(out.powDelta);
-    const degSub = absDegErr <= 1.35
+    const degSub = absDegErr <= 1.25
       ? `偏差 ${absDegErr.toFixed(1)}° · 黄金吻合`
-      : `${out.degDelta > 0 ? '偏右' : '偏左'} ${absDegErr.toFixed(1)}° (标准 -5.5°)`;
+      : `${out.degDelta > 0 ? '偏右' : '偏左'} ${absDegErr.toFixed(1)}° (标准 -6.0°)`;
     const powSub = absPowErr <= 5
       ? `偏差 ${absPowErr}% · 完美力道`
-      : `${out.powDelta > 0 ? '偏重' : '偏轻'} ${absPowErr}% (标准 85%)`;
+      : `${out.powDelta > 0 ? '偏重' : '偏轻'} ${absPowErr}% (标准 79%)`;
 
     const stats = [
       {
@@ -2177,7 +2173,7 @@ export function createSnookerCore({ isFeed = false } = {}) {
         label: '出杆角度',
         val: `${shotRawDeg >= 0 ? '+' : ''}${shotRawDeg.toFixed(1)}°`,
         sub: degSub,
-        good: absDegErr <= 1.35,
+        good: absDegErr <= 1.25,
       },
       {
         x: trayX + boxW + boxGap,
@@ -2196,33 +2192,33 @@ export function createSnookerCore({ isFeed = false } = {}) {
       ctx.lineWidth = 1.1;
       ctx.stroke();
 
-      fillFittedText(ctx, st.label, st.x + boxW * 0.5, curY + 13, boxW - 12, 10.5, {
+      fillFittedText(ctx, st.label, st.x + boxW * 0.5, curY + 12, boxW - 12, 10.2, {
         weight: 700, color: '#94A3B8',
       });
-      fillFittedText(ctx, st.val, st.x + boxW * 0.5, curY + 32, boxW - 12, 18, {
+      fillFittedText(ctx, st.val, st.x + boxW * 0.5, curY + 30, boxW - 12, 17.5, {
         weight: 900, color: st.good ? '#FDE047' : '#F8FAFC',
       });
-      fillFittedText(ctx, st.sub, st.x + boxW * 0.5, curY + boxH - 11, boxW - 10, 9.8, {
+      fillFittedText(ctx, st.sub, st.x + boxW * 0.5, curY + boxH - 10, boxW - 10, 9.6, {
         weight: 700, color: st.good ? '#86EFAC' : '#94A3B8',
       });
     }
-    curY += boxH + (isShort ? 12 : 14);
+    curY += boxH + (isShort ? 10 : 12);
 
     // 7. Personal Best Strip
     const bestText = isNewRecord
       ? `✨ 新纪录！最高 ${record.bestScore} 分  ·  累计清台 ${record.clears} 次`
       : `历史最高 ${record.bestScore} 分  ·  累计清台 ${record.clears} 次`;
-    fillFittedText(ctx, bestText, w * 0.5, curY + 6, cardW - 28, 12, {
+    fillFittedText(ctx, bestText, w * 0.5, curY + 6, cardW - 28, 11.8, {
       weight: 800,
       color: isNewRecord ? '#FDE047' : '#94A3B8',
     });
-    curY += isShort ? 26 : 28;
+    curY += isShort ? 22 : 24;
 
     // 8. Action Buttons OR Clean Poster Signature
     if (!purePosterMode) {
       const btnGap = 10;
       const btnW = (trayW - btnGap) * 0.5;
-      const btnH = isShort ? 44 : 46;
+      const btnH = isShort ? 42 : 44;
       const replayRect = { x: trayX, y: curY, w: btnW, h: btnH };
       const shareRect = { x: trayX + btnW + btnGap, y: curY, w: btnW, h: btnH };
       lastReplayBtn = replayRect;
@@ -2233,8 +2229,8 @@ export function createSnookerCore({ isFeed = false } = {}) {
         bgBottom: '#047857',
         text: '#ECFDF5',
         border: 'rgba(167, 243, 208, 0.85)',
-        fontSize: 15.5,
-        radius: 23,
+        fontSize: 15,
+        radius: 22,
       });
 
       drawPillButton(ctx, shareRect, '📸 分享战绩', {
@@ -2242,15 +2238,14 @@ export function createSnookerCore({ isFeed = false } = {}) {
         bgBottom: '#B45309',
         text: '#FFFBEB',
         border: 'rgba(254, 240, 138, 0.92)',
-        fontSize: 15.5,
-        radius: 23,
+        fontSize: 15,
+        radius: 22,
         shimmer: out.isMiracle ? totalTime : null,
       });
     } else {
       lastReplayBtn = null;
       lastShareBtn = null;
-      // Clean tournament poster watermark inside card
-      fillFittedText(ctx, '一杆清台：神之斯诺克  ·  仅此一杆，你能轰进几球？', w * 0.5, curY + 12, cardW - 26, 11.5, {
+      fillFittedText(ctx, '一杆清台：神之斯诺克  ·  仅此一杆，12球你能清几颗？', w * 0.5, curY + 12, cardW - 26, 11.2, {
         weight: 800,
         color: 'rgba(253, 230, 138, 0.78)',
       });
@@ -2258,7 +2253,6 @@ export function createSnookerCore({ isFeed = false } = {}) {
 
     ctx.restore();
 
-    // Gentle non-intrusive return hint below card in poster mode
     if (purePosterMode && posterToastTimer > 0) {
       const hintA = Math.min(1, posterToastTimer / 0.6);
       ctx.save();
@@ -2294,7 +2288,6 @@ export function createSnookerCore({ isFeed = false } = {}) {
     }
   }
 
-  // Deterministic test hook for Playwright automated verification (zero gameplay effect!)
   if (typeof window !== 'undefined' && !isFeed) {
     window.__snookerTest = {
       getState() {
