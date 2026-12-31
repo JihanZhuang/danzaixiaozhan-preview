@@ -14,11 +14,8 @@ const WALL_H = 440;
 const GRID_COLS = 18;
 const GRID_ROWS = 22;
 const GRID_TOTAL = GRID_COLS * GRID_ROWS;
-const OBJ_GRID_N = 8;
-const OBJ_GRID_TOTAL = OBJ_GRID_N * OBJ_GRID_N;
-const TELL_GRID_N = 5;
-const TELL_GRID_TOTAL = TELL_GRID_N * TELL_GRID_N;
-const STORAGE_KEY = 'wall_scraper_blind_deduction_v3';
+const STORAGE_KEY = 'wall_scraper_part_to_whole_v4';
+const ASSET_VER = '20261231w4';
 
 // 6 nostalgic plaster layers cycling across infinite stages
 const WALL_THEMES = [
@@ -44,7 +41,7 @@ const WALL_THEMES = [
     speckLight: 'rgba(248, 252, 250, 0.5)',
     crackColor: 'rgba(65, 80, 74, 0.34)',
     dadoColor: 'rgba(72, 118, 92, 0.26)',
-    stencil: '盲刮',
+    stencil: '猜真假',
     chipColor: '#C5CFC9',
     chipBack: '#8E9C94',
   },
@@ -57,7 +54,7 @@ const WALL_THEMES = [
     speckLight: 'rgba(255, 246, 238, 0.45)',
     crackColor: 'rgba(112, 62, 42, 0.35)',
     dadoColor: null,
-    stencil: '暗格',
+    stencil: '盲刮',
     chipColor: '#DFC6B5',
     chipBack: '#A7846C',
   },
@@ -70,7 +67,7 @@ const WALL_THEMES = [
     speckLight: 'rgba(255, 255, 252, 0.5)',
     crackColor: 'rgba(76, 98, 84, 0.32)',
     dadoColor: 'rgba(46, 114, 78, 0.32)',
-    stencil: '真假',
+    stencil: '鉴宝',
     chipColor: '#DCE2D8',
     chipBack: '#8FA896',
   },
@@ -83,12 +80,12 @@ const WALL_THEMES = [
     speckLight: 'rgba(254, 243, 199, 0.55)',
     crackColor: 'rgba(92, 70, 22, 0.40)',
     dadoColor: null,
-    stencil: '封泥',
+    stencil: '暗藏',
     chipColor: '#D6C89E',
     chipBack: '#928052',
   },
   {
-    name: '深层龙脉玄岩灰',
+    name: '深层玄岩老灰墙',
     plasterTop: '#BEC7D0',
     plasterMid: '#99A5B2',
     plasterBot: '#768392',
@@ -102,190 +99,122 @@ const WALL_THEMES = [
   },
 ];
 
-// 6 varied under-wall masonry textures
-const MASONRY_STYLES = [
-  { id: 'red_brick', bgTop: '#2B1B16', bgBot: '#180E0B', r: 86, g: 46, b: 36, mode: 'brick' },
-  { id: 'grey_block', bgTop: '#26292E', bgBot: '#15171A', r: 62, g: 68, b: 74, mode: 'block' },
-  { id: 'mosaic_tile', bgTop: '#1A2729', bgBot: '#0F181A', r: 44, g: 76, b: 82, mode: 'tile' },
-  { id: 'timber_wall', bgTop: '#2E2014', bgBot: '#1A110A', r: 92, g: 64, b: 40, mode: 'plank' },
-  { id: 'ancient_stone', bgTop: '#28241E', bgBot: '#161310', r: 74, g: 68, b: 56, mode: 'stone' },
-  { id: 'obsidian_slate', bgTop: '#1D1B29', bgBot: '#0F0D18', r: 52, g: 48, b: 74, mode: 'brick' },
-];
-
-// 9 full-wall anchor zones (center, upper, lower, sides, AND corners — NOT just corners!)
-const WALL_ZONES = [
-  { id: 'CENTER', cx: 180, cy: 220, label: '墙面正中' },
-  { id: 'TOP_MID', cx: 180, cy: 145, label: '墙体中上部' },
-  { id: 'BOT_MID', cx: 180, cy: 295, label: '墙体中下部' },
-  { id: 'MID_LEFT', cx: 132, cy: 220, label: '墙体偏左' },
-  { id: 'MID_RIGHT', cx: 228, cy: 220, label: '墙体偏右' },
-  { id: 'TL', cx: 126, cy: 142, label: '左上区域' },
-  { id: 'TR', cx: 234, cy: 142, label: '右上区域' },
-  { id: 'BL', cx: 126, cy: 298, label: '左下区域' },
-  { id: 'BR', cx: 234, cy: 298, label: '右下区域' },
-];
-
-// 5 sub-offsets INSIDE the large object where the decisive Tell hides!
-const TELL_OFFSETS = [
-  { id: 'TL', ox: -0.24, oy: -0.24, label: '暗物左上角' },
-  { id: 'TR', ox: 0.24, oy: -0.24, label: '暗物右上角' },
-  { id: 'BL', ox: -0.24, oy: 0.24, label: '暗物左下角' },
-  { id: 'BR', ox: 0.24, oy: 0.24, label: '暗物右下角' },
-  { id: 'MID', ox: 0.0, oy: 0.0, label: '暗物正核心' },
-];
-
-// 6 DECEPTIVE SHARED-COLOR FAMILIES:
-// Both Reward & Trap share the EXACT SAME outer palette & material!
-// Traps are Gold, Emerald Green, Ice Blue, Violet Purple, Bronze/Ivory, or Vermilion — NOT just red!
-const COLOR_FAMILIES = [
+// 6 Full-Wall Part-to-Whole Twin Pairs!
+// Every pair shares the EXACT SAME dominant color & recessed masonry arch —
+// players literally deduce the WHOLE object from scraped partial textures, curves, and silhouettes!
+const TWIN_PAIRS = [
   {
     id: 'gold',
-    label: '鎏金系',
+    label: '金黄系',
     accent: '#FDE047',
-    shellColors: ['#FEF08A', '#D97706', '#92400E'],
-    borderColor: '#FEF9C3',
-    shape: 'chest', // wide ornate gilded metal box (224 x 186)
-    w: 224,
-    h: 186,
-    rewardTierBias: ['SR', 'SSR', 'UR'],
     reward: {
-      name: '民国鎏金大黄鱼匣',
-      tellLabel: '足金 9999',
-      icon: 'gold_bars',
+      name: '黄金元宝金砖山',
+      img: `assets/gold_reward.jpg?v=${ASSET_VER}`,
+      hint: '光滑倒角金条 + 元宝光泽',
     },
     trap: {
-      id: 'gold_bomb',
-      name: '鎏金壳定时炸弹',
-      badge: '💣 鎏金暗雷',
-      stamp: '竟是镀金定时雷 · 挑战结束！',
-      sub: '金光闪闪的外壳下藏着倒计时引信！',
+      id: 'hornet_nest',
+      name: '巨型金黄马蜂窝',
+      img: `assets/gold_trap.jpg?v=${ASSET_VER}`,
+      badge: '🐝 捅破蜂窝',
+      stamp: '竟是巨型马蜂窝 · 挑战结束！',
+      sub: '金黄纹路竟是蜂巢纸壳，毒蜂倾巢而出！',
       vfxColor: '#FACC15',
-      tellLabel: '00:01',
     },
   },
   {
     id: 'emerald',
-    label: '翡翠绿系',
+    label: '翠绿系',
     accent: '#34D399',
-    shellColors: ['#A7F3D0', '#059669', '#064E3B'],
-    borderColor: '#6EE7B7',
-    shape: 'crystal', // large octagonal jade/tank mass (206 x 216)
-    w: 206,
-    h: 216,
-    rewardTierBias: ['SSR', 'SR', 'UR'],
     reward: {
-      name: '皇室帝王绿原石',
-      tellLabel: '帝王绿',
-      icon: 'emerald_heart',
+      name: '帝王绿翡翠玉白菜',
+      img: `assets/emerald_reward.jpg?v=${ASSET_VER}`,
+      hint: '透亮白玉菜叶 + 翡翠皇冠',
     },
     trap: {
-      id: 'toxic_tank',
-      name: '翠绿高压毒气罐',
-      badge: '☣ 毒气泄漏',
-      stamp: '戳破翡翠色毒气罐 · 挑战结束！',
-      sub: '看着像帝王绿，其实是老厂埋墙毒气罐！',
+      id: 'emerald_viper',
+      name: '翡翠剧毒竹叶青',
+      img: `assets/emerald_trap.jpg?v=${ASSET_VER}`,
+      badge: '🐍 毒蛇惊现',
+      stamp: '吵醒翡翠竹叶青 · 挑战结束！',
+      sub: '绿得像帝王绿，其实是盘在墙洞的剧毒蛇！',
       vfxColor: '#10B981',
-      tellLabel: '☣ 剧毒',
     },
   },
   {
     id: 'cobalt',
     label: '青花冰蓝系',
     accent: '#38BDF8',
-    shellColors: ['#BAE6FD', '#0284C7', '#0C4A6E'],
-    borderColor: '#7DD3FC',
-    shape: 'vase', // tall porcelain/cylinder silhouette (186 x 226)
-    w: 186,
-    h: 226,
-    rewardTierBias: ['SR', 'R', 'SSR'],
     reward: {
-      name: '青花官窑秘宝坛',
-      tellLabel: '官窑珍品',
-      icon: 'sapphire_crown',
+      name: '元青花龙纹大瓷瓶',
+      img: `assets/cobalt_reward.jpg?v=${ASSET_VER}`,
+      hint: '青花云龙笔触 + 瓷釉弧面',
     },
     trap: {
       id: 'water_main',
-      name: '冰蓝高压主水管',
+      name: '冰蓝高压爆裂主水管',
+      img: `assets/cobalt_trap.jpg?v=${ASSET_VER}`,
       badge: '💦 高压爆管',
-      stamp: '铲爆冰蓝主水管 · 挑战结束！',
-      sub: '以为是青花瓷，一铲干出十米喷泉！',
+      stamp: '铲爆高压主水管 · 挑战结束！',
+      sub: '以为是青花釉面，一铲捅出高压喷泉！',
       vfxColor: '#38BDF8',
-      tellLabel: '爆裂阀',
     },
   },
   {
     id: 'violet',
-    label: '紫晶霓虹系',
+    label: '魅紫系',
     accent: '#C084FC',
-    shellColors: ['#E9D5FF', '#7C3AED', '#3B0764'],
-    borderColor: '#D8B4FE',
-    shape: 'prism', // large diamond/hex energy slab (212 x 212)
-    w: 212,
-    h: 212,
-    rewardTierBias: ['UR', 'SSR', 'SR'],
     reward: {
-      name: '紫微星辰维度晶库',
-      tellLabel: '龙脉紫晶',
-      icon: 'cosmic_seal',
+      name: '紫水晶聚宝晶洞',
+      img: `assets/violet_reward.jpg?v=${ASSET_VER}`,
+      hint: '晶簇尖棱折射 + 金矿星芒',
     },
     trap: {
-      id: 'tesla_coil',
-      name: '380V 紫弧高压电核',
-      badge: '⚡ 紫弧爆电',
-      stamp: '触碰紫弧高压电核 · 挑战结束！',
-      sub: '紫光闪得像 UR，其实是老楼裸露 380V 变电核！',
+      id: 'tesla_box',
+      name: '380V 紫弧高压电箱',
+      img: `assets/violet_trap.jpg?v=${ASSET_VER}`,
+      badge: '⚡ 紫弧触电',
+      stamp: '触碰 380V 高压电箱 · 挑战结束！',
+      sub: '紫光闪得像晶洞，其实是老楼裸露高压变电箱！',
       vfxColor: '#A855F7',
-      tellLabel: '380V⚡',
+    },
+  },
+  {
+    id: 'red',
+    label: '朱红捆扎系',
+    accent: '#FB7185',
+    reward: {
+      name: '墙洞百元厚钞山',
+      img: `assets/red_reward.jpg?v=${ASSET_VER}`,
+      hint: '方正纸钞边角 + 散落金币',
+    },
+    trap: {
+      id: 'tnt_bundle',
+      name: '捆绑定时炸药包',
+      img: `assets/red_trap.jpg?v=${ASSET_VER}`,
+      badge: '🧨 引爆炸药',
+      stamp: '点爆墙内炸药包 · 挑战结束！',
+      sub: '同样红底配白带，底下竟然是圆柱炸药管！',
+      vfxColor: '#FB7185',
     },
   },
   {
     id: 'bronze',
-    label: '古铜象牙系',
+    label: '古铜系',
     accent: '#FDBA74',
-    shellColors: ['#FEF3C7', '#B45309', '#57361C'],
-    borderColor: '#FDE68A',
-    shape: 'jar', // big rounded antique bronze chamber (214 x 204)
-    w: 214,
-    h: 204,
-    rewardTierBias: ['N', 'R', 'SR'],
     reward: {
-      name: '百年青铜银元坛',
-      tellLabel: '古币满坛',
-      icon: 'silver_coins',
+      name: '青铜古钱聚宝鼎',
+      img: `assets/bronze_reward.jpg?v=${ASSET_VER}`,
+      hint: '蟠龙铜纹鼎耳 + 满鼎方孔钱',
     },
     trap: {
-      id: 'hornet_nest',
-      name: '墙洞巨型虎头蜂巢',
-      badge: '🐝 蜂巢炸窝',
-      stamp: '捅穿巨型马蜂窝 · 挑战结束！',
-      sub: '古铜纹路竟是蜂窝壳，满墙毒蜂追着蜇！',
+      id: 'naval_mine',
+      name: '古铜带角老水雷',
+      img: `assets/bronze_trap.jpg?v=${ASSET_VER}`,
+      badge: '💣 触发水雷',
+      stamp: '铲中带角古铜水雷 · 挑战结束！',
+      sub: '铆钉古铜球配尖角引信，差一点就误认聚宝鼎！',
       vfxColor: '#F59E0B',
-      tellLabel: '🐝 蜂窝',
-    },
-  },
-  {
-    id: 'vermilion',
-    label: '朱红漆盒系',
-    accent: '#FB7185',
-    shellColors: ['#FECDD3', '#BE123C', '#581022'],
-    borderColor: '#FDA4AF',
-    shape: 'parcel', // wide crimson lacquer box / paper bundle (222 x 186)
-    w: 222,
-    h: 186,
-    rewardTierBias: ['R', 'N', 'SR'],
-    reward: {
-      name: '朱漆暗格私房厚钞',
-      tellLabel: '¥100厚钞',
-      icon: 'cash_bundle',
-    },
-    trap: {
-      id: 'rebar_seal',
-      name: '承重墙禁拆红印',
-      badge: '🧱 承重红牌',
-      stamp: '挖穿承重墙红印 · 挑战结束！',
-      sub: '朱红封皮底下藏着承重钢筋，物业当场叫停！',
-      vfxColor: '#FB7185',
-      tellLabel: '严禁拆',
     },
   },
 ];
@@ -305,24 +234,32 @@ function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-// Monotonically increasing Trap probability EVERY SINGLE STAGE (never flatlines early!)
-// Stage 1: 0% (warm-up) -> 2: 18% -> 3: 25% -> 4: 32% -> 5: 38% -> 6: 44% -> 7: 50% -> 8: 55%
-// -> 9: 60% -> 10: 64% -> 11: 68% -> 12: 72% -> 13: 75% -> 14: 78% -> 15: 80% -> climbs +2%/stage to 94%!
+// Monotonically increasing Trap probability EVERY SINGLE STAGE (0% -> 20% -> 27% -> ... -> 94%!)
 export function getTrapProbability(stage) {
-  const table = [0, 0, 0.18, 0.25, 0.32, 0.38, 0.44, 0.50, 0.55, 0.60, 0.64, 0.68, 0.72, 0.75, 0.78, 0.80];
+  const table = [0, 0, 0.20, 0.27, 0.34, 0.40, 0.46, 0.52, 0.57, 0.62, 0.66, 0.70, 0.74, 0.77, 0.80, 0.82];
   if (stage <= 1) return 0;
   if (stage < table.length) return table[stage];
-  return clamp(0.80 + (stage - 15) * 0.02, 0.80, 0.94);
+  return clamp(0.82 + (stage - 15) * 0.02, 0.82, 0.94);
 }
 
 function getRewardProbability(stage) {
   return 1 - getTrapProbability(stage);
 }
 
-// Risk-adjusted exponential additive reward: surviving a 75%+ trap wall pays MASSIVE dividends!
+// Safe Inspection Limit (% of wall you can peel before auto-opening!) — tightens cleanly as stages deepen!
+function getInspectLimit(stage) {
+  if (stage <= 1) return 0.48;
+  if (stage <= 3) return 0.42;
+  if (stage <= 6) return 0.36;
+  if (stage <= 10) return 0.30;
+  if (stage <= 15) return 0.25;
+  return 0.22;
+}
+
+// Risk-adjusted exponential additive reward: surviving deep high-trap walls pays HUGE!
 function getStageBaseReward(stage) {
   const riskPremium = 1 / Math.max(0.14, getRewardProbability(stage));
-  return 1000 * Math.pow(1.40, Math.max(0, stage - 1)) * Math.pow(riskPremium, 0.75);
+  return 1000 * Math.pow(1.42, Math.max(0, stage - 1)) * Math.pow(riskPremium, 0.78);
 }
 
 function pickWeightedTier(stage) {
@@ -363,12 +300,12 @@ function getBeatPercent(val, stage) {
 }
 
 function getTitleInfo(val, dodgeCount) {
-  if (val >= 1e16) return { title: '宇宙拆迁之神', col: '#FB7185' };
+  if (val >= 1e16) return { title: '宇宙鉴宝之神', col: '#FB7185' };
   if (val >= 1e12) return { title: '万兆盲刮至尊', col: '#F472B6' };
-  if (val >= 1e8) return { title: '百亿拆弹墙王', col: '#FDE047' };
-  if (val >= 1e6) return { title: '百万摸金校尉', col: '#F59E0B' };
-  if (val >= 1e5) return { title: '老墙鉴宝判官', col: '#38BDF8' };
-  if (dodgeCount >= 3) return { title: '极限排雷神手', col: '#34D399' };
+  if (val >= 1e8) return { title: '百亿火眼墙王', col: '#FDE047' };
+  if (val >= 1e6) return { title: '百万摸金判官', col: '#F59E0B' };
+  if (val >= 1e5) return { title: '慧眼识宝大师', col: '#38BDF8' };
+  if (dodgeCount >= 3) return { title: '局部排雷神探', col: '#34D399' };
   if (val >= 1e4) return { title: '进阶刮灰猎人', col: '#A7F3D0' };
   return { title: '盲刮小学徒', col: '#E7E5E4' };
 }
@@ -392,6 +329,40 @@ function saveRecord(rec) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(rec));
   } catch (_) {}
+}
+
+// ---------- Image Cache & Background Preloader ----------
+const IMAGE_CACHE = new Map();
+
+function loadArtwork(relUrl, onReady) {
+  const cached = IMAGE_CACHE.get(relUrl);
+  if (cached) {
+    if (cached.ready && onReady) onReady(cached.img);
+    else if (onReady) cached.callbacks.push(onReady);
+    return cached.img;
+  }
+  const img = new Image();
+  const entry = { img, ready: false, callbacks: onReady ? [onReady] : [] };
+  IMAGE_CACHE.set(relUrl, entry);
+  img.onload = () => {
+    entry.ready = true;
+    const cbs = entry.callbacks.splice(0);
+    for (const fn of cbs) {
+      try {
+        fn(img);
+      } catch (_) {}
+    }
+  };
+  img.src = relUrl;
+  return img;
+}
+
+function preloadAllArtworks() {
+  // Stagger background preload gently so first stage loads in <40ms and subsequent stages are 0ms instant!
+  for (const pair of TWIN_PAIRS) {
+    loadArtwork(pair.reward.img);
+    loadArtwork(pair.trap.img);
+  }
 }
 
 // ---------- Procedural ASMR Audio Engine ----------
@@ -457,7 +428,7 @@ function createScraperAudio() {
     } catch (_) {}
   }
 
-  function playPeekPulse() {
+  function playWarnTick() {
     const ac = ensure();
     if (!ac) return;
     try {
@@ -465,15 +436,15 @@ function createScraperAudio() {
       const o = ac.createOscillator();
       const g = ac.createGain();
       o.type = 'triangle';
-      o.frequency.setValueAtTime(340, t);
-      o.frequency.exponentialRampToValueAtTime(490, t + 0.12);
+      o.frequency.setValueAtTime(420, t);
+      o.frequency.exponentialRampToValueAtTime(580, t + 0.09);
       g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(0.11, t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      g.gain.linearRampToValueAtTime(0.10, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
       o.connect(g);
       g.connect(ac.destination);
       o.start(t);
-      o.stop(t + 0.18);
+      o.stop(t + 0.14);
     } catch (_) {}
   }
 
@@ -558,8 +529,8 @@ function createScraperAudio() {
       const t = ac.currentTime;
       const o = ac.createOscillator();
       const g = ac.createGain();
-      o.type = kind === 'tesla_coil' || kind === 'hornet_nest' ? 'square' : 'sawtooth';
-      o.frequency.setValueAtTime(kind === 'tesla_coil' ? 320 : 185, t);
+      o.type = kind === 'tesla_box' || kind === 'hornet_nest' ? 'square' : 'sawtooth';
+      o.frequency.setValueAtTime(kind === 'tesla_box' ? 320 : 185, t);
       o.frequency.exponentialRampToValueAtTime(38, t + 0.55);
       g.gain.setValueAtTime(0.20, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.62);
@@ -573,7 +544,7 @@ function createScraperAudio() {
         src.buffer = noiseBuf;
         const bp = ac.createBiquadFilter();
         bp.type = 'bandpass';
-        bp.frequency.value = kind === 'water_main' || kind === 'toxic_tank' ? 980 : 520;
+        bp.frequency.value = kind === 'water_main' ? 980 : 520;
         const ng = ac.createGain();
         ng.gain.setValueAtTime(0.24, t);
         ng.gain.exponentialRampToValueAtTime(0.001, t + 0.58);
@@ -587,7 +558,7 @@ function createScraperAudio() {
 
   return {
     playScrape,
-    playPeekPulse,
+    playWarnTick,
     playReveal,
     playDodgeWin,
     playMissedReward,
@@ -656,7 +627,6 @@ function paintPlasterLayer(g, w, h, theme, stage) {
     g.fill();
   }
 
-  // Organic hairline cracks
   g.strokeStyle = theme.crackColor;
   g.lineWidth = 1.15;
   for (let c = 0; c < 4; c++) {
@@ -682,13 +652,12 @@ function paintPlasterLayer(g, w, h, theme, stage) {
   g.beginPath();
   g.arc(0, 0, 56, 0, Math.PI * 2);
   g.stroke();
-  g.font = '900 44px "PingFang SC", "Microsoft YaHei", sans-serif';
+  g.font = theme.stencil.length >= 3 ? '900 32px "PingFang SC", sans-serif' : '900 44px "PingFang SC", sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText(theme.stencil, 0, 2);
   g.restore();
 
-  // Subtle side depth vignette
   const edgeG = g.createLinearGradient(0, 0, w, 0);
   edgeG.addColorStop(0, 'rgba(0,0,0,0.09)');
   edgeG.addColorStop(0.06, 'rgba(0,0,0,0)');
@@ -698,487 +667,36 @@ function paintPlasterLayer(g, w, h, theme, stage) {
   g.fillRect(0, 0, w, h);
 }
 
-// Clean textured under-wall masonry (6 varied styles: red brick, concrete block, tile, wood planks, stone, slate)
-function paintMasonryBackdrop(g, w, h, style, stage) {
-  g.clearRect(0, 0, w, h);
+function paintFallbackRecess(g, w, h, accent) {
   const bg = g.createLinearGradient(0, 0, 0, h);
-  bg.addColorStop(0, style.bgTop);
-  bg.addColorStop(1, style.bgBot);
+  bg.addColorStop(0, '#2B1D17');
+  bg.addColorStop(1, '#150D0A');
   g.fillStyle = bg;
   g.fillRect(0, 0, w, h);
-
-  if (style.mode === 'plank') {
-    const plankH = 44;
-    for (let row = 0; row * plankH < h; row++) {
-      const shade = ((row * 19 + stage * 11) % 15) - 7;
-      g.fillStyle = `rgb(${style.r + shade}, ${style.g + shade}, ${style.b + shade})`;
-      g.fillRect(0, row * plankH + 2, w, plankH - 4);
-      g.fillStyle = 'rgba(0,0,0,0.16)';
-      g.fillRect(0, row * plankH + plankH * 0.5, w, 1.5);
-    }
-  } else if (style.mode === 'tile') {
-    const sz = 36;
-    for (let row = 0; row * sz < h; row++) {
-      for (let col = 0; col * sz < w; col++) {
-        const shade = ((row * 13 + col * 29 + stage * 5) % 14) - 7;
-        g.fillStyle = `rgb(${style.r + shade}, ${style.g + shade}, ${style.b + shade})`;
-        g.fillRect(col * sz + 2, row * sz + 2, sz - 4, sz - 4);
-      }
-    }
-  } else {
-    const brickH = style.mode === 'block' ? 34 : style.mode === 'stone' ? 32 : 26;
-    const brickW = style.mode === 'block' ? 68 : style.mode === 'stone' ? 62 : 54;
-    for (let row = 0; row * brickH < h; row++) {
-      const offset = (row % 2) * (brickW * 0.5);
-      for (let col = -1; col * brickW < w + brickW; col++) {
-        const bx = col * brickW + offset;
-        const by = row * brickH;
-        const shade = ((row * 17 + col * 31 + stage * 7) % 15) - 7;
-        g.fillStyle = `rgb(${style.r + shade * 1.5}, ${style.g + shade}, ${style.b + shade})`;
-        g.fillRect(bx + 2, by + 2, brickW - 4, brickH - 4);
-      }
-    }
-  }
-
-  // Subtle recessed vignette
-  const vig = g.createRadialGradient(w * 0.5, h * 0.5, 45, w * 0.5, h * 0.5, w * 0.78);
-  vig.addColorStop(0, 'rgba(0,0,0,0)');
-  vig.addColorStop(1, 'rgba(0,0,0,0.42)');
-  g.fillStyle = vig;
+  const rg = g.createRadialGradient(w * 0.5, h * 0.5, 20, w * 0.5, h * 0.5, 160);
+  rg.addColorStop(0, `${accent}44`);
+  rg.addColorStop(1, `${accent}00`);
+  g.fillStyle = rg;
   g.fillRect(0, 0, w, h);
 }
 
-// ---------- PHASE 1 OF OBJECT PAINTING: LARGE DECEPTIVE OUTER SHELL ----------
-// 100% IDENTICAL for both the Reward and the Trap in the same color family!
-// Scraping just a small corner/edge of this giant ~210x200 object reveals gorgeous gold/emerald/blue/violet/bronze/red
-// — making it genuinely suspenseful and IMPOSSIBLE to guess from a tiny peek!
-function paintDeceptiveOuterShell(g, objBox, family) {
-  const { cx, cy, w, h, rot } = objBox;
-  const hw = w * 0.5;
-  const hh = h * 0.5;
-
+function paintFullWallArtwork(g, w, h, img, transform) {
+  if (!img || !img.complete || !(img.naturalWidth > 0)) return;
   g.save();
-  g.translate(cx, cy);
-  g.rotate(rot);
+  g.clearRect(0, 0, w, h);
+  const { flipX, zoom, panX, panY } = transform;
+  const dw = w * zoom;
+  const dh = h * zoom;
+  const dx = (w - dw) * 0.5 + panX;
+  const dy = (h - dh) * 0.5 + panY;
 
-  // Recessed shadow pocket carved into masonry
-  roundRectPath(g, -hw - 8, -hh - 8, w + 16, h + 16, 22);
-  g.fillStyle = 'rgba(0, 0, 0, 0.52)';
-  g.fill();
-
-  // Subtle luminous family aura
-  const aura = g.createRadialGradient(0, 0, 20, 0, 0, Math.max(hw, hh) + 26);
-  aura.addColorStop(0, `${family.accent}44`);
-  aura.addColorStop(1, `${family.accent}00`);
-  g.fillStyle = aura;
-  g.beginPath();
-  g.arc(0, 0, Math.max(hw, hh) + 26, 0, Math.PI * 2);
-  g.fill();
-
-  // Shape silhouette & rich shared metallic/mineral/lacquer fill
-  const grad = g.createLinearGradient(-hw, -hh, hw, hh);
-  grad.addColorStop(0, family.shellColors[0]);
-  grad.addColorStop(0.42, family.shellColors[1]);
-  grad.addColorStop(0.82, family.shellColors[2]);
-  grad.addColorStop(1, family.shellColors[1]);
-
-  if (family.shape === 'crystal') {
-    // Giant faceted emerald-green mineral / sealed cylinder chamber
-    g.beginPath();
-    g.moveTo(0, -hh);
-    g.lineTo(hw * 0.84, -hh * 0.58);
-    g.lineTo(hw, hh * 0.34);
-    g.lineTo(hw * 0.56, hh);
-    g.lineTo(-hw * 0.56, hh);
-    g.lineTo(-hw, hh * 0.34);
-    g.lineTo(-hw * 0.84, -hh * 0.58);
-    g.closePath();
-    g.fillStyle = grad;
-    g.fill();
-    g.strokeStyle = family.borderColor;
-    g.lineWidth = 3.5;
-    g.stroke();
-
-    // Inner facet lines (shared identically by Emerald Gem & Emerald Toxic Tank!)
-    g.strokeStyle = 'rgba(255,255,255,0.28)';
-    g.lineWidth = 1.8;
-    g.beginPath();
-    g.moveTo(0, -hh);
-    g.lineTo(0, hh);
-    g.moveTo(-hw, hh * 0.34);
-    g.lineTo(hw, hh * 0.34);
-    g.moveTo(-hw * 0.84, -hh * 0.58);
-    g.lineTo(hw * 0.84, -hh * 0.58);
-    g.stroke();
-  } else if (family.shape === 'prism') {
-    // Large glowing amethyst/violet hexagonal energy vault
-    g.beginPath();
-    g.moveTo(0, -hh);
-    g.lineTo(hw, -hh * 0.42);
-    g.lineTo(hw, hh * 0.42);
-    g.lineTo(0, hh);
-    g.lineTo(-hw, hh * 0.42);
-    g.lineTo(-hw, -hh * 0.42);
-    g.closePath();
-    g.fillStyle = grad;
-    g.fill();
-    g.strokeStyle = family.borderColor;
-    g.lineWidth = 3.5;
-    g.stroke();
-
-    // Decorative arcane/circuit concentric ring (ambiguous: looks like BOTH cosmic rune & Tesla insulator!)
-    g.strokeStyle = 'rgba(255,255,255,0.34)';
-    g.lineWidth = 2;
-    g.setLineDash([7, 6]);
-    g.beginPath();
-    g.arc(0, 0, Math.min(hw, hh) * 0.72, 0, Math.PI * 2);
-    g.stroke();
-    g.setLineDash([]);
-  } else if (family.shape === 'vase') {
-    // Tall cobalt-blue & silver porcelain / pressurized cylinder body
-    roundRectPath(g, -hw, -hh, w, h, 38);
-    g.fillStyle = grad;
-    g.fill();
-    g.strokeStyle = family.borderColor;
-    g.lineWidth = 3.4;
-    g.stroke();
-
-    // Horizontal silver-white ornamental bands (looks like porcelain glaze bands OR iron pipe collars!)
-    g.fillStyle = 'rgba(224, 242, 254, 0.32)';
-    g.fillRect(-hw + 4, -hh + 34, w - 8, 14);
-    g.fillRect(-hw + 4, hh - 48, w - 8, 14);
-    // Specular sheen bar
-    g.fillStyle = 'rgba(255, 255, 255, 0.22)';
-    roundRectPath(g, -hw + 18, -hh + 18, 22, h - 36, 10);
-    g.fill();
-  } else if (family.shape === 'jar') {
-    // Big rounded antique bronze/ivory vessel or hive shell
-    roundRectPath(g, -hw, -hh, w, h, 56);
-    g.fillStyle = grad;
-    g.fill();
-    g.strokeStyle = family.borderColor;
-    g.lineWidth = 3.2;
-    g.stroke();
-
-    // Subtle organic hexagonal/bronze-lattice texture (ambiguous: ancient coin pattern OR honeycomb!)
-    g.strokeStyle = 'rgba(254, 243, 199, 0.24)';
-    g.lineWidth = 1.6;
-    for (let ry = -hh + 34; ry < hh - 20; ry += 32) {
-      for (let rx = -hw + 32; rx < hw - 20; rx += 34) {
-        g.beginPath();
-        g.arc(rx + ((Math.round(ry / 32) % 2) * 14), ry, 11, 0, Math.PI * 2);
-        g.stroke();
-      }
-    }
+  if (flipX) {
+    g.translate(w, 0);
+    g.scale(-1, 1);
+    g.drawImage(img, w - (dx + dw), dy, dw, dh);
   } else {
-    // Wide ornate Gold Chest or Vermilion Lacquer Box
-    roundRectPath(g, -hw, -hh, w, h, 20);
-    g.fillStyle = grad;
-    g.fill();
-    g.strokeStyle = family.borderColor;
-    g.lineWidth = 3.4;
-    g.stroke();
-
-    // Decorative outer molding & metal corner brackets + rivets
-    roundRectPath(g, -hw + 12, -hh + 12, w - 24, h - 24, 13);
-    g.strokeStyle = 'rgba(255, 251, 235, 0.36)';
-    g.lineWidth = 2;
-    g.stroke();
-
-    // Cross strap / metal band
-    g.fillStyle = family.id === 'vermilion' ? 'rgba(254, 243, 199, 0.30)' : 'rgba(120, 53, 15, 0.34)';
-    g.fillRect(-hw + 4, -12, w - 8, 24);
-    g.fillRect(-14, -hh + 4, 28, h - 8);
-
-    // 4 corner brass rivets
-    g.fillStyle = '#FEF9C3';
-    for (const [rx, ry] of [
-      [-hw + 22, -hh + 22],
-      [hw - 22, -hh + 22],
-      [-hw + 22, hh - 22],
-      [hw - 22, hh - 22],
-    ]) {
-      g.beginPath();
-      g.arc(rx, ry, 4.5, 0, Math.PI * 2);
-      g.fill();
-    }
+    g.drawImage(img, dx, dy, dw, dh);
   }
-
-  // Glossy diagonal specular shine across the big outer shell
-  g.save();
-  g.globalAlpha = 0.18;
-  g.fillStyle = '#FFFFFF';
-  g.beginPath();
-  g.moveTo(-hw * 0.72, -hh + 8);
-  g.lineTo(-hw * 0.28, -hh + 8);
-  g.lineTo(-hw * 0.85, hh * 0.15);
-  g.lineTo(-hw + 10, -hh * 0.32);
-  g.closePath();
-  g.fill();
-  g.restore();
-
-  g.restore();
-}
-
-// ---------- PHASE 2 OF OBJECT PAINTING: DECISIVE HIDDEN "TELL" CORE ----------
-// Painted inside ONE unpredictable sub-region (76x76) of the giant ~210x200 object!
-// Only when the player scrapes into THIS sub-region do they see the unmistakable true identity!
-function paintDecisiveTell(g, tellBox, isTrap, family, tier) {
-  const { cx, cy, sz } = tellBox;
-  const half = sz * 0.5;
-
-  g.save();
-  g.translate(cx, cy);
-
-  // Dark carved inset medallion so the Tell pops crisply inside the large object
-  roundRectPath(g, -half, -half, sz, sz, 14);
-  g.fillStyle = 'rgba(14, 11, 9, 0.86)';
-  g.fill();
-  g.strokeStyle = isTrap ? family.trap.vfxColor : '#FDE047';
-  g.lineWidth = 2.6;
-  g.stroke();
-
-  if (!isTrap) {
-    // --- REWARD TELL ARTWORK (matched to family, gleaming treasure proof!) ---
-    if (family.id === 'gold') {
-      // Genuine 24K Gold Bullion Bar
-      g.beginPath();
-      g.moveTo(-26, 8);
-      g.lineTo(26, 8);
-      g.lineTo(19, -16);
-      g.lineTo(-19, -16);
-      g.closePath();
-      const gg = g.createLinearGradient(-24, -16, 24, 10);
-      gg.addColorStop(0, '#FEF9C3');
-      gg.addColorStop(0.5, '#F59E0B');
-      gg.addColorStop(1, '#FDE047');
-      g.fillStyle = gg;
-      g.fill();
-      g.strokeStyle = '#FFFBEB';
-      g.lineWidth = 1.6;
-      g.stroke();
-      g.fillStyle = '#78350F';
-      g.font = '900 10.5px "PingFang SC", sans-serif';
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.fillText('9999', 0, -3);
-    } else if (family.id === 'emerald') {
-      // Luminous Imperial Jade Gem Facet
-      g.beginPath();
-      g.moveTo(0, -25);
-      g.lineTo(20, -8);
-      g.lineTo(14, 14);
-      g.lineTo(-14, 14);
-      g.lineTo(-20, -8);
-      g.closePath();
-      g.fillStyle = '#10B981';
-      g.fill();
-      g.strokeStyle = '#FEF08A';
-      g.lineWidth = 2;
-      g.stroke();
-      g.fillStyle = 'rgba(255,255,255,0.55)';
-      g.beginPath();
-      g.moveTo(0, -22);
-      g.lineTo(9, -8);
-      g.lineTo(-9, -8);
-      g.closePath();
-      g.fill();
-    } else if (family.id === 'cobalt') {
-      // Imperial Blue-and-White Porcelain Crown / Sapphire
-      g.beginPath();
-      g.arc(0, -4, 19, 0, Math.PI * 2);
-      g.fillStyle = '#0284C7';
-      g.fill();
-      g.strokeStyle = '#FEF08A';
-      g.lineWidth = 2.2;
-      g.stroke();
-      g.fillStyle = '#E0F2FE';
-      g.font = '900 14px "PingFang SC", sans-serif';
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.fillText('御赐', 0, -4);
-    } else if (family.id === 'violet') {
-      // Cosmic Dragon Star Core
-      g.beginPath();
-      for (let i = 0; i < 12; i++) {
-        const a = (i * Math.PI) / 6;
-        const r = i % 2 === 0 ? 22 : 11;
-        if (i === 0) g.moveTo(Math.cos(a) * r, Math.sin(a) * r - 4);
-        else g.lineTo(Math.cos(a) * r, Math.sin(a) * r - 4);
-      }
-      g.closePath();
-      g.fillStyle = '#FDE047';
-      g.fill();
-      g.strokeStyle = '#E879F9';
-      g.lineWidth = 1.8;
-      g.stroke();
-    } else if (family.id === 'bronze') {
-      // Stack of Antique Silver Coins
-      for (let i = -1; i <= 1; i++) {
-        g.beginPath();
-        g.arc(i * 10, -4 + Math.abs(i) * 3, 13, 0, Math.PI * 2);
-        g.fillStyle = '#FDE68A';
-        g.fill();
-        g.strokeStyle = '#92400E';
-        g.lineWidth = 1.6;
-        g.stroke();
-      }
-      g.fillStyle = '#78350F';
-      g.font = '900 12px "PingFang SC", sans-serif';
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.fillText('宝', 0, -3);
-    } else {
-      // Crisp Bundled Cash
-      roundRectPath(g, -24, -18, 48, 26, 4);
-      g.fillStyle = '#DC2626';
-      g.fill();
-      g.strokeStyle = '#FEF08A';
-      g.lineWidth = 1.6;
-      g.stroke();
-      g.fillStyle = '#FEF3C7';
-      g.fillRect(-7, -18, 14, 26);
-      g.fillStyle = '#7F1D1D';
-      g.font = '900 13px "PingFang SC", sans-serif';
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.fillText('¥', 0, -5);
-    }
-
-    // Crisp Reward Tell Stamp ("真宝 · SSR")
-    roundRectPath(g, -32, 16, 64, 18, 9);
-    g.fillStyle = 'rgba(250, 204, 21, 0.22)';
-    g.fill();
-    g.fillStyle = '#FEF08A';
-    g.font = '900 11px "PingFang SC", sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(`真宝 ${tier.rarity}`, 0, 25);
-  } else {
-    // --- NON-RED / VARIED-COLOR TRAP TELL ARTWORK! ---
-    const tid = family.trap.id;
-    if (tid === 'gold_bomb') {
-      // Digital LED Countdown Timer + Detonator Wire inside Gold Casing!
-      roundRectPath(g, -26, -20, 52, 24, 5);
-      g.fillStyle = '#09090B';
-      g.fill();
-      g.strokeStyle = '#FACC15';
-      g.lineWidth = 1.8;
-      g.stroke();
-      g.fillStyle = '#FDE047';
-      g.font = '900 13px monospace';
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.fillText('00:01', 0, -8);
-      // Sparking fuse wire
-      g.strokeStyle = '#F59E0B';
-      g.lineWidth = 2.2;
-      g.beginPath();
-      g.moveTo(16, -20);
-      g.quadraticCurveTo(26, -32, 20, -28);
-      g.stroke();
-      g.fillStyle = '#FFFFFF';
-      g.beginPath();
-      g.arc(20, -28, 4, 0, Math.PI * 2);
-      g.fill();
-    } else if (tid === 'toxic_tank') {
-      // Emerald-Green Toxic Biohazard Valve + Skull-like Gas Gauge!
-      g.beginPath();
-      g.arc(0, -6, 18, 0, Math.PI * 2);
-      g.fillStyle = '#064E3B';
-      g.fill();
-      g.strokeStyle = '#34D399';
-      g.lineWidth = 2.4;
-      g.stroke();
-      // Biohazard trefoil circles
-      g.fillStyle = '#A7F3D0';
-      for (let k = 0; k < 3; k++) {
-        const a = (k * Math.PI * 2) / 3 - Math.PI / 2;
-        g.beginPath();
-        g.arc(Math.cos(a) * 8, -6 + Math.sin(a) * 8, 5, 0, Math.PI * 2);
-        g.fill();
-      }
-      g.fillStyle = '#064E3B';
-      g.beginPath();
-      g.arc(0, -6, 4.5, 0, Math.PI * 2);
-      g.fill();
-    } else if (tid === 'water_main') {
-      // Pressurized Blue Burst Valve + Spray Crack!
-      g.strokeStyle = '#7DD3FC';
-      g.lineWidth = 3;
-      g.beginPath();
-      g.arc(0, -6, 17, 0, Math.PI * 2);
-      g.stroke();
-      g.beginPath();
-      g.moveTo(-17, -6);
-      g.lineTo(17, -6);
-      g.moveTo(0, -23);
-      g.lineTo(0, 11);
-      g.stroke();
-      g.fillStyle = '#E0F2FE';
-      g.beginPath();
-      g.arc(0, -6, 6, 0, Math.PI * 2);
-      g.fill();
-    } else if (tid === 'tesla_coil') {
-      // Violet Electric Arc Lightning Core!
-      g.beginPath();
-      g.moveTo(5, -24);
-      g.lineTo(-14, -4);
-      g.lineTo(-1, -4);
-      g.lineTo(-9, 13);
-      g.lineTo(14, -9);
-      g.lineTo(1, -9);
-      g.closePath();
-      g.fillStyle = '#E9D5FF';
-      g.fill();
-      g.strokeStyle = '#C084FC';
-      g.lineWidth = 2;
-      g.stroke();
-    } else if (tid === 'hornet_nest') {
-      // Angry Golden Hornet + Dark Hive Hole!
-      g.fillStyle = '#1C1917';
-      g.beginPath();
-      g.ellipse(0, -5, 19, 14, 0, 0, Math.PI * 2);
-      g.fill();
-      g.strokeStyle = '#F59E0B';
-      g.lineWidth = 2;
-      g.stroke();
-      // Striped hornet silhouette
-      g.fillStyle = '#FACC15';
-      g.beginPath();
-      g.ellipse(0, -5, 11, 6, -0.25, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = '#18181B';
-      g.fillRect(-4, -10, 3, 10);
-      g.fillRect(3, -10, 3, 10);
-      // Translucent wings
-      g.fillStyle = 'rgba(255,255,255,0.68)';
-      g.beginPath();
-      g.ellipse(-3, -13, 8, 4, -0.5, 0, Math.PI * 2);
-      g.fill();
-    } else {
-      // Exposed Rebar Cross + Prohibition Mark
-      g.strokeStyle = '#D6D3D1';
-      g.lineWidth = 4.5;
-      g.beginPath();
-      g.moveTo(-16, -20);
-      g.lineTo(16, 8);
-      g.moveTo(16, -20);
-      g.lineTo(-16, 8);
-      g.stroke();
-    }
-
-    // Crisp Trap Tell Stamp (uses the trap's OWN family color — NOT always red!)
-    roundRectPath(g, -32, 16, 64, 18, 9);
-    g.fillStyle = `${family.trap.vfxColor}33`;
-    g.fill();
-    g.fillStyle = family.trap.vfxColor;
-    g.font = '900 11px "PingFang SC", sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(family.trap.tellLabel, 0, 25);
-  }
-
   g.restore();
 }
 
@@ -1190,23 +708,23 @@ function drawPuttyKnife(ctx, x, y, angle, press = 1) {
 
   ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
   ctx.beginPath();
-  ctx.moveTo(-24, 5);
-  ctx.lineTo(24, 5);
-  ctx.lineTo(13, 38);
-  ctx.lineTo(-13, 38);
+  ctx.moveTo(-22, 5);
+  ctx.lineTo(22, 5);
+  ctx.lineTo(12, 36);
+  ctx.lineTo(-12, 36);
   ctx.closePath();
   ctx.fill();
 
-  const bladeG = ctx.createLinearGradient(-22, 0, 22, 34);
+  const bladeG = ctx.createLinearGradient(-20, 0, 20, 32);
   bladeG.addColorStop(0, '#F8FAFC');
   bladeG.addColorStop(0.42, '#CBD5E1');
   bladeG.addColorStop(0.75, '#94A3B8');
   bladeG.addColorStop(1, '#E2E8F0');
   ctx.beginPath();
-  ctx.moveTo(-24, 0);
-  ctx.lineTo(24, 0);
-  ctx.lineTo(12, 34);
-  ctx.lineTo(-12, 34);
+  ctx.moveTo(-22, 0);
+  ctx.lineTo(22, 0);
+  ctx.lineTo(11, 32);
+  ctx.lineTo(-11, 32);
   ctx.closePath();
   ctx.fillStyle = bladeG;
   ctx.fill();
@@ -1217,20 +735,20 @@ function drawPuttyKnife(ctx, x, y, angle, press = 1) {
   ctx.strokeStyle = '#FFFFFF';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(-23, 1);
-  ctx.lineTo(23, 1);
+  ctx.moveTo(-21, 1);
+  ctx.lineTo(21, 1);
   ctx.stroke();
 
   ctx.fillStyle = '#D97706';
-  roundRectPath(ctx, -11, 32, 22, 8, 3);
+  roundRectPath(ctx, -10, 30, 20, 8, 3);
   ctx.fill();
 
-  const woodG = ctx.createLinearGradient(-10, 40, 10, 40);
+  const woodG = ctx.createLinearGradient(-9, 38, 9, 38);
   woodG.addColorStop(0, '#7C2D12');
   woodG.addColorStop(0.45, '#B45309');
   woodG.addColorStop(1, '#5C1E0C');
   ctx.fillStyle = woodG;
-  roundRectPath(ctx, -10, 39, 20, 46, 9);
+  roundRectPath(ctx, -9, 37, 18, 44, 8);
   ctx.fill();
   ctx.strokeStyle = '#431407';
   ctx.lineWidth = 1.3;
@@ -1238,14 +756,14 @@ function drawPuttyKnife(ctx, x, y, angle, press = 1) {
 
   ctx.fillStyle = '#FDE68A';
   ctx.beginPath();
-  ctx.arc(0, 52, 2.3, 0, Math.PI * 2);
-  ctx.arc(0, 68, 2.3, 0, Math.PI * 2);
+  ctx.arc(0, 50, 2.2, 0, Math.PI * 2);
+  ctx.arc(0, 66, 2.2, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
 
 // =========================================================================
-// Main Core Factory (Directly Playable in BOTH Feed & Detail!)
+// Main Core Factory — Part-to-Whole Visual Deduction Wall Scraper (v4)
 // =========================================================================
 export function createWallScraperCore({ isFeed = false } = {}) {
   const audio = createScraperAudio();
@@ -1273,24 +791,19 @@ export function createWallScraperCore({ isFeed = false } = {}) {
   let isNewRecord = false;
   let endedByTrap = false;
 
-  // Per-stage secret & large-object deduction state
+  // Per-stage secret & artwork state
   let phase = 'scraping'; // 'scraping' | 'revealed_reward' | 'skip_reveal' | 'disaster_anim' | 'summary'
   let curTheme = WALL_THEMES[0];
-  let curMasonry = MASONRY_STYLES[0];
-  let curFamily = COLOR_FAMILIES[0];
-  let curZone = WALL_ZONES[0];
+  let curPair = TWIN_PAIRS[0];
   let curIsTrap = false;
   let curRelic = RELIC_TIERS[0];
   let curStageReward = 0;
-
-  // Big object bounding box & asymmetric hidden Tell sub-zone
-  let objBox = { cx: 180, cy: 220, w: 214, h: 196, rot: 0 };
-  let tellBox = { cx: 220, cy: 260, sz: 76, label: '暗物右下角' };
-  let isDynamicLastTell = false;
-  let tellLocked = false;
-  let shellSpotted = false;
-  let peekNotified = false;
-  let lastPartWhispered = false;
+  let curEagleBonus = 1.0;
+  let curInspectLimit = 0.48;
+  let curArtTransform = { flipX: false, zoom: 1.04, panX: 0, panY: 0 };
+  let curStageToken = 0;
+  let warnAlerted = false;
+  let trapTriggerReason = 'over_scrape'; // 'over_scrape' | 'wrong_call'
 
   // Skip-reveal flash state
   let skipTimer = 0;
@@ -1304,18 +817,10 @@ export function createWallScraperCore({ isFeed = false } = {}) {
   let purePosterMode = false;
   let hasInteracted = false;
 
-  // Fast scraping progress grids
+  // Wall scrape coverage grid
   const grid = new Uint8Array(GRID_TOTAL);
   let scrapedCount = 0;
   let scrapePct = 0;
-
-  const objGrid = new Uint8Array(OBJ_GRID_TOTAL);
-  let objScrapedCount = 0;
-  let objPct = 0;
-
-  const tellGrid = new Uint8Array(TELL_GRID_TOTAL);
-  let tellScrapedCount = 0;
-  let tellPct = 0;
 
   // Putty knife & drag/swoop state
   let isDragging = false;
@@ -1334,84 +839,37 @@ export function createWallScraperCore({ isFeed = false } = {}) {
   // Cached layout & hit rects
   let lastLayout = { w: 390, h: 844, wallX: 15, wallY: 130, wallW: 360, wallH: 440, scale: 1 };
   let rectSkipBtn = null;
+  let rectClaimBtn = null;
   let rectNextBtn = null;
   let rectCashOutBtn = null;
   let rectReplay = null;
   let rectPosterToggle = null;
   let rectSoundBtn = null;
   let rectFullscreenBtn = null;
+  let lastPairId = null;
 
   function getComboMult() {
     return 1 + streak * 0.25 + dodgeCount * 0.30;
   }
 
-  function makeTellBoxFromOffset(off) {
-    const sz = 76;
-    const cx = clamp(objBox.cx + off.ox * objBox.w, objBox.cx - objBox.w * 0.5 + sz * 0.5 + 8, objBox.cx + objBox.w * 0.5 - sz * 0.5 - 8);
-    const cy = clamp(objBox.cy + off.oy * objBox.h, objBox.cy - objBox.h * 0.5 + sz * 0.5 + 8, objBox.cy + objBox.h * 0.5 - sz * 0.5 - 8);
-    return { cx, cy, sz, label: off.label, id: off.id };
-  }
-
-  function computeSubRegionCoverage(tb) {
-    const x0 = tb.cx - tb.sz * 0.5;
-    const y0 = tb.cy - tb.sz * 0.5;
-    const c0 = clamp(Math.floor((x0 / WALL_W) * GRID_COLS), 0, GRID_COLS - 1);
-    const c1 = clamp(Math.floor(((x0 + tb.sz) / WALL_W) * GRID_COLS), 0, GRID_COLS - 1);
-    const r0 = clamp(Math.floor((y0 / WALL_H) * GRID_ROWS), 0, GRID_ROWS - 1);
-    const r1 = clamp(Math.floor(((y0 + tb.sz) / WALL_H) * GRID_ROWS), 0, GRID_ROWS - 1);
-    let total = 0;
-    let cleared = 0;
-    for (let r = r0; r <= r1; r++) {
-      for (let c = c0; c <= c1; c++) {
-        total++;
-        if (grid[r * GRID_COLS + c]) cleared++;
-      }
-    }
-    return total > 0 ? cleared / total : 0;
-  }
-
-  function lockTellAt(tb) {
-    if (tellLocked) return;
-    tellLocked = true;
-    tellBox = tb;
-    tellGrid.fill(0);
-    tellScrapedCount = 0;
-    tellPct = 0;
-    paintDecisiveTell(underCtx, tellBox, curIsTrap, curFamily, curRelic);
-  }
-
-  function checkDynamicTellLock() {
-    if (tellLocked || !isDynamicLastTell) return;
-    const candidates = TELL_OFFSETS.slice(0, 4).map((off) => {
-      const tb = makeTellBoxFromOffset(off);
-      return { tb, cov: computeSubRegionCoverage(tb) };
-    });
-    const opened = candidates.filter((c) => c.cov >= 0.34).length;
-    if (opened >= 3 || objPct >= 0.42) {
-      candidates.sort((a, b) => a.cov - b.cov);
-      lockTellAt(candidates[0].tb);
-      if (!lastPartWhispered) {
-        lastPartWhispered = true;
-        spawnPopText(
-          WALL_W * 0.5,
-          clamp(objBox.cy - objBox.h * 0.5 - 16, 42, WALL_H - 42),
-          `核心藏在${tellBox.label}！刮还是跳？`,
-          '#FDE047',
-          16.5,
-        );
-      }
-    }
+  function computeEarlyCallBonus(pct) {
+    if (pct <= 0.14) return 1.8;
+    if (pct <= 0.24) return 1.4;
+    return 1.0;
   }
 
   function setupStage(targetStage, forced = null) {
     stage = targetStage;
+    curStageToken += 1;
+    const myToken = curStageToken;
+
     phase = 'scraping';
     revealTimer = 0;
     skipTimer = 0;
     disasterTimer = 0;
-    shellSpotted = false;
-    peekNotified = false;
-    lastPartWhispered = false;
+    warnAlerted = false;
+    curEagleBonus = 1.0;
+    trapTriggerReason = 'over_scrape';
     autoSwoop = null;
     isDragging = false;
     knife.active = false;
@@ -1419,27 +877,23 @@ export function createWallScraperCore({ isFeed = false } = {}) {
     grid.fill(0);
     scrapedCount = 0;
     scrapePct = 0;
-    objGrid.fill(0);
-    objScrapedCount = 0;
-    objPct = 0;
-    tellGrid.fill(0);
-    tellScrapedCount = 0;
-    tellPct = 0;
     hazardParticles.length = 0;
 
     curTheme = WALL_THEMES[(stage - 1) % WALL_THEMES.length];
-    curMasonry = MASONRY_STYLES[(stage - 1 + Math.floor(Math.random() * 2)) % MASONRY_STYLES.length];
+    curInspectLimit = getInspectLimit(stage);
 
     // Monotonically rising Trap probability EVERY stage!
     const trapProb = getTrapProbability(stage);
     curIsTrap = forced && typeof forced.isTrap === 'boolean' ? forced.isTrap : Math.random() < trapProb;
 
-    // Pick diverse deceptive color family (NOT always red!)
-    if (forced && forced.familyId) {
-      curFamily = COLOR_FAMILIES.find((f) => f.id === forced.familyId) || COLOR_FAMILIES[0];
+    // Pick Twin Pair avoiding immediate back-to-back repeats
+    if (forced && forced.pairId) {
+      curPair = TWIN_PAIRS.find((p) => p.id === forced.pairId) || TWIN_PAIRS[0];
     } else {
-      curFamily = COLOR_FAMILIES[Math.floor(Math.random() * COLOR_FAMILIES.length)];
+      const pool = TWIN_PAIRS.filter((p) => p.id !== lastPairId);
+      curPair = pool[Math.floor(Math.random() * pool.length)];
     }
+    lastPairId = curPair.id;
 
     if (curIsTrap) {
       curRelic = RELIC_TIERS[0];
@@ -1454,45 +908,24 @@ export function createWallScraperCore({ isFeed = false } = {}) {
       curStageReward = Math.max(100, Math.round(base * curRelic.mult * getComboMult() * jitter));
     }
 
-    // Pick ANY of the 9 wall zones (center, upper, lower, sides, corners) + organic jitter!
-    if (forced && typeof forced.zoneIdx === 'number') {
-      curZone = WALL_ZONES[forced.zoneIdx % WALL_ZONES.length];
-    } else if (stage === 1) {
-      curZone = WALL_ZONES[0]; // Stage 1 right in the center so Feed players hit the giant object immediately!
-    } else {
-      curZone = WALL_ZONES[Math.floor(Math.random() * WALL_ZONES.length)];
-    }
+    // Subtle zoom/pan/flip variation so partial scraping never stays memorized at identical pixel coords!
+    const zoom = forced && forced.noJitter ? 1.02 : 1.04 + Math.random() * 0.10;
+    const maxPanX = (WALL_W * (zoom - 1)) * 0.45;
+    const maxPanY = (WALL_H * (zoom - 1)) * 0.45;
+    curArtTransform = {
+      flipX: forced && forced.noJitter ? false : Math.random() < 0.5,
+      zoom,
+      panX: forced && forced.noJitter ? 0 : (Math.random() * 2 - 1) * maxPanX,
+      panY: forced && forced.noJitter ? 0 : (Math.random() * 2 - 1) * maxPanY,
+    };
 
-    const jitterX = forced && forced.noJitter ? 0 : (Math.random() - 0.5) * 28;
-    const jitterY = forced && forced.noJitter ? 0 : (Math.random() - 0.5) * 32;
-    const ow = curFamily.w;
-    const oh = curFamily.h;
-    const cx = clamp(curZone.cx + jitterX, ow * 0.5 + 18, WALL_W - ow * 0.5 - 18);
-    const cy = clamp(curZone.cy + jitterY, oh * 0.5 + 24, WALL_H - oh * 0.5 - 22);
-    const rot = forced && forced.noJitter ? 0 : (Math.random() - 0.5) * 0.16;
-    objBox = { cx, cy, w: ow, h: oh, rot };
-
-    // Decide whether the decisive Tell locks into the LAST scraped section of the big object (50% on Stage 2+)
-    if (forced && typeof forced.dynamicLastTell === 'boolean') {
-      isDynamicLastTell = forced.dynamicLastTell;
-    } else {
-      isDynamicLastTell = stage >= 2 && Math.random() < 0.52;
-    }
-
-    // Paint clean varied masonry + BIG deceptive outer shell!
-    paintMasonryBackdrop(underCtx, WALL_W, WALL_H, curMasonry, stage);
-    paintDeceptiveOuterShell(underCtx, objBox, curFamily);
-
-    tellLocked = false;
-    if (!isDynamicLastTell) {
-      const offIdx =
-        forced && typeof forced.tellIdx === 'number'
-          ? forced.tellIdx % TELL_OFFSETS.length
-          : stage === 1
-            ? 4 // center tell on warm-up stage 1
-            : Math.floor(Math.random() * TELL_OFFSETS.length);
-      lockTellAt(makeTellBoxFromOffset(TELL_OFFSETS[offIdx]));
-    }
+    // Paint fallback dark recess first, then draw the full-bleed crisp twin illustration as soon as ready!
+    paintFallbackRecess(underCtx, WALL_W, WALL_H, curPair.accent);
+    const artUrl = curIsTrap ? curPair.trap.img : curPair.reward.img;
+    loadArtwork(artUrl, (img) => {
+      if (myToken !== curStageToken) return;
+      paintFullWallArtwork(underCtx, WALL_W, WALL_H, img, curArtTransform);
+    });
 
     // Paint aged plaster topcoat + 3D torn edge mask
     paintPlasterLayer(plasterCtx, WALL_W, WALL_H, curTheme, stage);
@@ -1511,6 +944,7 @@ export function createWallScraperCore({ isFeed = false } = {}) {
     isNewRecord = false;
     endedByTrap = false;
     purePosterMode = false;
+    lastPairId = null;
     curls.length = 0;
     dust.length = 0;
     confetti.length = 0;
@@ -1518,6 +952,7 @@ export function createWallScraperCore({ isFeed = false } = {}) {
     popTexts.length = 0;
     juice.clear();
     setupStage(1);
+    preloadAllArtworks();
   }
 
   // ---------- Particles & Popups ----------
@@ -1580,16 +1015,13 @@ export function createWallScraperCore({ isFeed = false } = {}) {
   }
 
   function spawnPopText(wx, wy, text, color = '#FDE047', size = 20) {
-    // Keep at most 1 active status banner so two popups never collide vertically
     for (let i = popTexts.length - 1; i >= 0; i--) {
-      if (Math.abs(popTexts[i].y - wy) < 34) {
-        popTexts.splice(i, 1);
-      }
+      if (Math.abs(popTexts[i].y - wy) < 36) popTexts.splice(i, 1);
     }
     popTexts.push({
       x: wx,
       y: wy,
-      vy: -28,
+      vy: -26,
       text,
       color,
       size,
@@ -1598,42 +1030,13 @@ export function createWallScraperCore({ isFeed = false } = {}) {
     });
   }
 
-  // ---------- Coverage Trackers (Wall, Big Object, and Hidden Tell Core) ----------
-  function markBoxGrid(px, py, rad, bx, by, bw, bh, gn, arr, countRef) {
-    const x0 = bx - bw * 0.5;
-    const y0 = by - bh * 0.5;
-    if (px + rad < x0 || px - rad > x0 + bw || py + rad < y0 || py - rad > y0 + bh) return countRef;
-    const cellW = bw / gn;
-    const cellH = bh / gn;
-    const cMin = clamp(Math.floor((px - rad - x0) / cellW), 0, gn - 1);
-    const cMax = clamp(Math.floor((px + rad - x0) / cellW), 0, gn - 1);
-    const rMin = clamp(Math.floor((py - rad - y0) / cellH), 0, gn - 1);
-    const rMax = clamp(Math.floor((py + rad - y0) / cellH), 0, gn - 1);
-    const rSq = rad * rad;
-    let cnt = countRef;
-    for (let r = rMin; r <= rMax; r++) {
-      for (let c = cMin; c <= cMax; c++) {
-        const idx = r * gn + c;
-        if (arr[idx]) continue;
-        const gx = x0 + (c + 0.5) * cellW;
-        const gy = y0 + (r + 0.5) * cellH;
-        const dx = gx - px;
-        const dy = gy - py;
-        if (dx * dx + dy * dy <= rSq) {
-          arr[idx] = 1;
-          cnt++;
-        }
-      }
-    }
-    return cnt;
-  }
-
-  function carvePlasterSegment(x0, y0, x1, y1, radius = 24) {
+  // ---------- Surgical Plaster Carving & Safe Inspection Budget ----------
+  function carvePlasterSegment(x0, y0, x1, y1, radius = 21) {
     if (phase !== 'scraping') return;
     const dx = x1 - x0;
     const dy = y1 - y0;
     const dist = Math.hypot(dx, dy);
-    const steps = Math.max(1, Math.ceil(dist / 7));
+    const steps = Math.max(1, Math.ceil(dist / 6));
 
     plasterCtx.save();
     plasterCtx.globalCompositeOperation = 'destination-out';
@@ -1653,7 +1056,7 @@ export function createWallScraperCore({ isFeed = false } = {}) {
       plasterCtx.fill();
 
       plasterEdgeCtx.beginPath();
-      plasterEdgeCtx.arc(px, py, radius + 3.5, 0, Math.PI * 2);
+      plasterEdgeCtx.arc(px, py, radius + 3.2, 0, Math.PI * 2);
       plasterEdgeCtx.fill();
 
       const cMin = clamp(Math.floor(((px - radius) / WALL_W) * GRID_COLS), 0, GRID_COLS - 1);
@@ -1676,91 +1079,33 @@ export function createWallScraperCore({ isFeed = false } = {}) {
           }
         }
       }
-
-      objScrapedCount = markBoxGrid(
-        px,
-        py,
-        radius * 0.95,
-        objBox.cx,
-        objBox.cy,
-        objBox.w,
-        objBox.h,
-        OBJ_GRID_N,
-        objGrid,
-        objScrapedCount,
-      );
-
-      if (tellLocked) {
-        tellScrapedCount = markBoxGrid(
-          px,
-          py,
-          radius * 0.92,
-          tellBox.cx,
-          tellBox.cy,
-          tellBox.sz,
-          tellBox.sz,
-          TELL_GRID_N,
-          tellGrid,
-          tellScrapedCount,
-        );
-      }
     }
 
     plasterCtx.restore();
     plasterEdgeCtx.restore();
 
     scrapePct = scrapedCount / GRID_TOTAL;
-    objPct = objScrapedCount / OBJ_GRID_TOTAL;
-    tellPct = tellLocked ? tellScrapedCount / TELL_GRID_TOTAL : 0;
 
     if (newlyCleared > 0) {
       const nx = dist > 0.1 ? dx / dist : 0;
       const ny = dist > 0.1 ? dy / dist : -1;
-      spawnScrapeParticles(x1, y1, nx, ny, clamp(newlyCleared / 5, 0.7, 1.8));
+      spawnScrapeParticles(x1, y1, nx, ny, clamp(newlyCleared / 5, 0.7, 1.7));
       audio.playScrape(clamp(0.5 + newlyCleared * 0.08, 0.55, 1.0));
-      juice.addShake(Math.min(4.8, 1.3 + newlyCleared * 0.22));
+      juice.addShake(Math.min(4.5, 1.2 + newlyCleared * 0.20));
     }
 
-    // First hit on the large mysterious outer shell -> suspense cue (still ambiguous!)
-    if (!shellSpotted && objPct >= 0.12 && (!tellLocked || tellPct < 0.16)) {
-      shellSpotted = true;
-      spawnPopText(
-        WALL_W * 0.5,
-        clamp(objBox.cy - objBox.h * 0.5 - 12, 46, WALL_H - 46),
-        `挖出${curFamily.label}大件！真宝还是陷阱？`,
-        curFamily.accent,
-        16,
-      );
+    // Tension warning when approaching 75% of safe inspection budget
+    const budgetRatio = scrapePct / curInspectLimit;
+    if (!warnAlerted && budgetRatio >= 0.74 && budgetRatio < 1.0) {
+      warnAlerted = true;
+      audio.playWarnTick();
+      juice.addShake(5);
+      spawnPopText(WALL_W * 0.5, 72, '⚠ 快到警戒线！立即判断是奖还是雷！', '#FDA4AF', 16.5);
     }
 
-    // Lock in Dynamic Last-Section Tell once 3 corners of the big object are peeled!
-    checkDynamicTellLock();
-
-    // Peek-Before-Trigger Window (18% ~ 59% of decisive Tell uncovered!)
-    if (tellLocked && !peekNotified && tellPct >= 0.18 && tellPct < 0.60) {
-      peekNotified = true;
-      audio.playPeekPulse();
-      juice.addShake(5.5);
-      spawnPopText(
-        WALL_W * 0.5,
-        clamp(tellBox.cy - 56, 48, WALL_H - 48),
-        '⚠ 核心露出一角！看清真假再决定！',
-        '#FDE047',
-        16.5,
-      );
-    }
-
-    // Verdict triggers once ≥ 60% of the decisive Tell OR ≥ 66% of the entire big object OR ≥ 86% of wall is scraped!
-    if ((tellLocked && tellPct >= 0.60) || objPct >= 0.66 || scrapePct >= 0.86) {
-      if (!tellLocked) {
-        const candidates = TELL_OFFSETS.slice(0, 4).map((off) => {
-          const tb = makeTellBoxFromOffset(off);
-          return { tb, cov: computeSubRegionCoverage(tb) };
-        });
-        candidates.sort((a, b) => a.cov - b.cov);
-        lockTellAt(candidates[0].tb);
-      }
-      resolveUncoveredTruth();
+    // Crossing the inspection limit automatically commits to opening the wall!
+    if (scrapePct >= curInspectLimit) {
+      commitOpenWall(false);
     }
   }
 
@@ -1769,7 +1114,6 @@ export function createWallScraperCore({ isFeed = false } = {}) {
     plasterEdgeCtx.clearRect(0, 0, WALL_W, WALL_H);
     grid.fill(1);
     scrapedCount = GRID_TOTAL;
-    scrapePct = 1;
     autoSwoop = null;
     isDragging = false;
     knife.active = false;
@@ -1795,20 +1139,35 @@ export function createWallScraperCore({ isFeed = false } = {}) {
     saveRecord(record);
   }
 
-  function resolveUncoveredTruth() {
+  // Player taps "是奖 · 全刮开！" (isEarlyCall = true) OR scrapes past inspection limit (isEarlyCall = false)
+  function commitOpenWall(isEarlyCall) {
+    if (phase !== 'scraping') return;
+    const pctAtCall = scrapePct;
     shatterAllPlaster();
+    scrapePct = 1;
+
     if (curIsTrap) {
       phase = 'disaster_anim';
       disasterTimer = 0;
       endedByTrap = true;
-      audio.playDisaster(curFamily.trap.id);
+      trapTriggerReason = isEarlyCall ? 'wrong_call' : 'over_scrape';
+      audio.playDisaster(curPair.trap.id);
       juice.addShake(16);
       commitRecord();
-      spawnPopText(WALL_W * 0.5, 48, `${curFamily.trap.badge}！`, curFamily.trap.vfxColor, 22);
+      spawnPopText(
+        WALL_W * 0.5,
+        52,
+        isEarlyCall ? '看走眼了！竟然是雷！' : '刮超警戒线！触发暗雷！',
+        curPair.trap.vfxColor,
+        20,
+      );
     } else {
       phase = 'revealed_reward';
       revealTimer = 0;
-      totalValue += curStageReward;
+      curEagleBonus = isEarlyCall ? computeEarlyCallBonus(pctAtCall) : 1.0;
+      const finalGain = Math.round(curStageReward * curEagleBonus);
+      curStageReward = finalGain;
+      totalValue += finalGain;
       clearedCount += 1;
       streak += 1;
       if (
@@ -1819,32 +1178,26 @@ export function createWallScraperCore({ isFeed = false } = {}) {
       }
       commitRecord();
       audio.playReveal(curRelic.id);
-      const isBig = curRelic.id === 'SR' || curRelic.id === 'SSR' || curRelic.id === 'UR';
+      const isBig = curRelic.id === 'SR' || curRelic.id === 'SSR' || curRelic.id === 'UR' || curEagleBonus > 1;
       juice.addShake(isBig ? 12 : 6);
-      if (isBig || stage === 1) spawnConfetti(curRelic.id === 'UR' ? 76 : 46);
+      if (isBig || stage === 1) spawnConfetti(curRelic.id === 'UR' ? 76 : 48);
       spawnPopText(
         WALL_W * 0.5,
-        Math.max(138, Math.min(WALL_H - 96, objBox.cy + 46)),
-        `+${formatMoney(curStageReward)}`,
+        WALL_H * 0.54,
+        curEagleBonus > 1 ? `慧眼 ×${curEagleBonus.toFixed(1)}！+${formatMoney(finalGain)}` : `+${formatMoney(finalGain)}`,
         curRelic.color,
-        isBig ? 26 : 22,
+        isBig ? 24 : 21,
       );
     }
   }
 
   function triggerSkipStage() {
     if (phase !== 'scraping') return;
-    if (!tellLocked) {
-      const candidates = TELL_OFFSETS.slice(0, 4).map((off) => {
-        const tb = makeTellBoxFromOffset(off);
-        return { tb, cov: computeSubRegionCoverage(tb) };
-      });
-      candidates.sort((a, b) => a.cov - b.cov);
-      lockTellAt(candidates[0].tb);
-    }
+    const pctAtSkip = scrapePct;
     skipWasTrap = curIsTrap;
-    skipWasBlind = scrapePct < 0.06 && objPct < 0.06;
+    skipWasBlind = pctAtSkip < 0.04;
     shatterAllPlaster();
+    scrapePct = 1;
     phase = 'skip_reveal';
     skipTimer = 0;
 
@@ -1874,8 +1227,8 @@ export function createWallScraperCore({ isFeed = false } = {}) {
     if (phase !== 'scraping') return;
     const tx = clamp(wx, 24, WALL_W - 24);
     const ty = clamp(wy, 24, WALL_H - 24);
-    const ang = -0.35 + (Math.random() - 0.5) * 0.5;
-    const halfLen = 46;
+    const ang = -0.35 + (Math.random() - 0.5) * 0.6;
+    const halfLen = 38;
     const sx = clamp(tx - Math.cos(ang) * halfLen, 16, WALL_W - 16);
     const sy = clamp(ty - Math.sin(ang) * halfLen, 16, WALL_H - 16);
     const ex = clamp(tx + Math.cos(ang) * halfLen, 16, WALL_W - 16);
@@ -1886,10 +1239,10 @@ export function createWallScraperCore({ isFeed = false } = {}) {
       ex,
       ey,
       t: 0,
-      dur: 0.15,
+      dur: 0.14,
       prevX: sx,
       prevY: sy,
-      radius: 24,
+      radius: 21,
     };
     knife.active = true;
     knife.x = sx;
@@ -1922,83 +1275,81 @@ export function createWallScraperCore({ isFeed = false } = {}) {
         phase,
         stage,
         trapProbPct: Math.round(getTrapProbability(stage) * 100),
+        inspectLimitPct: Math.round(curInspectLimit * 100),
+        scrapePct: Math.round(scrapePct * 100),
         totalValue,
         clearedCount,
         dodgeCount,
         streak,
         comboMult: +getComboMult().toFixed(2),
-        scrapePct: Math.round(scrapePct * 100),
-        objPct: Math.round(objPct * 100),
-        tellPct: Math.round(tellPct * 100),
+        eagleBonus: curEagleBonus,
         isTrap: curIsTrap,
-        family: curFamily.id,
-        zone: curZone.id,
-        tellLocked,
-        tellSpot: tellLocked ? tellBox.id : 'PENDING',
-        rarity: curIsTrap ? 'TRAP' : curRelic.id,
-        trapId: curIsTrap ? curFamily.trap.id : null,
+        pairId: curPair.id,
+        itemName: curIsTrap ? curPair.trap.name : curPair.reward.name,
         isFeed,
         purePosterMode,
         skipBtnCenter: rectSkipBtn
           ? { x: Math.round(rectSkipBtn.x + rectSkipBtn.w * 0.5), y: Math.round(rectSkipBtn.y + rectSkipBtn.h * 0.5) }
           : null,
+        claimBtnCenter: rectClaimBtn
+          ? { x: Math.round(rectClaimBtn.x + rectClaimBtn.w * 0.5), y: Math.round(rectClaimBtn.y + rectClaimBtn.h * 0.5) }
+          : null,
       }),
-      tapWall(nx = 0.5, ny = 0.5) {
-        launchTapSwoop(nx * WALL_W, ny * WALL_H);
+      // Async helper waiting for current stage artwork to finish loading onto underCanvas
+      waitArtReady() {
+        return new Promise((resolve) => {
+          const url = curIsTrap ? curPair.trap.img : curPair.reward.img;
+          loadArtwork(url, (img) => {
+            paintFullWallArtwork(underCtx, WALL_W, WALL_H, img, curArtTransform);
+            resolve(true);
+          });
+        });
       },
-      // Demo: peel ONLY the ambiguous outer shell (looks gleaming gold/emerald/blue — hard to guess!)
-      demoShellAmbiguous({ familyId = 'gold', isTrap = true, zoneIdx = 0, stageNum = 6, baseTotal = 4200000 } = {}) {
-        totalValue = baseTotal;
-        displayValue = baseTotal;
-        clearedCount = Math.max(clearedCount, stageNum - 1);
-        dodgeCount = Math.max(dodgeCount, 2);
-        streak = Math.max(streak, 2);
-        setupStage(stageNum, { familyId, isTrap, zoneIdx, dynamicLastTell: false, tellIdx: 3, noJitter: true });
-        // Peel upper-left & top of the large object (outer gold/emerald shell ONLY, avoiding BR Tell!)
-        carvePlasterSegment(objBox.cx - 75, objBox.cy - 68, objBox.cx + 64, objBox.cy - 54, 30);
-        carvePlasterSegment(objBox.cx - 82, objBox.cy - 20, objBox.cx - 48, objBox.cy + 58, 28);
-      },
-      // Demo: peel outer shell + peek ~30% of the decisive Tell (e.g. Emerald Toxic Tank or Gold Bomb or Violet Arc)
-      demoTellPeek({ familyId = 'emerald', isTrap = true, zoneIdx = 2, stageNum = 10, baseTotal = 58200000 } = {}) {
+      // Demo: partial organic scraping strokes revealing parts of the full-wall object!
+      demoPartialDeduction({ pairId = 'emerald', isTrap = true, stageNum = 8, baseTotal = 28500000, strokes = null } = {}) {
         totalValue = baseTotal;
         displayValue = baseTotal;
         clearedCount = Math.max(clearedCount, stageNum - 1);
         dodgeCount = Math.max(dodgeCount, 3);
-        streak = Math.max(streak, 4);
-        setupStage(stageNum, { familyId, isTrap, zoneIdx, dynamicLastTell: false, tellIdx: 1, noJitter: true });
-        // Peel left + bottom of big object + carefully graze TR Tell (~30%!)
-        carvePlasterSegment(objBox.cx - 72, objBox.cy - 55, objBox.cx - 52, objBox.cy + 65, 30);
-        carvePlasterSegment(objBox.cx - 40, objBox.cy + 56, objBox.cx + 66, objBox.cy + 52, 28);
-        carvePlasterSegment(tellBox.cx - 34, tellBox.cy + 10, tellBox.cx - 8, tellBox.cy - 10, 22);
+        streak = Math.max(streak, 3);
+        setupStage(stageNum, { pairId, isTrap, noJitter: true });
+        const lines = strokes || [
+          [110, 150, 225, 195, 22],
+          [145, 260, 245, 315, 22],
+        ];
+        for (const [x0, y0, x1, y1, r] of lines) {
+          carvePlasterSegment(x0, y0, x1, y1, r);
+        }
       },
-      demoRewardWin({ familyId = 'cobalt', tierId = 'SSR', zoneIdx = 1, stageNum = 12, baseTotal = 165000000 } = {}) {
+      demoClaimWin({ pairId = 'cobalt', tierId = 'SSR', stageNum = 10, baseTotal = 98000000 } = {}) {
         totalValue = baseTotal;
         displayValue = baseTotal;
         clearedCount = Math.max(clearedCount, stageNum - 1);
         dodgeCount = Math.max(dodgeCount, 4);
-        streak = Math.max(streak, 5);
-        setupStage(stageNum, { familyId, isTrap: false, tierId, zoneIdx, dynamicLastTell: false, tellIdx: 4, noJitter: true });
-        resolveUncoveredTruth();
+        streak = Math.max(streak, 4);
+        setupStage(stageNum, { pairId, isTrap: false, tierId, noJitter: true });
+        carvePlasterSegment(120, 170, 235, 215, 22);
+        commitOpenWall(true);
       },
-      demoSkipDodge({ familyId = 'violet', stageNum = 14, baseTotal = 860000000 } = {}) {
+      demoSkipDodge({ pairId = 'gold', stageNum = 12, baseTotal = 245000000 } = {}) {
         totalValue = baseTotal;
         displayValue = baseTotal;
         clearedCount = Math.max(clearedCount, stageNum - 1);
         dodgeCount = Math.max(dodgeCount, 5);
         streak = Math.max(streak, 5);
-        setupStage(stageNum, { familyId, isTrap: true, zoneIdx: 3, dynamicLastTell: false, tellIdx: 0, noJitter: true });
-        // Scrape lower-right outer shell (avoiding TL Tell) then skip cleanly!
-        carvePlasterSegment(objBox.cx + 22, objBox.cy + 18, objBox.cx + 70, objBox.cy + 68, 28);
+        setupStage(stageNum, { pairId, isTrap: true, noJitter: true });
+        carvePlasterSegment(115, 155, 230, 200, 22);
         triggerSkipStage();
       },
-      demoTrapGameOver({ familyId = 'bronze', stageNum = 16, baseTotal = 3420000000 } = {}) {
+      demoTrapBoom({ pairId = 'red', stageNum = 15, baseTotal = 1860000000 } = {}) {
         totalValue = baseTotal;
         displayValue = baseTotal;
         clearedCount = Math.max(clearedCount, 10);
         dodgeCount = Math.max(dodgeCount, 6);
         rarestRelicThisRun = RELIC_TIERS[4];
-        setupStage(stageNum, { familyId, isTrap: true, zoneIdx: 0, dynamicLastTell: false, tellIdx: 2, noJitter: true });
-        resolveUncoveredTruth();
+        setupStage(stageNum, { pairId, isTrap: true, noJitter: true });
+        carvePlasterSegment(120, 180, 240, 230, 22);
+        commitOpenWall(true);
       },
       togglePurePoster() {
         if (phase === 'summary') purePosterMode = !purePosterMode;
@@ -2018,6 +1369,7 @@ export function createWallScraperCore({ isFeed = false } = {}) {
     },
     activate() {
       hasInteracted = false;
+      preloadAllArtworks();
     },
     deactivate() {
       isDragging = false;
@@ -2060,7 +1412,6 @@ export function createWallScraperCore({ isFeed = false } = {}) {
         knife.y = ny;
         knife.press = 1.0 + Math.sin(p * Math.PI) * 0.10;
         carvePlasterSegment(autoSwoop.prevX, autoSwoop.prevY, nx, ny, autoSwoop.radius);
-        // carvePlasterSegment may complete the wall and null out autoSwoop!
         if (autoSwoop) {
           autoSwoop.prevX = nx;
           autoSwoop.prevY = ny;
@@ -2075,7 +1426,7 @@ export function createWallScraperCore({ isFeed = false } = {}) {
 
       if (phase === 'skip_reveal') {
         skipTimer += dt;
-        if (skipTimer >= 1.35) setupStage(stage + 1);
+        if (skipTimer >= 1.45) setupStage(stage + 1);
       }
 
       if (phase === 'disaster_anim') {
@@ -2085,18 +1436,18 @@ export function createWallScraperCore({ isFeed = false } = {}) {
             const ang = Math.random() * Math.PI * 2;
             const spd = 110 + Math.random() * 230;
             hazardParticles.push({
-              x: objBox.cx + (Math.random() - 0.5) * 36,
-              y: objBox.cy + (Math.random() - 0.5) * 36,
+              x: WALL_W * 0.5 + (Math.random() - 0.5) * 60,
+              y: WALL_H * 0.5 + (Math.random() - 0.5) * 60,
               vx: Math.cos(ang) * spd,
               vy: Math.sin(ang) * spd - 45,
               r: 4 + Math.random() * 7,
-              color: i % 2 === 0 ? curFamily.trap.vfxColor : '#FFFBEB',
+              color: i % 2 === 0 ? curPair.trap.vfxColor : '#FFFBEB',
               life: 0.48 + Math.random() * 0.36,
               maxLife: 0.84,
             });
           }
         }
-        if (disasterTimer >= 1.35) openSummaryCard(true);
+        if (disasterTimer >= 1.45) openSummaryCard(true);
       }
 
       for (let i = curls.length - 1; i >= 0; i--) {
@@ -2220,6 +1571,16 @@ export function createWallScraperCore({ isFeed = false } = {}) {
             triggerSkipStage();
             return;
           }
+          if (rectClaimBtn && hitRect(pt, rectClaimBtn)) {
+            if (scrapePct < 0.03) {
+              // Helpful starter scrape if player hasn't scratched a single pixel yet!
+              hasInteracted = true;
+              launchTapSwoop(WALL_W * 0.5, WALL_H * 0.48);
+            } else {
+              commitOpenWall(true);
+            }
+            return;
+          }
           if (isPointInWall(pt)) {
             hasInteracted = true;
             isDragging = true;
@@ -2254,7 +1615,7 @@ export function createWallScraperCore({ isFeed = false } = {}) {
             knife.x = wp.x;
             knife.y = wp.y;
             knife.active = true;
-            carvePlasterSegment(lastWallPt.x, lastWallPt.y, wp.x, wp.y, 24);
+            carvePlasterSegment(lastWallPt.x, lastWallPt.y, wp.x, wp.y, 21);
             lastWallPt = wp;
           }
         }
@@ -2291,7 +1652,7 @@ export function createWallScraperCore({ isFeed = false } = {}) {
 
       const hudY = safeTop + 2;
       const hudH = 92;
-      const dockH = 88;
+      const dockH = 90;
       const wallTopLimit = hudY + hudH + 14;
       const wallBotLimit = safeBot - dockH - 14;
       const availH = Math.max(200, wallBotLimit - wallTopLimit);
@@ -2312,6 +1673,7 @@ export function createWallScraperCore({ isFeed = false } = {}) {
       ctx.save();
       juice.applyShake(ctx, w, h);
 
+      const budgetRatio = clamp(scrapePct / curInspectLimit, 0, 1);
       const framePad = 8;
       roundRectPath(ctx, wallX - framePad, wallY - framePad, wallW + framePad * 2, wallH + framePad * 2, 18);
       ctx.fillStyle = '#2B2018';
@@ -2320,16 +1682,16 @@ export function createWallScraperCore({ isFeed = false } = {}) {
         phase === 'revealed_reward'
           ? '#FDE047'
           : phase === 'disaster_anim'
-            ? curFamily.trap.vfxColor
+            ? curPair.trap.vfxColor
             : phase === 'skip_reveal'
               ? skipWasTrap
                 ? '#34D399'
                 : '#F59E0B'
-              : peekNotified
-                ? '#FACC15'
+              : budgetRatio >= 0.74
+                ? '#FB7185'
                 : 'rgba(212, 175, 55, 0.44)';
       ctx.strokeStyle = frameStroke;
-      ctx.lineWidth = phase === 'scraping' && !peekNotified ? 2 : 2.6;
+      ctx.lineWidth = phase === 'scraping' && budgetRatio < 0.74 ? 2 : 2.6;
       ctx.stroke();
 
       // Clipped logical wall interior
@@ -2339,135 +1701,80 @@ export function createWallScraperCore({ isFeed = false } = {}) {
       ctx.translate(wallX, wallY);
       ctx.scale(scale, scale);
 
-      // Layer 0: Varied masonry + LARGE deceptive outer object + (once locked) asymmetric decisive Tell
+      // Layer 0: FULL-WALL high-craft twin illustration (100% real visual clues everywhere!)
       ctx.drawImage(underCanvas, 0, 0);
 
-      // Layer 1 & 2: Plaster topcoat + 3D torn edge shadow
+      // Layer 1 & 2: Plaster topcoat + 3D torn edge shadow while scraping
       if (phase === 'scraping') {
         ctx.drawImage(plasterEdgeCanvas, 2, 3);
         ctx.drawImage(plasterCanvas, 0, 0);
 
-        // Neutral pulsing focus ring ONLY when player actually starts uncovering the decisive Tell
-        if (tellLocked && tellPct >= 0.18 && tellPct < 0.60) {
-          const pulse = 0.55 + Math.sin(totalTime * 11) * 0.4;
-          ctx.save();
-          ctx.strokeStyle = `rgba(253, 224, 71, ${pulse})`;
-          ctx.lineWidth = 2.8;
-          ctx.setLineDash([6, 4]);
-          roundRectPath(
-            ctx,
-            tellBox.cx - tellBox.sz * 0.5 - 3,
-            tellBox.cy - tellBox.sz * 0.5 - 3,
-            tellBox.sz + 6,
-            tellBox.sz + 6,
-            15,
-          );
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.restore();
-        }
-
-        // Idle animated scraper hint on untouched Stage 1
+        // Idle animated putty-knife tutorial on untouched Stage 1
         if (!hasInteracted && stage === 1 && scrapePct < 0.02) {
           const cycle = (totalTime * 0.92) % 1;
           const ease = cycle < 0.72 ? cycle / 0.72 : 1;
           const gx = 112 + ease * 136;
-          const gy = 266 - ease * 88;
+          const gy = 264 - ease * 84;
           ctx.save();
-          ctx.strokeStyle = 'rgba(217, 119, 6, 0.72)';
+          ctx.strokeStyle = 'rgba(217, 119, 6, 0.76)';
           ctx.lineWidth = 4;
           ctx.setLineDash([8, 7]);
           ctx.beginPath();
-          ctx.moveTo(112, 266);
+          ctx.moveTo(112, 264);
           ctx.lineTo(gx, gy);
           ctx.stroke();
           ctx.setLineDash([]);
-          drawPuttyKnife(ctx, gx, gy, Math.atan2(-88, 136) + Math.PI * 0.5, 0.92);
+          drawPuttyKnife(ctx, gx, gy, Math.atan2(-84, 136) + Math.PI * 0.5, 0.92);
           ctx.restore();
         }
       } else {
-        // Post-shatter full-truth illumination over the ACTUAL unearthed large object right where it sat!
-        ctx.save();
-        ctx.translate(objBox.cx, objBox.cy);
-        ctx.rotate(totalTime * (curIsTrap ? -0.45 : 0.30));
-        ctx.fillStyle = curIsTrap ? `${curFamily.trap.vfxColor}22` : 'rgba(253, 224, 71, 0.16)';
-        for (let i = 0; i < 10; i++) {
-          ctx.rotate((Math.PI * 2) / 10);
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.lineTo(-14, -220);
-          ctx.lineTo(14, -220);
-          ctx.closePath();
-          ctx.fill();
-        }
-        ctx.restore();
-
-        // Highlight the decisive Tell ring so the player immediately sees the truth spot!
-        if (tellLocked) {
-          ctx.save();
-          ctx.strokeStyle = curIsTrap ? curFamily.trap.vfxColor : '#FDE047';
-          ctx.lineWidth = 2.8;
-          ctx.setLineDash([6, 4]);
-          roundRectPath(
-            ctx,
-            tellBox.cx - tellBox.sz * 0.5 - 3,
-            tellBox.cy - tellBox.sz * 0.5 - 3,
-            tellBox.sz + 6,
-            tellBox.sz + 6,
-            15,
-          );
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.restore();
-        }
-
-        // Top & Bottom crisp truth pills inside wall (never overlapping the center stamp!)
+        // Post-shatter full-artwork showcase pills (let the gorgeous full-bleed art shine cleanly!)
         if (phase === 'revealed_reward') {
-          roundRectPath(ctx, 26, 14, WALL_W - 52, 34, 17);
-          ctx.fillStyle = 'rgba(12, 10, 8, 0.92)';
+          roundRectPath(ctx, 20, 14, WALL_W - 40, 34, 17);
+          ctx.fillStyle = 'rgba(12, 10, 8, 0.88)';
           ctx.fill();
           ctx.strokeStyle = '#FDE047';
           ctx.lineWidth = 1.8;
           ctx.stroke();
+          const bonusTxt = curEagleBonus > 1 ? ` · 慧眼×${curEagleBonus.toFixed(1)}` : '';
           fillFittedText(
             ctx,
-            `${curRelic.rarity} 真宝（${curRelic.probText}）· 身价 +${formatMoney(curStageReward)}`,
+            `${curRelic.rarity} 真宝${bonusTxt} · +${formatMoney(curStageReward)}`,
             WALL_W * 0.5,
             31,
-            WALL_W - 72,
+            WALL_W - 60,
             13.5,
             { weight: 900, color: '#FDE047' },
           );
 
-          roundRectPath(ctx, 36, WALL_H - 48, WALL_W - 72, 34, 17);
-          ctx.fillStyle = 'rgba(12, 10, 8, 0.92)';
+          roundRectPath(ctx, 32, WALL_H - 48, WALL_W - 64, 34, 17);
+          ctx.fillStyle = 'rgba(12, 10, 8, 0.90)';
           ctx.fill();
           ctx.strokeStyle = curRelic.color;
           ctx.lineWidth = 1.6;
           ctx.stroke();
           fillFittedText(
             ctx,
-            `${curFamily.reward.name} · 藏在${curZone.label}`,
+            `${curPair.reward.name}（${curPair.label}真宝）`,
             WALL_W * 0.5,
             WALL_H - 31,
-            WALL_W - 92,
+            WALL_W - 84,
             13.5,
             { weight: 900, color: curRelic.color },
           );
         } else {
-          // Bottom identity tag during Skip-Reveal or Trap Disaster
-          roundRectPath(ctx, 32, WALL_H - 48, WALL_W - 64, 34, 17);
-          ctx.fillStyle = 'rgba(12, 10, 8, 0.92)';
+          roundRectPath(ctx, 26, WALL_H - 48, WALL_W - 52, 34, 17);
+          ctx.fillStyle = 'rgba(12, 10, 8, 0.90)';
           ctx.fill();
-          ctx.strokeStyle = curIsTrap ? curFamily.trap.vfxColor : curRelic.color;
+          ctx.strokeStyle = curIsTrap ? curPair.trap.vfxColor : curRelic.color;
           ctx.lineWidth = 1.8;
           ctx.stroke();
           const tagTxt = curIsTrap
-            ? `${curFamily.trap.badge} · ${curFamily.trap.name}（${curFamily.label}）`
-            : `${curRelic.rarity} · ${curFamily.reward.name}（${curFamily.label}）`;
-          fillFittedText(ctx, tagTxt, WALL_W * 0.5, WALL_H - 31, WALL_W - 84, 13.5, {
+            ? `${curPair.trap.badge} · ${curPair.trap.name}`
+            : `${curRelic.rarity} 真宝 · ${curPair.reward.name}`;
+          fillFittedText(ctx, tagTxt, WALL_W * 0.5, WALL_H - 31, WALL_W - 72, 13.5, {
             weight: 900,
-            color: curIsTrap ? curFamily.trap.vfxColor : curRelic.color,
+            color: curIsTrap ? curPair.trap.vfxColor : curRelic.color,
           });
         }
       }
@@ -2484,7 +1791,7 @@ export function createWallScraperCore({ isFeed = false } = {}) {
         ctx.restore();
       }
 
-      // Dust & plaster chips
+      // Dust & curling plaster chips
       for (let i = 0; i < dust.length; i++) {
         const d = dust[i];
         ctx.save();
@@ -2515,85 +1822,85 @@ export function createWallScraperCore({ isFeed = false } = {}) {
         drawPuttyKnife(ctx, knife.x, knife.y, knife.angle, knife.press);
       }
 
-      // Dramatic Skip-Reveal Stamp
+      // Dramatic Skip-Reveal Stamp (placed cleanly at upper-middle so the revealed artwork stays recognizable!)
       if (phase === 'skip_reveal') {
         const stampScale = clamp(skipTimer * 6.5, 0.45, 1);
         ctx.save();
-        ctx.translate(WALL_W * 0.5, WALL_H * 0.44);
-        ctx.rotate(skipWasTrap ? -0.09 : 0.08);
+        ctx.translate(WALL_W * 0.5, WALL_H * 0.24);
+        ctx.rotate(skipWasTrap ? -0.06 : 0.05);
         ctx.scale(stampScale, stampScale);
-        roundRectPath(ctx, -148, -40, 296, 80, 14);
-        ctx.fillStyle = skipWasTrap ? 'rgba(6, 95, 70, 0.96)' : 'rgba(180, 83, 9, 0.96)';
+        roundRectPath(ctx, -150, -36, 300, 72, 14);
+        ctx.fillStyle = skipWasTrap ? 'rgba(6, 95, 70, 0.94)' : 'rgba(180, 83, 9, 0.94)';
         ctx.fill();
         ctx.strokeStyle = skipWasTrap ? '#6EE7B7' : '#FEF08A';
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 2.8;
         ctx.stroke();
         if (skipWasTrap) {
           fillFittedText(
             ctx,
-            skipWasBlind ? '运气躲雷！差点踩坑！' : '神预判！极限躲雷！',
+            skipWasBlind ? '运气躲雷！差点踩坑！' : '神预判！局部识破暗雷！',
             0,
-            -11,
-            270,
-            24,
+            -9,
+            274,
+            21,
             { weight: 900, color: '#ECFDF5' },
           );
           fillFittedText(
             ctx,
             skipWasBlind
-              ? `躲过「${curFamily.trap.name}」 · 进入第 ${stage + 1} 关`
-              : `躲过「${curFamily.trap.name}」 · 连击倍率保住 +0.3×！`,
+              ? `躲过「${curPair.trap.name}」 · 进入第 ${stage + 1} 关`
+              : `躲过「${curPair.trap.name}」 · 连击倍率保住 +0.3×！`,
             0,
-            19,
-            270,
-            12.2,
+            17,
+            274,
+            12,
             { weight: 800, color: '#FDE047' },
           );
         } else {
           fillFittedText(
             ctx,
-            `血亏！错过 ${curRelic.rarity} 真宝！`,
+            `血亏！跳过 ${curRelic.rarity} 真宝！`,
             0,
-            -11,
-            270,
-            24,
+            -9,
+            274,
+            21,
             { weight: 900, color: '#FFFBEB' },
           );
           fillFittedText(
             ctx,
-            `擦肩「${curFamily.reward.name}」 +${formatMoney(curStageReward)} · 连击归零`,
+            `错失「${curPair.reward.name}」 +${formatMoney(curStageReward)} · 连击归零`,
             0,
-            19,
-            270,
-            12.2,
+            17,
+            274,
+            12,
             { weight: 800, color: '#FEF08A' },
           );
         }
         ctx.restore();
       }
 
-      // Dramatic Non-Red Color-Matched Trap Stamp
+      // Dramatic Non-Red Color-Matched Trap Stamp (upper-middle so player clearly sees the full snake/hornet/pipe/tnt!)
       if (phase === 'disaster_anim') {
         const stampScale = clamp(disasterTimer * 5.8, 0.45, 1);
         ctx.save();
-        ctx.translate(WALL_W * 0.5, WALL_H * 0.44);
-        ctx.rotate(-0.12);
+        ctx.translate(WALL_W * 0.5, WALL_H * 0.24);
+        ctx.rotate(-0.08);
         ctx.scale(stampScale, stampScale);
-        roundRectPath(ctx, -150, -38, 300, 76, 12);
-        ctx.fillStyle = 'rgba(20, 14, 18, 0.95)';
+        roundRectPath(ctx, -152, -36, 304, 72, 12);
+        ctx.fillStyle = 'rgba(18, 13, 16, 0.94)';
         ctx.fill();
-        ctx.strokeStyle = curFamily.trap.vfxColor;
-        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = curPair.trap.vfxColor;
+        ctx.lineWidth = 3;
         ctx.stroke();
-        fillFittedText(ctx, curFamily.trap.stamp, 0, -9, 276, 20.5, {
+        fillFittedText(ctx, curPair.trap.stamp, 0, -9, 280, 19.5, {
           weight: 900,
-          color: curFamily.trap.vfxColor,
+          color: curPair.trap.vfxColor,
         });
-        fillFittedText(ctx, curFamily.trap.sub, 0, 19, 274, 11.8, { weight: 800, color: '#FFFBEB' });
+        fillFittedText(ctx, curPair.trap.sub, 0, 17, 276, 11.5, { weight: 800, color: '#FFFBEB' });
         ctx.restore();
       }
 
-      // Floating popups (fitted so zero edge clipping ever happens!)
+      // Fitted floating popups
       for (let i = 0; i < popTexts.length; i++) {
         const p = popTexts[i];
         ctx.save();
@@ -2609,69 +1916,113 @@ export function createWallScraperCore({ isFeed = false } = {}) {
 
       ctx.restore(); // end wall clip
 
-      // Subtle scrape progress bar along inner top of wall
+      // Live Safe Inspection Budget Bar + Numeric Pill along top inner edge while scraping!
       if (phase === 'scraping') {
         const barW = wallW - 24;
         const barX = wallX + 12;
         const barY = wallY + 8;
-        roundRectPath(ctx, barX, barY, barW, 5, 2.5);
-        ctx.fillStyle = 'rgba(15, 12, 10, 0.42)';
+        roundRectPath(ctx, barX, barY, barW, 6, 3);
+        ctx.fillStyle = 'rgba(15, 12, 10, 0.50)';
         ctx.fill();
-        const fillRatio = clamp(Math.max(objPct / 0.66, scrapePct / 0.86), 0, 1);
-        if (fillRatio > 0.01) {
-          roundRectPath(ctx, barX, barY, Math.max(8, barW * fillRatio), 5, 2.5);
-          ctx.fillStyle = peekNotified ? '#FB7185' : curFamily.accent;
+        if (budgetRatio > 0.01) {
+          roundRectPath(ctx, barX, barY, Math.max(8, barW * budgetRatio), 6, 3);
+          ctx.fillStyle = budgetRatio >= 0.74 ? '#FB7185' : '#F59E0B';
           ctx.fill();
         }
+
+        // Compact live readout pill in top-right of wall ("探测 14% / 36%")
+        const pctNow = Math.round(scrapePct * 100);
+        const pctLim = Math.round(curInspectLimit * 100);
+        const pillW = 104;
+        const pillH = 22;
+        const pillX = wallX + wallW - pillW - 10;
+        const pillY = wallY + 19;
+        roundRectPath(ctx, pillX, pillY, pillW, pillH, 11);
+        ctx.fillStyle = budgetRatio >= 0.74 ? 'rgba(136, 19, 55, 0.88)' : 'rgba(18, 14, 12, 0.80)';
+        ctx.fill();
+        ctx.strokeStyle = budgetRatio >= 0.74 ? '#FDA4AF' : 'rgba(253, 224, 71, 0.45)';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+        fillFittedText(
+          ctx,
+          `探测 ${pctNow}% / ${pctLim}%`,
+          pillX + pillW * 0.5,
+          pillY + pillH * 0.5 + 0.5,
+          pillW - 10,
+          11,
+          { weight: 800, color: budgetRatio >= 0.74 ? '#FFF1F2' : '#FEF3C7' },
+        );
       }
 
       ctx.restore(); // end shake
 
-      // 3. Bottom Action Dock
+      // 3. Bottom Decision Dock
       rectSkipBtn = null;
+      rectClaimBtn = null;
       rectNextBtn = null;
       rectCashOutBtn = null;
 
       if (phase === 'scraping') {
-        const tipY = safeBot - 68;
+        const tipY = safeBot - 72;
+        const pctLim = Math.round(curInspectLimit * 100);
         let tipText;
-        let tipColor = 'rgba(253, 230, 138, 0.88)';
+        let tipColor = 'rgba(253, 230, 138, 0.90)';
         if (stage === 1) {
-          tipText = '第 1 关热身必出奖 · 轻点或划动刮开大件暗物！';
+          tipText = '第 1 关必出奖 · 刮开局部猜出整体，认出真宝立刻全刮开！';
           tipColor = '#6EE7B7';
-        } else if (peekNotified) {
-          tipText = '⚠ 核心已露一角！莫被外色迷惑，看清真假再决定！';
+        } else if (budgetRatio >= 0.74) {
+          tipText = `⚠ 超过 ${pctLim}% 警戒线将自动开墙！现在决定：跳过还是领奖？`;
           tipColor = '#FDA4AF';
-        } else if (shellSpotted) {
-          tipText = `已挖出${curFamily.label}大件（外壳真假同色）· 挖核心还是跳关？`;
-          tipColor = curFamily.accent;
+        } else if (scrapePct >= 0.03) {
+          const bonus = computeEarlyCallBonus(scrapePct);
+          tipText =
+            bonus > 1
+              ? `现在认出真宝全刮开享 慧眼 ×${bonus.toFixed(1)} 加成 · 怀疑是雷快跳过！`
+              : `从局部纹理辨真假 · 越过 ${pctLim}% 自动开墙，随时可跳！`;
+          tipColor = bonus > 1 ? '#FDE047' : 'rgba(253, 230, 138, 0.90)';
         } else {
-          tipText = `大件藏在墙面任意位置 · 越往后雷率越高，随时可跳！`;
+          tipText = `刮任意位置看局部线索（上限 ${pctLim}%）· 同色也有真宝和暗雷！`;
         }
-        fillFittedText(ctx, tipText, contentCx, tipY, contentW - 4, 11.8, {
+        fillFittedText(ctx, tipText, contentCx, tipY, contentW - 4, 11.6, {
           weight: 800,
           color: tipColor,
         });
 
-        const btnH = 46;
+        const gap = 10;
+        const btnH = 48;
         const btnY = safeBot - btnH - 6;
-        rectSkipBtn = { x: contentX, y: btnY, w: contentW, h: btnH };
+        const skipW = Math.round((contentW - gap) * 0.44);
+        const claimW = contentW - gap - skipW;
 
-        const urgent = peekNotified || lastPartWhispered;
-        drawPillButton(
-          ctx,
-          rectSkipBtn,
-          stage === 1 ? '跳过热身 → 直接挑战第 2 关' : `跳过此关 → 直接进第 ${stage + 1} 关`,
-          {
-            bg: urgent ? '#B45309' : '#292524',
-            bgBottom: urgent ? '#7C2D12' : '#171412',
-            text: urgent ? '#FFFBEB' : '#FDE68A',
-            border: urgent ? 'rgba(254, 240, 138, 0.90)' : 'rgba(212, 175, 55, 0.52)',
-            fontSize: 15,
-            radius: 23,
-            shimmer: urgent ? totalTime : null,
-          },
-        );
+        rectSkipBtn = { x: contentX, y: btnY, w: skipW, h: btnH };
+        rectClaimBtn = { x: contentX + skipW + gap, y: btnY, w: claimW, h: btnH };
+
+        drawPillButton(ctx, rectSkipBtn, `是雷 · 跳过 →`, {
+          bg: budgetRatio >= 0.74 ? '#9F1239' : '#292524',
+          bgBottom: budgetRatio >= 0.74 ? '#4C0519' : '#171412',
+          text: budgetRatio >= 0.74 ? '#FFF1F2' : '#FDE68A',
+          border: budgetRatio >= 0.74 ? 'rgba(253, 164, 175, 0.85)' : 'rgba(212, 175, 55, 0.50)',
+          fontSize: 14.5,
+          radius: 24,
+        });
+
+        const canCall = scrapePct >= 0.03;
+        const claimBonus = computeEarlyCallBonus(scrapePct);
+        const claimLabel = !canCall
+          ? '点墙刮开局部寻线索'
+          : claimBonus > 1
+            ? `是奖 · 全刮开 (×${claimBonus.toFixed(1)})`
+            : '是奖 · 全刮开领奖！';
+
+        drawPillButton(ctx, rectClaimBtn, claimLabel, {
+          bg: canCall ? '#D97706' : '#44403C',
+          bgBottom: canCall ? '#9A3412' : '#292524',
+          text: canCall ? '#FFFBEB' : '#D6D3D1',
+          border: canCall ? 'rgba(254, 240, 138, 0.92)' : 'rgba(168, 162, 158, 0.40)',
+          fontSize: 14.5,
+          radius: 24,
+          shimmer: canCall ? totalTime : null,
+        });
       } else if (phase === 'revealed_reward') {
         const nextTrapPct = Math.round(getTrapProbability(stage + 1) * 100);
         const nextRewPct = 100 - nextTrapPct;
@@ -2771,7 +2122,7 @@ export function createWallScraperCore({ isFeed = false } = {}) {
             ? 'rgba(16, 185, 129, 0.18)'
             : trapPct >= 60
               ? 'rgba(244, 63, 94, 0.28)'
-              : trapPct >= 38
+              : trapPct >= 40
                 ? 'rgba(245, 158, 11, 0.24)'
                 : 'rgba(56, 189, 248, 0.18)',
         color:
@@ -2779,7 +2130,7 @@ export function createWallScraperCore({ isFeed = false } = {}) {
             ? '#6EE7B7'
             : trapPct >= 60
               ? '#FDA4AF'
-              : trapPct >= 38
+              : trapPct >= 40
                 ? '#FDE68A'
                 : '#BAE6FD',
         border:
@@ -2794,7 +2145,6 @@ export function createWallScraperCore({ isFeed = false } = {}) {
         maxWidth: 164,
       });
 
-      // Mute button
       const btnSz = 26;
       rectSoundBtn = { x: x + w - btnSz - 10, y: r1Y - btnSz * 0.5, w: btnSz, h: btnSz };
       roundRectPath(ctx, rectSoundBtn.x, rectSoundBtn.y, btnSz, btnSz, 13);
@@ -2882,7 +2232,7 @@ export function createWallScraperCore({ isFeed = false } = {}) {
       const cardY = safeTop + (availH - cardH) * 0.5;
       const cx = cardX + cardW * 0.5;
 
-      const accent = endedByTrap ? curFamily.trap.vfxColor : '#FDE047';
+      const accent = endedByTrap ? curPair.trap.vfxColor : '#FDE047';
 
       roundRectPath(ctx, cardX, cardY, cardW, cardH, 24);
       const cg = ctx.createLinearGradient(cardX, cardY, cardX, cardY + cardH);
@@ -2899,7 +2249,7 @@ export function createWallScraperCore({ isFeed = false } = {}) {
       roundRectPath(ctx, cx - 54, cardY + 3, 108, 3.5, 2);
       ctx.fill();
 
-      const statusText = endedByTrap ? `${curFamily.trap.badge} · 挑战止步` : '完胜套现 · 全身而退';
+      const statusText = endedByTrap ? `${curPair.trap.badge} · 挑战止步` : '完胜套现 · 慧眼满载';
       drawBadge(ctx, cx, cardY + 34, statusText, {
         bg: endedByTrap ? `${accent}2E` : 'rgba(217, 119, 6, 0.28)',
         color: endedByTrap ? accent : '#FEF08A',
@@ -2951,7 +2301,7 @@ export function createWallScraperCore({ isFeed = false } = {}) {
 
       const cols = [
         { label: '闯关深度', val: `第 ${stage} 关`, col: '#FEF3C7' },
-        { label: '神预判躲雷', val: `${dodgeCount} 次`, col: '#6EE7B7' },
+        { label: '识破躲雷', val: `${dodgeCount} 次`, col: '#6EE7B7' },
         {
           label: '终局雷率',
           val: `${Math.round(getTrapProbability(stage) * 100)}%`,
@@ -2977,7 +2327,7 @@ export function createWallScraperCore({ isFeed = false } = {}) {
 
       const hookY = statY + statH + 24;
       const rareLine = endedByTrap
-        ? `中招：${curFamily.trap.name}（${curFamily.label}）· 破墙 ${clearedCount} 堵`
+        ? `看走眼：${curPair.trap.name}（${curPair.label}）· 破墙 ${clearedCount} 堵`
         : rarestRelicThisRun
           ? `最高出货：${rarestRelicThisRun.rarity} 级真宝 · 破墙 ${clearedCount} 堵`
           : `成功破墙 ${clearedCount} 堵 · 历史纪录 ${formatMoney(record.bestValue)}`;
@@ -2987,8 +2337,8 @@ export function createWallScraperCore({ isFeed = false } = {}) {
       });
 
       const challengeLine = endedByTrap
-        ? `我闯到 ${Math.round(getTrapProbability(stage) * 100)}% 雷率第 ${stage} 关狂赚 ${heroVal}，谁敢破纪录？`
-        : `我盲刮 ${stage} 关稳收 ${heroVal}、神躲 ${dodgeCount} 雷，你敢赌到第几关？`;
+        ? `我凭局部猜真假闯到 ${Math.round(getTrapProbability(stage) * 100)}% 雷率狂赚 ${heroVal}！`
+        : `我盲刮 ${stage} 关稳收 ${heroVal}、局部识破 ${dodgeCount} 雷，你敢赌吗？`;
       fillFittedText(ctx, challengeLine, cx, hookY + 24, cardW - 28, 12.8, {
         weight: 800,
         color: '#FDE68A',
@@ -3030,11 +2380,11 @@ export function createWallScraperCore({ isFeed = false } = {}) {
         const sigY = cardY + cardH - 58;
         ctx.fillStyle = 'rgba(212, 175, 55, 0.28)';
         ctx.fillRect(cardX + 28, sigY - 18, cardW - 56, 1);
-        fillFittedText(ctx, '一铲暴富：盲刮拆雷', cx, sigY + 4, cardW - 40, 14.5, {
+        fillFittedText(ctx, '一铲暴富：盲刮猜真假', cx, sigY + 4, cardW - 40, 14.5, {
           weight: 900,
           color: '#FDE047',
         });
-        fillFittedText(ctx, '同色真假盲刮 · 雷率步步飙升 · 敢来破纪录吗？', cx, sigY + 24, cardW - 32, 11.2, {
+        fillFittedText(ctx, '刮局部猜整体 · 雷率步步飙升 · 敢来破纪录吗？', cx, sigY + 24, cardW - 32, 11.2, {
           weight: 700,
           color: '#A8A29E',
         });
