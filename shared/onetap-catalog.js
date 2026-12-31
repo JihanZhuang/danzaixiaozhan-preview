@@ -1,5 +1,15 @@
 export const ONETAP_CATALOG = [
   {
+    id: 'onetap-19-wall-scraper',
+    tag: 'NEW · Feed直接开刮',
+    title: '一铲暴富：刮墙灰',
+    short: '刮墙灰暴富',
+    icon: '🧱',
+    hashtag: '#一铲暴富 #刮墙灰 #铲墙皮ASMR #你能铲到第几层',
+    desc: '直接在 Feed 流开刮！真实 3 层老墙灰物理剥落与 ASMR 刮擦手感——每铲破一层按透明概率开出 N~UR 稀世墙中暗格（私房钱、民国大黄鱼、翡翠金砖库、失落龙脉金库），深铲赌翻倍还是见好就收？无限暴涨估值（万→亿→兆→京→e20+），高风险防爆水管/承重墙，一键生成战报海报！',
+    path: 'games/onetap-19-wall-scraper/index.html',
+  },
+  {
     id: 'onetap-18-snooker-one-shot',
     tag: 'NEW · 12球一杆清台',
     title: '一杆清台：神之斯诺克',
