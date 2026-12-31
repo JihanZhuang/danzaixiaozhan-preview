@@ -10,7 +10,7 @@ import {
 
 /**
  * 一杆清台：神之斯诺克 (One-Tap 12-Ball Miracle Snooker)
- * - Strictly 1 frame, 1 single tap: coupled harmonic oscillator sweeps BOTH angle & cue power.
+ * - Strictly 1 frame, 1 single tap: two independent smooth oscillators sweep angle & cue power at distinct speeds (6:5).
  * - Real 240Hz 2D rigid-body billiard physics with mathematically solved 12-ball (6 Red + 6 Colors = 33 pts) miracle rack.
  * - Full 33-point maximum clearance triggers ONLY when BOTH angle (-6.0°) AND power (79%) align simultaneously!
  */
@@ -32,8 +32,11 @@ const E_BALL = 0.95;
 
 const SWEET_DEG = -6.0;
 const SWEET_POWER = 0.79;
-const AIM_OMEGA = 2.15;
-const AIM_START_U = -1.35;
+const AIM_OMEGA = 1.92;
+const AIM_POW_RATIO = 6 / 5; // Independent 1.20x speed — silky glide, zero stalling or waiting for angle
+const AIM_SYNC_PERIOD_U = Math.PI * 5; // Exact dual golden convergence every 5 angle half-swings (~8.18s)
+const AIM_START_PRESETS = [-Math.PI * 2.35, -Math.PI * 3.35, -Math.PI * 4.35];
+const AIM_FEED_START_U = -1.55;
 const MAX_TARGETS = 12;
 const MAX_SCORE = 33;
 
@@ -138,13 +141,25 @@ function buildMiracleRack() {
   }));
 }
 
+const WAVE_K = 0.82;
+const WAVE_INV_ASIN = 1 / Math.asin(WAVE_K);
+const POW_MIN = 0.22;
+const POW_MAX = 0.95;
+const POW_MID = (POW_MIN + POW_MAX) * 0.5;
+const POW_AMP = (POW_MAX - POW_MIN) * 0.5;
+const POW_SWEET_NORM = (SWEET_POWER - POW_MID) / POW_AMP;
+const POW_SWEET_PHASE = Math.asin(Math.sin(POW_SWEET_NORM * Math.asin(WAVE_K)) / WAVE_K);
+
+function smoothWave(theta) {
+  return Math.asin(WAVE_K * Math.sin(theta)) * WAVE_INV_ASIN;
+}
+
 function evalOscillator(u) {
-  // Coupled 1-tap harmonic sweep:
-  // At u = 0 (mod 4π): deg = -6.0° AND power = 0.79 (EXACT GOLDEN DOUBLE-ALIGNMENT!)
-  // At u = π, 2π, 3π: deg = -6.0° while power drops to 53% / 27% / 53% (too soft!)
-  // On right swing u ≈ +1.1: power peaks near 88% (visibly ABOVE the 79% gold mark!)
-  const deg = SWEET_DEG + 21.0 * Math.sin(u);
-  const power = clamp(0.53 + 0.26 * Math.cos(0.5 * u) + 0.14 * Math.sin(u), 0.22, 0.95);
+  // Two completely independent smooth-cornered waves at distinct speeds (angle 1x, power 6/5 = 1.2x):
+  // - Smooth uniform glide across the entire track — zero stalling, zero waiting for angle, zero edge clamping!
+  // - Natural beat convergence: at u ≡ 0 (mod 5π), deg = -6.0° AND power = 79% align simultaneously!
+  const deg = SWEET_DEG + 21.0 * smoothWave(u);
+  const power = POW_MID + POW_AMP * smoothWave(AIM_POW_RATIO * u + POW_SWEET_PHASE);
   return { deg, power };
 }
 
@@ -873,7 +888,8 @@ export function createSnookerCore({
 
   // Game phase: 'aim' -> 'strike' -> 'rolling' -> 'result'
   let phase = 'aim';
-  let aimU = AIM_START_U;
+  let frameSeed = 0;
+  let aimU = isFeed ? AIM_FEED_START_U : AIM_START_PRESETS[0];
   let curDeg = SWEET_DEG;
   let curPower = SWEET_POWER;
 
@@ -924,7 +940,12 @@ export function createSnookerCore({
     cachedOutcome = null;
     phase = 'aim';
     aimFrozenTest = false;
-    aimU = AIM_START_U;
+    if (isFeed) {
+      aimU = AIM_FEED_START_U;
+    } else {
+      aimU = AIM_START_PRESETS[frameSeed % AIM_START_PRESETS.length];
+      frameSeed += 1;
+    }
     const init = evalOscillator(aimU);
     curDeg = init.deg;
     curPower = init.power;
@@ -1490,8 +1511,8 @@ export function createSnookerCore({
       curPower = osc.power;
 
       if (isFeed) {
-        const modU = ((aimU % (Math.PI * 4)) + Math.PI * 4) % (Math.PI * 4);
-        const nearZero = modU < 0.08 || modU > Math.PI * 4 - 0.08;
+        const modU = ((aimU % AIM_SYNC_PERIOD_U) + AIM_SYNC_PERIOD_U) % AIM_SYNC_PERIOD_U;
+        const nearZero = modU < 0.08 || modU > AIM_SYNC_PERIOD_U - 0.08;
         if (nearZero && aimU > -0.1) {
           feedDemoCycle += 1;
           if (feedDemoCycle % 2 === 1) {
