@@ -1,7 +1,17 @@
 export const ONETAP_CATALOG = [
   {
+    id: 'onetap-18-snooker-one-shot',
+    tag: 'NEW · 一杆六球清台',
+    title: '一杆清台：神之斯诺克',
+    short: '神之斯诺克',
+    icon: '🎱',
+    hashtag: '#一杆清台 #神之斯诺克 #只能点一次 #单杆一击清台',
+    desc: '经典克鲁斯堡绿绒斯诺克球桌 × 真实 240Hz 刚体碰撞物理！只有一局、只能点击一次——出杆角度与推杆力度双轨谐振摆动，唯有等双金标精准重合（-5.5° × 85% 力度）瞬间落指，即可一杆轰进全部 6 球斩获 21 分满分清台，附完整赛后战报结算！',
+    path: 'games/onetap-18-snooker-one-shot/index.html',
+  },
+  {
     id: 'onetap-17-cosmic-snowball',
-    tag: 'NEW · 滚爆可观测宇宙',
+    tag: 'HOT · 滚爆可观测宇宙',
     title: '一镐崩山：滚爆宇宙',
     short: '滚爆宇宙',
     icon: '🏔️',
