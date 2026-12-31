@@ -1,7 +1,17 @@
 export const ONETAP_CATALOG = [
   {
+    id: 'onetap-17-cosmic-snowball',
+    tag: 'NEW · 滚爆可观测宇宙',
+    title: '一镐崩山：滚爆宇宙',
+    short: '滚爆宇宙',
+    icon: '🏔️',
+    hashtag: '#一镐崩山滚爆宇宙 #雪球滚出宇宙 #你能滚到几亿光年 #极限小数点后五位',
+    desc: '一键挥动玄冰破峰镐直击雪山核心裂点，触发山崩滚出雪球！角度偏差只能无限趋近于 0°（精确至小数点后 5 位），越逼近 0.00001°，雪球滚出的直径越疯狂——从雪松木屋、摩天都市、珠峰、地球、太阳、银河系一路碾破 930 亿光年可观测宇宙边界！',
+    path: 'games/onetap-17-cosmic-snowball/index.html',
+  },
+  {
     id: 'onetap-16-heaven-gate',
-    tag: 'NEW · 电影级破苍穹',
+    tag: 'HOT · 电影级破苍穹',
     title: '一剑开天门：苍穹唯一一点',
     short: '一剑开天门',
     icon: '⚔️',

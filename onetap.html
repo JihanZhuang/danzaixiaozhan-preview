@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <link rel="icon" href="./favicon.ico">
-  <title>⚔️ 一剑开天门 & 极简单指试玩台</title>
+  <title>🏔️ 一镐崩山：滚爆宇宙 & 极简单指试玩台</title>
   <style>
     :root {
       --bg: #080c18;
@@ -192,8 +192,8 @@
     <aside class="sidebar" id="sidebar">
       <div class="brand">
         <div>
-          <h1>⚔️ 一剑开天门 · 极简单指台</h1>
-          <p>聚焦打磨 3 款极简竖屏单指精品：<strong>《一剑开天门》</strong>（无门之门 · 苍穹唯一星点 × 高速御剑 × 无缝衔接电影级破穹金龙仙境动画）、<strong>《绝境激光廊》</strong>（20关无字递增）与<strong>《一刀平分》</strong>（50:50 原木 ASMR）。</p>
+          <h1>🏔️ 一镐崩山 & 极简单指试玩台</h1>
+          <p>收录 4 款竖屏单指精品：<strong>《一镐崩山：滚爆宇宙》</strong>（一键挥镐破峰 · 5 位小数无限趋近 0° 偏差 · 雪球从雪山苍松一路滚爆可观测宇宙）、<strong>《一剑开天门》</strong>、<strong>《绝境激光廊》</strong>与<strong>《一刀平分》</strong>。</p>
         </div>
         <button class="drawer-close" id="btnCloseDrawer">✕</button>
       </div>
@@ -202,7 +202,7 @@
 
     <main class="stage">
       <div class="topbar">
-        <button class="mobile-menu-btn" id="btnOpenDrawer">☰ 3款</button>
+        <button class="mobile-menu-btn" id="btnOpenDrawer">☰ 4款</button>
         <div class="cur-meta">
           <div class="cur-title" id="curTitle">加载中...</div>
           <div class="cur-sub" id="curSub">竖屏单机 · 精品互动试玩</div>
@@ -245,7 +245,7 @@
   </div>
 
   <script type="module">
-    import { ONETAP_CATALOG } from './shared/onetap-catalog.js';
+    import { ONETAP_CATALOG } from './shared/onetap-catalog.js?v=20261231b';
 
     const params = new URLSearchParams(window.location.search);
     const initGameId = params.get('game');
@@ -388,7 +388,7 @@
       curTitle.textContent = `${game.icon} ${game.title}`;
       curSub.textContent = `${game.tag} · 竖屏单机体验`;
       syncChrome();
-      frameEl.src = `./${game.path}?scene=${currentScene}&v=20261230s`;
+      frameEl.src = `./${game.path}?scene=${currentScene}&v=20261231b`;
       renderMenus();
       syncUrl();
     }
