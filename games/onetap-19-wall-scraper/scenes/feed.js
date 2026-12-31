@@ -1,4 +1,4 @@
-import { createWallScraperCore } from '../game-core.js?v=20261231w1';
+import { createWallScraperCore } from '../game-core.js?v=20261231w2';
 
 /**
  * Feed 场景：直接可玩！
