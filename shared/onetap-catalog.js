@@ -1,7 +1,17 @@
 export const ONETAP_CATALOG = [
   {
+    id: 'onetap-20-rocket-boost',
+    tag: 'NEW · 仪表盘连级点火冲太空',
+    title: '点火升空：冲破宇宙',
+    short: '点火升空',
+    icon: '🚀',
+    hashtag: '#点火升空 #火箭助燃 #你能飞到几亿公里 #最佳燃点',
+    desc: '直接在 Feed 流点火发射！盯紧底部航天推力仪表盘，指针扫过「★ 最佳燃点」瞬间按下大红按钮，主引擎超燃喷射、助推器高空分离，一级接一级连点助燃！越精准推力越狂暴，高度实时飙升——从万米平流层、100km 卡门线、38.4万公里月球、2.25亿公里火星一路飞跃土星环、冲出银河系！',
+    path: 'games/onetap-20-rocket-boost/index.html',
+  },
+  {
     id: 'onetap-19-wall-scraper',
-    tag: 'NEW · 仅2关·通关率0.28%',
+    tag: 'HOT · 仅2关·通关率0.28%',
     title: '一铲剥光：千层老危墙',
     short: '一铲剥光',
     icon: '🧱',
