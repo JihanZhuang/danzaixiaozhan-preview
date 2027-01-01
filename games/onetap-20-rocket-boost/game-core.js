@@ -8,32 +8,32 @@ import {
   setCtxLogicalSize,
 } from '../../shared/canvas-ui.js';
 
-const STORAGE_KEY = 'rocket_boost_earth_to_cosmos_v2';
-const ASSET_VER = '20261231r2';
+const STORAGE_KEY = 'rocket_boost_earth_to_cosmos_v3';
+const ASSET_VER = '20261231r3';
 const LY_M = 9.4607e15;
 
 // =========================================================================
 // 14 Relatable Human -> Earth -> Orbital -> Cosmic Landmarks!
-// Rocket climbs gradually past Eiffel Tower, Shanghai Tower, Burj Khalifa,
-// Mt. Fuji, Mt. Everest, Airliner, Stratosphere, Kármán Line, Tiangong, Moon...
+// Each landmark includes its own bespoke 9:16 scenic share poster artwork
+// (lazy-loaded once surpassed so startup remains instant!).
 // =========================================================================
 const LANDMARKS = [
-  { alt: 0, id: 'pad', name: '滨海发射台', short: '发射台', badge: '发射就绪', col: '#BAE6FD', drawKind: null },
-  { alt: 330, id: 'eiffel', name: '埃菲尔铁塔', short: '埃菲尔铁塔', badge: '超越铁塔', col: '#FDE68A', drawKind: 'eiffel' },
-  { alt: 632, id: 'shanghai', name: '上海中心大厦', short: '上海中心', badge: '摩天之巅', col: '#7DD3FC', drawKind: 'shanghai' },
-  { alt: 828, id: 'burj', name: '哈利法塔（世界最高楼）', short: '哈利法塔', badge: '超越最高楼', col: '#FDE047', drawKind: 'burj' },
-  { alt: 3776, id: 'fuji', name: '富士山雪顶', short: '富士山', badge: '越过雪山', col: '#E0F2FE', drawKind: 'fuji' },
-  { alt: 8849, id: 'everest', name: '珠穆朗玛峰（世界之巅）', short: '珠穆朗玛峰', badge: '登顶珠峰', col: '#FDE047', drawKind: 'everest' },
-  { alt: 12000, id: 'jet', name: '民航客机巡航层', short: '民航客机', badge: '超越客机', col: '#93C5FD', drawKind: 'jet' },
-  { alt: 39000, id: 'balloon', name: '平流层太空跳伞极限', short: '平流层极限', badge: '平流层霸主', col: '#A5B4FC', drawKind: 'balloon' },
-  { alt: 100000, id: 'karman', name: '卡门线 · 冲出地球！', short: '卡门线', badge: '冲出地球', col: '#38BDF8', drawKind: 'karman' },
-  { alt: 400000, id: 'tiangong', name: '中国天宫空间站', short: '天宫空间站', badge: '轨道宇航员', col: '#67E8F9', drawKind: 'station' },
-  { alt: 3.5786e7, id: 'geo', name: '地球同步卫星轨道', short: '同步轨道', badge: '深空先锋', col: '#A7F3D0', drawKind: 'sat' },
-  { alt: 3.844e8, id: 'moon', name: '飞抵月球轨道', short: '月球轨道', badge: '登月英雄', col: '#FEF08A', drawKind: 'moon' },
-  { alt: 2.25e11, id: 'mars', name: '飞掠红色火星', short: '红色火星', badge: '火星远征', col: '#FB923C', drawKind: 'mars' },
-  { alt: 1.43e12, id: 'saturn', name: '穿越金色土星光环', short: '土星光环', badge: '土星旅者', col: '#FDE047', drawKind: 'saturn' },
-  { alt: 2.4e13, id: 'solar', name: '冲出太阳系边界', short: '太阳系外', badge: '星际使者', col: '#C084FC', drawKind: 'galaxy' },
-  { alt: 1.05e5 * LY_M, id: 'milky', name: '横跨银河系', short: '银河系', badge: '银河传奇', col: '#F472B6', drawKind: 'galaxy' },
+  { alt: 0, id: 'pad', name: '滨海发射台', short: '发射台', badge: '滨海发射台', col: '#BAE6FD', drawKind: null, poster: 'assets/launchpad_bg.jpg' },
+  { alt: 330, id: 'eiffel', name: '埃菲尔铁塔', short: '埃菲尔铁塔', badge: '已超铁塔', col: '#FDE68A', drawKind: 'eiffel', poster: 'assets/poster_eiffel.jpg' },
+  { alt: 632, id: 'shanghai', name: '上海中心大厦', short: '上海中心', badge: '已超上海中心', col: '#7DD3FC', drawKind: 'shanghai', poster: 'assets/poster_shanghai.jpg' },
+  { alt: 828, id: 'burj', name: '哈利法塔（世界最高楼）', short: '哈利法塔', badge: '已超哈利法塔', col: '#FDE047', drawKind: 'burj', poster: 'assets/poster_burj.jpg' },
+  { alt: 3776, id: 'fuji', name: '富士山雪顶', short: '富士山', badge: '已超富士山', col: '#E0F2FE', drawKind: 'fuji', poster: 'assets/poster_fuji.jpg' },
+  { alt: 8849, id: 'everest', name: '珠穆朗玛峰（世界之巅）', short: '珠穆朗玛峰', badge: '已超珠峰', col: '#FDE047', drawKind: 'everest', poster: 'assets/poster_everest.jpg' },
+  { alt: 12000, id: 'jet', name: '民航客机巡航层', short: '民航客机', badge: '已超民航客机', col: '#93C5FD', drawKind: 'jet', poster: 'assets/poster_jet.jpg' },
+  { alt: 39000, id: 'balloon', name: '平流层太空跳伞极限', short: '平流层极限', badge: '已超平流层', col: '#A5B4FC', drawKind: 'balloon', poster: 'assets/poster_jet.jpg' },
+  { alt: 100000, id: 'karman', name: '卡门线 · 冲出地球', short: '卡门线', badge: '已冲出地球', col: '#38BDF8', drawKind: 'karman', poster: 'assets/poster_tiangong.jpg' },
+  { alt: 400000, id: 'tiangong', name: '中国天宫空间站', short: '天宫空间站', badge: '已超天宫站', col: '#67E8F9', drawKind: 'station', poster: 'assets/poster_tiangong.jpg' },
+  { alt: 3.5786e7, id: 'geo', name: '地球同步卫星轨道', short: '同步轨道', badge: '已超同步轨道', col: '#A7F3D0', drawKind: 'sat', poster: 'assets/poster_tiangong.jpg' },
+  { alt: 3.844e8, id: 'moon', name: '月球轨道', short: '月球轨道', badge: '已飞抵月球', col: '#FEF08A', drawKind: 'moon', poster: 'assets/poster_moon.jpg' },
+  { alt: 2.25e11, id: 'mars', name: '红色火星', short: '红色火星', badge: '已飞掠火星', col: '#FB923C', drawKind: 'mars', poster: 'assets/poster_mars.jpg' },
+  { alt: 1.43e12, id: 'saturn', name: '金色土星光环', short: '土星光环', badge: '已穿越土星环', col: '#FDE047', drawKind: 'saturn', poster: 'assets/poster_saturn.jpg' },
+  { alt: 2.4e13, id: 'solar', name: '太阳系边界', short: '太阳系外', badge: '已冲出太阳系', col: '#C084FC', drawKind: 'galaxy', poster: 'assets/cosmos_bg.jpg' },
+  { alt: 1.05e5 * LY_M, id: 'milky', name: '银河系', short: '银河系', badge: '已横跨银河系', col: '#F472B6', drawKind: 'galaxy', poster: 'assets/cosmos_bg.jpg' },
 ];
 
 function clamp(v, lo, hi) {
@@ -81,67 +81,54 @@ function getLandmarkInfo(alt) {
   return { cur, next, curIdx };
 }
 
-function getBeatPercent(peakAlt, ignitions) {
-  if (peakAlt <= 100) return '8.5%';
-  const score = Math.log10(Math.max(50, peakAlt)) * 9.2 + ignitions * 1.6;
-  const pct = 100 - 91 * Math.exp(-(score - 18) * 0.044);
-  return `${clamp(pct, 10.0, 99.99).toFixed(pct > 99.5 ? 2 : 1)}%`;
-}
-
 // =========================================================================
 // Scale-Adaptive Real Gravity + Thrust Physics!
-// Gradual climb:
-//   Boost 1 -> Eiffel (330m)
-//   Boost 2 -> Shanghai Tower (632m) & Burj Khalifa (828m)
-//   Boost 3-4 -> Mt. Fuji (3,776m)
-//   Boost 5 -> Mt. Everest (8,849m)
-//   Boost 6 -> Airliner (12km) -> Stratosphere (39km)
-//   Boost 7-8 -> Kármán Line (100km, SPACE!) -> Tiangong Station (400km)
-//   Boost 9+ -> GEO Satellite -> Moon -> Mars -> Saturn -> Galaxy!
-// And if you miss, dynamic gravity pulls you smoothly back toward 0m in ~3.5-4.5s,
-// giving you 2-4 frantic mid-air rescue chances before crashing at 0m!
+// Gradual Earth-to-Cosmos climb calibrated for zero-cooldown rhythm:
+//   Tap 1 -> Eiffel (330m)
+//   Tap 2 -> Shanghai Tower (632m) & Burj Khalifa (828m)
+//   Tap 3-4 -> Mt. Fuji (3,776m) -> Mt. Everest (8,849m)
+//   Tap 5-6 -> Airliner (12km) -> Stratosphere (39km) -> Kármán Line (100km)
+//   Tap 7+ -> Tiangong Station (400km) -> GEO -> Moon -> Mars -> Saturn -> Galaxy!
+// Softened gravity gives generous hang/rescue time (~4.5–5.5s to fall to 0m).
 // =========================================================================
 function getFlightScale(alt) {
-  // Returns { gravity, baseKick } calibrated cleanly to current altitude tier!
-  if (alt < 750) return { gravity: 240, baseKick: 380 }; // Launchpad -> Eiffel (330m) -> Shanghai (632m)
-  if (alt < 2200) return { gravity: 480, baseKick: 760 }; // Burj Khalifa (828m) -> Clouds (2km)
-  if (alt < 7000) return { gravity: 1550, baseKick: 2450 }; // Mt. Fuji (3,776m) -> High Alps
-  if (alt < 22000) return { gravity: 4400, baseKick: 6900 }; // Mt. Everest (8,849m) -> Airliner (12km)
-  if (alt < 85000) return { gravity: 16500, baseKick: 26000 }; // Stratosphere (39km) -> Upper Atmosphere
-  if (alt < 350000) return { gravity: 62000, baseKick: 98000 }; // Kármán Line (100km) -> Tiangong (400km)
-  if (alt < 2.5e7) return { gravity: alt * 0.42, baseKick: alt * 1.15 }; // Low Orbit -> GEO Sat (3.58万 km)
-  if (alt < 3.5e8) return { gravity: alt * 0.46, baseKick: alt * 1.35 }; // GEO -> Moon (38.4万 km)
-  if (alt < 2e11) return { gravity: alt * 0.50, baseKick: alt * 1.95 }; // Moon -> Mars (2.25亿 km)
-  return { gravity: alt * 0.52, baseKick: alt * 2.4 }; // Saturn -> Solar System -> Galaxy!
+  if (alt < 750) return { gravity: 195, baseKick: 340 }; // Launchpad -> Eiffel (330m) -> Shanghai (632m)
+  if (alt < 2200) return { gravity: 390, baseKick: 680 }; // Burj Khalifa (828m) -> Clouds (2km)
+  if (alt < 7000) return { gravity: 1260, baseKick: 2150 }; // Mt. Fuji (3,776m) -> High Alps
+  if (alt < 22000) return { gravity: 3600, baseKick: 6100 }; // Mt. Everest (8,849m) -> Airliner (12km)
+  if (alt < 85000) return { gravity: 13500, baseKick: 23000 }; // Stratosphere (39km) -> Upper Atmosphere
+  if (alt < 350000) return { gravity: 50000, baseKick: 86000 }; // Kármán Line (100km) -> Tiangong (400km)
+  if (alt < 2.5e7) return { gravity: alt * 0.34, baseKick: alt * 1.05 }; // Low Orbit -> GEO Sat (3.58万 km)
+  if (alt < 3.5e8) return { gravity: alt * 0.38, baseKick: alt * 1.25 }; // GEO -> Moon (38.4万 km)
+  if (alt < 2e11) return { gravity: alt * 0.42, baseKick: alt * 1.75 }; // Moon -> Mars (2.25亿 km)
+  return { gravity: alt * 0.45, baseKick: alt * 2.15 }; // Saturn -> Solar System -> Galaxy!
 }
 
-// Progressively harder Dashboard Difficulty per boost level!
-// Increases needle sweep speed, shrinks valid & golden zones, and gently shifts sweet-spot offset at Lv.4+!
+// Gentle Progressive Difficulty Curve (~3.5x slower ramp than v2!):
+// Needle speed accelerates smoothly and valid zones narrow gradually over 20+ boosts.
 function getDifficultyConfig(level, sweetOffset = 0) {
   if (level <= 1) {
     return {
-      speed: 1.25,
-      perfectHalf: 0.17,
-      greatHalf: 0.46,
-      goodHalf: 1.01, // Launchpad tap 1 always lifts off!
+      speed: 0.90,
+      perfectHalf: 0.16,
+      greatHalf: 0.45,
+      goodHalf: 1.01, // Launchpad tap 1 always lifts off cleanly!
       center: 0,
-      speedLabel: '1.0×',
     };
   }
-  const s = level - 1; // 1 for Lv.2, 2 for Lv.3...
-  const speed = Math.min(4.3, 1.42 + (s - 1) * 0.24);
-  const perfectHalf = Math.max(0.062, 0.155 - (s - 1) * 0.010);
-  const greatHalf = Math.max(0.17, 0.40 - (s - 1) * 0.024);
-  const goodHalf = Math.max(0.28, 0.78 - (s - 1) * 0.048);
-  const maxOff = level < 4 ? 0 : Math.min(0.32, (level - 3) * 0.065);
-  const center = clamp(sweetOffset, -maxOff, maxOff);
+  const s = level - 1; // 1 at Lv.2, 2 at Lv.3...
+  const speed = Math.min(2.60, 0.94 + (s - 1) * 0.068);
+  const perfectHalf = Math.max(0.052, 0.135 - (s - 1) * 0.004);
+  const greatHalf = Math.max(0.105, 0.27 - (s - 1) * 0.008);
+  const goodHalf = Math.max(0.18, 0.42 - (s - 1) * 0.011);
+  const maxCenter = Math.max(0.32, 0.94 - goodHalf);
+  const center = clamp(sweetOffset, -maxCenter, maxCenter);
   return {
     speed,
     perfectHalf,
     greatHalf,
     goodHalf,
     center,
-    speedLabel: `${(speed / 1.25).toFixed(1)}×`,
   };
 }
 
@@ -150,20 +137,15 @@ function loadRecord() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const p = JSON.parse(raw);
-      return {
-        bestAlt: Number(p.bestAlt) || 0,
-        bestBoosts: Number(p.bestBoosts) || 0,
-        bestRescues: Number(p.bestRescues) || 0,
-        launches: Number(p.launches) || 0,
-      };
+      return { bestAlt: Number(p.bestAlt) || 0 };
     }
   } catch (_) {}
-  return { bestAlt: 0, bestBoosts: 0, bestRescues: 0, launches: 0 };
+  return { bestAlt: 0 };
 }
 
 function saveRecord(rec) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(rec));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ bestAlt: rec.bestAlt }));
   } catch (_) {}
 }
 
@@ -747,18 +729,15 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
   let boostLevel = 1; // increases on every successful boost -> raises difficulty!
   let sweetOffset = 0; // shifts slightly on Lv.4+ so player actively reads the dial
 
-  let ignitionsCount = 0;
-  let perfectCount = 0;
-  let perfectStreak = 0;
-  let maxStreak = 0;
-  let rescueCount = 0; // mid-air clutch saves while falling!
+  let rescueCount = 0;
   let isNewRecord = false;
 
-  // Dashboard needle & engine burn / jam state
+  // Dashboard needle & visual flame state (ZERO cooldown locks!)
   let needlePhase = -Math.PI * 0.35;
   let needlePos = Math.sin(needlePhase);
-  let burnTimer = 0; // >0 while main engine is firing hot
-  let jamTimer = 0; // >0 briefly after a misfire (0.58s), then immediately ready to try again!
+  let burnTimer = 0; // purely visual flame duration — NEVER blocks tapping!
+  let targetFlash = 0; // brief highlight when target zone shifts after a boost
+  let lastTapAt = -1; // microscopic 70ms hardware touch-bounce guard only
   let lastGrade = null; // 'PERFECT' | 'GREAT' | 'GOOD' | 'MISS'
   let plasmaMode = false;
   let btnPressAnim = 0;
@@ -804,7 +783,7 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
   let rectFullscreenBtn = null;
   let rectReplayBtn = null;
   let rectPosterBtn = null;
-  let lastLayout = { w: 390, h: 844, contentCx: 195, rocketX: 195, rocketY: 420 };
+  let lastLayout = { w: 390, h: 844, contentCx: 195, rocketX: 195, rocketY: 420, padRocketY: 500 };
 
   function resetFlight() {
     phase = 'launchpad';
@@ -813,16 +792,13 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
     peakAltitude = 0;
     boostLevel = 1;
     sweetOffset = 0;
-    ignitionsCount = 0;
-    perfectCount = 0;
-    perfectStreak = 0;
-    maxStreak = 0;
     rescueCount = 0;
     isNewRecord = false;
     needlePhase = -Math.PI * 0.35;
     needlePos = Math.sin(needlePhase);
     burnTimer = 0;
-    jamTimer = 0;
+    targetFlash = 0;
+    lastTapAt = -1;
     lastGrade = null;
     plasmaMode = false;
     btnPressAnim = 0;
@@ -895,15 +871,13 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
   }
 
   function commitFlightRecord() {
-    const newBest = peakAltitude > record.bestAlt && peakAltitude > 0;
+    const newBest = peakAltitude > record.bestAlt && peakAltitude > 50;
     isNewRecord = isNewRecord || newBest;
-    record = {
-      bestAlt: Math.max(record.bestAlt, peakAltitude),
-      bestBoosts: Math.max(record.bestBoosts, ignitionsCount),
-      bestRescues: Math.max(record.bestRescues, rescueCount),
-      launches: record.launches,
-    };
+    record = { bestAlt: Math.max(record.bestAlt, peakAltitude) };
     saveRecord(record);
+    // Preload the surpassed landmark's full-screen share poster immediately!
+    const { cur } = getLandmarkInfo(peakAltitude);
+    if (cur && cur.poster) loadImg(`${cur.poster}?v=${ASSET_VER}`);
   }
 
   function triggerGroundCrash() {
@@ -912,7 +886,6 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
     altitude = 0;
     vy = 0;
     burnTimer = 0;
-    jamTimer = 0;
     plasmaMode = false;
     milestoneBanner = null;
     commitFlightRecord();
@@ -961,22 +934,26 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
     spawnPop(lastLayout.contentCx, impactY - 125, '💥 坠毁着陆！', '#FDA4AF', 26);
   }
 
-  function pickNextSweetOffset(nextLevel) {
-    if (nextLevel < 4) return 0;
-    const maxOff = Math.min(0.32, (nextLevel - 3) * 0.065);
-    return (Math.random() * 2 - 1) * maxOff;
+  // Zero-cooldown rhythm: after each successful boost, smoothly shift target to opposite side
+  // so players can tap non-stop without waiting while every tap still requires timing!
+  function pickNextSweetOffset(nextLevel, prevPos) {
+    const nextCfg = getDifficultyConfig(nextLevel, 0);
+    const maxCenter = Math.max(0.32, 0.94 - nextCfg.goodHalf);
+    const dir = prevPos >= 0 ? -1 : 1;
+    const minDist = Math.min(maxCenter, Math.max(0.38, nextCfg.goodHalf + 0.08));
+    const span = Math.max(0.05, maxCenter - minDist);
+    return dir * (minDist + Math.random() * span);
   }
 
-  // Trigger ignition! Works on Launchpad AND continuously mid-air (even while plummeting to rescue!)
+  // Trigger ignition! ZERO COOLDOWN — always responsive on launchpad, climbing, or plummeting!
   function triggerIgnition(forcedPos = null) {
     if (phase !== 'launchpad' && phase !== 'flying') return null;
-    if (phase === 'flying' && (burnTimer > 0.10 || jamTimer > 0)) return null;
+    if (forcedPos === null && totalTime - lastTapAt < 0.07) return null;
+    lastTapAt = totalTime;
 
     btnPressAnim = 1.0;
 
     if (phase === 'launchpad') {
-      record.launches += 1;
-      saveRecord(record);
       phase = 'flying';
     }
 
@@ -989,85 +966,69 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
     let kickMult = 0;
     if (err <= cfg.perfectHalf) {
       grade = 'PERFECT';
-      perfectCount += 1;
-      perfectStreak += 1;
-      maxStreak = Math.max(maxStreak, perfectStreak);
-      kickMult = 1.55 * (1 + Math.min(1.1, (perfectStreak - 1) * 0.18));
+      kickMult = 1.48;
     } else if (err <= cfg.greatHalf) {
       grade = 'GREAT';
-      perfectStreak = 0;
       kickMult = 1.08;
     } else if (err <= cfg.goodHalf) {
       grade = 'GOOD';
-      perfectStreak = 0;
       kickMult = 0.72;
     } else {
       grade = 'MISS';
-      perfectStreak = 0;
     }
 
     lastGrade = grade;
 
     if (grade === 'MISS') {
-      // NO GAME OVER! Engine sputters & jams briefly (0.58s) while gravity pulls rocket down — keep trying!
-      jamTimer = 0.58;
+      // ZERO COOLDOWN & NO GAME OVER! Engine sputters & slows while you can immediately try again!
+      const phys = getFlightScale(altitude);
+      vy = Math.min(vy * 0.52, vy - phys.gravity * 0.28);
       burnTimer = 0;
       plasmaMode = false;
       audio.playMisfire();
-      juice.addShake(7.5);
+      juice.addShake(6.5);
       spawnExhaust(lastLayout.rocketX, lastLayout.rocketY + 58, 0.8, false, true, 12);
-      spawnPop(
-        lastLayout.contentCx,
-        lastLayout.rocketY - 96,
-        '💥 哑火！重力下坠 · 快抓准重启！',
-        '#FDA4AF',
-        18.5,
-      );
+      spawnPop(lastLayout.contentCx, lastLayout.rocketY - 96, '💨 哑火失速！', '#FDA4AF', 19);
       return { grade, vy, altitude };
     }
 
     // Successful Boost (or Clutch Mid-Air Rescue!)
-    ignitionsCount += 1;
     const phys = getFlightScale(altitude);
     const kick = phys.baseKick * kickMult;
 
-    // Cancel any downward plunge and surge upward!
     if (wasFalling) {
       rescueCount += 1;
-      vy = kick * (grade === 'PERFECT' ? 1.08 : grade === 'GREAT' ? 0.92 : 0.70);
+      vy = kick * (grade === 'PERFECT' ? 1.08 : grade === 'GREAT' ? 0.92 : 0.74);
     } else {
-      vy = Math.max(vy * 0.32, 0) + kick;
+      vy = Math.max(vy * 0.34, 0) + kick;
     }
 
-    burnTimer = grade === 'PERFECT' ? 0.68 : 0.54;
+    burnTimer = grade === 'PERFECT' ? 0.58 : 0.44;
     plasmaMode = grade === 'PERFECT';
     boostLevel += 1;
-    sweetOffset = pickNextSweetOffset(boostLevel);
+    sweetOffset = pickNextSweetOffset(boostLevel, pos);
+    targetFlash = 0.26;
 
-    audio.playIgnite(grade, perfectStreak, wasFalling);
-    juice.addShake(grade === 'PERFECT' || wasFalling ? 13 : grade === 'GREAT' ? 8 : 5);
+    audio.playIgnite(grade, grade === 'PERFECT' ? 2 : 0, wasFalling);
+    juice.addShake(grade === 'PERFECT' || wasFalling ? 12 : grade === 'GREAT' ? 7.5 : 4.5);
 
     shockwaves.push({
       x: lastLayout.rocketX,
       y: lastLayout.rocketY + 42,
       r: 16,
-      maxR: grade === 'PERFECT' || wasFalling ? 158 : 105,
+      maxR: grade === 'PERFECT' || wasFalling ? 152 : 102,
       color: wasFalling ? '#FDE047' : grade === 'PERFECT' ? '#67E8F9' : '#FB923C',
-      life: 0.42,
-      maxLife: 0.42,
+      life: 0.40,
+      maxLife: 0.40,
     });
 
     const popTitle = wasFalling
-      ? grade === 'PERFECT'
-        ? '🔥 绝境完美救火！满血反冲！'
-        : '🔥 空中救火成功！'
+      ? '🔥 空中救火！'
       : grade === 'PERFECT'
-        ? perfectStreak >= 2
-          ? `⚡ 最佳燃点 ×${perfectStreak} 连击！`
-          : '⚡ 最佳燃点 · 超强推力！'
+        ? '⚡ 强力推升！'
         : grade === 'GREAT'
-          ? '🔥 精准助燃！'
-          : '助燃成功！';
+          ? '🔥 推升加速！'
+          : '推升！';
     const popCol = wasFalling ? '#FDE047' : grade === 'PERFECT' ? '#67E8F9' : grade === 'GREAT' ? '#FDE047' : '#86EFAC';
     spawnPop(lastLayout.contentCx, lastLayout.rocketY - 98, popTitle, popCol, grade === 'PERFECT' || wasFalling ? 21 : 19);
 
@@ -1081,6 +1042,8 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
         const lm = LANDMARKS[i];
         milestoneBanner = { name: `超越 ${lm.name}`, altText: formatAltitude(lm.alt), col: lm.col, timer: 2.3 };
         audio.playLandmarkChime();
+        // Lazily preload the surpassed landmark's share poster background!
+        if (lm.poster) loadImg(`${lm.poster}?v=${ASSET_VER}`);
       }
     }
   }
@@ -1088,29 +1051,31 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
   // ---------- Deterministic QA Verification Hook ----------
   if (typeof window !== 'undefined') {
     window.__ROCKET_BOOST_TEST__ = {
-      getState: () => ({
-        phase,
-        altitude: Math.round(altitude),
-        peakAltitude: Math.round(peakAltitude),
-        altitudeText: formatAltitude(altitude),
-        peakText: formatAltitude(peakAltitude),
-        vy: Math.round(vy),
-        boostLevel,
-        sweetOffset: +sweetOffset.toFixed(2),
-        ignitionsCount,
-        perfectCount,
-        perfectStreak,
-        rescueCount,
-        burnTimer: +burnTimer.toFixed(2),
-        jamTimer: +jamTimer.toFixed(2),
-        lastGrade,
-        landmark: getLandmarkInfo(peakAltitude).cur.name,
-        isFeed,
-        purePosterMode,
-        igniteBtnCenter: rectIgniteBtn
-          ? { x: Math.round(rectIgniteBtn.x + rectIgniteBtn.w * 0.5), y: Math.round(rectIgniteBtn.y + rectIgniteBtn.h * 0.5) }
-          : null,
-      }),
+      getState: () => {
+        const cfg = getDifficultyConfig(boostLevel, sweetOffset);
+        return {
+          phase,
+          altitude: Math.round(altitude),
+          peakAltitude: Math.round(peakAltitude),
+          altitudeText: formatAltitude(altitude),
+          peakText: formatAltitude(peakAltitude),
+          vy: Math.round(vy),
+          boostLevel,
+          speed: +cfg.speed.toFixed(3),
+          goodHalf: +cfg.goodHalf.toFixed(3),
+          sweetOffset: +cfg.center.toFixed(2),
+          rescueCount,
+          burnTimer: +burnTimer.toFixed(2),
+          lastGrade,
+          landmark: getLandmarkInfo(peakAltitude).cur.name,
+          posterUrl: getLandmarkInfo(peakAltitude).cur.poster,
+          isFeed,
+          purePosterMode,
+          igniteBtnCenter: rectIgniteBtn
+            ? { x: Math.round(rectIgniteBtn.x + rectIgniteBtn.w * 0.5), y: Math.round(rectIgniteBtn.y + rectIgniteBtn.h * 0.5) }
+            : null,
+        };
+      },
       waitAssetsReady() {
         return Promise.all([
           new Promise((res) => loadImg(`assets/launchpad_bg.jpg?v=${ASSET_VER}`, () => res(true))),
@@ -1118,15 +1083,16 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
           new Promise((res) => loadImg(`assets/rocket_hero.png?v=${ASSET_VER}`, () => res(true))),
         ]);
       },
+      waitPosterReady(altForPoster) {
+        const { cur } = getLandmarkInfo(altForPoster !== undefined ? altForPoster : peakAltitude);
+        if (!cur || !cur.poster) return Promise.resolve(true);
+        return new Promise((res) => loadImg(`${cur.poster}?v=${ASSET_VER}`, () => res(true)));
+      },
       firePerfect() {
-        burnTimer = 0;
-        jamTimer = 0;
         const cfg = getDifficultyConfig(boostLevel, sweetOffset);
         return triggerIgnition(cfg.center);
       },
       fireMiss() {
-        burnTimer = 0;
-        jamTimer = 0;
         const cfg = getDifficultyConfig(boostLevel, sweetOffset);
         const badPos = cfg.center >= 0 ? -0.96 : 0.96;
         return triggerIgnition(badPos);
@@ -1138,7 +1104,7 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
         }
         return this.getState();
       },
-      setSceneState({ alt = 8800, peak = 8800, vel = 4200, lv = 6, off = 0.14, burn = 0, jam = 0, nPos = 0.14 } = {}) {
+      setSceneState({ alt = 8800, peak = 8800, vel = 4200, lv = 6, off = 0.42, burn = 0, nPos = 0.42 } = {}) {
         phase = 'flying';
         altitude = alt;
         peakAltitude = Math.max(peak, alt);
@@ -1146,7 +1112,6 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
         boostLevel = lv;
         sweetOffset = off;
         burnTimer = burn;
-        jamTimer = jam;
         plasmaMode = burn > 0;
         needlePos = nPos;
         worldScroll = Math.log10(Math.max(1, alt + 1)) * 420;
@@ -1155,17 +1120,24 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       setNeedle(pos) {
         needlePos = clamp(pos, -1, 1);
       },
+      openPosterDemo(demoPeakAlt = 9593, pure = false) {
+        peakAltitude = demoPeakAlt;
+        altitude = 0;
+        vy = 0;
+        phase = 'summary';
+        purePosterMode = pure;
+        isNewRecord = true;
+        const { cur } = getLandmarkInfo(peakAltitude);
+        if (cur && cur.poster) loadImg(`${cur.poster}?v=${ASSET_VER}`);
+      },
       triggerCrashDemo() {
-        peakAltitude = Math.max(peakAltitude, 9420);
-        ignitionsCount = Math.max(ignitionsCount, 6);
-        perfectCount = Math.max(perfectCount, 4);
-        rescueCount = Math.max(rescueCount, 2);
+        peakAltitude = Math.max(peakAltitude, 9593);
         triggerGroundCrash();
       },
       openSummaryNow() {
         if (phase === 'crashing') {
           phase = 'summary';
-          spawnConfetti(60);
+          spawnConfetti(45);
         }
       },
       togglePurePoster() {
@@ -1183,6 +1155,7 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
     totalTime += dt;
     juice.update(dt);
     btnPressAnim = Math.max(0, btnPressAnim - dt * 5);
+    if (targetFlash > 0) targetFlash = Math.max(0, targetFlash - dt);
 
     if (milestoneBanner) {
       milestoneBanner.timer -= dt;
@@ -1215,14 +1188,13 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
     // 3. Real Continuous Gravity + Thrust Flight!
     if (phase === 'flying') {
       if (burnTimer > 0) burnTimer = Math.max(0, burnTimer - dt);
-      if (jamTimer > 0) jamTimer = Math.max(0, jamTimer - dt);
 
       const phys = getFlightScale(altitude);
-      // Reduced drag while burning hot; full gravity pull once coasting or falling!
-      const gEff = burnTimer > 0 ? phys.gravity * 0.36 : vy < 0 ? phys.gravity * 1.15 : phys.gravity;
+      // Reduced drag while burning hot; smooth gravity pull once coasting or falling!
+      const gEff = burnTimer > 0 ? phys.gravity * 0.36 : vy < 0 ? phys.gravity * 1.12 : phys.gravity;
       vy -= gEff * dt;
-      // Cap terminal downward velocity so player always gets ~3–4 thrilling seconds to rescue!
-      const maxFall = Math.max(320, altitude * 0.62);
+      // Cap terminal downward velocity so player always gets ~4–5 thrilling seconds to rescue!
+      const maxFall = Math.max(280, altitude * 0.55);
       if (vy < -maxFall) vy = -maxFall;
 
       const prevAlt = altitude;
@@ -1266,7 +1238,7 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       }
     }
 
-    // 4. Crash Fireball Sequence -> Scorecard!
+    // 4. Crash Fireball Sequence -> Surpassed-Landmark Share Poster!
     if (phase === 'crashing') {
       crashTimer += dt;
       if (crashTimer < 0.45 && Math.random() < 0.7) {
@@ -1274,7 +1246,7 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       }
       if (crashTimer >= 1.35) {
         phase = 'summary';
-        if (peakAltitude >= 8849 || isNewRecord) spawnConfetti(68);
+        if (peakAltitude >= 8849 || isNewRecord) spawnConfetti(48);
       }
     }
 
@@ -1714,7 +1686,7 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
         const pulse = 0.65 + 0.35 * Math.sin(totalTime * 14);
         ctx.save();
         ctx.globalAlpha = pulse;
-        drawBadge(ctx, contentCx, flightTop + 16, '⚠️ 急坠警报！快抓准燃点救火重启！', {
+        drawBadge(ctx, contentCx, flightTop + 16, '⚠️ 急坠警报！瞄准亮区点击救火！', {
           bg: 'rgba(136, 19, 55, 0.92)',
           color: '#FFE4E6',
           border: '#FB7185',
@@ -1755,32 +1727,31 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
 
       ctx.restore(); // end shake
 
-      // 9. Top Hero Altitude Odometer HUD (Current Altitude + Peak Altitude + Next Landmark!)
-      this.drawTopHud(ctx, contentX, safeTop + 2, contentW, 92);
-
-      // 10. Bottom Aerospace Cockpit Thrust Dashboard & Push Button!
+      // 9 & 10. Top Hero Altitude HUD & Bottom Zero-Cooldown Cockpit Dashboard (hidden on full-screen share poster!)
       rectIgniteBtn = null;
-      if (phase !== 'summary') {
-        this.drawCockpitDashboard(ctx, contentX, safeBot - dashH, contentW, dashH);
-      }
-
-      // Confetti
-      for (let i = 0; i < confetti.length; i++) {
-        const c = confetti[i];
-        ctx.save();
-        ctx.translate(c.x, c.y);
-        ctx.rotate(c.rot);
-        ctx.globalAlpha = clamp(c.life, 0, 1);
-        ctx.fillStyle = c.color;
-        ctx.fillRect(-c.w * 0.5, -c.h * 0.5, c.w, c.h);
-        ctx.restore();
-      }
-
-      // 11. Aerospace Mission Scorecard Modal
       rectReplayBtn = null;
       rectPosterBtn = null;
-      if (phase === 'summary') {
+      if (phase !== 'summary') {
+        this.drawTopHud(ctx, contentX, safeTop + 2, contentW, 92);
+        this.drawCockpitDashboard(ctx, contentX, safeBot - dashH, contentW, dashH);
+      } else {
+        rectSoundBtn = null;
+        rectFullscreenBtn = null;
         this.drawSummaryCard(ctx, w, h, safe);
+      }
+
+      // Confetti (drawn lightly on top for celebration, hidden in pure screenshot mode!)
+      if (!purePosterMode) {
+        for (let i = 0; i < confetti.length; i++) {
+          const c = confetti[i];
+          ctx.save();
+          ctx.translate(c.x, c.y);
+          ctx.rotate(c.rot);
+          ctx.globalAlpha = clamp(c.life, 0, 1);
+          ctx.fillStyle = c.color;
+          ctx.fillRect(-c.w * 0.5, -c.h * 0.5, c.w, c.h);
+          ctx.restore();
+        }
       }
     },
 
@@ -2017,28 +1988,22 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
         rectFullscreenBtn = null;
       }
 
-      // Flush-left Stage & Speed / Streak badge
-      const cfg = getDifficultyConfig(boostLevel, sweetOffset);
+      // Flush-left clean flight status badge (NO level / speed / streak / count clutter!)
       const badgeTxt =
         phase === 'launchpad'
-          ? '发射台就绪 · Lv.1'
+          ? '准备发射'
           : isCrashing
-            ? `💥 坠毁着陆 · 最高 ${formatAltitude(peakAltitude)}`
+            ? `💥 已坠毁 · 最高 ${formatAltitude(peakAltitude)}`
             : isFalling
-              ? `⚠️ 坠落中 · 最高 ${formatAltitude(peakAltitude)}`
-              : perfectStreak >= 2
-                ? `Lv.${boostLevel} · 完美 ×${perfectStreak}`
-                : `Lv.${boostLevel} · 摆速 ${cfg.speedLabel}`;
-      const availBadgeW = Math.max(108, rightEdge - (x + 12));
-      const badgeW = Math.min(182, availBadgeW);
+              ? `⚠️ 急坠中 · 最高 ${formatAltitude(peakAltitude)}`
+              : peakAltitude > altitude + 80
+                ? `最高 ${formatAltitude(peakAltitude)}`
+                : '上升中';
+      const availBadgeW = Math.max(88, rightEdge - (x + 12));
+      const badgeW = Math.min(186, availBadgeW);
       drawBadge(ctx, x + 10 + badgeW * 0.5, r1Y, badgeTxt, {
-        bg:
-          isFalling || isCrashing
-            ? 'rgba(225, 29, 72, 0.32)'
-            : perfectStreak >= 2
-              ? 'rgba(6, 182, 212, 0.28)'
-              : 'rgba(56, 189, 248, 0.20)',
-        color: isFalling || isCrashing ? '#FDA4AF' : perfectStreak >= 2 ? '#67E8F9' : '#BAE6FD',
+        bg: isFalling || isCrashing ? 'rgba(225, 29, 72, 0.32)' : 'rgba(56, 189, 248, 0.20)',
+        color: isFalling || isCrashing ? '#FDA4AF' : '#BAE6FD',
         border: isFalling || isCrashing ? 'rgba(251, 113, 133, 0.72)' : 'rgba(56, 189, 248, 0.48)',
         fontSize: 11,
         h: 23,
@@ -2046,7 +2011,7 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
         maxWidth: badgeW,
       });
 
-      // Row 2: Live Hero Altitude Odometer + Next Landmark Target!
+      // Row 2: Live Hero Altitude Odometer + Surpassed / Next Landmark!
       const r2Y = y + 58;
       fillFittedText(ctx, formatAltitude(altitude), x + 14, r2Y, Math.max(104, w * 0.52 - 16), 30, {
         weight: 900,
@@ -2064,7 +2029,7 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
 
       const subRight = next
         ? `目标 ${next.short} ${formatAltitude(next.alt)}`
-        : `个人纪录 ${formatAltitude(Math.max(peakAltitude, record.bestAlt))}`;
+        : `历史最高 ${formatAltitude(Math.max(peakAltitude, record.bestAlt))}`;
       fillFittedText(ctx, subRight, x + w - 12, r2Y + 12, rightColW, 10.8, {
         weight: 700,
         color: '#94A3B8',
@@ -2078,10 +2043,10 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       ctx.save();
       const cx = x + w * 0.5;
       const cfg = getDifficultyConfig(boostLevel, sweetOffset);
-      const canPress =
-        phase === 'launchpad' || (phase === 'flying' && burnTimer <= 0.10 && jamTimer <= 0);
+      // ZERO COOLDOWN — always clickable on launchpad or while flying!
+      const canPress = phase === 'launchpad' || phase === 'flying';
       const isFalling = phase === 'flying' && vy < -25;
-      const onPerfect = canPress && Math.abs(needlePos - cfg.center) <= cfg.perfectHalf;
+      const onCore = canPress && Math.abs(needlePos - cfg.center) <= cfg.perfectHalf;
 
       // Brushed Metallic Aerospace Cockpit Console
       roundRectPath(ctx, x, y, w, h, 24);
@@ -2091,12 +2056,12 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       pg.addColorStop(1, 'rgba(6, 10, 22, 0.98)');
       ctx.fillStyle = pg;
       ctx.fill();
-      ctx.strokeStyle = onPerfect
+      ctx.strokeStyle = onCore
         ? 'rgba(103, 232, 249, 0.95)'
         : isFalling
           ? 'rgba(251, 113, 133, 0.85)'
           : 'rgba(125, 211, 252, 0.42)';
-      ctx.lineWidth = onPerfect || isFalling ? 2.4 : 1.5;
+      ctx.lineWidth = onCore || isFalling ? 2.4 : 1.5;
       ctx.stroke();
 
       // Subtle cockpit specular top bezel line & corner rivets
@@ -2115,17 +2080,12 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
         ctx.fill();
       }
 
-      // Live Telemetry Micro-Chips inside top-left & top-right of dashboard
+      // Live vertical climb/fall velocity readout (clean, no extra stats!)
       if (phase === 'flying') {
-        fillFittedText(ctx, formatVertSpeed(vy), x + 22, y + 18, 90, 10.6, {
+        fillFittedText(ctx, formatVertSpeed(vy), x + 22, y + 18, 96, 10.6, {
           weight: 800,
           color: vy >= 0 ? '#6EE7B7' : '#FDA4AF',
           align: 'left',
-        });
-        fillFittedText(ctx, `速度 ${cfg.speedLabel}`, x + w - 22, y + 18, 72, 10.6, {
-          weight: 800,
-          color: '#BAE6FD',
-          align: 'right',
         });
       }
 
@@ -2144,7 +2104,7 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
 
       const posToAng = (p) => midAng + clamp(p, -1, 1) * halfSpan;
 
-      // 1. Base outer Crimson `哑火` Zone (safe blue-slate on Stage 1!)
+      // 1. Base outer Crimson `哑火` Zone (safe blue-slate on Launchpad!)
       ctx.lineCap = 'butt';
       ctx.lineWidth = arcW;
       ctx.strokeStyle = boostLevel === 1 ? 'rgba(56, 189, 248, 0.42)' : 'rgba(225, 29, 72, 0.80)';
@@ -2152,25 +2112,26 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       ctx.arc(cx, arcCy, arcR, startAng, endAng);
       ctx.stroke();
 
-      // 2. Valid GOOD zone (amber, centered at shifting cfg.center!)
+      // 2. Valid outer amber boost zone
       ctx.strokeStyle = '#F59E0B';
       ctx.beginPath();
       ctx.arc(cx, arcCy, arcR, posToAng(cfg.center - cfg.goodHalf), posToAng(cfg.center + cfg.goodHalf));
       ctx.stroke();
 
-      // 3. GREAT zone (emerald)
+      // 3. Strong emerald boost zone
       ctx.strokeStyle = '#10B981';
       ctx.beginPath();
       ctx.arc(cx, arcCy, arcR, posToAng(cfg.center - cfg.greatHalf), posToAng(cfg.center + cfg.greatHalf));
       ctx.stroke();
 
-      // 4. PERFECT GOLDEN SWEET SPOT (`★ 最佳燃点`)
+      // 4. Golden High-Thrust Core Zone (brief pulse flash whenever it shifts to the opposite side!)
       const sweetAng = posToAng(cfg.center);
+      const flashBoost = targetFlash > 0 ? (targetFlash / 0.26) * 14 : 0;
       ctx.save();
-      ctx.shadowColor = '#67E8F9';
-      ctx.shadowBlur = onPerfect ? 18 : 10;
+      ctx.shadowColor = targetFlash > 0 ? '#FDE047' : '#67E8F9';
+      ctx.shadowBlur = (onCore ? 18 : 10) + flashBoost;
       ctx.strokeStyle = '#FEF08A';
-      ctx.lineWidth = arcW + 3;
+      ctx.lineWidth = arcW + 3 + (targetFlash > 0 ? 2 : 0);
       ctx.beginPath();
       ctx.arc(cx, arcCy, arcR, posToAng(cfg.center - cfg.perfectHalf), posToAng(cfg.center + cfg.perfectHalf));
       ctx.stroke();
@@ -2189,12 +2150,12 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
         ctx.stroke();
       }
 
-      // Crisp marker right above the shifting golden sweet spot!
-      const starX = cx + Math.cos(sweetAng) * (arcR + 18);
-      const starY = arcCy + Math.sin(sweetAng) * (arcR + 18);
-      fillFittedText(ctx, '★ 最佳', starX, starY, 64, 10.8, {
+      // Clean minimalist golden star indicator above the golden high-thrust core (no "最佳" text!)
+      const starX = cx + Math.cos(sweetAng) * (arcR + 17);
+      const starY = arcCy + Math.sin(sweetAng) * (arcR + 17);
+      fillFittedText(ctx, '★', starX, starY, 24, targetFlash > 0 ? 15 : 13, {
         weight: 900,
-        color: onPerfect ? '#67E8F9' : '#FDE047',
+        color: onCore ? '#67E8F9' : '#FDE047',
       });
       if (boostLevel >= 2) {
         fillFittedText(ctx, '哑火', cx - arcR - 5, arcCy - 18, 34, 9.8, { weight: 800, color: '#FDA4AF' });
@@ -2206,41 +2167,27 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       ctx.save();
       ctx.translate(cx, arcCy);
       ctx.rotate(needleAng);
-      ctx.shadowColor = onPerfect ? '#67E8F9' : '#FDE047';
-      ctx.shadowBlur = onPerfect ? 16 : 8;
-      ctx.strokeStyle = onPerfect ? '#FFFFFF' : '#FDE047';
+      ctx.shadowColor = onCore ? '#67E8F9' : '#FDE047';
+      ctx.shadowBlur = onCore ? 16 : 8;
+      ctx.strokeStyle = onCore ? '#FFFFFF' : '#FDE047';
       ctx.lineWidth = 3.8;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(arcR * 0.48, 0);
       ctx.lineTo(arcR + 8, 0);
       ctx.stroke();
-      ctx.fillStyle = onPerfect ? '#67E8F9' : '#FFFFFF';
+      ctx.fillStyle = onCore ? '#67E8F9' : '#FFFFFF';
       ctx.beginPath();
       ctx.arc(arcR + 4, 0, 4.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
-      // Center 3D Backlit Aerospace Push Button!
+      // Center 3D Backlit Aerospace Push Button (ALWAYS ACTIVE — ZERO COOLDOWN RING!)
       const scalePress = 1 - btnPressAnim * 0.08;
       const drawR = btnR * scalePress;
       rectIgniteBtn = { x: cx - btnR - 16, y: btnCy - btnR - 12, w: (btnR + 16) * 2, h: (btnR + 12) * 2 };
 
-      // Recharge / Jam Ring around button when cooling down
-      if (phase === 'flying' && (jamTimer > 0 || burnTimer > 0.10)) {
-        const frac = jamTimer > 0 ? 1 - jamTimer / 0.58 : 1 - (burnTimer - 0.10) / 0.58;
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-        ctx.lineWidth = 4.5;
-        ctx.beginPath();
-        ctx.arc(cx, btnCy, btnR + 6, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.strokeStyle = jamTimer > 0 ? '#FB7185' : '#38BDF8';
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.arc(cx, btnCy, btnR + 6, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * clamp(frac, 0, 1));
-        ctx.stroke();
-      } else if (canPress && isFalling) {
+      if (canPress && isFalling) {
         const pulseR = btnR + 6 + Math.sin(totalTime * 14) * 2.5;
         ctx.strokeStyle = 'rgba(251, 113, 133, 0.85)';
         ctx.lineWidth = 3;
@@ -2252,17 +2199,14 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       // Metallic rim + backlit dome
       ctx.beginPath();
       ctx.arc(cx, btnCy, drawR + 2.5, 0, Math.PI * 2);
-      ctx.fillStyle = onPerfect ? '#67E8F9' : canPress ? '#94A3B8' : '#334155';
+      ctx.fillStyle = onCore ? '#67E8F9' : canPress ? '#94A3B8' : '#334155';
       ctx.fill();
 
       const btnG = ctx.createRadialGradient(cx - drawR * 0.28, btnCy - drawR * 0.32, 4, cx, btnCy, drawR);
       if (phase === 'crashing') {
         btnG.addColorStop(0, '#450A0A');
         btnG.addColorStop(1, '#1C0A0A');
-      } else if (!canPress) {
-        btnG.addColorStop(0, '#334155');
-        btnG.addColorStop(1, '#0F172A');
-      } else if (onPerfect) {
+      } else if (onCore) {
         btnG.addColorStop(0, '#FEF08A');
         btnG.addColorStop(0.45, '#F59E0B');
         btnG.addColorStop(1, '#B45309');
@@ -2282,29 +2226,9 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       ctx.fill();
 
       const mainLbl =
-        phase === 'launchpad'
-          ? '点火'
-          : phase === 'crashing'
-            ? '坠毁'
-            : jamTimer > 0
-              ? '重启中'
-              : burnTimer > 0.10
-                ? '推进中'
-                : isFalling
-                  ? '救火!'
-                  : '助燃!';
+        phase === 'launchpad' ? '点火' : phase === 'crashing' ? '坠毁' : isFalling ? '救火!' : '助燃!';
       const subLbl =
-        phase === 'launchpad'
-          ? '发射升空'
-          : phase === 'crashing'
-            ? '已触地'
-            : jamTimer > 0
-              ? '引擎冷却'
-              : burnTimer > 0.10
-                ? '全速爬升'
-                : isFalling
-                  ? '防坠重启'
-                  : `Lv.${boostLevel}`;
+        phase === 'launchpad' ? '发射升空' : phase === 'crashing' ? '已触地' : isFalling ? '防坠重启' : '随时加速';
 
       fillFittedText(ctx, mainLbl, cx, btnCy - 5, drawR * 1.68, 17.5, {
         weight: 900,
@@ -2312,20 +2236,18 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       });
       fillFittedText(ctx, subLbl, cx, btnCy + 14, drawR * 1.6, 10.5, {
         weight: 800,
-        color: onPerfect ? '#451A03' : canPress ? '#FFE4E6' : '#64748B',
+        color: onCore ? '#451A03' : canPress ? '#FFE4E6' : '#64748B',
       });
 
       // Bottom micro-prompt
       const footText =
         phase === 'launchpad'
-          ? '指针扫过「★ 最佳」按点火 · 从建筑、珠峰一路冲向宇宙！'
+          ? '瞄准亮区点击点火 · 从地标建筑一路冲破宇宙！'
           : phase === 'crashing'
-            ? '火箭触地坠毁 · 正在生成本局最高飞升战报…'
-            : jamTimer > 0
-              ? '哑火不会直接结束！冷却完成马上重新点火拉起火箭！'
-              : isFalling
-                ? '正在坠落！趁还没落地抓准绿/金区助燃即可空中绝境救火！'
-                : '越往高处指针越快、有效区越窄 · 落地坠毁前可无限次助燃！';
+            ? '火箭触地坠毁 · 正在生成专属高度海报…'
+            : isFalling
+              ? '正在急坠！落地前瞄准亮区点击即可救火拉升！'
+              : '无冷却随时助燃 · 落地坠毁前都可继续冲刺！';
       fillFittedText(ctx, footText, cx, footY, w - 20, 10.5, {
         weight: 800,
         color: isFalling ? '#FDA4AF' : '#CBD5E1',
@@ -2334,148 +2256,189 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       ctx.restore();
     },
 
+    // =========================================================================
+    // Pure Full-Screen Surpassed-Landmark Share Poster!
+    // Background = bespoke 9:16 scenic artwork of the EXACT landmark surpassed.
+    // Foreground = ONLY Hero Altitude + What You Surpassed (zero extra stats!).
+    // =========================================================================
     drawSummaryCard(ctx, w, h, safe) {
       ctx.save();
-      ctx.fillStyle = 'rgba(4, 8, 18, 0.85)';
+      const { cur } = getLandmarkInfo(peakAltitude);
+      const accent = cur.col || '#FDE047';
+      const safeTop = Math.max(20, safe ? safe.top : 24);
+      const safeBot = Math.min(h - 20, safe ? safe.bottom : h - 24);
+      const cx = w * 0.5;
+
+      // 1. Full-Bleed Surpassed Landmark Scenic Artwork Background (cover fit!)
+      const fallbackG = ctx.createLinearGradient(0, 0, 0, h);
+      fallbackG.addColorStop(0, '#070E24');
+      fallbackG.addColorStop(0.55, '#0F1E3C');
+      fallbackG.addColorStop(1, '#020617');
+      ctx.fillStyle = fallbackG;
       ctx.fillRect(0, 0, w, h);
 
-      const safeTop = Math.max(16, safe ? safe.top : 18);
-      const safeBot = Math.min(h - 16, safe ? safe.bottom : h - 18);
-      const availH = safeBot - safeTop;
-      const cardW = Math.min(w - 30, 344);
-      const cardH = Math.min(availH - 12, purePosterMode ? 392 : 458);
-      const cardX = (w - cardW) * 0.5;
-      const cardY = safeTop + (availH - cardH) * 0.5;
-      const cx = cardX + cardW * 0.5;
+      const posterImg = cur && cur.poster ? loadImg(`${cur.poster}?v=${ASSET_VER}`) : null;
+      if (posterImg && posterImg.complete && posterImg.naturalWidth > 0) {
+        const ir = posterImg.naturalWidth / posterImg.naturalHeight;
+        const cr = w / h;
+        let dw = w,
+          dh = h,
+          dx = 0,
+          dy = 0;
+        if (cr > ir) {
+          dw = w;
+          dh = w / ir;
+          dy = (h - dh) * 0.5;
+        } else {
+          dh = h;
+          dw = h * ir;
+          dx = (w - dw) * 0.5;
+        }
+        ctx.drawImage(posterImg, dx, dy, dw, dh);
+      }
 
-      const { cur } = getLandmarkInfo(peakAltitude);
-      const accent = cur.col || '#38BDF8';
+      // 2. Cinematic Top & Bottom Sky Scrim (keeps the entire landmark artwork vivid & unobstructed!)
+      const topScrim = ctx.createLinearGradient(0, 0, 0, h * 0.44);
+      topScrim.addColorStop(0, 'rgba(3, 8, 22, 0.78)');
+      topScrim.addColorStop(0.62, 'rgba(3, 8, 22, 0.36)');
+      topScrim.addColorStop(1, 'rgba(3, 8, 22, 0)');
+      ctx.fillStyle = topScrim;
+      ctx.fillRect(0, 0, w, h * 0.44);
 
-      roundRectPath(ctx, cardX, cardY, cardW, cardH, 24);
-      const cg = ctx.createLinearGradient(cardX, cardY, cardX, cardY + cardH);
-      cg.addColorStop(0, '#121E38');
-      cg.addColorStop(0.55, '#0B1224');
-      cg.addColorStop(1, '#070B16');
-      ctx.fillStyle = cg;
-      ctx.fill();
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = 2.4;
-      ctx.stroke();
+      const botScrim = ctx.createLinearGradient(0, h * 0.72, 0, h);
+      botScrim.addColorStop(0, 'rgba(3, 8, 22, 0)');
+      botScrim.addColorStop(0.55, 'rgba(3, 8, 22, 0.52)');
+      botScrim.addColorStop(1, 'rgba(3, 8, 22, 0.86)');
+      ctx.fillStyle = botScrim;
+      ctx.fillRect(0, h * 0.72, w, h * 0.28);
 
-      ctx.fillStyle = accent;
-      roundRectPath(ctx, cx - 54, cardY + 3, 108, 3.5, 2);
-      ctx.fill();
+      // 3. Minimal Editorial Upper-Sky Typography: ONLY Altitude + What You Surpassed!
+      const topBase = safeTop + (h < 700 ? 18 : 34);
 
-      drawBadge(ctx, cx, cardY + 34, `🚀 已超越 ${cur.name}`, {
-        bg: `${accent}26`,
-        color: accent,
-        border: `${accent}88`,
-        fontSize: 12.8,
-        h: 28,
-        padX: 14,
-        maxWidth: cardW - 28,
-      });
-
-      fillFittedText(ctx, '坠毁前最高飞升海拔', cx, cardY + 68, cardW - 40, 12.5, {
-        weight: 700,
-        color: '#94A3B8',
-      });
-
-      const heroAlt = formatAltitude(peakAltitude);
-      fillFittedText(ctx, heroAlt, cx, cardY + 112, cardW - 24, 42, {
-        weight: 900,
-        color: '#FDE047',
-      });
-
-      const beat = getBeatPercent(peakAltitude, ignitionsCount);
-      fillFittedText(ctx, `${cur.badge} · 超越全网 ${beat} 航天发射员`, cx, cardY + 148, cardW - 28, 13.2, {
-        weight: 800,
-        color: '#E0F2FE',
-      });
-
-      if (isNewRecord) {
-        drawBadge(ctx, cx, cardY + 174, '★ 刷新个人历史最高飞行高度！', {
-          bg: 'rgba(16, 185, 129, 0.22)',
+      if (isNewRecord && peakAltitude > 50) {
+        drawBadge(ctx, cx, topBase + 4, '★ 刷新最高飞升高度', {
+          bg: 'rgba(15, 23, 42, 0.62)',
           color: '#6EE7B7',
-          border: 'rgba(52, 211, 153, 0.55)',
-          fontSize: 11.5,
+          border: 'rgba(110, 231, 183, 0.70)',
+          fontSize: 11.2,
           h: 22,
           padX: 12,
         });
       }
 
-      const statY = cardY + (isNewRecord ? 196 : 178);
-      const statX = cardX + 16;
-      const statW = cardW - 32;
-      roundRectPath(ctx, statX, statY, statW, 72, 16);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
+      const eyebrowY = topBase + (isNewRecord && peakAltitude > 50 ? 34 : 10);
+      fillFittedText(ctx, '最高飞升高度', cx, eyebrowY, w - 40, 14, {
+        weight: 800,
+        color: 'rgba(226, 232, 240, 0.92)',
+        strokeColor: 'rgba(2, 6, 23, 0.75)',
+        strokeWidth: 3,
+      });
 
-      const cols = [
-        { label: '有效助燃', val: `${ignitionsCount} 次`, col: '#F8FAFC' },
-        { label: '最佳燃点', val: `${perfectCount} 次`, col: '#67E8F9' },
-        { label: '绝境救火', val: `${rescueCount} 次`, col: '#FDE047' },
-      ];
-      const cw = statW / 3;
-      for (let i = 0; i < 3; i++) {
-        const colCx = statX + cw * (i + 0.5);
-        fillFittedText(ctx, cols[i].label, colCx, statY + 21, cw - 10, 11.5, { weight: 700, color: '#94A3B8' });
-        fillFittedText(ctx, cols[i].val, colCx, statY + 48, cw - 10, 18, { weight: 900, color: cols[i].col });
-        if (i < 2) {
-          ctx.fillStyle = 'rgba(56, 189, 248, 0.20)';
-          ctx.fillRect(statX + cw * (i + 1), statY + 15, 1, 42);
-        }
+      const heroAlt = formatAltitude(peakAltitude);
+      const heroY = eyebrowY + (h < 700 ? 44 : 52);
+      ctx.save();
+      ctx.shadowColor = 'rgba(2, 6, 23, 0.75)';
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetY = 4;
+      fillFittedText(ctx, heroAlt, cx, heroY, w - 32, h < 700 ? 48 : 56, {
+        weight: 900,
+        color: '#FDE047',
+        strokeColor: 'rgba(15, 23, 42, 0.85)',
+        strokeWidth: 5,
+      });
+      ctx.restore();
+
+      // Delicate golden accent hairline
+      const lineY = heroY + (h < 700 ? 34 : 40);
+      const lineG = ctx.createLinearGradient(cx - 56, lineY, cx + 56, lineY);
+      lineG.addColorStop(0, 'rgba(253, 224, 71, 0)');
+      lineG.addColorStop(0.5, accent);
+      lineG.addColorStop(1, 'rgba(253, 224, 71, 0)');
+      ctx.fillStyle = lineG;
+      ctx.fillRect(cx - 56, lineY, 112, 2);
+
+      // Surpassed landmark headline
+      const titleY = lineY + (h < 700 ? 28 : 32);
+      const subY = titleY + 26;
+      if (cur.alt > 0) {
+        ctx.save();
+        ctx.shadowColor = 'rgba(2, 6, 23, 0.82)';
+        ctx.shadowBlur = 14;
+        fillFittedText(ctx, `已超越 · ${cur.name}`, cx, titleY, w - 34, h < 700 ? 20 : 23, {
+          weight: 900,
+          color: '#FFFFFF',
+          strokeColor: 'rgba(2, 6, 23, 0.80)',
+          strokeWidth: 3.5,
+        });
+        ctx.restore();
+        const refPrefix = cur.alt >= 1e7 ? '地标距离' : '地标海拔';
+        drawBadge(ctx, cx, subY + 4, `${refPrefix} ${formatAltitude(cur.alt)}`, {
+          bg: 'rgba(8, 15, 30, 0.56)',
+          color: accent,
+          border: `${accent}88`,
+          fontSize: 11.8,
+          h: 23,
+          padX: 12,
+          maxWidth: w - 60,
+        });
+      } else {
+        ctx.save();
+        ctx.shadowColor = 'rgba(2, 6, 23, 0.82)';
+        ctx.shadowBlur = 14;
+        fillFittedText(ctx, '尚未超越埃菲尔铁塔', cx, titleY, w - 34, 21, {
+          weight: 900,
+          color: '#FFFFFF',
+          strokeColor: 'rgba(2, 6, 23, 0.80)',
+          strokeWidth: 3.5,
+        });
+        ctx.restore();
+        drawBadge(ctx, cx, subY + 4, `距离 330 m 还差 ${formatAltitude(Math.max(1, 330 - peakAltitude))}`, {
+          bg: 'rgba(8, 15, 30, 0.58)',
+          color: '#BAE6FD',
+          border: 'rgba(186, 230, 253, 0.55)',
+          fontSize: 11.6,
+          h: 23,
+          padX: 12,
+        });
       }
 
-      fillFittedText(
-        ctx,
-        `我连续助燃 ${ignitionsCount} 次飞越「${cur.short}」直冲 ${heroAlt}，你敢来破纪录吗？`,
-        cx,
-        statY + 98,
-        cardW - 28,
-        12.2,
-        { weight: 800, color: '#FEF08A' },
-      );
+      // 4. Bottom Action Pills (hidden in pure screenshot share mode!)
+      const btnAreaW = Math.min(isFeed ? w - 88 : w - 48, 300);
+      const btnCx = isFeed ? Math.min(cx, (w - 64) * 0.5 + 8) : cx;
 
       if (!purePosterMode) {
-        const btnW = cardW - 36;
-        rectReplayBtn = { x: cardX + 18, y: cardY + cardH - 108, w: btnW, h: 46 };
-        drawPillButton(ctx, rectReplayBtn, '🚀 换枚新火箭 · 再冲更高', {
+        rectReplayBtn = { x: btnCx - btnAreaW * 0.5, y: safeBot - 102, w: btnAreaW, h: 48 };
+        drawPillButton(ctx, rectReplayBtn, '🚀 再冲一次', {
           bg: '#E11D48',
           bgBottom: '#881337',
           text: '#FFF1F2',
           border: 'rgba(253, 224, 71, 0.92)',
-          fontSize: 15.5,
-          radius: 23,
+          fontSize: 16.5,
+          radius: 24,
           shimmer: totalTime,
         });
 
-        rectPosterBtn = { x: cardX + 34, y: cardY + cardH - 52, w: btnW - 32, h: 36 };
+        rectPosterBtn = { x: btnCx - (btnAreaW - 24) * 0.5, y: safeBot - 44, w: btnAreaW - 24, h: 36 };
         roundRectPath(ctx, rectPosterBtn.x, rectPosterBtn.y, rectPosterBtn.w, rectPosterBtn.h, 18);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+        ctx.fillStyle = 'rgba(8, 15, 32, 0.62)';
         ctx.fill();
-        ctx.strokeStyle = 'rgba(103, 232, 249, 0.42)';
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
         ctx.lineWidth = 1.2;
         ctx.stroke();
-        fillFittedText(ctx, '隐藏按钮 · 生成纯净飞行战报', cx, rectPosterBtn.y + 18, rectPosterBtn.w - 14, 12.5, {
+        fillFittedText(ctx, '隐藏按钮 · 截屏分享海报', btnCx, rectPosterBtn.y + 18, rectPosterBtn.w - 16, 12.5, {
           weight: 800,
-          color: '#BAE6FD',
+          color: '#F1F5F9',
         });
       } else {
-        fillFittedText(ctx, '点火升空：冲破宇宙', cx, cardY + cardH - 54, cardW - 40, 15, {
+        fillFittedText(ctx, '点火升空：冲破宇宙', cx, safeBot - 32, w - 40, 14.5, {
           weight: 900,
-          color: '#FDE047',
+          color: 'rgba(253, 224, 71, 0.92)',
+          strokeColor: 'rgba(2, 6, 23, 0.72)',
+          strokeWidth: 3,
         });
-        fillFittedText(ctx, '从建筑、珠峰冲向深空 · 落地前都能空中救火！', cx, cardY + cardH - 32, cardW - 32, 11.2, {
-          weight: 700,
-          color: '#94A3B8',
-        });
-        fillFittedText(ctx, '轻触任意处返回按钮', cx, cardY + cardH + 18, w - 40, 11.5, {
+        fillFittedText(ctx, '轻触任意处返回按钮', cx, safeBot - 10, w - 40, 11, {
           weight: 600,
-          color: 'rgba(148, 163, 184, 0.78)',
+          color: 'rgba(203, 213, 225, 0.72)',
         });
       }
 

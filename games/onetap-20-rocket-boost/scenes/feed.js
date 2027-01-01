@@ -1,4 +1,4 @@
-import { createRocketBoostCore } from '../game-core.js?v=20261231r2';
+import { createRocketBoostCore } from '../game-core.js?v=20261231r3';
 
 export function createFeed(progress, bridge) {
   const core = createRocketBoostCore({ isFeed: true });
