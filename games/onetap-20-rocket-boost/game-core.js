@@ -9,7 +9,7 @@ import {
 } from '../../shared/canvas-ui.js';
 
 const STORAGE_KEY = 'rocket_boost_earth_to_cosmos_v5';
-const ASSET_VER = '20261231r5';
+const ASSET_VER = '20261231r6';
 
 // =========================================================================
 // 22 Curated Earth -> Orbital -> Deep Cosmos Landmarks + INFINITE Multiverse!
@@ -207,28 +207,35 @@ function getLandmarkProgress(alt, extraLog10, cur, next) {
 }
 
 // =========================================================================
-// Scale-Adaptive Real Gravity + Thrust Physics
-// Preserves heavy unhurried early climb (Tap 1 ~0.17 km, Tap 2 Eiffel 0.39 km,
-// Tap 3 Shanghai 0.69 km, Tap 4 Burj 1.10 km, Tap 8 Fuji, Tap 10 Everest),
-// and smoothly scales proportionally forever through Galaxies & Multiverses!
+// Scale-Adaptive Real Gravity + Sustained Afterburner Physics (v6)
+// Brisk, exhilarating numerical climb through Earth landmarks -> Orbit ->
+// Solar System -> Galaxies -> Infinite Parallel Universes!
 // =========================================================================
 function getFlightScale(alt, extraLog10 = 0) {
   if (extraLog10 === 0) {
-    if (alt < 320) return { gravity: 92, baseKick: 145 };
-    if (alt < 620) return { gravity: 120, baseKick: 195 };
-    if (alt < 1200) return { gravity: 165, baseKick: 270 };
-    if (alt < 3600) return { gravity: 420, baseKick: 690 };
-    if (alt < 9500) return { gravity: 1120, baseKick: 1820 };
-    if (alt < 36000) return { gravity: 3800, baseKick: 6100 };
-    if (alt < 110000) return { gravity: 16500, baseKick: 26500 };
-    if (alt < 480000) return { gravity: 64000, baseKick: 102000 };
-    if (alt < 3.5e7) return { gravity: alt * 0.28, baseKick: alt * 0.85 };
-    if (alt < 3.8e8) return { gravity: alt * 0.32, baseKick: alt * 1.05 };
-    if (alt < 2.2e11) return { gravity: alt * 0.36, baseKick: alt * 1.45 };
-    if (alt < 2.4e13) return { gravity: alt * 0.40, baseKick: alt * 1.85 };
+    if (alt < 380) return { gravity: 115, baseKick: 255 };        // Lift off -> Eiffel (0.33 km)
+    if (alt < 900) return { gravity: 185, baseKick: 420 };        // Shanghai (0.63 km) -> Burj (0.83 km)
+    if (alt < 4200) return { gravity: 680, baseKick: 1450 };      // Burj -> Mt. Fuji (3.78 km)
+    if (alt < 14000) return { gravity: 2200, baseKick: 4600 };    // Fuji -> Mt. Everest (8.85 km) -> Airliner (12 km)
+    if (alt < 120000) return { gravity: 18000, baseKick: 36000 }; // Airliner -> Stratosphere -> Kármán Line (100 km)
+    if (alt < 600000) return { gravity: 95000, baseKick: 195000 };// Kármán Line -> Tiangong Station (400 km)
+    if (alt < 4e7) return { gravity: alt * 0.42, baseKick: alt * 1.95 };     // LEO -> GEO Orbit
+    if (alt < 4e8) return { gravity: alt * 0.46, baseKick: alt * 2.35 };     // GEO -> Moon (384,400 km)
+    if (alt < 2.5e11) return { gravity: alt * 0.50, baseKick: alt * 3.10 };  // Moon -> Mars
+    if (alt < 2.4e13) return { gravity: alt * 0.54, baseKick: alt * 3.60 };  // Mars -> Saturn -> Solar System
   }
-  // Beyond Solar System -> Oort Cloud -> Milky Way -> Observable Universe -> Parallel Universes!
-  return { gravity: alt * 0.52, baseKick: alt * 2.65 };
+  // Beyond Solar System -> Oort Cloud -> Milky Way -> Observable Universe -> Infinite Parallel Universes!
+  return { gravity: alt * 0.56, baseKick: alt * 4.20 };
+}
+
+// Difficulty-Scaled Afterburner Duration:
+// The later & harder the timing dial gets, the LONGER each successful burn blazes!
+// Lv.1 PERFECT = 0.72s -> Lv.10 = 1.98s -> Lv.20+ = 3.38~3.60s!
+function getBurnDuration(level, grade) {
+  const d = Math.max(0, level - 1);
+  if (grade === 'PERFECT') return Math.min(3.6, 0.72 + d * 0.14);
+  if (grade === 'GREAT') return Math.min(2.8, 0.58 + d * 0.105);
+  return Math.min(2.1, 0.48 + d * 0.075);
 }
 
 // Gentle Progressive Difficulty Curve (preserved from v3/v4)
@@ -494,7 +501,7 @@ function createRocketAudio() {
       if (!ctx) ctx = new AC();
       if (ctx.state === 'suspended') ctx.resume();
       if (!noiseBuf && ctx) {
-        const len = Math.floor(ctx.sampleRate * 0.85);
+        const len = Math.floor(ctx.sampleRate * 1.45);
         noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
         const ch = noiseBuf.getChannelData(0);
         let last = 0;
@@ -537,28 +544,29 @@ function createRocketAudio() {
   }
 
   // Pentatonic-escalating rocket ignition roar + supersonic Mach shimmer!
-  function playIgnite(grade, comboCount, isRescue) {
+  function playIgnite(grade, comboCount, isRescue, burnDur = 0.72) {
     unlocked = true;
     const ac = ensure(false);
     if (!ac) return;
     try {
       const t = ac.currentTime;
+      const roarDur = clamp(0.48 + burnDur * 0.28, 0.62, 1.38);
       if (noiseBuf) {
         const src = ac.createBufferSource();
         src.buffer = noiseBuf;
         const lp = ac.createBiquadFilter();
         lp.type = 'lowpass';
-        lp.frequency.setValueAtTime(grade === 'PERFECT' ? 1850 : grade === 'GREAT' ? 1280 : 880, t);
-        lp.frequency.exponentialRampToValueAtTime(280, t + 0.72);
+        lp.frequency.setValueAtTime(grade === 'PERFECT' ? 1950 : grade === 'GREAT' ? 1320 : 900, t);
+        lp.frequency.exponentialRampToValueAtTime(260, t + roarDur);
         const g = ac.createGain();
         const peak = grade === 'PERFECT' ? 0.30 : grade === 'GREAT' ? 0.23 : 0.16;
         g.gain.setValueAtTime(0.001, t);
         g.gain.linearRampToValueAtTime(peak, t + 0.03);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.74);
+        g.gain.exponentialRampToValueAtTime(0.001, t + roarDur);
         src.connect(lp);
         lp.connect(g);
         g.connect(ac.destination);
-        src.start(t, 0, 0.76);
+        src.start(t, 0, Math.min(1.42, roarDur + 0.03));
       }
 
       // Punchy sub-bass ignition thump
@@ -1158,6 +1166,8 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
   let wasOnCore = false;
   const needleTrail = []; // last 8 needle positions for comet ribbon glow!
   let burnTimer = 0;
+  let burnDuration = 0;
+  let burnThrustMult = 0;
   let targetFlash = 0;
   let missFlash = 0;
   let missNeedlePos = null;
@@ -1263,6 +1273,8 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
     wasOnCore = false;
     needleTrail.length = 0;
     burnTimer = 0;
+    burnDuration = 0;
+    burnThrustMult = 0;
     targetFlash = 0;
     missFlash = 0;
     missNeedlePos = null;
@@ -1395,6 +1407,8 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
     vy = 0;
     fallDuration = 0;
     burnTimer = 0;
+    burnDuration = 0;
+    burnThrustMult = 0;
     plasmaMode = false;
     milestoneBanner = null;
     commitFlightRecord();
@@ -1472,15 +1486,19 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
 
     let grade = 'MISS';
     let kickMult = 0;
+    let thrustMult = 0;
     if (err <= cfg.perfectHalf) {
       grade = 'PERFECT';
-      kickMult = 1.48;
+      kickMult = 1.52;
+      thrustMult = 0.88;
     } else if (err <= cfg.greatHalf) {
       grade = 'GREAT';
-      kickMult = 1.08;
+      kickMult = 1.12;
+      thrustMult = 0.62;
     } else if (err <= cfg.goodHalf) {
       grade = 'GOOD';
-      kickMult = 0.72;
+      kickMult = 0.78;
+      thrustMult = 0.38;
     } else {
       grade = 'MISS';
     }
@@ -1493,6 +1511,8 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       vy = Math.min(vy * 0.52, vy - phys.gravity * 0.28);
       comboCount = 0;
       burnTimer = 0;
+      burnDuration = 0;
+      burnThrustMult = 0;
       plasmaMode = false;
       missFlash = 0.26;
       missNeedlePos = pos;
@@ -1513,13 +1533,17 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
     if (wasFalling) {
       rescueCount += 1;
       fallDuration = 0;
-      vy = kick * (grade === 'PERFECT' ? 1.08 : grade === 'GREAT' ? 0.92 : 0.74);
+      vy = kick * (grade === 'PERFECT' ? 1.12 : grade === 'GREAT' ? 0.96 : 0.78);
     } else {
-      vy = Math.max(vy * 0.34, 0) + kick;
+      vy = Math.max(vy * 0.42, 0) + kick;
     }
 
     comboCount += 1;
-    burnTimer = grade === 'PERFECT' ? 0.60 : 0.45;
+    // Higher difficulty = longer roaring afterburner duration!
+    const nextBurnDur = getBurnDuration(boostLevel, grade);
+    burnDuration = nextBurnDur;
+    burnTimer = nextBurnDur;
+    burnThrustMult = thrustMult;
     plasmaMode = grade === 'PERFECT';
     boostLevel += 1;
     sweetOffset = pickNextSweetOffset(boostLevel, pos);
@@ -1532,7 +1556,7 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       edgeFlashCol = wasFalling ? '#FDE047' : '#67E8F9';
     }
 
-    audio.playIgnite(grade, comboCount, wasFalling);
+    audio.playIgnite(grade, comboCount, wasFalling, nextBurnDur);
     triggerHaptic(grade === 'PERFECT' || wasFalling ? [14, 18, 22] : 12);
     juice.addShake(grade === 'PERFECT' || wasFalling ? 12 : grade === 'GREAT' ? 7.5 : 4.5);
 
@@ -1611,6 +1635,7 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
           sweetOffset: +cfg.center.toFixed(2),
           rescueCount,
           burnTimer: +burnTimer.toFixed(2),
+          burnDuration: +burnDuration.toFixed(2),
           lastGrade,
           landmark: lmInfo.cur.name,
           nextLandmark: lmInfo.next ? lmInfo.next.name : null,
@@ -1688,6 +1713,8 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
         boostLevel = lv;
         sweetOffset = off;
         burnTimer = burn;
+        burnDuration = burn;
+        burnThrustMult = burn > 0 ? 0.88 : 0;
         plasmaMode = burn > 0;
         needlePos = nPos;
         if (curLog > 2.9) ensureCosmosLoaded();
@@ -1803,13 +1830,19 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       }
     }
 
-    // 3. Real Continuous Gravity + Thrust Flight (Infinite Scale Ready!)
+    // 3. Real Continuous Gravity + Sustained Afterburner Flight (Infinite Scale Ready!)
     if (phase === 'flying') {
+      const wasBurning = burnTimer > 0;
       if (burnTimer > 0) burnTimer = Math.max(0, burnTimer - dt);
 
       const phys = getFlightScale(altitude, extraLog10);
-      const gEff = burnTimer > 0 ? phys.gravity * 0.36 : vy < 0 ? phys.gravity * 1.12 : phys.gravity;
-      vy -= gEff * dt;
+      if (wasBurning && burnThrustMult > 0) {
+        // Active sustained afterburner thrust! Altitude visibly skyrockets throughout the burn!
+        vy += (phys.baseKick * burnThrustMult - phys.gravity * 0.22) * dt;
+      } else {
+        const gEff = vy < 0 ? phys.gravity * 1.12 : phys.gravity;
+        vy -= gEff * dt;
+      }
       const maxFall = Math.max(extraLog10 === 0 ? 280 : 0, altitude * 0.55);
       if (vy < -maxFall) vy = -maxFall;
 
@@ -3009,6 +3042,25 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
         ctx.beginPath();
         ctx.arc(cx, btnCy, pulseR, 0, Math.PI * 2);
         ctx.stroke();
+      }
+
+      // Active Afterburner Fuel Arc around button (shows longer late-game burn visually — zero cooldown!)
+      if (phase === 'flying' && burnTimer > 0 && burnDuration > 0) {
+        const frac = clamp(burnTimer / burnDuration, 0, 1);
+        const ringR = drawR + 5.8;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = plasmaMode ? 'rgba(103, 232, 249, 0.28)' : 'rgba(253, 224, 71, 0.24)';
+        ctx.lineWidth = 6.5;
+        ctx.beginPath();
+        ctx.arc(cx, btnCy, ringR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * frac);
+        ctx.stroke();
+        ctx.strokeStyle = plasmaMode ? '#67E8F9' : '#FDE047';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(cx, btnCy, ringR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * frac);
+        ctx.stroke();
+        ctx.restore();
       }
 
       ctx.beginPath();

@@ -1,9 +1,9 @@
 import { bootCanvasGame } from '../../shared/dy-runtime.js';
-import { createFeed } from './scenes/feed.js?v=20261231r5';
+import { createFeed } from './scenes/feed.js?v=20261231r6';
 
 bootCanvasGame({
   createFeed,
-  loadDetail: () => import('./scenes/detail.js?v=20261231r5'),
+  loadDetail: () => import('./scenes/detail.js?v=20261231r6'),
   defaultBrowserScene: 'detail',
   maxDpr: 2.0,
   adaptiveDpr: true,
