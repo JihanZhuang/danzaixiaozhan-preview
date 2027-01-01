@@ -8,63 +8,55 @@ import {
   setCtxLogicalSize,
 } from '../../shared/canvas-ui.js';
 
-const STORAGE_KEY = 'rocket_boost_earth_to_cosmos_v3';
-const ASSET_VER = '20261231r3';
-const LY_M = 9.4607e15;
+const STORAGE_KEY = 'rocket_boost_earth_to_cosmos_v4';
+const ASSET_VER = '20261231r4';
 
 // =========================================================================
 // 14 Relatable Human -> Earth -> Orbital -> Cosmic Landmarks!
-// Each landmark includes its own bespoke 9:16 scenic share poster artwork
-// (lazy-loaded once surpassed so startup remains instant!).
+// All units strictly fixed to `km`. Each landmark maps to its own bespoke
+// 9:16 scenic share poster background (lazy-loaded on demand).
 // =========================================================================
 const LANDMARKS = [
   { alt: 0, id: 'pad', name: '滨海发射台', short: '发射台', badge: '滨海发射台', col: '#BAE6FD', drawKind: null, poster: 'assets/launchpad_bg.jpg' },
-  { alt: 330, id: 'eiffel', name: '埃菲尔铁塔', short: '埃菲尔铁塔', badge: '已超铁塔', col: '#FDE68A', drawKind: 'eiffel', poster: 'assets/poster_eiffel.jpg' },
+  { alt: 330, id: 'eiffel', name: '埃菲尔铁塔', short: '埃菲尔铁塔', badge: '已超埃菲尔铁塔', col: '#FDE68A', drawKind: 'eiffel', poster: 'assets/poster_eiffel.jpg' },
   { alt: 632, id: 'shanghai', name: '上海中心大厦', short: '上海中心', badge: '已超上海中心', col: '#7DD3FC', drawKind: 'shanghai', poster: 'assets/poster_shanghai.jpg' },
-  { alt: 828, id: 'burj', name: '哈利法塔（世界最高楼）', short: '哈利法塔', badge: '已超哈利法塔', col: '#FDE047', drawKind: 'burj', poster: 'assets/poster_burj.jpg' },
-  { alt: 3776, id: 'fuji', name: '富士山雪顶', short: '富士山', badge: '已超富士山', col: '#E0F2FE', drawKind: 'fuji', poster: 'assets/poster_fuji.jpg' },
-  { alt: 8849, id: 'everest', name: '珠穆朗玛峰（世界之巅）', short: '珠穆朗玛峰', badge: '已超珠峰', col: '#FDE047', drawKind: 'everest', poster: 'assets/poster_everest.jpg' },
-  { alt: 12000, id: 'jet', name: '民航客机巡航层', short: '民航客机', badge: '已超民航客机', col: '#93C5FD', drawKind: 'jet', poster: 'assets/poster_jet.jpg' },
-  { alt: 39000, id: 'balloon', name: '平流层太空跳伞极限', short: '平流层极限', badge: '已超平流层', col: '#A5B4FC', drawKind: 'balloon', poster: 'assets/poster_jet.jpg' },
-  { alt: 100000, id: 'karman', name: '卡门线 · 冲出地球', short: '卡门线', badge: '已冲出地球', col: '#38BDF8', drawKind: 'karman', poster: 'assets/poster_tiangong.jpg' },
-  { alt: 400000, id: 'tiangong', name: '中国天宫空间站', short: '天宫空间站', badge: '已超天宫站', col: '#67E8F9', drawKind: 'station', poster: 'assets/poster_tiangong.jpg' },
-  { alt: 3.5786e7, id: 'geo', name: '地球同步卫星轨道', short: '同步轨道', badge: '已超同步轨道', col: '#A7F3D0', drawKind: 'sat', poster: 'assets/poster_tiangong.jpg' },
-  { alt: 3.844e8, id: 'moon', name: '月球轨道', short: '月球轨道', badge: '已飞抵月球', col: '#FEF08A', drawKind: 'moon', poster: 'assets/poster_moon.jpg' },
-  { alt: 2.25e11, id: 'mars', name: '红色火星', short: '红色火星', badge: '已飞掠火星', col: '#FB923C', drawKind: 'mars', poster: 'assets/poster_mars.jpg' },
-  { alt: 1.43e12, id: 'saturn', name: '金色土星光环', short: '土星光环', badge: '已穿越土星环', col: '#FDE047', drawKind: 'saturn', poster: 'assets/poster_saturn.jpg' },
-  { alt: 2.4e13, id: 'solar', name: '太阳系边界', short: '太阳系外', badge: '已冲出太阳系', col: '#C084FC', drawKind: 'galaxy', poster: 'assets/cosmos_bg.jpg' },
-  { alt: 1.05e5 * LY_M, id: 'milky', name: '银河系', short: '银河系', badge: '已横跨银河系', col: '#F472B6', drawKind: 'galaxy', poster: 'assets/cosmos_bg.jpg' },
+  { alt: 828, id: 'burj', name: '哈利法塔', short: '哈利法塔', badge: '已超哈利法塔', col: '#FDE047', drawKind: 'burj', poster: 'assets/poster_burj.jpg' },
+  { alt: 3776, id: 'fuji', name: '富士山', short: '富士山', badge: '已超富士山', col: '#E0F2FE', drawKind: 'fuji', poster: 'assets/poster_fuji.jpg' },
+  { alt: 8849, id: 'everest', name: '珠穆朗玛峰', short: '珠穆朗玛峰', badge: '已超珠穆朗玛峰', col: '#FDE047', drawKind: 'everest', poster: 'assets/poster_everest.jpg' },
+  { alt: 12000, id: 'jet', name: '民航客机', short: '民航客机', badge: '已超民航客机', col: '#93C5FD', drawKind: 'jet', poster: 'assets/poster_jet.jpg' },
+  { alt: 39000, id: 'balloon', name: '平流层极限', short: '平流层极限', badge: '已超平流层', col: '#A5B4FC', drawKind: 'balloon', poster: 'assets/poster_jet.jpg' },
+  { alt: 100000, id: 'karman', name: '卡门线', short: '卡门线', badge: '已破卡门线', col: '#38BDF8', drawKind: 'karman', poster: 'assets/poster_tiangong.jpg' },
+  { alt: 400000, id: 'tiangong', name: '天宫空间站', short: '天宫空间站', badge: '已超天宫站', col: '#67E8F9', drawKind: 'station', poster: 'assets/poster_tiangong.jpg' },
+  { alt: 3.5786e7, id: 'geo', name: '同步卫星轨道', short: '同步轨道', badge: '已超同步轨道', col: '#A7F3D0', drawKind: 'sat', poster: 'assets/poster_tiangong.jpg' },
+  { alt: 3.844e8, id: 'moon', name: '月球', short: '月球', badge: '已超月球', col: '#FEF08A', drawKind: 'moon', poster: 'assets/poster_moon.jpg' },
+  { alt: 2.25e11, id: 'mars', name: '火星', short: '火星', badge: '已超火星', col: '#FB923C', drawKind: 'mars', poster: 'assets/poster_mars.jpg' },
+  { alt: 1.43e12, id: 'saturn', name: '土星光环', short: '土星光环', badge: '已超土星光环', col: '#FDE047', drawKind: 'saturn', poster: 'assets/poster_saturn.jpg' },
+  { alt: 2.4e13, id: 'solar', name: '太阳系', short: '太阳系', badge: '已出太阳系', col: '#C084FC', drawKind: 'galaxy', poster: 'assets/cosmos_bg.jpg' },
+  { alt: 9.9e17, id: 'milky', name: '银河系', short: '银河系', badge: '已跨银河系', col: '#F472B6', drawKind: 'galaxy', poster: 'assets/cosmos_bg.jpg' },
 ];
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-// Crisp altitude formatter: 0 m -> 828 m -> 8,849 m -> 39.2 km -> 400 km -> 38.4 万公里 -> 2.25 亿公里 -> 光年
+// Fixed `km` unit formatter across ALL altitudes!
+// 0.00 km -> 0.33 km -> 0.83 km -> 8.85 km -> 12.0 km -> 400 km -> 384,400 km -> 6,163,200 km -> 1,430,000,000 km
 export function formatAltitude(meters) {
-  if (!Number.isFinite(meters) || meters <= 0) return '0 m';
-  if (meters < 10000) return `${Math.round(meters).toLocaleString('en-US')} m`;
+  if (!Number.isFinite(meters) || meters <= 0) return '0.00 km';
   const km = meters / 1000;
-  if (km < 1000) return `${km.toFixed(km < 100 ? 1 : 0)} km`;
-  if (km < 1e4) return `${(km / 1000).toFixed(2)} 千公里`;
-  if (km < 1e8) return `${(km / 1e4).toFixed(km < 1e6 ? 2 : 1)} 万公里`;
-  if (meters < 0.01 * LY_M) return `${(km / 1e8).toFixed(km < 1e10 ? 2 : 1)} 亿公里`;
-  const ly = meters / LY_M;
-  if (ly < 1) return `${ly.toFixed(3)} 光年`;
-  if (ly < 1e4) return `${ly.toFixed(ly < 100 ? 2 : 1)} 光年`;
-  if (ly < 1e8) return `${(ly / 1e4).toFixed(ly < 1e6 ? 2 : 1)} 万光年`;
-  return `${(ly / 1e8).toFixed(1)} 亿光年`;
+  if (km < 10) return `${km.toFixed(2)} km`;
+  if (km < 100) return `${km.toFixed(1)} km`;
+  if (km < 1e12) return `${Math.round(km).toLocaleString('en-US')} km`;
+  return `${(km / 1e12).toFixed(2)}万亿 km`;
 }
 
 function formatVertSpeed(vy) {
-  const abs = Math.abs(vy);
+  const kms = Math.abs(vy) / 1000;
   const sign = vy >= 0 ? '↑ +' : '↓ -';
-  if (abs < 1000) return `${sign}${Math.round(abs)} m/s`;
-  const kms = abs / 1000;
-  if (kms < 1000) return `${sign}${kms.toFixed(1)} km/s`;
-  if (kms < 1e4) return `${sign}${(kms / 1000).toFixed(1)} 千km/s`;
-  if (kms < 1e8) return `${sign}${(kms / 1e4).toFixed(1)} 万km/s`;
-  return `${sign}${(kms / 3e5).toFixed(1)} c`;
+  if (kms < 10) return `${sign}${kms.toFixed(2)} km/s`;
+  if (kms < 100) return `${sign}${kms.toFixed(1)} km/s`;
+  if (kms < 1e9) return `${sign}${Math.round(kms).toLocaleString('en-US')} km/s`;
+  return `${sign}${(kms / 1e8).toFixed(1)}亿 km/s`;
 }
 
 function getLandmarkInfo(alt) {
@@ -82,26 +74,30 @@ function getLandmarkInfo(alt) {
 }
 
 // =========================================================================
-// Scale-Adaptive Real Gravity + Thrust Physics!
-// Gradual Earth-to-Cosmos climb calibrated for zero-cooldown rhythm:
-//   Tap 1 -> Eiffel (330m)
-//   Tap 2 -> Shanghai Tower (632m) & Burj Khalifa (828m)
-//   Tap 3-4 -> Mt. Fuji (3,776m) -> Mt. Everest (8,849m)
-//   Tap 5-6 -> Airliner (12km) -> Stratosphere (39km) -> Kármán Line (100km)
-//   Tap 7+ -> Tiangong Station (400km) -> GEO -> Moon -> Mars -> Saturn -> Galaxy!
-// Softened gravity gives generous hang/rescue time (~4.5–5.5s to fall to 0m).
+// Scale-Adaptive Real Gravity + Thrust Physics (Unhurried Heavy-Lift Early Climb!)
+// Calibrated so the early rocket lifts off with authentic heavy majesty:
+//   Tap 1   -> ~0.18 km (watching Eiffel Tower 0.33 km loom ahead!)
+//   Tap 2   -> ~0.40 km (pass Eiffel Tower 0.33 km!)
+//   Tap 3   -> ~0.68 km (pass Shanghai Tower 0.63 km!)
+//   Tap 4   -> ~1.08 km (pass Burj Khalifa 0.83 km!)
+//   Tap 5-7 -> climb through clouds past Mt. Fuji (3.78 km)!
+//   Tap 8-9 -> summit & pass Mt. Everest (8.85 km) & Airliner (12.0 km)!
+//   Tap 10-15 -> Stratosphere (39 km) -> Kármán Line (100 km) -> Tiangong (400 km)!
+//   Tap 16+ -> GEO Orbit -> Moon (384,400 km) -> Mars -> Saturn -> Galaxy!
 // =========================================================================
 function getFlightScale(alt) {
-  if (alt < 750) return { gravity: 195, baseKick: 340 }; // Launchpad -> Eiffel (330m) -> Shanghai (632m)
-  if (alt < 2200) return { gravity: 390, baseKick: 680 }; // Burj Khalifa (828m) -> Clouds (2km)
-  if (alt < 7000) return { gravity: 1260, baseKick: 2150 }; // Mt. Fuji (3,776m) -> High Alps
-  if (alt < 22000) return { gravity: 3600, baseKick: 6100 }; // Mt. Everest (8,849m) -> Airliner (12km)
-  if (alt < 85000) return { gravity: 13500, baseKick: 23000 }; // Stratosphere (39km) -> Upper Atmosphere
-  if (alt < 350000) return { gravity: 50000, baseKick: 86000 }; // Kármán Line (100km) -> Tiangong (400km)
-  if (alt < 2.5e7) return { gravity: alt * 0.34, baseKick: alt * 1.05 }; // Low Orbit -> GEO Sat (3.58万 km)
-  if (alt < 3.5e8) return { gravity: alt * 0.38, baseKick: alt * 1.25 }; // GEO -> Moon (38.4万 km)
-  if (alt < 2e11) return { gravity: alt * 0.42, baseKick: alt * 1.75 }; // Moon -> Mars (2.25亿 km)
-  return { gravity: alt * 0.45, baseKick: alt * 2.15 }; // Saturn -> Solar System -> Galaxy!
+  if (alt < 320) return { gravity: 92, baseKick: 145 }; // Heavy slow liftoff approaching Eiffel (0.33 km)
+  if (alt < 620) return { gravity: 120, baseKick: 195 }; // Eiffel (0.33 km) -> Shanghai Tower (0.63 km)
+  if (alt < 1200) return { gravity: 165, baseKick: 270 }; // Shanghai (0.63 km) -> Burj Khalifa (0.83 km)
+  if (alt < 3600) return { gravity: 420, baseKick: 690 }; // Burj -> Clouds -> Mt. Fuji (3.78 km)
+  if (alt < 9500) return { gravity: 1120, baseKick: 1820 }; // Mt. Fuji -> Mt. Everest (8.85 km)
+  if (alt < 36000) return { gravity: 3800, baseKick: 6100 }; // Everest -> Airliner (12 km) -> Stratosphere (39 km)
+  if (alt < 110000) return { gravity: 16500, baseKick: 26500 }; // Stratosphere -> Kármán Line (100 km)
+  if (alt < 480000) return { gravity: 64000, baseKick: 102000 }; // Kármán Line -> Tiangong Station (400 km)
+  if (alt < 3.5e7) return { gravity: alt * 0.28, baseKick: alt * 0.85 }; // LEO -> GEO Orbit (35,786 km)
+  if (alt < 3.8e8) return { gravity: alt * 0.32, baseKick: alt * 1.05 }; // GEO -> Moon (384,400 km)
+  if (alt < 2.2e11) return { gravity: alt * 0.36, baseKick: alt * 1.45 }; // Moon -> Mars (225,000,000 km)
+  return { gravity: alt * 0.40, baseKick: alt * 1.85 }; // Mars -> Saturn -> Solar System -> Galaxy!
 }
 
 // Gentle Progressive Difficulty Curve (~3.5x slower ramp than v2!):
@@ -109,7 +105,7 @@ function getFlightScale(alt) {
 function getDifficultyConfig(level, sweetOffset = 0) {
   if (level <= 1) {
     return {
-      speed: 0.90,
+      speed: 0.86,
       perfectHalf: 0.16,
       greatHalf: 0.45,
       goodHalf: 1.01, // Launchpad tap 1 always lifts off cleanly!
@@ -117,7 +113,7 @@ function getDifficultyConfig(level, sweetOffset = 0) {
     };
   }
   const s = level - 1; // 1 at Lv.2, 2 at Lv.3...
-  const speed = Math.min(2.60, 0.94 + (s - 1) * 0.068);
+  const speed = Math.min(2.55, 0.90 + (s - 1) * 0.062);
   const perfectHalf = Math.max(0.052, 0.135 - (s - 1) * 0.004);
   const greatHalf = Math.max(0.105, 0.27 - (s - 1) * 0.008);
   const goodHalf = Math.max(0.18, 0.42 - (s - 1) * 0.011);
@@ -2297,116 +2293,66 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
         ctx.drawImage(posterImg, dx, dy, dw, dh);
       }
 
-      // 2. Cinematic Top & Bottom Sky Scrim (keeps the entire landmark artwork vivid & unobstructed!)
-      const topScrim = ctx.createLinearGradient(0, 0, 0, h * 0.44);
-      topScrim.addColorStop(0, 'rgba(3, 8, 22, 0.78)');
-      topScrim.addColorStop(0.62, 'rgba(3, 8, 22, 0.36)');
+      // 2. Cinematic Top Sky Scrim (and subtle bottom scrim ONLY when buttons are visible!)
+      const topScrim = ctx.createLinearGradient(0, 0, 0, h * 0.38);
+      topScrim.addColorStop(0, 'rgba(3, 8, 22, 0.72)');
+      topScrim.addColorStop(0.65, 'rgba(3, 8, 22, 0.28)');
       topScrim.addColorStop(1, 'rgba(3, 8, 22, 0)');
       ctx.fillStyle = topScrim;
-      ctx.fillRect(0, 0, w, h * 0.44);
+      ctx.fillRect(0, 0, w, h * 0.38);
 
-      const botScrim = ctx.createLinearGradient(0, h * 0.72, 0, h);
-      botScrim.addColorStop(0, 'rgba(3, 8, 22, 0)');
-      botScrim.addColorStop(0.55, 'rgba(3, 8, 22, 0.52)');
-      botScrim.addColorStop(1, 'rgba(3, 8, 22, 0.86)');
-      ctx.fillStyle = botScrim;
-      ctx.fillRect(0, h * 0.72, w, h * 0.28);
-
-      // 3. Minimal Editorial Upper-Sky Typography: ONLY Altitude + What You Surpassed!
-      const topBase = safeTop + (h < 700 ? 18 : 34);
-
-      if (isNewRecord && peakAltitude > 50) {
-        drawBadge(ctx, cx, topBase + 4, '★ 刷新最高飞升高度', {
-          bg: 'rgba(15, 23, 42, 0.62)',
-          color: '#6EE7B7',
-          border: 'rgba(110, 231, 183, 0.70)',
-          fontSize: 11.2,
-          h: 22,
-          padX: 12,
-        });
+      if (!purePosterMode) {
+        const botScrim = ctx.createLinearGradient(0, h * 0.75, 0, h);
+        botScrim.addColorStop(0, 'rgba(3, 8, 22, 0)');
+        botScrim.addColorStop(0.55, 'rgba(3, 8, 22, 0.50)');
+        botScrim.addColorStop(1, 'rgba(3, 8, 22, 0.84)');
+        ctx.fillStyle = botScrim;
+        ctx.fillRect(0, h * 0.75, w, h * 0.25);
       }
 
-      const eyebrowY = topBase + (isNewRecord && peakAltitude > 50 ? 34 : 10);
-      fillFittedText(ctx, '最高飞升高度', cx, eyebrowY, w - 40, 14, {
-        weight: 800,
-        color: 'rgba(226, 232, 240, 0.92)',
-        strokeColor: 'rgba(2, 6, 23, 0.75)',
-        strokeWidth: 3,
-      });
-
+      // 3. Pure Minimal Upper-Sky Typography: ONLY Fixed-km Altitude + What You Surpassed!
       const heroAlt = formatAltitude(peakAltitude);
-      const heroY = eyebrowY + (h < 700 ? 44 : 52);
+      const heroY = safeTop + (h < 700 ? 52 : 76);
       ctx.save();
-      ctx.shadowColor = 'rgba(2, 6, 23, 0.75)';
+      ctx.shadowColor = 'rgba(2, 6, 23, 0.78)';
       ctx.shadowBlur = 18;
       ctx.shadowOffsetY = 4;
       fillFittedText(ctx, heroAlt, cx, heroY, w - 32, h < 700 ? 48 : 56, {
         weight: 900,
         color: '#FDE047',
-        strokeColor: 'rgba(15, 23, 42, 0.85)',
+        strokeColor: 'rgba(15, 23, 42, 0.86)',
         strokeWidth: 5,
       });
       ctx.restore();
 
       // Delicate golden accent hairline
       const lineY = heroY + (h < 700 ? 34 : 40);
-      const lineG = ctx.createLinearGradient(cx - 56, lineY, cx + 56, lineY);
+      const lineG = ctx.createLinearGradient(cx - 52, lineY, cx + 52, lineY);
       lineG.addColorStop(0, 'rgba(253, 224, 71, 0)');
       lineG.addColorStop(0.5, accent);
       lineG.addColorStop(1, 'rgba(253, 224, 71, 0)');
       ctx.fillStyle = lineG;
-      ctx.fillRect(cx - 56, lineY, 112, 2);
+      ctx.fillRect(cx - 52, lineY, 104, 2);
 
-      // Surpassed landmark headline
+      // Clean 1-line surpassed landmark label — ZERO extra chips, ZERO watermarks!
       const titleY = lineY + (h < 700 ? 28 : 32);
-      const subY = titleY + 26;
-      if (cur.alt > 0) {
-        ctx.save();
-        ctx.shadowColor = 'rgba(2, 6, 23, 0.82)';
-        ctx.shadowBlur = 14;
-        fillFittedText(ctx, `已超越 · ${cur.name}`, cx, titleY, w - 34, h < 700 ? 20 : 23, {
-          weight: 900,
-          color: '#FFFFFF',
-          strokeColor: 'rgba(2, 6, 23, 0.80)',
-          strokeWidth: 3.5,
-        });
-        ctx.restore();
-        const refPrefix = cur.alt >= 1e7 ? '地标距离' : '地标海拔';
-        drawBadge(ctx, cx, subY + 4, `${refPrefix} ${formatAltitude(cur.alt)}`, {
-          bg: 'rgba(8, 15, 30, 0.56)',
-          color: accent,
-          border: `${accent}88`,
-          fontSize: 11.8,
-          h: 23,
-          padX: 12,
-          maxWidth: w - 60,
-        });
-      } else {
-        ctx.save();
-        ctx.shadowColor = 'rgba(2, 6, 23, 0.82)';
-        ctx.shadowBlur = 14;
-        fillFittedText(ctx, '尚未超越埃菲尔铁塔', cx, titleY, w - 34, 21, {
-          weight: 900,
-          color: '#FFFFFF',
-          strokeColor: 'rgba(2, 6, 23, 0.80)',
-          strokeWidth: 3.5,
-        });
-        ctx.restore();
-        drawBadge(ctx, cx, subY + 4, `距离 330 m 还差 ${formatAltitude(Math.max(1, 330 - peakAltitude))}`, {
-          bg: 'rgba(8, 15, 30, 0.58)',
-          color: '#BAE6FD',
-          border: 'rgba(186, 230, 253, 0.55)',
-          fontSize: 11.6,
-          h: 23,
-          padX: 12,
-        });
-      }
+      const surpassLine = cur.alt > 0 ? `超越 ${cur.name}` : '未超越 埃菲尔铁塔';
+      ctx.save();
+      ctx.shadowColor = 'rgba(2, 6, 23, 0.85)';
+      ctx.shadowBlur = 14;
+      fillFittedText(ctx, surpassLine, cx, titleY, w - 36, h < 700 ? 21 : 24, {
+        weight: 900,
+        color: '#FFFFFF',
+        strokeColor: 'rgba(2, 6, 23, 0.82)',
+        strokeWidth: 3.5,
+      });
+      ctx.restore();
 
-      // 4. Bottom Action Pills (hidden in pure screenshot share mode!)
-      const btnAreaW = Math.min(isFeed ? w - 88 : w - 48, 300);
-      const btnCx = isFeed ? Math.min(cx, (w - 64) * 0.5 + 8) : cx;
-
+      // 4. Bottom Action Pills (completely invisible in pure screenshot share mode!)
       if (!purePosterMode) {
+        const btnAreaW = Math.min(isFeed ? w - 88 : w - 48, 300);
+        const btnCx = isFeed ? Math.min(cx, (w - 64) * 0.5 + 8) : cx;
+
         rectReplayBtn = { x: btnCx - btnAreaW * 0.5, y: safeBot - 102, w: btnAreaW, h: 48 };
         drawPillButton(ctx, rectReplayBtn, '🚀 再冲一次', {
           bg: '#E11D48',
@@ -2425,20 +2371,9 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
         ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
         ctx.lineWidth = 1.2;
         ctx.stroke();
-        fillFittedText(ctx, '隐藏按钮 · 截屏分享海报', btnCx, rectPosterBtn.y + 18, rectPosterBtn.w - 16, 12.5, {
+        fillFittedText(ctx, '隐藏按钮 · 截屏分享', btnCx, rectPosterBtn.y + 18, rectPosterBtn.w - 16, 12.5, {
           weight: 800,
           color: '#F1F5F9',
-        });
-      } else {
-        fillFittedText(ctx, '点火升空：冲破宇宙', cx, safeBot - 32, w - 40, 14.5, {
-          weight: 900,
-          color: 'rgba(253, 224, 71, 0.92)',
-          strokeColor: 'rgba(2, 6, 23, 0.72)',
-          strokeWidth: 3,
-        });
-        fillFittedText(ctx, '轻触任意处返回按钮', cx, safeBot - 10, w - 40, 11, {
-          weight: 600,
-          color: 'rgba(203, 213, 225, 0.72)',
         });
       }
 
