@@ -8,21 +8,19 @@ import {
   setCtxLogicalSize,
 } from '../../shared/canvas-ui.js';
 
-const STORAGE_KEY = 'rocket_boost_earth_to_cosmos_v5';
-const ASSET_VER = '20261231r6';
+const STORAGE_KEY = 'rocket_boost_earth_to_cosmos_v7';
+const ASSET_VER = '20261231r7';
 
 // =========================================================================
-// 22 Curated Earth -> Orbital -> Deep Cosmos Landmarks + INFINITE Multiverse!
-// Units are strictly fixed to `km` across EVERY scale, from 0.00 km up to
-// 10^10000+ km (protected against IEEE-754 float overflow via extraLog10).
+// 20 Curated Pure-Integer km Landmarks + INFINITE Parallel Universes!
+// Every single altitude & speed is rendered as a PURE FULL INTEGER in `km`
+// (ZERO decimals, ZERO `万亿`, ZERO scientific notation `×10ⁿ`!).
 // =========================================================================
 const LANDMARKS_RAW = [
   { alt: 0, id: 'pad', name: '滨海发射台', short: '发射台', badge: '滨海发射台', col: '#BAE6FD', drawKind: null, poster: 'assets/launchpad_bg.jpg' },
-  { alt: 330, id: 'eiffel', name: '埃菲尔铁塔', short: '埃菲尔铁塔', badge: '已超埃菲尔铁塔', col: '#FDE68A', drawKind: 'eiffel', poster: 'assets/poster_eiffel.jpg' },
-  { alt: 632, id: 'shanghai', name: '上海中心大厦', short: '上海中心', badge: '已超上海中心', col: '#7DD3FC', drawKind: 'shanghai', poster: 'assets/poster_shanghai.jpg' },
-  { alt: 828, id: 'burj', name: '哈利法塔', short: '哈利法塔', badge: '已超哈利法塔', col: '#FDE047', drawKind: 'burj', poster: 'assets/poster_burj.jpg' },
-  { alt: 3776, id: 'fuji', name: '富士山', short: '富士山', badge: '已超富士山', col: '#E0F2FE', drawKind: 'fuji', poster: 'assets/poster_fuji.jpg' },
-  { alt: 8849, id: 'everest', name: '珠穆朗玛峰', short: '珠穆朗玛峰', badge: '已超珠穆朗玛峰', col: '#FDE047', drawKind: 'everest', poster: 'assets/poster_everest.jpg' },
+  { alt: 1000, id: 'burj', name: '哈利法塔', short: '哈利法塔', badge: '已超哈利法塔', col: '#FDE047', drawKind: 'burj', poster: 'assets/poster_burj.jpg' },
+  { alt: 4000, id: 'fuji', name: '富士山', short: '富士山', badge: '已超富士山', col: '#E0F2FE', drawKind: 'fuji', poster: 'assets/poster_fuji.jpg' },
+  { alt: 9000, id: 'everest', name: '珠穆朗玛峰', short: '珠穆朗玛峰', badge: '已超珠穆朗玛峰', col: '#FDE047', drawKind: 'everest', poster: 'assets/poster_everest.jpg' },
   { alt: 12000, id: 'jet', name: '民航客机', short: '民航客机', badge: '已超民航客机', col: '#93C5FD', drawKind: 'jet', poster: 'assets/poster_jet.jpg' },
   { alt: 39000, id: 'balloon', name: '平流层极限', short: '平流层极限', badge: '已超平流层', col: '#A5B4FC', drawKind: 'balloon', poster: 'assets/poster_jet.jpg' },
   { alt: 100000, id: 'karman', name: '卡门线', short: '卡门线', badge: '已破卡门线', col: '#38BDF8', drawKind: 'karman', poster: 'assets/poster_tiangong.jpg' },
@@ -68,32 +66,8 @@ function makeMultiverseLandmark(n) {
   };
 }
 
-function getLandmarkByIndex(idx) {
-  if (idx <= 0) return LANDMARKS[0];
-  if (idx < LANDMARKS.length) return LANDMARKS[idx];
-  return makeMultiverseLandmark(idx - (LANDMARKS.length - 1));
-}
-
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
-}
-
-const SUPERSCRIPTS = {
-  '-': '⁻',
-  '0': '⁰',
-  '1': '¹',
-  '2': '²',
-  '3': '³',
-  '4': '⁴',
-  '5': '⁵',
-  '6': '⁶',
-  '7': '⁷',
-  '8': '⁸',
-  '9': '⁹',
-};
-
-function toSuperscript(n) {
-  return String(n).replace(/[-0-9]/g, (ch) => SUPERSCRIPTS[ch] || ch);
 }
 
 function getLog10(val, extraLog10 = 0) {
@@ -101,64 +75,92 @@ function getLog10(val, extraLog10 = 0) {
   return Math.log10(val) + extraLog10;
 }
 
-// Strictly fixed `km` unit formatter from 0.00 km to 10^10000+ km (never NaN / Infinity!).
-export function formatAltitudeByLog(totalLogM, exactMeters = null) {
-  if (!Number.isFinite(totalLogM)) return '0.00 km';
-  const kmLog = totalLogM - 3; // meters -> km
+function addCommasToDigits(digitStr) {
+  return digitStr.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
 
-  // 0 .. 999,999,999,999 km (< 10^12 km)
-  if (kmLog < 12) {
-    const km = exactMeters !== null && Number.isFinite(exactMeters) ? exactMeters / 1000 : Math.pow(10, kmLog);
-    if (!Number.isFinite(km) || km <= 0) return '0.00 km';
-    if (km < 10) return `${km.toFixed(2)} km`;
-    if (km < 100) return `${km.toFixed(1)} km`;
-    return `${Math.round(km).toLocaleString('en-US')} km`;
-  }
-  // 1万亿 km .. 999万亿 km (covers Oort Cloud 1.50万亿 km & Proxima Centauri 40.0万亿 km)
+// Pure full-integer formatter from log10(km) — NEVER decimals, NEVER `万亿`, NEVER scientific notation!
+function buildFullIntKmString(kmLog, exactMeters = null, rollingSeed = null) {
+  if (!Number.isFinite(kmLog) || kmLog < 0) return '0';
+  // Exact JS integer path up to 9,000,000,000,000,000 km (< 10^15 km)
   if (kmLog < 15) {
-    const trillions = Math.pow(10, kmLog - 12);
-    if (trillions < 10) return `${trillions.toFixed(2)}万亿 km`;
-    if (trillions < 100) return `${trillions.toFixed(1)}万亿 km`;
-    return `${Math.round(trillions)}万亿 km`;
+    const kmVal = exactMeters !== null && Number.isFinite(exactMeters) ? exactMeters / 1000 : Math.pow(10, kmLog);
+    if (!Number.isFinite(kmVal) || kmVal < 1) return '0';
+    return addCommasToDigits(String(Math.floor(kmVal)));
   }
-  // 10^15 km -> ∞ km: clean scientific notation with Unicode superscript exponent!
-  let exp = Math.floor(kmLog);
-  let mant = Math.pow(10, kmLog - exp);
-  if (mant >= 9.995) {
-    mant = 1.0;
-    exp += 1;
+
+  // Arbitrary-length full integer string (16 digits -> 100+ digits!)
+  const exp = Math.floor(kmLog);
+  const totalDigits = exp + 1;
+  const mant = Math.pow(10, kmLog - exp); // [1.0, 10.0)
+  // Extract top 13 clean significant digits (rounded cleanly when fixed threshold)
+  const sigCount = Math.min(totalDigits, rollingSeed === null ? 6 : 13);
+  const scaled = Math.round(mant * Math.pow(10, sigCount - 1));
+  let head = String(scaled);
+  let targetLen = totalDigits;
+  if (head.length > sigCount) {
+    head = head.slice(0, sigCount);
+    targetLen += 1;
   }
-  return `${mant.toFixed(2)}×10${toSuperscript(exp)} km`;
+
+  const remain = Math.max(0, targetLen - head.length);
+  let tail = '';
+  if (remain > 0) {
+    if (rollingSeed === null) {
+      // Exact clean trailing zeros for fixed landmark thresholds (e.g. 990,000,000,000,000,000)
+      tail = '0'.repeat(remain);
+    } else {
+      // Deterministic lively odometer trailing digits for live climbing / locked peak!
+      let s = ((rollingSeed | 0) ^ (targetLen * 2654435761)) >>> 0;
+      const chars = new Array(remain);
+      for (let i = 0; i < remain; i++) {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        chars[i] = String((s >>> 24) % 10);
+      }
+      tail = chars.join('');
+    }
+  }
+  return addCommasToDigits(head + tail);
 }
 
-export function formatAltitude(meters, extraLog10 = 0) {
-  if (!Number.isFinite(meters) || meters <= 0) return '0.00 km';
+// Strictly pure full-integer `km` formatter (ZERO decimals, ZERO scientific notation!).
+export function formatAltitudeByLog(totalLogM, exactMeters = null, rollingSeed = null) {
+  if (!Number.isFinite(totalLogM)) return '0 km';
+  const kmLog = totalLogM - 3;
+  return `${buildFullIntKmString(kmLog, exactMeters, rollingSeed)} km`;
+}
+
+export function formatAltitude(meters, extraLog10 = 0, rollingSeed = null) {
+  if (!Number.isFinite(meters) || meters < 1000 && extraLog10 === 0) return '0 km';
   const totalLogM = Math.log10(meters) + extraLog10;
-  return formatAltitudeByLog(totalLogM, extraLog10 === 0 ? meters : null);
+  return formatAltitudeByLog(totalLogM, extraLog10 === 0 ? meters : null, rollingSeed);
 }
 
-function formatVertSpeed(vy, extraLog10 = 0) {
+function formatVertSpeed(vy, extraLog10 = 0, rollingSeed = null) {
   const absV = Math.abs(vy);
   const sign = vy >= 0 ? '↑ +' : '↓ -';
-  if (!Number.isFinite(absV) || absV < 0.001) return `${sign}0.00 km/s`;
+  if (!Number.isFinite(absV) || (extraLog10 === 0 && absV < 1000)) return `${sign}0 km/s`;
   const kmLog = Math.log10(absV) + extraLog10 - 3;
-  if (kmLog < 9) {
-    const kms = extraLog10 === 0 ? absV / 1000 : Math.pow(10, kmLog);
-    if (kms < 10) return `${sign}${kms.toFixed(2)} km/s`;
-    if (kms < 100) return `${sign}${kms.toFixed(1)} km/s`;
-    return `${sign}${Math.round(kms).toLocaleString('en-US')} km/s`;
+  return `${sign}${buildFullIntKmString(kmLog, extraLog10 === 0 ? absV : null, rollingSeed)} km/s`;
+}
+
+// Cleanly split long full-integer strings at comma boundaries so 18-40+ digit numbers
+// stay monumental and crisp on 390px mobile HUDs and share posters!
+function splitIntegerLines(fullText, maxCharsPerLine = 18) {
+  if (fullText.length <= maxCharsPerLine) return [fullText];
+  const suffixIdx = fullText.lastIndexOf(' ');
+  const numPart = suffixIdx > 0 ? fullText.slice(0, suffixIdx) : fullText;
+  const unitPart = suffixIdx > 0 ? fullText.slice(suffixIdx) : '';
+  const groups = numPart.split(',');
+  const lineCount = Math.min(3, Math.ceil(fullText.length / maxCharsPerLine));
+  const groupsPerLine = Math.ceil(groups.length / lineCount);
+  const lines = [];
+  for (let i = 0; i < groups.length; i += groupsPerLine) {
+    const slice = groups.slice(i, i + groupsPerLine).join(',');
+    const isLast = i + groupsPerLine >= groups.length;
+    lines.push(isLast ? `${slice}${unitPart}` : `${slice},`);
   }
-  if (kmLog < 12) {
-    const yi = Math.pow(10, kmLog - 8);
-    return `${sign}${yi < 100 ? yi.toFixed(1) : Math.round(yi)}亿 km/s`;
-  }
-  let exp = Math.floor(kmLog);
-  let mant = Math.pow(10, kmLog - exp);
-  if (mant >= 9.95) {
-    mant = 1.0;
-    exp += 1;
-  }
-  return `${sign}${mant.toFixed(1)}×10${toSuperscript(exp)} km/s`;
+  return lines;
 }
 
 // Always returns a valid non-null `next` milestone — even at 10^10000 km!
@@ -207,35 +209,30 @@ function getLandmarkProgress(alt, extraLog10, cur, next) {
 }
 
 // =========================================================================
-// Scale-Adaptive Real Gravity + Sustained Afterburner Physics (v6)
-// Brisk, exhilarating numerical climb through Earth landmarks -> Orbit ->
-// Solar System -> Galaxies -> Infinite Parallel Universes!
+// Smooth Continuous Time-Accelerating Physics (v7)
+// ZERO abrupt tier jumps! Velocity ramps up smoothly per unit time during
+// every active burn, and scales gracefully from 1 km to infinite cosmos!
 // =========================================================================
-function getFlightScale(alt, extraLog10 = 0) {
-  if (extraLog10 === 0) {
-    if (alt < 380) return { gravity: 115, baseKick: 255 };        // Lift off -> Eiffel (0.33 km)
-    if (alt < 900) return { gravity: 185, baseKick: 420 };        // Shanghai (0.63 km) -> Burj (0.83 km)
-    if (alt < 4200) return { gravity: 680, baseKick: 1450 };      // Burj -> Mt. Fuji (3.78 km)
-    if (alt < 14000) return { gravity: 2200, baseKick: 4600 };    // Fuji -> Mt. Everest (8.85 km) -> Airliner (12 km)
-    if (alt < 120000) return { gravity: 18000, baseKick: 36000 }; // Airliner -> Stratosphere -> Kármán Line (100 km)
-    if (alt < 600000) return { gravity: 95000, baseKick: 195000 };// Kármán Line -> Tiangong Station (400 km)
-    if (alt < 4e7) return { gravity: alt * 0.42, baseKick: alt * 1.95 };     // LEO -> GEO Orbit
-    if (alt < 4e8) return { gravity: alt * 0.46, baseKick: alt * 2.35 };     // GEO -> Moon (384,400 km)
-    if (alt < 2.5e11) return { gravity: alt * 0.50, baseKick: alt * 3.10 };  // Moon -> Mars
-    if (alt < 2.4e13) return { gravity: alt * 0.54, baseKick: alt * 3.60 };  // Mars -> Saturn -> Solar System
-  }
-  // Beyond Solar System -> Oort Cloud -> Milky Way -> Observable Universe -> Infinite Parallel Universes!
-  return { gravity: alt * 0.56, baseKick: alt * 4.20 };
+function getSmoothPhysics(alt, extraLog10 = 0) {
+  const ref = extraLog10 === 0 ? Math.max(2100, alt) : Math.max(1e-6, alt);
+  const logR = extraLog10 === 0 ? Math.log10(ref) : Math.log10(ref) + extraLog10;
+  const accelRatio = 0.42 + clamp((logR - 3.0) * 0.024, 0, 0.42);
+  const kickRatio = 0.50 + clamp((logR - 3.0) * 0.018, 0, 0.32);
+  return {
+    coastGravity: ref * 0.34,
+    kickVel: ref * kickRatio,
+    baseAccel: ref * accelRatio,
+  };
 }
 
 // Difficulty-Scaled Afterburner Duration:
 // The later & harder the timing dial gets, the LONGER each successful burn blazes!
-// Lv.1 PERFECT = 0.72s -> Lv.10 = 1.98s -> Lv.20+ = 3.38~3.60s!
+// Lv.1 PERFECT = 0.80s -> Lv.10 = 2.06s -> Lv.20+ = 3.46~3.80s!
 function getBurnDuration(level, grade) {
   const d = Math.max(0, level - 1);
-  if (grade === 'PERFECT') return Math.min(3.6, 0.72 + d * 0.14);
-  if (grade === 'GREAT') return Math.min(2.8, 0.58 + d * 0.105);
-  return Math.min(2.1, 0.48 + d * 0.075);
+  if (grade === 'PERFECT') return Math.min(3.8, 0.80 + d * 0.14);
+  if (grade === 'GREAT') return Math.min(3.0, 0.65 + d * 0.105);
+  return Math.min(2.2, 0.52 + d * 0.075);
 }
 
 // Gentle Progressive Difficulty Curve (preserved from v3/v4)
@@ -1159,6 +1156,9 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
   let isNewRecord = false;
   let fallDuration = 0;
   let fallBeepTimer = 0;
+  let fallApexAlt = 0;
+  let fallApexExp = 0;
+  let peakDigitSeed = 1337;
 
   // Dashboard needle & interactive feel state (ZERO cooldown locks!)
   let needlePhase = -Math.PI * 0.35;
@@ -1167,7 +1167,8 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
   const needleTrail = []; // last 8 needle positions for comet ribbon glow!
   let burnTimer = 0;
   let burnDuration = 0;
-  let burnThrustMult = 0;
+  let burnElapsed = 0;
+  let burnGradeMult = 0;
   let targetFlash = 0;
   let missFlash = 0;
   let missNeedlePos = null;
@@ -1268,13 +1269,17 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
     isNewRecord = false;
     fallDuration = 0;
     fallBeepTimer = 0;
+    fallApexAlt = 0;
+    fallApexExp = 0;
+    peakDigitSeed = 1337;
     needlePhase = -Math.PI * 0.35;
     needlePos = Math.sin(needlePhase);
     wasOnCore = false;
     needleTrail.length = 0;
     burnTimer = 0;
     burnDuration = 0;
-    burnThrustMult = 0;
+    burnElapsed = 0;
+    burnGradeMult = 0;
     targetFlash = 0;
     missFlash = 0;
     missNeedlePos = null;
@@ -1406,9 +1411,12 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
     extraLog10 = 0;
     vy = 0;
     fallDuration = 0;
+    fallApexAlt = 0;
+    fallApexExp = 0;
     burnTimer = 0;
     burnDuration = 0;
-    burnThrustMult = 0;
+    burnElapsed = 0;
+    burnGradeMult = 0;
     plasmaMode = false;
     milestoneBanner = null;
     commitFlightRecord();
@@ -1485,20 +1493,16 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
     const wasFalling = isPlunging();
 
     let grade = 'MISS';
-    let kickMult = 0;
-    let thrustMult = 0;
+    let gradeMult = 0;
     if (err <= cfg.perfectHalf) {
       grade = 'PERFECT';
-      kickMult = 1.52;
-      thrustMult = 0.88;
+      gradeMult = 1.28;
     } else if (err <= cfg.greatHalf) {
       grade = 'GREAT';
-      kickMult = 1.12;
-      thrustMult = 0.62;
+      gradeMult = 0.96;
     } else if (err <= cfg.goodHalf) {
       grade = 'GOOD';
-      kickMult = 0.78;
-      thrustMult = 0.38;
+      gradeMult = 0.68;
     } else {
       grade = 'MISS';
     }
@@ -1506,13 +1510,14 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
     lastGrade = grade;
 
     if (grade === 'MISS') {
-      // ZERO COOLDOWN & NO INSTANT GAME OVER! Crisp visual + tactile sputter feedback!
-      const phys = getFlightScale(altitude, extraLog10);
-      vy = Math.min(vy * 0.52, vy - phys.gravity * 0.28);
+      // ZERO COOLDOWN & NO INSTANT GAME OVER! Cuts active burn & slows rocket immediately!
+      const phys = getSmoothPhysics(altitude, extraLog10);
+      vy = Math.min(vy * 0.45, vy - phys.coastGravity * 0.32);
       comboCount = 0;
       burnTimer = 0;
       burnDuration = 0;
-      burnThrustMult = 0;
+      burnElapsed = 0;
+      burnGradeMult = 0;
       plasmaMode = false;
       missFlash = 0.26;
       missNeedlePos = pos;
@@ -1527,24 +1532,29 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
     }
 
     // Successful Boost (or Clutch Mid-Air Rescue!)
-    const phys = getFlightScale(altitude, extraLog10);
-    const kick = phys.baseKick * kickMult;
+    const phys = getSmoothPhysics(altitude, extraLog10);
+    const wasDeepDive = wasFalling && fallDuration > 1.6;
 
     if (wasFalling) {
       rescueCount += 1;
-      fallDuration = 0;
-      vy = kick * (grade === 'PERFECT' ? 1.12 : grade === 'GREAT' ? 0.96 : 0.78);
+      vy = phys.kickVel * gradeMult * (wasDeepDive ? 1.05 : 0.88);
     } else {
-      vy = Math.max(vy * 0.42, 0) + kick;
+      // Moderate launch impulse; real speed ramps UP progressively per second during active burn!
+      vy = Math.max(vy * 0.45, 0) + phys.kickVel * gradeMult * 0.55;
     }
+
+    fallDuration = 0;
+    fallApexAlt = 0;
+    fallApexExp = 0;
 
     comboCount += 1;
     // Higher difficulty = longer roaring afterburner duration!
     const nextBurnDur = getBurnDuration(boostLevel, grade);
     burnDuration = nextBurnDur;
     burnTimer = nextBurnDur;
-    burnThrustMult = thrustMult;
-    plasmaMode = grade === 'PERFECT';
+    burnElapsed = 0;
+    burnGradeMult = gradeMult;
+    plasmaMode = grade === 'PERFECT' || wasDeepDive;
     boostLevel += 1;
     sweetOffset = pickNextSweetOffset(boostLevel, pos);
     targetFlash = 0.28;
@@ -1552,13 +1562,13 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
     altPop = grade === 'PERFECT' || wasFalling ? 0.20 : 0.12;
 
     if (grade === 'PERFECT' || wasFalling) {
-      edgeFlash = 0.20;
+      edgeFlash = 0.22;
       edgeFlashCol = wasFalling ? '#FDE047' : '#67E8F9';
     }
 
     audio.playIgnite(grade, comboCount, wasFalling, nextBurnDur);
     triggerHaptic(grade === 'PERFECT' || wasFalling ? [14, 18, 22] : 12);
-    juice.addShake(grade === 'PERFECT' || wasFalling ? 12 : grade === 'GREAT' ? 7.5 : 4.5);
+    juice.addShake(wasDeepDive ? 15 : grade === 'PERFECT' || wasFalling ? 12 : grade === 'GREAT' ? 7.5 : 4.5);
 
     const accentCol = wasFalling ? '#FDE047' : grade === 'PERFECT' ? '#67E8F9' : grade === 'GREAT' ? '#FB923C' : '#86EFAC';
     if (tapPt) spawnTapRipple(tapPt.x, tapPt.y, accentCol);
@@ -1567,10 +1577,10 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       x: lastLayout.rocketX,
       y: lastLayout.rocketY + 42,
       r: 16,
-      maxR: grade === 'PERFECT' || wasFalling ? 156 : 104,
+      maxR: wasDeepDive ? 185 : grade === 'PERFECT' || wasFalling ? 156 : 104,
       color: accentCol,
-      life: 0.40,
-      maxLife: 0.40,
+      life: 0.42,
+      maxLife: 0.42,
     });
 
     spawnSparks(
@@ -1583,13 +1593,15 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       grade === 'PERFECT' ? 240 : 175,
     );
 
-    const popTitle = wasFalling
-      ? '🔥 空中救火！'
-      : grade === 'PERFECT'
-        ? '⚡ 强力推升！'
-        : grade === 'GREAT'
-          ? '🔥 推升加速！'
-          : '推升！';
+    const popTitle = wasDeepDive
+      ? '⚡ 极限救火！'
+      : wasFalling
+        ? '🔥 空中救火！'
+        : grade === 'PERFECT'
+          ? '⚡ 强力推升！'
+          : grade === 'GREAT'
+            ? '🔥 推升加速！'
+            : '推升！';
     spawnPop(lastLayout.contentCx, lastLayout.rocketY - 98, popTitle, accentCol, grade === 'PERFECT' || wasFalling ? 21 : 19);
 
     return { grade, vy, altitude, extraLog10, boostLevel, rescued: wasFalling };
@@ -1625,9 +1637,11 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
           peakAltitude: peakExtraLog10 === 0 ? Math.round(peakAltitude) : peakAltitude,
           peakExtraLog10,
           peakLog10: +getLog10(peakAltitude, peakExtraLog10).toFixed(4),
-          altitudeText: formatAltitude(altitude, extraLog10),
-          peakText: formatAltitude(peakAltitude, peakExtraLog10),
+          altitudeText: formatAltitude(altitude, extraLog10, Math.floor(totalTime * 60)),
+          peakText: formatAltitude(peakAltitude, peakExtraLog10, peakDigitSeed),
+          speedText: formatVertSpeed(vy, extraLog10, Math.floor(totalTime * 60)),
           vy: extraLog10 === 0 ? Math.round(vy) : vy,
+          fallDuration: +fallDuration.toFixed(2),
           boostLevel,
           comboCount,
           speed: +cfg.speed.toFixed(3),
@@ -1674,6 +1688,11 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
         const cfg = getDifficultyConfig(boostLevel, sweetOffset);
         return triggerIgnition(cfg.center, { x: lastLayout.rocketX, y: lastLayout.rocketY });
       },
+      fireGreat() {
+        const cfg = getDifficultyConfig(boostLevel, sweetOffset);
+        const offset = (cfg.perfectHalf + cfg.greatHalf) * 0.5;
+        return triggerIgnition(clamp(cfg.center + offset, -0.95, 0.95), { x: lastLayout.rocketX, y: lastLayout.rocketY });
+      },
       fireMiss() {
         const cfg = getDifficultyConfig(boostLevel, sweetOffset);
         const badPos = cfg.center >= 0 ? -0.96 : 0.96;
@@ -1687,7 +1706,7 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
         return this.getState();
       },
       setSceneState({
-        alt = 8800,
+        alt = 9200,
         exp = 0,
         peak = null,
         peakExp = null,
@@ -1710,11 +1729,15 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
           peakExtraLog10 = extraLog10;
         }
         vy = vel;
+        fallDuration = 0;
+        fallApexAlt = 0;
+        fallApexExp = 0;
         boostLevel = lv;
         sweetOffset = off;
         burnTimer = burn;
         burnDuration = burn;
-        burnThrustMult = burn > 0 ? 0.88 : 0;
+        burnElapsed = 0;
+        burnGradeMult = burn > 0 ? 1.28 : 0;
         plasmaMode = burn > 0;
         needlePos = nPos;
         if (curLog > 2.9) ensureCosmosLoaded();
@@ -1830,68 +1853,74 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       }
     }
 
-    // 3. Real Continuous Gravity + Sustained Afterburner Flight (Infinite Scale Ready!)
+    // 3. Smooth Continuous Time-Accelerating Climb + True Gravitational Free-Fall!
     if (phase === 'flying') {
       const wasBurning = burnTimer > 0;
       if (burnTimer > 0) burnTimer = Math.max(0, burnTimer - dt);
 
-      const phys = getFlightScale(altitude, extraLog10);
-      if (wasBurning && burnThrustMult > 0) {
-        // Active sustained afterburner thrust! Altitude visibly skyrockets throughout the burn!
-        vy += (phys.baseKick * burnThrustMult - phys.gravity * 0.22) * dt;
+      const phys = getSmoothPhysics(altitude, extraLog10);
+      if (wasBurning && burnGradeMult > 0) {
+        // Velocity accelerates progressively per unit time throughout the active burn!
+        burnElapsed += dt;
+        const ramp = 0.65 + 0.85 * clamp(burnElapsed / Math.max(0.1, burnDuration), 0, 1);
+        vy += phys.baseAccel * burnGradeMult * ramp * dt;
+        fallDuration = 0;
+        fallApexAlt = 0;
+        fallApexExp = 0;
+      } else if (vy > 0) {
+        // Coasting upward smoothly toward apogee
+        vy -= phys.coastGravity * dt;
+        fallDuration = 0;
       } else {
-        const gEff = vy < 0 ? phys.gravity * 1.12 : phys.gravity;
-        vy -= gEff * dt;
+        // TRUE GRAVITATIONAL FREE-FALL: downward speed accelerates faster & faster every millisecond!
+        if (fallApexAlt <= 0) {
+          fallApexAlt = Math.max(extraLog10 === 0 ? 1000 : 1e-6, altitude);
+          fallApexExp = extraLog10;
+        }
+        fallDuration += dt;
+        const apexInFrame = fallApexAlt * Math.pow(10, clamp(fallApexExp - extraLog10, -250, 250));
+        const g0 = Math.max(extraLog10 === 0 ? 180 : 0, apexInFrame * 0.068);
+        const gFall = g0 * (1 + 0.78 * fallDuration);
+        vy -= gFall * dt; // NO terminal slowdown — accelerates continuously right into impact!
+
+        fallBeepTimer -= dt;
+        if (fallBeepTimer <= 0) {
+          audio.playFallAlert();
+          // Warning ping speeds up as you plunge faster!
+          fallBeepTimer = clamp(0.68 - fallDuration * 0.12, 0.24, 0.68);
+        }
+        // Subtle rising aerodynamic re-entry rumble & fiery sparks as fall accelerates!
+        if (fallDuration > 0.75) {
+          juice.addShake(Math.min(2.8, (fallDuration - 0.75) * 0.85));
+          if (Math.random() < clamp(fallDuration * 0.32, 0.25, 0.88)) {
+            spawnSparks(lastLayout.rocketX, lastLayout.rocketY + 32, 1, '#FB923C', Math.PI * 0.7, -Math.PI * 0.5, 190 + fallDuration * 65);
+          }
+        }
       }
-      const maxFall = Math.max(extraLog10 === 0 ? 280 : 0, altitude * 0.55);
-      if (vy < -maxFall) vy = -maxFall;
 
       const prevLog = getLog10(altitude + (extraLog10 === 0 ? 10 : 0), extraLog10);
       altitude += vy * dt;
 
-      // Track falling duration for cockpit alert ping & smooth cosmic re-entry plunge
-      const isFallingNow = extraLog10 > 0 ? vy < -altitude * 0.01 : vy < -25;
-      if (isFallingNow) {
-        fallDuration += dt;
-        fallBeepTimer -= dt;
-        if (fallBeepTimer <= 0) {
-          audio.playFallAlert();
-          fallBeepTimer = 0.65;
-        }
-        // After a full 1.8s rescue window at cosmic heights, atmospheric re-entry pull
-        // accelerates smoothly so you crash within ~4-5s from ANY cosmic scale (still rescuable!)
-        const curLogCheck = getLog10(altitude, extraLog10);
-        if (fallDuration > 1.8 && curLogCheck > 3.2) {
-          const excess = fallDuration - 1.8;
-          const dropDecades = Math.min(curLogCheck - 2.9, (1.1 + excess * 2.2) * (1.2 + curLogCheck * 0.42) * dt);
-          if (dropDecades > 0) {
-            const scaleDown = Math.pow(10, -dropDecades);
-            altitude *= scaleDown;
-            vy *= scaleDown;
-          }
-        }
-      } else {
-        fallDuration = 0;
-        fallBeepTimer = 0.25;
+      if (altitude > 0) {
+        normalizeAltitudeScale();
       }
-
-      normalizeAltitudeScale();
 
       // Lazy-load deep space nebula once rocket climbs past 800m!
       if (!bgCosmos && (extraLog10 > 0 || altitude > 800)) {
         ensureCosmosLoaded();
       }
 
-      const nextLog = getLog10(altitude + (extraLog10 === 0 ? 10 : 0), extraLog10);
+      const nextLog = getLog10(Math.max(0, altitude) + (extraLog10 === 0 ? 10 : 0), extraLog10);
       const logDelta = Number.isFinite(nextLog) && Number.isFinite(prevLog) ? nextLog - prevLog : 0;
-      const visVy = extraLog10 === 0 ? vy : Math.sign(vy) * 4000;
-      worldScroll = Math.max(0, worldScroll + logDelta * 760 + clamp(visVy * 0.12, -420, 480) * dt);
+      const visVy = extraLog10 === 0 ? vy : Math.sign(vy) * (3600 + fallDuration * 2400);
+      worldScroll = Math.max(0, worldScroll + logDelta * 760 + clamp(visVy * 0.12, -780, 560) * dt);
 
       const curLogActual = getLog10(altitude, extraLog10);
       const peakLogActual = getLog10(peakAltitude, peakExtraLog10);
       if (curLogActual > peakLogActual) {
         peakAltitude = altitude;
         peakExtraLog10 = extraLog10;
+        peakDigitSeed = (Math.floor(totalTime * 60) * 1103515245 + 12345) >>> 0;
         checkLandmarks(peakAltitude, peakExtraLog10);
       }
 
@@ -1899,14 +1928,14 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       if (burnTimer > 0) {
         spawnExhaust(lastLayout.rocketX, lastLayout.rocketY + 60, plasmaMode ? 1.5 : 1.0, plasmaMode, false, plasmaMode ? 4 : 3);
       } else if (isPlunging()) {
-        if (Math.random() < 0.62) {
-          spawnExhaust(lastLayout.rocketX, lastLayout.rocketY + 56, 0.5, false, true, 1);
+        if (Math.random() < clamp(0.45 + fallDuration * 0.18, 0.45, 0.92)) {
+          spawnExhaust(lastLayout.rocketX, lastLayout.rocketY + 54, 0.6 + fallDuration * 0.2, false, true, 1);
         }
       }
 
       // Cloud parallax motion (below 22 km)
       if (extraLog10 === 0 && altitude < 22000) {
-        const cloudVel = clamp(vy * 0.45, -480, 680);
+        const cloudVel = clamp(vy * 0.45, -920, 720);
         for (let i = 0; i < clouds.length; i++) {
           clouds[i].y += cloudVel * dt;
           if (clouds[i].y > lastLayout.h + 70) {
@@ -1919,8 +1948,8 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
         }
       }
 
-      // GROUND IMPACT CRASH AT 0 m!
-      if (extraLog10 === 0 && altitude <= 0 && vy < 0) {
+      // GROUND IMPACT CRASH AT 0 km (works cleanly from ANY scale!)
+      if (altitude <= 0 && vy < 0) {
         triggerGroundCrash();
       }
     }
@@ -2109,8 +2138,9 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       this.drawAtmosphereAndSpace(ctx, w, h, stratT, spaceT, curLogM);
 
       // 2. Rocket & Flight Corridor Geometry
-      const dashH = h < 700 ? 188 : 206;
-      const flightTop = safeTop + 104;
+      const hudH = 104;
+      const dashH = h < 700 ? 186 : 204;
+      const flightTop = safeTop + hudH + 10;
       const flightBot = safeBot - dashH;
       const rocketScale = h < 700 ? 0.30 : 0.35;
       const rocketH = 440 * rocketScale;
@@ -2123,7 +2153,7 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       const rocketX = contentCx + shudderX;
       let rocketY = padRocketY + (flightMidY - padRocketY) * liftBlend;
       if (phase === 'flying') {
-        const velShift = clamp(vy / Math.max(extraLog10 === 0 ? 300 : 1e-9, getFlightScale(altitude, extraLog10).baseKick), -1, 1);
+        const velShift = clamp(vy / Math.max(extraLog10 === 0 ? 300 : 1e-9, getSmoothPhysics(altitude, extraLog10).kickVel), -1, 1);
         rocketY -= velShift * 24;
       } else if (phase === 'crashing') {
         rocketY = padRocketY + 6;
@@ -2256,14 +2286,15 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
         ctx.restore();
       }
 
-      // 7. Hero AAA Heavy-Lift Rocket Sprite (with Squash/Stretch Recoil + 0ms Fallback!)
+      // 7. Hero AAA Heavy-Lift Rocket Sprite (with Squash/Stretch Recoil + Re-Entry Dive Plasma!)
       if (phase !== 'crashing') {
         const isFalling = isPlunging();
+        const diveT = isFalling ? clamp(fallDuration / 2.6, 0, 1) : 0;
         const tilt =
           burnTimer > 0
             ? Math.sin(totalTime * 44) * 0.022
             : isFalling
-              ? Math.sin(totalTime * 9) * 0.14 + 0.08
+              ? diveT * 0.42 + Math.sin(totalTime * (10 + diveT * 18)) * (0.09 + diveT * 0.06)
               : 0;
         const flamePow = burnTimer > 0 ? (plasmaMode ? 1.55 : 1.10) : phase === 'flying' && vy > 0 ? 0.30 : 0;
 
@@ -2272,6 +2303,28 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
         ctx.rotate(tilt);
         if (rocketStretch > 0.002) {
           ctx.scale(1 - rocketStretch * 0.55, 1 + rocketStretch);
+        }
+
+        // Fiery Atmospheric Re-Entry Heat Plasma Arc wrapping under the rocket during rapid dive!
+        if (isFalling && diveT > 0.14) {
+          const heatA = clamp((diveT - 0.14) * 1.15, 0, 0.92);
+          ctx.save();
+          ctx.globalAlpha = heatA;
+          const rg = ctx.createRadialGradient(0, rocketH * 0.48, 4, 0, rocketH * 0.42, rocketW * 1.15);
+          rg.addColorStop(0, 'rgba(254, 240, 138, 0.92)');
+          rg.addColorStop(0.38, 'rgba(249, 115, 22, 0.65)');
+          rg.addColorStop(0.75, 'rgba(225, 29, 72, 0.25)');
+          rg.addColorStop(1, 'rgba(225, 29, 72, 0)');
+          ctx.fillStyle = rg;
+          ctx.beginPath();
+          ctx.ellipse(0, rocketH * 0.44, rocketW * (0.85 + diveT * 0.35), rocketH * 0.22, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(254, 240, 138, 0.85)';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.arc(0, rocketH * 0.38, rocketW * 0.62, Math.PI * 0.15, Math.PI * 0.85);
+          ctx.stroke();
+          ctx.restore();
         }
 
         // Soft feathered Supersonic Mach Vapor Cone on PERFECT super-boost!
@@ -2483,7 +2536,7 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       rectReplayBtn = null;
       rectPosterBtn = null;
       if (phase !== 'summary') {
-        this.drawTopHud(ctx, contentX, safeTop + 2, contentW, 92);
+        this.drawTopHud(ctx, contentX, safeTop + 2, contentW, hudH);
         this.drawCockpitDashboard(ctx, contentX, safeBot - dashH, contentW, dashH);
       } else {
         rectSoundBtn = null;
@@ -2728,31 +2781,32 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       ctx.lineWidth = isFalling || isCrashing ? 2.0 : 1.4;
       ctx.stroke();
 
-      const r1Y = y + 20;
-      const btnSz = 26;
+      const { cur, next } = getLandmarkInfo(peakAltitude, peakExtraLog10);
+      const r1Y = y + 18;
+      const btnSz = 24;
       rectSoundBtn = { x: x + w - btnSz - 10, y: r1Y - btnSz * 0.5, w: btnSz, h: btnSz };
-      roundRectPath(ctx, rectSoundBtn.x, rectSoundBtn.y, btnSz, btnSz, 13);
+      roundRectPath(ctx, rectSoundBtn.x, rectSoundBtn.y, btnSz, btnSz, 12);
       ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
       ctx.fill();
       ctx.strokeStyle = 'rgba(125, 211, 252, 0.42)';
       ctx.lineWidth = 1;
       ctx.stroke();
-      fillFittedText(ctx, audio.muted ? '静' : '音', rectSoundBtn.x + btnSz * 0.5, r1Y + 0.5, 20, 11.5, {
+      fillFittedText(ctx, audio.muted ? '静' : '音', rectSoundBtn.x + btnSz * 0.5, r1Y + 0.5, 18, 11, {
         weight: 800,
         color: audio.muted ? '#94A3B8' : '#FDE047',
       });
 
       let rightEdge = rectSoundBtn.x - 6;
       if (isFeed) {
-        const fsW = 42;
-        rectFullscreenBtn = { x: rightEdge - fsW, y: r1Y - 12, w: fsW, h: 24 };
-        roundRectPath(ctx, rectFullscreenBtn.x, rectFullscreenBtn.y, fsW, 24, 12);
+        const fsW = 40;
+        rectFullscreenBtn = { x: rightEdge - fsW, y: r1Y - 11, w: fsW, h: 22 };
+        roundRectPath(ctx, rectFullscreenBtn.x, rectFullscreenBtn.y, fsW, 22, 11);
         ctx.fillStyle = 'rgba(2, 132, 199, 0.34)';
         ctx.fill();
         ctx.strokeStyle = 'rgba(125, 211, 252, 0.62)';
         ctx.lineWidth = 1;
         ctx.stroke();
-        fillFittedText(ctx, '全屏', rectFullscreenBtn.x + fsW * 0.5, r1Y + 0.5, fsW - 8, 11.2, {
+        fillFittedText(ctx, '全屏', rectFullscreenBtn.x + fsW * 0.5, r1Y + 0.5, fsW - 8, 10.8, {
           weight: 800,
           color: '#E0F2FE',
         });
@@ -2761,61 +2815,71 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
         rectFullscreenBtn = null;
       }
 
-      // Clean flight status badge (ZERO clutter!)
-      const peakLog = getLog10(peakAltitude, peakExtraLog10);
-      const curLog = getLog10(altitude, extraLog10);
-      const peakAhead = peakLog > curLog + 0.01 && (peakExtraLog10 > 0 || peakAltitude > altitude + 80);
-      const badgeTxt =
+      // Row 1 Left: compact status badge + current surpassed landmark tag!
+      const statusTxt =
         phase === 'launchpad'
           ? '准备发射'
           : isCrashing
-            ? `💥 已坠毁 · 最高 ${formatAltitude(peakAltitude, peakExtraLog10)}`
+            ? '💥 已坠毁'
             : isFalling
-              ? `⚠️ 急坠中 · 最高 ${formatAltitude(peakAltitude, peakExtraLog10)}`
-              : peakAhead
-                ? `最高 ${formatAltitude(peakAltitude, peakExtraLog10)}`
-                : '上升中';
-      const availBadgeW = Math.max(88, rightEdge - (x + 12));
-      const badgeW = Math.min(188, availBadgeW);
-      drawBadge(ctx, x + 10 + badgeW * 0.5, r1Y, badgeTxt, {
+              ? '⚠️ 急坠中'
+              : '上升中';
+      const stW = 66;
+      drawBadge(ctx, x + 10 + stW * 0.5, r1Y, statusTxt, {
         bg: isFalling || isCrashing ? 'rgba(225, 29, 72, 0.32)' : 'rgba(56, 189, 248, 0.20)',
         color: isFalling || isCrashing ? '#FDA4AF' : '#BAE6FD',
         border: isFalling || isCrashing ? 'rgba(251, 113, 133, 0.72)' : 'rgba(56, 189, 248, 0.48)',
-        fontSize: 11,
-        h: 22,
-        padX: 10,
-        maxWidth: badgeW,
+        fontSize: 10.6,
+        h: 21,
+        padX: 7,
+        maxWidth: stW,
       });
 
-      // Row 2: Live Hero Fixed-km Odometer (with subtle pop scale on boost!) + Infinite Next Target
-      const r2Y = y + 56;
-      const altText = formatAltitude(altitude, extraLog10);
-      const altFontSz = 30 * (1 + altPop * 0.48);
-      fillFittedText(ctx, altText, x + 14, r2Y, Math.max(108, w * 0.52 - 14), altFontSz, {
+      const curTagLeft = x + 10 + stW + 8;
+      const curTagMaxW = Math.max(60, rightEdge - curTagLeft - 4);
+      fillFittedText(ctx, cur.badge, curTagLeft, r1Y + 0.5, curTagMaxW, 12.2, {
         weight: 900,
-        color: isFalling || isCrashing ? '#FDA4AF' : extraLog10 > 0 || altitude > 0 ? '#FDE047' : '#F8FAFC',
+        color: cur.col,
         align: 'left',
       });
 
-      const { cur, next } = getLandmarkInfo(peakAltitude, peakExtraLog10);
-      const rightColW = Math.max(104, w * 0.46 - 12);
-      fillFittedText(ctx, cur.badge, x + w - 12, r2Y - 10, rightColW, 13, {
-        weight: 900,
-        color: cur.col,
-        align: 'right',
-      });
+      // Row 2 (FULL WIDTH!): Hero Pure-Integer `km` Odometer with graceful multi-line wrap!
+      const liveSeed = phase === 'flying' ? Math.floor(totalTime * 60) : peakDigitSeed;
+      const altText = formatAltitude(altitude, extraLog10, liveSeed);
+      const lines = splitIntegerLines(altText, 21);
+      const altCol = isFalling || isCrashing ? '#FDA4AF' : extraLog10 > 0 || altitude >= 1000 ? '#FDE047' : '#F8FAFC';
+      const maxNumW = w - 28;
+      if (lines.length === 1) {
+        const altFontSz = 31 * (1 + altPop * 0.38);
+        fillFittedText(ctx, lines[0], x + 14, y + 53, maxNumW, altFontSz, {
+          weight: 900,
+          color: altCol,
+          align: 'left',
+        });
+      } else {
+        const baseSz = lines.length === 2 ? 19.5 : 15;
+        const lineStep = lines.length === 2 ? 19 : 14;
+        const startY = y + (lines.length === 2 ? 43 : 39);
+        for (let i = 0; i < lines.length; i++) {
+          fillFittedText(ctx, lines[i], x + 14, startY + i * lineStep, maxNumW, baseSz, {
+            weight: 900,
+            color: altCol,
+            align: 'left',
+          });
+        }
+      }
 
+      // Row 3: Next Landmark pure-integer km target across full width + 3px progress bar
       const nextAltStr = formatAltitudeByLog(next.altLog, next.alt < 1e15 ? next.alt : null);
-      fillFittedText(ctx, `目标 ${next.short} ${nextAltStr}`, x + w - 12, r2Y + 11, rightColW, 10.6, {
+      fillFittedText(ctx, `目标 ${next.short} · ${nextAltStr}`, x + 14, y + h - 18, w - 28, 10.6, {
         weight: 700,
         color: '#94A3B8',
-        align: 'right',
+        align: 'left',
       });
 
-      // Sleek 3px Next-Landmark Progress Bar along bottom inner edge of Top HUD (zero extra text!)
       const prog = getLandmarkProgress(altitude, extraLog10, cur, next);
       const barX = x + 14;
-      const barY = y + h - 8;
+      const barY = y + h - 7.5;
       const barW = w - 28;
       ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
       roundRectPath(ctx, barX, barY, barW, 3.2, 1.6);
@@ -2828,7 +2892,6 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
         ctx.fillStyle = pg;
         roundRectPath(ctx, barX, barY, fillW, 3.2, 1.6);
         ctx.fill();
-        // Glowing progress tip spark
         ctx.fillStyle = '#FFFFFF';
         ctx.beginPath();
         ctx.arc(barX + fillW, barY + 1.6, 2.5, 0, Math.PI * 2);
@@ -2881,9 +2944,9 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
         ctx.fill();
       }
 
-      // Live vertical climb/fall speed readout
+      // Live vertical climb/fall pure-integer speed readout
       if (phase === 'flying') {
-        fillFittedText(ctx, formatVertSpeed(vy, extraLog10), x + 20, y + 18, 112, 10.6, {
+        fillFittedText(ctx, formatVertSpeed(vy, extraLog10, Math.floor(totalTime * 60)), x + 20, y + 18, w - 40, 10.8, {
           weight: 800,
           color: vy >= 0 ? '#6EE7B7' : '#FDA4AF',
           align: 'left',
@@ -3180,22 +3243,39 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
         ctx.fillRect(0, h * 0.75, w, h * 0.25);
       }
 
-      // 3. Pure Minimal Upper-Sky Typography: ONLY Fixed-km Altitude + What You Surpassed!
-      const heroAlt = formatAltitude(peakAltitude, peakExtraLog10);
-      const heroY = safeTop + (h < 700 ? 52 : 76);
+      // 3. Pure Minimal Upper-Sky Typography: ONLY Pure Full-Integer km Altitude + What You Surpassed!
+      const heroAlt = formatAltitude(peakAltitude, peakExtraLog10, peakDigitSeed);
+      const heroLines = splitIntegerLines(heroAlt, 16);
+      const baseHeroY = safeTop + (h < 700 ? 46 : 68);
+      const heroFontSz =
+        heroLines.length === 1
+          ? h < 700
+            ? 48
+            : 56
+          : heroLines.length === 2
+            ? h < 700
+              ? 34
+              : 40
+            : h < 700
+              ? 26
+              : 30;
+      const heroStep = heroFontSz * 1.12;
       ctx.save();
       ctx.shadowColor = 'rgba(2, 6, 23, 0.78)';
       ctx.shadowBlur = 18;
       ctx.shadowOffsetY = 4;
-      fillFittedText(ctx, heroAlt, cx, heroY, w - 32, h < 700 ? 48 : 56, {
-        weight: 900,
-        color: '#FDE047',
-        strokeColor: 'rgba(15, 23, 42, 0.86)',
-        strokeWidth: 5,
-      });
+      for (let i = 0; i < heroLines.length; i++) {
+        fillFittedText(ctx, heroLines[i], cx, baseHeroY + i * heroStep, w - 32, heroFontSz, {
+          weight: 900,
+          color: '#FDE047',
+          strokeColor: 'rgba(15, 23, 42, 0.86)',
+          strokeWidth: heroLines.length === 1 ? 5 : 4,
+        });
+      }
       ctx.restore();
 
-      const lineY = heroY + (h < 700 ? 34 : 40);
+      const lastHeroY = baseHeroY + (heroLines.length - 1) * heroStep;
+      const lineY = lastHeroY + (h < 700 ? 30 : 36);
       const lineG = ctx.createLinearGradient(cx - 52, lineY, cx + 52, lineY);
       lineG.addColorStop(0, 'rgba(253, 224, 71, 0)');
       lineG.addColorStop(0.5, accent);
@@ -3204,7 +3284,7 @@ export function createRocketBoostCore({ isFeed = false } = {}) {
       ctx.fillRect(cx - 52, lineY, 104, 2);
 
       const titleY = lineY + (h < 700 ? 28 : 32);
-      const surpassLine = cur.idx > 0 ? `超越 ${cur.name}` : '未超越 埃菲尔铁塔';
+      const surpassLine = cur.idx > 0 ? `超越 ${cur.name}` : '未超越 哈利法塔';
       ctx.save();
       ctx.shadowColor = 'rgba(2, 6, 23, 0.85)';
       ctx.shadowBlur = 14;
